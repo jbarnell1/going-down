@@ -1016,8 +1016,9 @@ func _build_house(site: Dictionary) -> void:
 	(leaf.get_child(0) as Node3D).visible = false
 	# WH2: a home's plan may hang its leaf on the other jamb, so that it never stands open in another doorway's way.
 	var hinge_side := int(fixture.plan.door.get("hinge", -1)) if fixture.homes() else -1
-	door_hinges.append(Dress.door_leaf(self, root, door, hinge_side))
-	door_open_turn.append(Dress.door_open(hinge_side))
+	# PT4-WARD: a plain house's leaf folds back flat against the front wall when open (client/ward/dress.gd FOLD_SWING).
+	door_hinges.append(Dress.door_leaf(self, root, door, hinge_side) if fixture.homes() else Dress.folding_leaf(self, root, door))
+	door_open_turn.append(Dress.door_open(hinge_side) if fixture.homes() else Dress.FOLD_SWING)
 	_door_swing.append(door_open_turn[-1])
 	door_hinges[-1].rotation.y = door_open_turn[-1]
 	if not fixture.homes():
@@ -1047,7 +1048,7 @@ func _interior_ties(root: Node3D, fixture: House, shoe: Vector3, lift_house := f
 	var rear: Vector3 = fixture.areas[&"rear"]
 	for floor: House.Storey in fixture.storeys:
 		# FX2: in the lift's house the tie runs under the ceiling, over the lift's doorway (it crossed it at head height).
-		var height := float(floor.height) + (Dress.LIFT_HOUSE_TIE if lift_house else 2.12)
+		var height := float(floor.height) + (Dress.LIFT_HOUSE_TIE if lift_house else Dress.HOUSE_TIE)
 		var front := Vector3(shoe.x, height, shoe.z)
 		var rear_eye := Vector3(rear.x, height, rear.z)
 		var inward := front.direction_to(rear_eye)
@@ -1070,7 +1071,7 @@ func _interior_ties(root: Node3D, fixture: House, shoe: Vector3, lift_house := f
 	var first_door: Vector3 = fixture.room_doors[0]
 	var entry: Vector3 = fixture.areas[&"entry"]
 	var jamb_side := signf(entry.x - first_door.x)
-	var pivot := Vector3(first_door.x + jamb_side * 0.69, 2.04, first_door.z - House.WALL_THICKNESS * 0.5 - 0.11)
+	var pivot := Vector3(first_door.x + jamb_side * 0.69, Dress.ENTRY_TAKE_UP, first_door.z - House.WALL_THICKNESS * 0.5 - 0.11)
 	var entry_mount := _box(root, pivot, Vector3(0.22, 0.17, 0.18), "wood")
 	_beam(root, pivot + Vector3.UP * 0.08, Vector3(pivot.x, 2.9, pivot.z), 0.05, 0.055, "iron")
 	var entry_lever := _take_up_lever(entry_mount)

@@ -139,8 +139,12 @@ func test_a_house_door_is_seen_shut_and_open(t: T) -> void:
 			for k in 30:
 				view._process(0.1)
 			var right := true
-			for hinge: Node3D in view.door_hinges:
-				right = right and hinge.is_visible_in_tree() and is_equal_approx(hinge.rotation.y, Dress.DOOR_SWING if open else 0.0)
+			for k in view.door_hinges.size():
+				var hinge: Node3D = view.door_hinges[k]
+				# PT4-WARD: a plain house's leaf opens to Dress.FOLD_SWING (flat to the front wall), a home's to door_open.
+				right = right and hinge.is_visible_in_tree() and is_equal_approx(hinge.rotation.y, view.door_open_turn[k] if open else 0.0)
+				if open and not view.houses[k].fixture.homes():
+					right = right and is_equal_approx(hinge.rotation.y, Dress.FOLD_SWING)
 				var parts := 0
 				# Each part is a node holding its box (view.gd _box).
 				for part: Node in hinge.get_children():

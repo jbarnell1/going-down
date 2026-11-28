@@ -94,6 +94,12 @@ static func build_lift(parent: Node3D, door: Vector3, roof := INF) -> Lift:
 ##   - the lintel seen starts at the car's door height (its body for sight lines is unchanged);
 ##   - the skirting along the lift's wall leaves LIFT_GAP open round the doorway.
 const LIFT_HOUSE_TIE := 2.66
+## PT4-WARD: in every other house the tie ran at 2.12 m, so its take-up lever's weight hung at 1.62 to 1.76 m, at a
+## standing player's eyes (1.65), beside a room's doorway: walking through, the camera went through the iron. The tie
+## now runs at HOUSE_TIE, over every inner doorway's top (2.19), and the weight hangs clear above the eyes; the entry's
+## own take-up hangs from ENTRY_TAKE_UP (it was 2.04) for the same reason. Each still swings where it did.
+const HOUSE_TIE := 2.36
+const ENTRY_TAKE_UP := 2.3
 const LIFT_GAP := 1.24 + 0.3
 ## The lift car's floor in the lift house's frame (the walk model's door is 0.15 up; the car 0.01 under it).
 const CAR_FLOOR := 0.14
@@ -123,13 +129,13 @@ static func skirting(view: Node3D, root: Node3D, at: Vector3, length: float, gap
 ## A panelled leaf hung on the left jamb of `door` (the house's local door box) in `root` (the house's node), with a
 ## cased frame round the opening. Returns the hinge (rotation.y 0 shut, door_open(side) open). WH2: `side` 1 hangs it on
 ## the right jamb instead (a home whose plan says so, sim/ward/homes.gd front_leaf); it still opens into the house.
-static func door_leaf(view: Node3D, root: Node3D, door: AABB, side := -1) -> Node3D:
+static func door_leaf(view: Node3D, root: Node3D, door: AABB, side := -1, inset := 0.0) -> Node3D:
 	var width := door.size.x
 	var height := door.size.y
 	var hinge := Node3D.new()
 	hinge.name = "DoorHinge"
 	root.add_child(hinge)
-	hinge.position = Vector3(door.position.x + 0.01 if side < 0 else door.end.x - 0.01, 0.0, door.get_center().z)
+	hinge.position = Vector3(door.position.x + 0.01 if side < 0 else door.end.x - 0.01, 0.0, door.get_center().z + inset)
 	var leaf_w := width - 0.02
 	# Along the leaf from its hinge: +x on the left jamb, -x on the right.
 	var run := 1.0 if side < 0 else -1.0
@@ -150,6 +156,22 @@ static func door_leaf(view: Node3D, root: Node3D, door: AABB, side := -1) -> Nod
 ## WH2: the hinge's turn with the leaf open, into the house: DOOR_SWING on the left jamb, the other way on the right.
 static func door_open(side := -1) -> float:
 	return DOOR_SWING if side < 0 else -DOOR_SWING
+
+## PT4-WARD: the owner, after the playtest of 27 Nov: "The ward level made us walk through a door, we couldn't see
+## where we were going." A plain house's leaf (the homes off) is only a picture: the walk model has no body for it
+## open, and swung square into the entry room it stood across the way from the front door to the first room's door, so
+## a walker went through it with the screen full of wood. Open, it now folds back flat against the inside of the front
+## wall, on a hinge set just inside the casing, so the doorway and the room beyond it are clear. Shut, it is drawn as
+## before, a few centimetres further in. A home's leaf (the run flag ward_homes) keeps door_leaf and door_open: the rules
+## of a home give its leaf a body and a place.
+## The hinge's offset into the house: half the wall, the casing's thickness, half the leaf and a little air.
+const FOLD_INSET := House.WALL_THICKNESS * 0.5 + 0.03 + 0.025 + 0.005
+## The hinge's turn with the leaf folded back (into the house, past square, flat to the wall).
+const FOLD_SWING := -PI
+
+## A plain house's front door, hung to fold back flat (FOLD_INSET, FOLD_SWING). Returns its hinge.
+static func folding_leaf(view: Node3D, root: Node3D, door: AABB) -> Node3D:
+	return door_leaf(view, root, door, -1, FOLD_INSET)
 
 # ------------------------------------------------------------------------------------------------
 # Galleries, walkways, the roof.
