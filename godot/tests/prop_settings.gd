@@ -78,6 +78,7 @@ const PropRing = preload("res://tests/prop_down_ring.gd")
 const LastStand = preload("res://sim/last_stand.gd")
 const Deal = preload("res://sim/deal.gd")
 const PropDeal = preload("res://tests/prop_deal.gd")
+const PropDealRead = preload("res://tests/prop_deal_read.gd")
 const PropSplit = preload("res://tests/prop_split.gd")
 const Split = preload("res://sim/split.gd")
 
@@ -299,6 +300,10 @@ const PROOFS := {
 	&"deal.squeak_loud": "test_deal_settings",
 	&"deal.torch_dim": "test_deal_settings",
 	&"deal.second_time": "test_deal_settings",
+	# PT4-LIFT: time to read the card.
+	&"deal.read_wps": "test_deal_read_settings",
+	&"deal.answer": "test_deal_read_settings",
+	&"deal.settle": "test_deal_read_settings",
 	# SR1: split reality.
 	&"split.read_rise": "test_split_numbers",
 	&"split.alone_rise": "test_split_numbers",
@@ -351,6 +356,7 @@ const MORE: Array[StringName] = [
 	&"pressure.quota", &"pressure.quota3", &"pressure.heals", &"pressure.heals3", &"pressure.watchers", &"pressure.watchers3", &"pressure.near_light", &"pressure.near_light3", &"pressure.tenant_minutes", &"pressure.tenant_minutes3",
 	&"orderly.reach_walk", &"orderly.dirty_from", &"last_stand.bonus",
 	&"deal.ride", &"deal.squeak_in", &"deal.squeak", &"deal.torch_in", &"deal.torch", &"deal.second_in", &"deal.second", &"deal.dark_in", &"deal.dark", &"deal.express_in", &"deal.express", &"deal.double_in", &"deal.double_drop", &"deal.hazard_pay", &"deal.dark_pay", &"deal.express_pay", &"deal.squeak_loud", &"deal.torch_dim", &"deal.second_time",
+	&"deal.read_wps", &"deal.answer", &"deal.settle",
 	&"pay.cycle1", &"pay.cycle2", &"pay.cycle3",
 	&"groundskeeper.voice", &"minder.voice", &"reactor.voice", &"rigger.voice_reach",
 	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout"]
@@ -389,6 +395,8 @@ static func game_values() -> Dictionary:
 		&"deal.double_in": 1.0, &"deal.double_drop": float(Deal.DOUBLE_DROP),
 		&"deal.hazard_pay": Deal.HAZARD_PAY, &"deal.dark_pay": Deal.DARK_PAY, &"deal.express_pay": Deal.EXPRESS_PAY,
 		&"deal.squeak_loud": Deal.SQUEAK_LOUD, &"deal.torch_dim": float(Deal.TORCH_DIM), &"deal.second_time": Deal.SECOND_TIME,
+		# PT4-LIFT: time to read the card (on in the game's rooms with the deal).
+		&"deal.read_wps": Deal.READ_WPS, &"deal.answer": Deal.ANSWER, &"deal.settle": Deal.SETTLE,
 		# SR1: split reality (sim/split.gd).
 		&"split.read_rise": Split.READ_RISE, &"split.alone_rise": Split.ALONE_RISE, &"split.alone_m": Split.ALONE_METRES,
 		&"split.dark_rise": Split.DARK_RISE, &"split.lift_fall": Split.LIFT_FALL, &"split.first_at": float(Split.FIRST_AT),
@@ -642,7 +650,7 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 235, "rows in the registry (VC1 added seven, RX3 the seek time)")
+	t.eq(rows.size(), 238, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -696,7 +704,7 @@ func test_registry_rows(t: T) -> void:
 	t.eq(by_group.get(&"earning", 0), 14, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows)")
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
 	t.eq(by_group.get(&"deeper", 0), 10, "floor 8 and deeper")
-	t.eq(by_group.get(&"deal", 0), 19, "the deal (ED1)")
+	t.eq(by_group.get(&"deal", 0), 22, "the deal (ED1, and PT4-LIFT's three)")
 	t.eq(by_group.get(&"speeds", 0), 4, "player speeds, the last group")
 	t.eq(group_order[group_order.size() - 1], &"speeds", "player speeds come last")
 	t.eq(Settings.LIFT_DELAY_MIN, Run.CALL_START_DELAY_MIN, "the pair rule's start delay is the run's")
@@ -2640,6 +2648,11 @@ func test_second_orderly_first_floor(t: T) -> void:
 ## ED1: every row of THE DEAL moves what it names (tests/prop_deal.gd settings_proof).
 func test_deal_settings(t: T) -> void:
 	PropDeal.settings_proof(t)
+
+## PT4-LIFT: the card's reading pace, the time to answer and the result's time each move what they name
+## (tests/prop_deal_read.gd settings_proof).
+func test_deal_read_settings(t: T) -> void:
+	PropDealRead.settings_proof(t)
 
 func test_orderly_fix_settings(t: T) -> void:
 	var plan := PropFix.Plans.plan("seed-0", 2)

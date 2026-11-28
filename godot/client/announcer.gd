@@ -204,7 +204,7 @@ var persist := true
 ## Tests: a clock (ms) in place of the engine's, and no audio: a line "plays" for its estimated length.
 var clock_ms := -1
 var fake := false
-var _fake_until := {"main": 0, "count": 0, "number": 0}
+var _fake_until := {"main": 0, "count": 0, "number": 0, "clip": 0}
 ## Tests: every hint asked for, started, cut or expired [{what, id, moment, at, busy}].
 var hint_log: Array = []
 ## Tests: every line asked for with request() [{moment, id, at, place}].
@@ -323,6 +323,8 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 	var day_met_ticks := {}
 	var floor_met_ticks := {}
 	call_locked = floor_quota is Dictionary and int((floor_quota as Dictionary).get("needed", 0)) > 0 and not FloorQuota.floor_met(floor_quota)
+	# PT4-LIFT: a card dealt on this ride: its reading stands in for the ride's line and is said first.
+	var dealt := false
 	for e: Dictionary in events:
 		if e.type == "wiped":
 			wiped = true
@@ -334,6 +336,10 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 			day_met_ticks[e.get("t", 0.0)] = true
 		elif e.type == "quotaMet":
 			floor_met_ticks[e.get("t", 0.0)] = e
+		elif e.type == "dealOffered":
+			dealt = true
+	if dealt:
+		_deal_wait_until = now + DEAL_WAIT_MS
 	for e: Dictionary in events:
 		match str(e.type):
 			"crewNoisy":
@@ -350,7 +356,7 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 					# The night's first ride down of its first day (with the day quota on the monitor): hint_day
 					# in place of the ride line; refused, the ride line plays.
 					_rides += 1
-					if not (day_lock_on and _day_n == 0 and _rides == 1 and hint("hint_day")):
+					if not (day_lock_on and _day_n == 0 and _rides == 1 and hint("hint_day")) and not dealt:
 						request("ride")
 			"bankRefused":
 				# The vote said BANK, the day is not paid: the car goes down anyway, and says so. The line
@@ -581,7 +587,9 @@ func say_count(line: String, text: String, ms: int, number := -1, length := 0, l
 		id = CountLines.number_line(number, length)
 	else:
 		id = str(CountLines.LINES.get(line, ""))
-	said_count.append({"line": line, "text": text, "at": now, "id": id})
+	# "voiced": whether its recording was started (a number is not voiced over another voice: see below).
+	var said := {"line": line, "text": text, "at": now, "id": id, "voiced": false}
+	said_count.append(said)
 	if said_count.size() > 80:
 		said_count.pop_front()
 	# The Playroom's hints wait for these lines to end: "Hide." (a provoked count), "Coming, ready or
@@ -597,6 +605,13 @@ func say_count(line: String, text: String, ms: int, number := -1, length := 0, l
 	if id == "":
 		return
 	var which := "number" if line == "number" else "count"
+	# PT4-LIFT: one voice at a time. A number is not voiced over another voice (its caption shows, the bell keeps the
+	# beat): it is never said late, so a number that meets a line is dropped, not delayed. A count line stops every
+	# other voice, and a queued line it stops is said again from its start once the count's voice is done.
+	if which == "number" and (_busy("main") or _busy("count") or _busy("clip")):
+		return
+	if which == "count":
+		_quiet_for_count()
 	if fake:
 		_fake_until[which] = now + _length_ms(id, ms)
 	else:
@@ -607,14 +622,51 @@ func say_count(line: String, text: String, ms: int, number := -1, length := 0, l
 		p.stop()
 		p.stream = load(path)
 		p.play()
+	said["voiced"] = true
 	# A count line stops a low hint mid-word (priority 1 or 2), like any other urgent line.
 	if bool(current.get("hint", false)) and int(current.get("priority", 1)) <= 2:
 		_cut()
 
-## ED1, the elevator deal (client/deal_view.gd): the intercom reads the card and says how it went. No line is
-## recorded yet, so each is a subtitle on its own for DEAL_LINE_MS (longer for a long line), one after another,
-## under any recorded line that is playing. The lines to record are the ticket's (sim/deal.gd read_line, outcome_line).
+## PT4-LIFT: a count line is about to speak: the number, a clip and the queue's line stop. The queue's line (not a hint:
+## a hint stopped is given back, as before) goes back to the queue's front to be said again from its start.
+func _quiet_for_count() -> void:
+	if not fake and number_player != null:
+		number_player.stop()
+	_fake_until["number"] = 0
+	if not fake and clip_player != null:
+		clip_player.stop()
+	_fake_until["clip"] = 0
+	if current.is_empty():
+		return
+	if bool(current.get("hint", false)):
+		_cut()
+		return
+	var again := current.duplicate()
+	again.erase("undo")
+	again["expires"] = _ms() + EXPIRE_LONG_MS
+	_cut()
+	queue.push_front(again)
+	_sort_queue()
+
+## ED1, the elevator deal (client/deal_view.gd): the intercom reads the card and says how it went. A line with no
+## recording is a subtitle on its own for DEAL_LINE_MS (longer for a long line), one after another, under any
+## recorded line that is playing. The lines to record are the ticket's (sim/deal.gd read_line, outcome_line).
+##
+## PT4-LIFT, one voice at a time (the owner's playtest: "the challenge played in the elevator has two voices playing
+## over it"). The deal's recorded lines and the Reactor's no-power line played on their own player, beside whatever
+## the queue was saying (the ride's "Going down!" started on the same frame as the card's reading). Now:
+##  - every recorded line goes through the one queue (deal_say queues it; the caption keeps the carrier's name), so
+##    it waits for the line before it and nothing starts over it;
+##  - nothing in the queue starts while the count's line, its number or a clip (the hush) is still speaking;
+##  - a count line (time-locked to the Minder's count) stops whatever else is speaking: a queued line it stops is said
+##    again from its start afterwards, a hint is given back (it never cuts in the old rules' sense: it is heard
+##    later or not at all); a number is not voiced over a count line still speaking (its caption still shows);
+##  - the card's reading stands in for the ride's line ("rodeDown" with a card: the dealOffered event), and for
+##    DEAL_WAIT_MS after a card is dealt nothing else starts, so the reading is the first thing said in the car.
 const DEAL_LINE_MS := 4500
+const DEAL_LIFE_MS := 20000
+const DEAL_WAIT_MS := 1500
+var _deal_wait_until := -1
 var _deal_lines: Array[String] = []
 var _deal_ids: Array[String] = []
 var _deal_caption := ""
@@ -649,9 +701,20 @@ static func deal_line_id(text: String) -> String:
 	return ""
 
 func deal_say(text: String, id := "") -> void:
-	if text != "":
-		_deal_lines.append(text)
-		_deal_ids.append(id if id != "" else deal_line_id(text))
+	if text == "":
+		return
+	var rid := id if id != "" else deal_line_id(text)
+	# PT4-LIFT: a recorded line goes through the queue (one voice at a time), its words as the caption.
+	if rid != "" and lines.has(rid):
+		var now := _ms()
+		var mo := str(lines[rid].get("moment", rid))
+		queue.append({"id": rid, "moment": mo, "priority": int(priority.get(mo, 3)), "expires": now + DEAL_LIFE_MS, "hint": false,
+			"caption": text, "clip": true})
+		_sort_queue()
+		_deal_wait_until = -1
+		return
+	_deal_lines.append(text)
+	_deal_ids.append(rid)
 
 ## The Reactor's refused call for want of power (callRefused, reason "power"): said once, the panel keeps its label.
 func no_power_said() -> void:
@@ -667,6 +730,9 @@ func play_clip(id: String) -> int:
 	var path := voice_path(id)
 	var found := ResourceLoader.exists(path)
 	clips.append({"id": id, "path": path, "found": found, "at": _ms()})
+	if fake:
+		# Tests: a clip "plays" for about a second (one voice at a time is checked against it).
+		_fake_until["clip"] = _ms() + 1200
 	if fake or not found or clip_player == null:
 		return 0
 	var stream: AudioStream = load(path)
@@ -680,7 +746,8 @@ func deal_shown() -> String:
 	if now >= _deal_until and not _deal_lines.is_empty():
 		_deal_caption = _deal_lines.pop_front()
 		var id: String = _deal_ids.pop_front()
-		var length := play_clip(id) if id != "" else 0
+		# PT4-LIFT: a line not in the manifest is a caption; it is voiced only when nothing else is speaking.
+		var length := play_clip(id) if id != "" and not speaking() else 0
 		_deal_until = now + maxi(maxi(DEAL_LINE_MS, 55 * _deal_caption.length()), length + 600)
 	return _deal_caption if now < _deal_until else ""
 
@@ -700,7 +767,15 @@ func shown(floor_quota: Variant = null) -> String:
 
 ## Whether any voice is playing (the beds duck under it).
 func speaking() -> bool:
-	return _busy("main") or _busy("count") or _busy("number")
+	return _busy("main") or _busy("count") or _busy("number") or _busy("clip")
+
+## PT4-LIFT: how many voices are speaking now (one at most: tests).
+func voices() -> int:
+	var n := 0
+	for w: String in ["main", "count", "number", "clip"]:
+		if _busy(w):
+			n += 1
+	return n
 
 func _busy(which: String) -> bool:
 	if fake:
@@ -710,6 +785,8 @@ func _busy(which: String) -> bool:
 			return count_player != null and count_player.playing
 		"number":
 			return number_player != null and number_player.playing
+		"clip":
+			return clip_player != null and clip_player.playing
 	return player != null and player.playing
 
 func bell_soon() -> void:
@@ -757,12 +834,22 @@ func tenant_beat(moment: String, minutes: int) -> String:
 func _where() -> String:
 	return late_floor if late_floor != "" else place
 
-## Priority first; among equals a danger line first.
+## Priority first; among equals a danger line first; then the order asked for (PT4-LIFT: the sort is not stable,
+## and the card's reading must come before how it went).
+var _qn := 0
 func _sort_queue() -> void:
+	for q: Dictionary in queue:
+		if not q.has("n"):
+			_qn += 1
+			q["n"] = _qn
 	queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a.priority) != int(b.priority):
 			return int(a.priority) > int(b.priority)
-		return DANGER.has(a.moment) and not DANGER.has(b.moment))
+		var da := DANGER.has(a.moment)
+		var db := DANGER.has(b.moment)
+		if da != db:
+			return da
+		return int(a.get("n", 0)) < int(b.get("n", 0)))
 
 ## Asks for a line of `moment`. `caption2`: a second caption line under it (the waiting car's names).
 func request(moment: String, expire_ms := EXPIRE_MS, caption2 := "", only_id := "") -> void:
@@ -969,6 +1056,12 @@ func update() -> void:
 		subtitle = ""
 	if not current.is_empty() or now < _gap_until or queue.is_empty():
 		return
+	# PT4-LIFT: one voice at a time. Nothing starts over the count's line or number or a clip; and just after a card
+	# is dealt, nothing starts until its reading is queued (it is said first).
+	if _busy("count") or _busy("number") or _busy("clip"):
+		return
+	if now < _deal_wait_until and not queue.any(func(q: Dictionary) -> bool: return bool(q.get("clip", false))):
+		return
 	# The first line in priority order that may start now: a hint only when nothing else is playing and
 	# the count allows (client/hints.gd may_start).
 	var busy := _busy("main") or _busy("count") or _busy("number")
@@ -1003,7 +1096,10 @@ func update() -> void:
 		_log({"what": "started", "id": next.id, "moment": next.moment, "at": now, "busy": busy})
 		_save()
 	last_of[next.moment] = next.id
-	subtitle = str(lines[next.id].plain)
+	subtitle = str(next.get("caption", lines[next.id].plain))
+	if bool(next.get("clip", false)):
+		var cp := voice_path(str(next.id))
+		clips.append({"id": str(next.id), "path": cp, "found": ResourceLoader.exists(cp), "at": now})
 	if str(next.get("caption2", "")) != "":
 		subtitle += "\n" + str(next.caption2)
 	history.append({"id": next.id, "moment": next.moment, "at": now, "end": -1, "hint": bool(next.get("hint", false))})

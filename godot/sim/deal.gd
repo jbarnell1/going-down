@@ -43,6 +43,17 @@
 # deck: only on the ride from floor 1, 8, 15).
 # No face downs, catches, strands or ends anyone: the effects are a pay multiplier, a sound, a light, a look, a skip
 # and a resident already hunting (tests/prop_deal.gd test_no_card_downs_anyone).
+#
+# Time to read it (PT4-LIFT; the run's deal_read, sim/run.gd with_deal_read; off, nothing here changes). The owner's
+# playtest: the card did not stay up long enough to read and understand. With it on:
+#  - The card is up for its reading time first: READ_LEAD seconds to notice it, then every word the card prints
+#    before it is answered (card_lines, the words on screen) at deal.read_wps words a second. Only then may a
+#    majority decide it, unless every player in the car has already answered (they have read it). Answers given
+#    while it is read still count and can still change.
+#  - The ride lasts at least the reading time and deal.answer seconds more (and never less than deal.ride).
+#  - A double or nothing offered gets the same: the ride lasts at least its own reading time and deal.answer more.
+#  - Once nothing is left to choose the car arrives deal.settle seconds later (not SETTLED), so the result can be
+#    read and heard.
 extends RefCounted
 
 const Rng = preload("res://sim/rng.gd")
@@ -62,6 +73,12 @@ const SQUEAK_LOUD := 1.6
 const TORCH_DIM := 45
 const SECOND_TIME := 10.0
 const DOUBLE_DROP := 3
+## Time to read it (see the header): words a second read, the seconds to notice the card, the seconds to answer
+## after reading, and the seconds the result stays before the car arrives.
+const READ_WPS := 3.0
+const READ_LEAD := 2.0
+const ANSWER := 5.0
+const SETTLE := 7.0
 
 ## Who carries a card's risk (the design's three).
 const WHO_DREW := &"drew"
@@ -125,9 +142,13 @@ class Offer extends RefCounted:
 	var dbl_state: StringName = &""
 	var dbl_roll := -1
 	var dbl_outcome: StringName = &""
+	## Time to read it (see the header): host time before which a majority may not decide the card (-1: no wait).
+	## The host's own; not on the wire (every screen works it out from the same words if it needs it).
+	var read_until := -1.0
 
 	func copy() -> Offer:
 		var o := Offer.new()
+		o.read_until = read_until
 		o.seq = seq
 		o.card = card
 		o.who = who
@@ -199,6 +220,40 @@ static func double_odds(tuning: Settings.Values, card: StringName) -> int:
 static func second_time(tuning: Settings.Values) -> float:
 	return Settings.f(tuning, &"deal.second_time", SECOND_TIME)
 
+## Time to read it (see the header).
+static func read_wps(tuning: Settings.Values) -> float:
+	return maxf(0.5, Settings.f(tuning, &"deal.read_wps", READ_WPS))
+
+static func answer_time(tuning: Settings.Values) -> float:
+	return Settings.f(tuning, &"deal.answer", ANSWER)
+
+static func settle_time(tuning: Settings.Values) -> float:
+	return Settings.f(tuning, &"deal.settle", SETTLE)
+
+## The words in `lines`: every run of letters, digits or signs between spaces.
+static func word_count(lines: PackedStringArray) -> int:
+	var n := 0
+	for l in lines:
+		for w in l.split(" ", false):
+			if w.strip_edges() != "":
+				n += 1
+	return n
+
+## The seconds to read lines `lines` at deal.read_wps, after READ_LEAD to notice them.
+static func read_seconds(tuning: Settings.Values, lines: PackedStringArray) -> float:
+	return READ_LEAD + float(word_count(lines)) / read_wps(tuning)
+
+## The card's reading time for a crew of `crew_n` (the crew's names stand as one word each).
+static func read_time(tuning: Settings.Values, card: StringName, crew_n: int) -> float:
+	var names: Array[String] = []
+	for i in clampi(crew_n, 1, 8):
+		names.append("P%d" % (i + 1))
+	return read_seconds(tuning, card_lines(tuning, card, odds_of(tuning, card), names))
+
+## A double or nothing's reading time (its lines as the carrier's screen prints them).
+static func double_read_time(tuning: Settings.Values, card2: StringName) -> float:
+	return read_seconds(tuning, double_lines(card2, double_odds(tuning, card2), true, "", 0))
+
 ## A floor's place in its cycle of seven (1 to 7).
 static func cycle_pos(depth: int) -> int:
 	return 1 + (depth - 1) % Places.CYCLE_FLOORS
@@ -252,7 +307,8 @@ static func roll_of(label: String, seed: String, day: int, from_depth: int) -> i
 	return Rng.make_rng("%s:%s:%d:%d" % [label, seed, day, from_depth]).int_in(0, TWELFTHS - 1)
 
 ## A new card on this ride, or the state unchanged when the ride deals none.
-static func open(st: DealState, tuning: Settings.Values, seed: String, day: int, from_depth: int, deck: Array, t: float, ride: float) -> DealState:
+## `read`: the card's reading time with deal_read on (-1: off, no wait).
+static func open(st: DealState, tuning: Settings.Values, seed: String, day: int, from_depth: int, deck: Array, t: float, ride: float, read := -1.0) -> DealState:
 	var out := st.copy()
 	out.offer = null
 	if not deals_on(from_depth):
@@ -268,6 +324,8 @@ static func open(st: DealState, tuning: Settings.Values, seed: String, day: int,
 	o.n = odds_of(tuning, card)
 	o.opened = t
 	o.closes = t + ride
+	if read >= 0.0:
+		o.read_until = t + read
 	o.from_depth = from_depth
 	o.day = day
 	out.offer = o
@@ -309,8 +367,6 @@ static func answer(st: DealState, tuning: Settings.Values, seed: String, deck: A
 				no.takers.erase(id)
 				no.picks.erase(id)
 				changed = true
-		if not changed:
-			return st
 		var takes := 0
 		var passes := 0
 		for id: String in no.votes:
@@ -319,7 +375,16 @@ static func answer(st: DealState, tuning: Settings.Values, seed: String, deck: A
 			else:
 				passes += 1
 		var n := crew.size()
+		# Time to read it (see the header): no majority decides before the reading time is over, unless everyone in
+		# the car has answered. Once it is over, the answers already given decide on the next tick.
+		var may_decide := o.read_until < 0.0 or t >= o.read_until or (n > 0 and no.votes.size() >= n)
+		var would := n > 0 and (takes * 2 > n or passes * 2 >= n)
+		if not changed and not (may_decide and would and o.read_until >= 0.0):
+			return st
 		var out := st.copy()
+		if not may_decide:
+			out.offer = no
+			return out
 		if n > 0 and takes * 2 > n:
 			no.state = &"taken"
 			no.decided_at = t
@@ -548,6 +613,47 @@ static func who_line(who: StringName) -> String:
 		WHO_FLARES:
 			return "CARRIED BY: WHOEVER HAS THE MOST FLARES LEFT"
 	return "CARRIED BY: WHOEVER TAKES IT FIRST"
+
+## The keys, as the card prints them: Y / N, or the crew's numbers on a card the crew picks for (`names` in seat
+## order, at most 8).
+static func keys_line(who: StringName, names: Array[String]) -> String:
+	if who == WHO_VOTE:
+		var picks: Array[String] = []
+		for i in mini(8, names.size()):
+			picks.append("%d %s" % [i + 1, names[i].to_upper()])
+		return "TAKE IT: PRESS THE NUMBER OF WHO CARRIES IT.  " + ",  ".join(picks) + ".   PASS: N"
+	return "TAKE IT: Y   PASS: N"
+
+## The card as it is printed before anyone answers, in the order drawn (client/deal_view.gd _draw_card): the
+## title, the name, what a deal is, the two faces, who carries it, the back's heading and the odds, the keys and how
+## the crew decides. Its words are the reading time's (read_time). `carrier`: the carrier's name, "" before one.
+static func card_lines(tuning: Settings.Values, card: StringName, n: int, names: Array[String], carrier := "") -> PackedStringArray:
+	var c: Dictionary = CARD[card]
+	return PackedStringArray([
+		"THE ELEVATOR DEAL",
+		str(c["name"]),
+		"A BET ON THE NEXT FLOOR: TAKE IT AND ONE ROLL DECIDES WIN OR LOSE.",
+		"IF IT WINS: " + face_line(c["boon"], carrier, tuning),
+		"IF IT LOSES: " + face_line(c["curse"], carrier, tuning),
+		who_line(c["who"]),
+		"ON THE BACK",
+		odds_line(card, n).to_upper(),
+		keys_line(c["who"], names),
+		"MOST OF THE CREW DECIDES. NO ANSWER IS A PASS.",
+	])
+
+## A double or nothing as it is printed: its heading, its faces, its odds and the carrier's keys (`mine`), or who
+## may draw (`who`, the carrier's name).
+static func double_lines(card2: StringName, n2: int, mine: bool, who: String, _left: int) -> PackedStringArray:
+	var c2: Dictionary = CARD[card2]
+	var name := who.to_upper() if who != "" else "THE CARRIER"
+	return PackedStringArray([
+		"DOUBLE OR NOTHING: %s" % str(c2["name"]),
+		"IF IT WINS YOU KEEP BOTH: " + FACE_NAME[c2["boon"]],
+		"IF IT LOSES YOUR FIRST WIN GOES TOO: " + FACE_NAME[c2["curse"]],
+		odds_line(card2, n2).to_upper(),
+		"DRAW AGAIN: Y   KEEP WHAT YOU WON: N" if mine else "%s MAY DRAW AGAIN" % name,
+	])
 
 ## The intercom's reading of a card (the subtitle; lines to record are in the ticket).
 static func read_line(card: StringName) -> String:

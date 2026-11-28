@@ -421,6 +421,10 @@ const ROWS: Array = [
 	[&"deal.squeak_loud", &"deal", "SQUEAKY SOLES CARRY", "the carrier's footsteps this many times as far to a resident that hears", "times", 1.6, 1.0, 3.0, 0.1, &"now", &"ED1", F],
 	[&"deal.torch_dim", &"deal", "NOVELTY TORCH STRENGTH", "the carrier's near light, in 100 of a normal one (it flickers too)", "in 100", 45.0, 10.0, 100.0, 5.0, &"now", &"ED1", W],
 	[&"deal.second_time", &"deal", "SECOND OPINION LASTS", "the look through a crewmate's eyes", "s", 10.0, 5.0, 30.0, 1.0, &"next", &"ED1", F],
+	# PT4-LIFT: time to read the card (sim/deal.gd "Time to read it"; on in the game's rooms with the deal).
+	[&"deal.read_wps", &"deal", "THE CARD IS READ AT", "words a second: the card stays up 2 s plus its words at this pace before most of the crew can decide it (unless everyone has answered)", "words/s", 3.0, 1.0, 6.0, 0.5, &"next", &"PT4", F],
+	[&"deal.answer", &"deal", "TIME TO ANSWER AFTER READING", "the ride lasts the card's reading time and this much more (and a double or nothing's the same)", "s", 5.0, 0.0, 20.0, 1.0, &"next", &"PT4", F],
+	[&"deal.settle", &"deal", "THE RESULT STAYS UP", "once nothing is left to choose, the car arrives this long after", "s", 7.0, 3.0, 20.0, 1.0, &"next", &"PT4", F],
 	# DG0: every danger (sim/dangers.gd). Kinds add their rows only between their own markers below.
 	[&"danger.per_floor", &"danger", "DANGERS PER FLOOR", "how many kinds of danger a floor gets (floors 1 to 7)", "", 1.0, 0.0, 3.0, 1.0, &"floor", &"DG", W],
 	[&"danger.per_floor_deep", &"danger", "DANGERS PER DEEP FLOOR", "how many kinds of danger a floor gets from the deep floor on", "", 2.0, 0.0, 3.0, 1.0, &"floor", &"DG", W],
@@ -549,6 +553,8 @@ const WIRED_IDS: Array[StringName] = [
 	&"deal.ride", &"deal.squeak_in", &"deal.squeak", &"deal.torch_in", &"deal.torch", &"deal.second_in", &"deal.second",
 	&"deal.dark_in", &"deal.dark", &"deal.express_in", &"deal.express", &"deal.double_in", &"deal.double_drop",
 	&"deal.hazard_pay", &"deal.dark_pay", &"deal.express_pay", &"deal.squeak_loud", &"deal.torch_dim", &"deal.second_time",
+	# PT4-LIFT: time to read the card.
+	&"deal.read_wps", &"deal.answer", &"deal.settle",
 	# SR1: split reality.
 	&"split.read_rise", &"split.alone_rise", &"split.alone_m", &"split.dark_rise", &"split.lift_fall", &"split.first_at",
 	&"split.calm_at", &"split.every", &"split.chance", &"split.lasts",

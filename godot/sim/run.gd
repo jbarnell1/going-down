@@ -1351,9 +1351,13 @@ class RunState:
 	## RX3, the Reactor's seek fix (with_reactor_seek; net/host_rules.gd reactor_seek; sim/station_floor.gd seek_fix).
 	## Off: today's seek, which never ends on a goal inside the crawl.
 	var reactor_seek := false
+	## PT4-LIFT, time to read the deal's card (with_deal_read; net/host_rules.gd deal_read; sim/deal.gd "Time to read
+	## it"). Off: today's deal.
+	var deal_read := false
 
 	func copy() -> RunState:
 		var s := RunState.new()
+		s.deal_read = deal_read
 		s.last_stand = last_stand
 		s.stand = stand
 		s.orderly_fix = orderly_fix
@@ -1846,6 +1850,13 @@ static func with_reactor_seek(s0: RunState) -> RunState:
 	s.reactor_seek = true
 	return s
 
+## Turns PT4-LIFT on: the deal's card stays up long enough to read and answer (sim/deal.gd "Time to read it";
+## net/host_rules.gd deal_read). Only read with the deal on.
+static func with_deal_read(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.deal_read = true
+	return s
+
 ## Turns WH1 on: the Hanging Ward's houses are built from the homes' plans (net/host_rules.gd ward_homes).
 static func with_ward_homes(s0: RunState) -> RunState:
 	var s := s0.copy()
@@ -1963,11 +1974,18 @@ static func with_deal_answers(s: RunState, crew: Array[String], answers: Diction
 	var out := s.copy()
 	if nd.offer != null and Deal.settled(nd.offer) and not (d.offer != null and Deal.settled(d.offer)):
 		# Nothing left to choose: the car arrives DEAL_SETTLED after it, never sooner than a ride without a card.
+		# PT4-LIFT (deal_read): deal.settle after it, so the result can be read and heard.
 		var base_left := nd.offer.opened + Settings.f(s.tuning, &"lift.ride", RIDE_TIME) - s.t
-		var left := minf(s.timer, maxf(base_left, Deal.SETTLED))
+		var left := minf(s.timer, maxf(base_left, Deal.settle_time(s.tuning) if s.deal_read else Deal.SETTLED))
 		if left < s.timer:
 			out.timer = left
 			nd = Deal.with_closes(nd, s.t + left)
+	elif s.deal_read and nd.offer != null and nd.offer.dbl_state == &"offered" and not (d.offer != null and d.offer.dbl_state == &"offered"):
+		# PT4-LIFT: a double or nothing offered gets its own time to read and answer.
+		var need := Deal.double_read_time(s.tuning, nd.offer.dbl_card) + Deal.answer_time(s.tuning)
+		if need > s.timer:
+			out.timer = need
+			nd = Deal.with_closes(nd, s.t + need)
 	out.deal = nd
 	return out
 
@@ -1977,7 +1995,14 @@ static func _deal_ride(s: RunState, t: float, events: Array[Dictionary]) -> void
 		return
 	var d: Deal.DealState = s.deal
 	var ride := maxf(s.timer, Deal.ride_time(s.tuning))
-	var nd := Deal.open(d, s.tuning, s.seed, s.day_index, s.depth, s.deck, t, ride)
+	# PT4-LIFT (deal_read): the card's reading time first, then the time to answer; the crew's names one word each.
+	var read := -1.0
+	if s.deal_read:
+		var card := Deal.draw(s.tuning, s.seed, s.day_index, s.depth, s.deck)
+		if card != &"":
+			read = Deal.read_time(s.tuning, card, s.players.size())
+			ride = maxf(ride, read + Deal.answer_time(s.tuning))
+	var nd := Deal.open(d, s.tuning, s.seed, s.day_index, s.depth, s.deck, t, ride, read)
 	s.deal = nd
 	if nd.offer != null:
 		s.timer = ride

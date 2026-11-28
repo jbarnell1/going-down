@@ -509,7 +509,9 @@ func _start(now: float) -> void:
 		# DG0: the danger kinds (data/dangers.json "enabled", shipped empty, or the start argument dangers=).
 		HostRules.dangers_by_arg() if not (ward_review or reactor_review or orientation_review) else [],
 		# RX3: the Reactor's seek fix, with the Reactor as a place (reactor_seek=0 switches it off).
-		reactor_place and late_floors and not (ward_review or reactor_review or orientation_review) and HostRules.reactor_seek_by_arg())
+		reactor_place and late_floors and not (ward_review or reactor_review or orientation_review) and HostRules.reactor_seek_by_arg(),
+		# PT4-LIFT: time to read the deal's card (deal_read=0 switches it off; only with the deal).
+		HostRules.deal_read_by_arg())
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:

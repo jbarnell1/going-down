@@ -119,18 +119,22 @@ class Night:
 		if is_same(started, last_count_start):
 			return
 		last_count_start = started
-		if str(started["id"]) == "":
+		# Only what was voiced is sounding: one voice at a time, a number that meets another voice is not said (its
+		# caption shows). The check in _check_logs holds the announcer to that by its own players.
+		if str(started["id"]) == "" or not bool(started.get("voiced", true)):
 			return
 		var at := int(started["at"])
 		var slot := "number" if started["line"] == "number" else "count"
 		for c: Array in count_lines:
-			var search_ends_numbers: bool = started["line"] == "search" and place == "playroom" and c[2] == "number"
-			if (c[2] == slot or search_ends_numbers) and int(c[1]) > at:
+			# A count line stops every other voice (a number too); a number replaces the number before it.
+			if (c[2] == slot or slot == "count") and int(c[1]) > at:
 				c[1] = at
 		count_lines.append([at, at + a._length_ms(str(started["id"]), 2000), slot])
 
 	func _check_logs() -> void:
 		_track_count_start()
+		if int(a.voices()) > 1:
+			fail("two voices at once", "at %d: %d voices %s" % [now, int(a.voices()), str(a._fake_until)])
 		var hl: Array = a.hint_log
 		for e: Dictionary in hl:
 			var m := str(e["moment"])
@@ -596,8 +600,15 @@ func test_playroom_search_control_keeps_other_voice_paths(t: T) -> void:
 	a.place = "clinic"
 	a.request("blackout")
 	a.update()
+	var first: String = str(a.current.get("id", ""))
 	a.say_count("search", "TEST COUNT", 2000)
-	t.check(not a.current.is_empty() and a._busy("main"), "the Playroom gate does not cut other floors' lines")
+	# PT4-LIFT (one voice at a time): a count line stops the queue's line, but off the Playroom the search's gate does
+	# not drop it: it waits at the queue's front and is said again once the count's voice is done.
+	t.check(int(a.voices()) <= 1 and a.queue.any(func(q: Dictionary) -> bool: return str(q.get("id", "")) == first), "the Playroom gate does not drop other floors' lines")
+	for _i in 100:
+		a.clock_ms += 50
+		a.update()
+	t.check(a.history.filter(func(h: Dictionary) -> bool: return str(h["id"]) == first).size() == 2, "and the line is said again after the count's voice")
 	a.free()
 	a = _make("playroom catch outside handoff")
 	a.place = "playroom"

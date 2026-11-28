@@ -163,6 +163,10 @@
 #    Reactor's four go only where they can walk (a noise or a lost player inside the crawl draws them to its mouth)
 #    and give up a seek after reactor.seek_time (sim/station_floor.gd seek_fix). The game's rooms ask for it unless
 #    started with `reactor_seek=0` (reactor_seek_by_arg). Off: today's seek, nothing changes.
+#  - PT4-LIFT, `deal_read`, the last parameter, after `reactor_seek`: off unless asked, and only with `deal`. The
+#    deal's card stays up for its reading time before a majority can decide it (unless everyone has answered), the
+#    ride lasts that and deal.answer more, and the result stays deal.settle seconds (sim/deal.gd "Time to read it").
+#    The game's rooms ask for it unless started with `deal_read=0` (deal_read_by_arg). Off: today's deal.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -305,6 +309,8 @@ var ward_stairs: bool
 var dangers: Array[StringName] = []
 ## RX3, the Reactor's seek fix (the last parameter, after dangers_; see the header). Off: today's seek.
 var reactor_seek: bool
+## PT4-LIFT, time to read the deal's card (the last parameter, after reactor_seek_; see the header). Only with `deal`.
+var deal_read: bool
 var nightly_reels: bool
 var orientation := false
 var orientation_prelude := false
@@ -336,7 +342,9 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		minder_calm_: bool = false, down_ring_: bool = false, pn_fixes_: bool = false, last_stand_: bool = false,
 		deal_: bool = false, split_: bool = false, economy_fix_: bool = false, voice_: bool = false,
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
-		reactor_seek_: bool = false) -> void:
+		reactor_seek_: bool = false, deal_read_: bool = false) -> void:
+	# PT4-LIFT: only with the deal.
+	deal_read = deal_read_ and deal_
 	# DG0: a caller that fills every parameter with false (tests that build the list by name) means none.
 	dangers = Dangers.resolve(dangers_) if dangers_ is Array else ([] as Array[StringName])
 	voice = voice_
@@ -537,6 +545,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 		s = Run.with_last_stand(s)
 	if deal and s.deal == null:
 		s = Run.with_deal(s)
+	# PT4-LIFT: the card stays up long enough to read and answer.
+	if deal_read and s.deal != null and not s.deal_read:
+		s = Run.with_deal_read(s)
 	# SR1: exposure starts at nothing for everyone.
 	if split and s.split == null:
 		s = Split.with_split(s)
@@ -680,6 +691,10 @@ static func voice_by_arg() -> bool:
 ## RX3: the Reactor's seek fix in the game's rooms unless started with `reactor_seek=0` (or `?reactor_seek=0` on the web page).
 static func reactor_seek_by_arg() -> bool:
 	return not _arg_off("reactor_seek")
+
+## PT4-LIFT: the deal's card stays up long enough to read in the game's rooms unless started with `deal_read=0`.
+static func deal_read_by_arg() -> bool:
+	return not _arg_off("deal_read")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

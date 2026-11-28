@@ -13,6 +13,9 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+## The longest a ride may take before the car is down: the elevator deal now keeps its card up long enough to be
+## read and answered, so a ride lasts about half a minute (it was under 20 s).
+const RIDE_WAIT := 60.0
 const Client = preload("res://net/client.gd")
 const Room = preload("res://server/room.gd")
 const RoomClient = preload("res://net/room_client.gd")
@@ -142,7 +145,7 @@ static func _board(net: Net, stay: Array[RoomClient], side: StringName) -> void:
 static func _ride_and_bank(t: T, net: Net, stay: Array[RoomClient], tag: String) -> void:
 	var d0: int = net.room.host.state.depth
 	_board(net, stay, &"down")
-	var down := net.run(20.0, func() -> bool: return net.room.host != null and net.room.host.state.depth == d0 + 1 and net.room.host.state.phase != &"riding")
+	var down := net.run(RIDE_WAIT, func() -> bool: return net.room.host != null and net.room.host.state.depth == d0 + 1 and net.room.host.state.phase != &"riding")
 	t.check(down, "%s: the rest of the crew rides down without the leaver (depth %d, phase %s)" % [tag, net.room.host.state.depth, net.room.host.state.phase])
 	for rc in stay:
 		var rp := _rp(net, rc.my_id)
@@ -285,7 +288,7 @@ func test_a_leaver_coming_back_is_one_late_joiner(t: T) -> void:
 		var stay: Array[RoomClient] = crew.slice(0, n - 1)
 		var d0: int = net.room.host.state.depth
 		_board(net, stay, &"down")
-		net.run(20.0, func() -> bool: return net.room.host.state.depth == d0 + 1 and net.room.host.state.phase != &"riding")
+		net.run(RIDE_WAIT, func() -> bool: return net.room.host.state.depth == d0 + 1 and net.room.host.state.phase != &"riding")
 		net.run(1.5)
 		t.check(net.room.in_run(back.my_id) and back.client.playing, "%s: ready, they are admitted at the next floor" % tag)
 		var on_feet := 0
