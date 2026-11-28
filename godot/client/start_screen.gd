@@ -29,6 +29,9 @@ signal playtest_pressed
 signal playtest_selected(id: String)
 var playtest_available := false
 var playtest_choices: Array[Dictionary] = []
+## The picker's heading and line: the solo sandbox's, or (PT4-HOST, client/main.gd) the shared room's MOVE THE CREW.
+var playtest_title := "HOST PLAYTEST"
+var playtest_subtitle := PLAYTEST_SUBTITLE
 signal alone_pressed
 signal join_pressed(address: String, player_name: String, passphrase: String)
 signal back_pressed
@@ -572,8 +575,8 @@ func _draw() -> void:
 			px = maxf(1.0, minf(px, size.y / (playtest_choices.size() * 19.0 + 64.0)))
 			var spacing := 19.0 * px
 			var y := (size.y - playtest_choices.size() * spacing) * 0.5 + 10 * px
-			_centred("HOST PLAYTEST", y - 30 * px, px * 1.5, AMBER)
-			_centred(PLAYTEST_SUBTITLE, y - 15 * px, px, DIM)
+			_centred(playtest_title, y - 30 * px, px * 1.5, AMBER)
+			_centred(playtest_subtitle, y - 15 * px, px, DIM)
 			for choice in playtest_choices:
 				_button(str(choice["id"]), str(choice["label"]), Vector2(size.x * 0.5, y), px, 142)
 				y += spacing

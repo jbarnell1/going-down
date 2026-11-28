@@ -37,6 +37,8 @@ var start_on_refusals: Array[Dictionary] = []
 ## HP1b: the run on is a host playtest (the lobby's "playtest"), and the host's refused END RUNs ("why" each).
 var playtest_on := false
 var end_run_refusals: Array[String] = []
+## PT4-HOST: the host's refused moves of the crew ({depth, why} each; server/room.gd "moveToNo").
+var move_refusals: Array[Dictionary] = []
 ## What this client last said: ready, and watching the tape.
 var my_ready := false
 var my_tape := false
@@ -132,6 +134,15 @@ func end_run() -> bool:
 	if not is_host():
 		return false
 	_queue("m|" + JSON.stringify({"t": "endRun"}))
+	_flush(_now)
+	return true
+
+## PT4-HOST: the host sends the whole crew to floor `depth` now, during a run (server/room.gd "moveTo"). False
+## (nothing sent) unless this player is the host and in a run. Refusals land in move_refusals.
+func move_to(depth: int) -> bool:
+	if not is_host() or not run_on:
+		return false
+	_queue("m|" + JSON.stringify({"t": "moveTo", "depth": depth}))
 	_flush(_now)
 	return true
 
@@ -281,6 +292,8 @@ func _on_text(text: String, now: float) -> void:
 				tune_refusals.append({"id": str(p.get("id", "")), "why": str(p.get("why", ""))})
 			"endRunNo":
 				end_run_refusals.append(str(p.get("why", "")))
+			"moveToNo":
+				move_refusals.append({"depth": int(p.get("depth", -2)) if (p.get("depth") is float or p.get("depth") is int) else -2, "why": str(p.get("why", ""))})
 			"startOnNo":
 				start_on_refusals.append({"depth": int(p.get("depth", -2)) if (p.get("depth") is float or p.get("depth") is int) else -2, "why": str(p.get("why", ""))})
 			"lobby":

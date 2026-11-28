@@ -373,6 +373,11 @@ func _draw() -> void:
 		PixelFont.draw_shadowed(self, note, Vector2((size.x - PixelFont.width(note) * px) * 0.5, size.y * 0.7), px, Color("#ffd27a"))
 	if center_note != "":
 		PixelFont.draw_shadowed(self, center_note, Vector2((size.x - PixelFont.width(center_note) * px) * 0.5, size.y * 0.3), px, Color("#ffd27a"))
+	if move_note != "" and not black:
+		# PT4-HOST: the host's move, high on the screen, where no subtitle reaches (move_note_rect).
+		var mr := move_note_rect()
+		draw_rect(mr, Color(0, 0, 0, 0.55))
+		PixelFont.draw_shadowed(self, move_note, mr.position + Vector2(3.0, 2.0) * px, px, Color("#ffd27a"))
 	if subtitle != "":
 		_draw_subtitle(px)
 	if wheel_on and not black:
@@ -772,6 +777,28 @@ func _subtitle_rows() -> PackedStringArray:
 				clean += ch
 		rows.append_array(PixelFont.wrap(clean, 38))
 	return rows
+
+## PT4-HOST: the line that says the host is moving the crew (client/main.gd sets and clears it).
+var move_note := ""
+
+## The move line's box (window pixels): centred, its top at a fifth of the height, under the floor sign and the
+## top corners' lines, far above the tallest subtitle box (tests/test_host_tools.gd checks both window sizes).
+func move_note_rect() -> Rect2:
+	var px := _scale()
+	var w := (PixelFont.width(move_note) + 6.0) * px
+	var h := 11.0 * px
+	return Rect2(floorf((size.x - w) * 0.5), floorf(size.y * 0.2), w, h)
+
+## The subtitle box (window pixels) for the subtitle as it is now (tests).
+func subtitle_rect() -> Rect2:
+	var rows := _subtitle_rows()
+	var w := 10
+	for r in rows:
+		w = maxi(w, PixelFont.width(r))
+	w += 6
+	var sc := clampf(floor(size.x * 0.92 / w), 1.0, 4.0)
+	var h := (rows.size() * 10 + 4) * sc
+	return Rect2((size.x - w * sc) * 0.5, _subtitle_bottom() - h, w * sc, h)
 
 ## Where the subtitle box's top edge is (window pixels).
 func _subtitle_bottom() -> float:

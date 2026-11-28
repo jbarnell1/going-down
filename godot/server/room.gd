@@ -38,6 +38,8 @@
 #                                            start_on_destinations(); refused with "startOnNo" to the sender)
 #                     m|{"t":"endRun"}       HP1b: the host ends a host-playtest run for everyone (the block
 #                                            at the end; refused with "endRunNo" to the sender)
+#                     m|{"t":"moveTo","depth":D}   PT4-HOST: the host sends the crew to floor D now, during a run
+#                                            (the block at the end; refused with "moveToNo" to the sender)
 #                     n<E>|<protocol text>   input, join, leave, ping, emote or face change ("C") of run E
 #                                            (the host passes emotes on to the others, rate limited; a
 #                                            join may carry the player's drawn face, which the host passes
@@ -248,6 +250,9 @@ var profiles: Profiles
 ## -1 for the normal start. And whether the run on now was started that way (no profiles, no prelude).
 var start_on := -1
 var playtest_run := false
+## PT4-HOST: the host may move the crew to another floor during a run (the block at the end); `host_move=0` (a
+## start argument) switches it off, and every "moveTo" is then refused.
+var host_move := true
 
 func configure_campaign_trades(args: Dictionary) -> void:
 	badge_search = args.get("badge_search", "1") == "1"
@@ -262,6 +267,7 @@ func configure_campaign_trades(args: Dictionary) -> void:
 	ward_layout = args.get("ward_layout", "1") == "1"
 	reactor_place = args.get("reactor_place", "1") == "1"
 	quick_fingers = args.get("quick_fingers", "1") == "1"
+	host_move = args.get("host_move", "1") == "1"
 
 func _init(ws: WsServer, log: Callable) -> void:
 	_ws = ws
@@ -557,6 +563,8 @@ func _on_message(id: String, data: String, now: float) -> void:
 				_on_start_on(id, p)
 			"endRun":
 				_on_end_run(id)
+			"moveTo":
+				_on_move_to(id, p)
 			"rxFilm":
 				if (reactor_review or (rules != null and rules.late_floors)) and host!=null and p.get("epoch")==epoch and p.get("op") in ["watch","skip","end"] and (p.get("ticket") is float or p.get("ticket") is int):
 					host.reactor_screening(id,p.op,int(p.ticket))
@@ -779,6 +787,44 @@ func _on_end_run(id: String) -> void:
 		return
 	_log.call("the host ended the playtest run %d" % epoch)
 	_end_run()
+
+# PT4-HOST: the host moves the crew to another floor during a run, campaign or playtest alike.
+#   client -> server  m|{"t":"moveTo","depth":D}   D: one of move_destinations()
+#   server -> client  m|{"t":"moveToNo","depth":D,"why":"host"|"off"|"none"|"room"|"depth"|"here"|"ended"|"practice"}
+#                     to the sender alone; a move taken is seen by everyone as the run's "hostMoved" event.
+# Only the host, only while a run is on, never in a review or practice room. The host's move (net/host.gd move_crew,
+# sim/host_move.gd) is made after the next tick: the car collects everyone, downed and out players included, and the
+# crew arrives on the chosen floor with what it carries; the floor's tapes on the ground are lost with it, the day goes
+# on, and it is never a wipe. A refused move changes nothing and never closes the connection.
+
+## The floors a host may move the crew to: START ON's, without the prison (a day ends by the car's own BANK).
+func move_destinations() -> Array[int]:
+	var out: Array[int] = []
+	for d in start_on_destinations():
+		if d >= 1:
+			out.append(d)
+	return out
+
+func _on_move_to(id: String, p: Dictionary) -> void:
+	var raw: Variant = p.get("depth")
+	var depth := int(raw) if (raw is int or (raw is float and is_equal_approx(float(raw), roundf(float(raw))) and absf(float(raw)) < 1000.0)) else -2
+	var why := ""
+	if id != _settings_host_id():
+		why = "host"
+	elif not host_move:
+		why = "off"
+	elif host == null:
+		why = "none"
+	elif ward_review or reactor_review or orientation_review:
+		why = "room"
+	elif not move_destinations().has(depth):
+		why = "depth"
+	else:
+		why = host.move_crew(depth, _tune_name(id))
+	if why != "":
+		_ws.send(id, "m|" + JSON.stringify({"t": "moveToNo", "depth": depth, "why": why}))
+		return
+	_log.call("the host moves the crew from floor %d to floor %d (run %d)" % [host.state.depth, depth, epoch])
 
 func _prepare_playtest_prison(initial: Run.RunState) -> Run.RunState:
 	var s := rules.prepare(initial)

@@ -90,14 +90,14 @@ func run_ended() -> void:
 	_force = asked.duplicate()
 
 ## A tick's events: "carLeft" lets the waiting `floor` values in, "lightsOut" the `day` values. True when the
-## values in force changed.
+## values in force changed. PT4-HOST: the host's move ("hostMoved") leaves the floor too, so it lets them in.
 func on_events(events: Array) -> bool:
 	var kinds: Array[StringName] = []
 	for e: Variant in events:
 		if not e is Dictionary:
 			continue
 		var ty := str((e as Dictionary).get("type", ""))
-		if ty == "carLeft" and not kinds.has(&"floor"):
+		if (ty == "carLeft" or ty == "hostMoved") and not kinds.has(&"floor"):
 			kinds.append(&"floor")
 		elif ty == "lightsOut" and not kinds.has(&"day"):
 			kinds.append(&"day")

@@ -8,7 +8,9 @@
 #     from the station), on 7 on the Reactor, with no orientation prelude;
 #   - the choice goes back to the normal start when the host leaves;
 #   - HP1b: the host (only) ends a host-playtest run for everyone, back to the lobby, and can start again; a
-#     campaign run is never ended that way; the Esc menu offers END RUN only to the host of a playtest, STAY first.
+#     campaign run is never ended that way; the Esc menu offers END RUN only to the host of a playtest, STAY first;
+#   - PT4-HOST: in a campaign run the host moves the crew to floors 4, 6 and 2 and both screens follow; a guest's
+#     move is refused (the rest of the host's move: tests/prop_host_move.gd).
 # Without sockets: a room whose host chose a floor and then the normal start again starts the very same run
 # (world, lobby text and the first ticks) as a room nobody touched, and its lobby says nothing new.
 # The server listens on 127.0.0.1, on its own port of this process's test block (tests/test_ports.gd).
@@ -271,6 +273,41 @@ func test_a_campaign_run_is_never_ended(t: T) -> void:
 	var refused := net.run(3.0, func() -> bool: return not crew[0].end_run_refusals.is_empty())
 	t.check(refused and crew[0].end_run_refusals[0] == "campaign", "%s: the host's END RUN is refused (%s)" % [tag, crew[0].end_run_refusals])
 	t.check(net.room.host != null and crew[0].status == "running", "%s: the run goes on" % tag)
+	net.stop()
+
+## PT4-HOST (sim/host_move.gd; tests/prop_host_move.gd has the rest): over real sockets, in a campaign run, the
+## host's MOVE THE CREW takes both players to the floor chosen on both screens, a guest's is refused, and the
+## guest's screen gets the move's event (the line it shows).
+func test_the_host_moves_the_crew_during_a_campaign_run(t: T) -> void:
+	var tag := "move"
+	var net := Net.new(PORT)
+	var crew := _pair(t, net, tag)
+	if crew.is_empty():
+		net.stop()
+		return
+	for rc in crew:
+		rc.set_ready(true)
+	var on := func() -> bool: return net.room.host != null and crew.all(func(rc: RoomClient) -> bool: return rc.status == "running" and rc.client != null and rc.client.playing)
+	if not t.check(net.run(20.0, on), "%s: a campaign run is on for both" % tag):
+		net.stop()
+		return
+	t.check(not net.room.playtest_run, "%s: not a playtest" % tag)
+	t.check(not crew[1].move_to(4), "%s: the guest's own client does not send it" % tag)
+	_forge(crew[1], {"t": "moveTo", "depth": 4})
+	var refused := net.run(3.0, func() -> bool: return not crew[1].move_refusals.is_empty())
+	t.check(refused and str(crew[1].move_refusals[0]["why"]) == "host", "%s: a guest's move is refused (%s)" % [tag, crew[1].move_refusals])
+	for depth: int in [4, 6, 2]:
+		t.check(crew[0].move_to(depth), "%s: the host's client sends floor %d" % [tag, depth])
+		var there := func() -> bool:
+			return crew.all(func(rc: RoomClient) -> bool: return rc.client.local_depth == depth and rc.client.latest != null and int(rc.client.latest["depth"]) == depth)
+		t.check(net.run(6.0, there), "%s: both screens are on floor %d (%s)" % [tag, depth, crew.map(func(rc: RoomClient) -> int: return rc.client.local_depth)])
+		t.eq(net.room.host.state.depth, depth, "%s: the run is on floor %d" % [tag, depth])
+		var heard := net.run(3.0, func() -> bool: return crew[1].client.events.any(func(e: Dictionary) -> bool: return e.get("type") == "hostMoved" and int(e.get("depth", -1)) == depth))
+		t.check(heard, "%s: the guest's screen got the move to %d" % [tag, depth])
+		if depth == 6:
+			t.check(crew.all(func(rc: RoomClient) -> bool: return rc.client.latest.has("ward")), "%s: both screens have the Hanging Ward" % tag)
+	t.check(crew[0].move_refusals.is_empty(), "%s: the host was never refused (%s)" % [tag, crew[0].move_refusals])
+	t.check(crew.all(func(rc: RoomClient) -> bool: return rc.status == "running"), "%s: both still connected and in the run" % tag)
 	net.stop()
 
 func test_the_esc_menu_offers_end_run_only_in_a_playtest(t: T) -> void:

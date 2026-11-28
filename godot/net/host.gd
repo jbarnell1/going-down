@@ -151,6 +151,7 @@ const Inventory = preload("res://sim/inventory.gd")
 const Shop = preload("res://sim/shop.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
 const StationPlan = preload("res://sim/station.gd")
+const HostMove = preload("res://sim/host_move.gd")
 
 const EPS := 1e-9
 const TICK := Session.TICK
@@ -354,6 +355,12 @@ var _ward_car: Run.CarGeometry = null
 ## no resident, car, quota or catch of its own is stepped (_step_reactor_hold), as the Ward's step already replaces
 ## the run's. Each overlay ends the day at the prison as its review does.
 var late_floors := false
+## PT4-HOST: the floor the host asked to move the crew to (-1: none), and the host's name for the line. Applied
+## once, after the next tick (_host_move; sim/host_move.gd). Only server/room.gd's "moveTo" sets it.
+var _move_to := -1
+var _move_by := ""
+## Tests: how many host moves were applied.
+var moves := 0
 ## Where a late Reactor keeps its recovered tape (sim/reactor_archive.gd), or "" to keep it in memory only.
 var late_archive_path := ""
 ## The floor plan a late overlay was last started on (each arrival starts one, once).
@@ -521,6 +528,34 @@ func act(f: Callable) -> void:
 		_log_event(e, tick)
 
 ## Moves a player (the host's decision, like a ride): the client adopts it and acknowledges it.
+## PT4-HOST: the host asks to send the whole crew to floor `depth` (server/room.gd "moveTo"). "" when taken (the
+## move is made after the next tick), else why not (sim/host_move.gd refusal). `by`: the host's name.
+func move_crew(depth: int, by := "") -> String:
+	var why := HostMove.refusal(state, depth)
+	if why != "":
+		return why
+	_move_to = depth
+	_move_by = by
+	return ""
+
+## The move asked for, on the tick's new state: the rules' move, the players placed where it put them, and its
+## events logged with this tick's like any other (they reach every screen and the room's on_tick).
+func _host_move(st: Run.RunState, events: Array[Dictionary], step_events: Array[Dictionary]) -> Run.RunState:
+	var depth := _move_to
+	_move_to = -1
+	if HostMove.refusal(st, depth) != "":
+		return st
+	var moved: Array[Dictionary] = []
+	var out := HostMove.apply(st, depth, st.t, moved, _move_by)
+	_pending_catch = null
+	_pending_catch2 = null
+	for rp in out.players:
+		_place(rp.id, rp.body, out.depth, out)
+	events.append_array(moved)
+	step_events.append_array(moved)
+	moves += 1
+	return out
+
 func place_player(id: String, body: Move.Body) -> void:
 	_place(id, body, state.depth, state)
 	state = state.copy()
@@ -1411,6 +1446,9 @@ func _step(now: float) -> void:
 	# A practice stop ends by going back up, so its called car is the only later arrival.
 	if st.phase == &"arriving" or (st.orientation and s.phase == &"coming" and st.phase == &"boarding"):
 		st = _admit(st)
+	# PT4-HOST: the host's move, after this tick, so the next one starts on the new floor (sim/host_move.gd).
+	if _move_to >= 0:
+		st = _host_move(st, events, r.events)
 	state = st
 	if ward_active and _ward_review.phase == &"departed":
 		# The real ride-up uses the normal car geometry. Keep accepted bodies in its

@@ -90,7 +90,10 @@ func test_every_setting_is_reachable(t: T) -> void:
 	m.free()
 	# The game does each with the code the old key used: one home per setting.
 	var src := FileAccess.get_file_as_string("res://client/main.gd")
-	var body := src.substr(src.find("func _esc_chose("), 1400)
+	# The whole function, up to the next one (a fixed length cut the last rows off when the function grew).
+	var at := src.find("func _esc_chose(")
+	var body := src.substr(at, src.find("
+func ", at + 5) - at)
 	for want: String in ["settings_panel.open()", "_open_sound()", "mic_row_index()", "_open_brightness()", "_set_hints(not announcer.hints.enabled)", "settings_panel.caught_set(not caught_pref.soft)", "_back_to_title()", "get_tree().quit()", "mic.open_calibration()"]:
 		t.check(body.contains(want), "the menu uses %s" % want)
 	# The rows say each setting as it is.

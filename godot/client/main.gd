@@ -1035,7 +1035,7 @@ func _on_screen_shown(which: String) -> void:
 
 ## The host's tools (PT6): what F6 and F8 do, said once to the host as a game starts and on the controls card.
 const HOST_KEYS_ALONE := "F6 JUMP TO A FLOOR   F8 SETTINGS"
-const HOST_KEYS_ROOM := "YOU ARE THE HOST. F8 CHANGES SETTINGS"
+const HOST_KEYS_ROOM := "YOU ARE THE HOST. F6 MOVES THE CREW, F8 CHANGES SETTINGS"
 const F6_IN_ROOM := "THE FLOOR PICKER IS IN THE LOBBY: START ON"
 const HOST_KEYS_MS := 6000
 
@@ -1060,19 +1060,121 @@ func _host_tools_hud() -> void:
 	hud.f6_row = start.playtest_available and _solo_game()
 	hud.f8_row = "" if link == null else ("host" if bool(link.rc.is_host()) else "guest")
 
-## F6: alone, the floor picker (a solo game becomes the sandbox when a floor is chosen); in a shared room it
-## never jumps (no floor jump exists on the server), it says where the picker is.
+## F6: alone, the floor picker (a solo game becomes the sandbox when a floor is chosen); in a shared room, the
+## host's MOVE THE CREW during a run (PT4-HOST: the whole crew rides to the floor chosen, the same run goes on); a
+## guest, or anyone in the lobby, is told where the floor choice is.
 func _f6_pressed() -> void:
 	if link != null and not link.local:
-		hud.note = F6_IN_ROOM
+		if mode == "game" and bool(link.rc.is_host()):
+			_open_move_picker()
+			return
+		hud.note = F6_IN_ROOM if mode != "game" else F6_GUEST
 		_note_until = Time.get_ticks_msec() + 4000
 		return
 	_open_playtest()
+
+# ---- PT4-HOST: the host moves the crew in a shared room (server/room.gd "moveTo"; sim/host_move.gd). ----------
+const F6_GUEST := "ONLY THE HOST CAN MOVE THE CREW"
+const MOVE_TITLE := "MOVE THE CREW"
+const MOVE_SUBTITLE := "EVERYONE RIDES THERE NOW, DOWNED AND OUT TOO"
+const MOVE_REFUSED := {"here": "THE CREW IS ALREADY ON THAT FLOOR", "ended": "THE RUN IS OVER", "practice": "NOT DURING PRACTICE",
+	"off": "THIS SERVER DOES NOT ALLOW MOVING THE CREW", "host": "ONLY THE HOST CAN MOVE THE CREW"}
+## Whether the picker on screen is the host's MOVE THE CREW (not the solo sandbox's).
+var _move_picker := false
+var _move_refusals_seen := 0
+var _move_client: Object = null
+var _move_seen := 0
+## How long the move's line stays up (ms), and until when it does.
+const MOVE_NOTE_MS := 6000
+var _move_note_until := 0
+
+## The floors the host can send the crew to from `here` (not the floor the crew is on), named as this run draws
+## them: its deck and the day's seed. Floors 6 and 7 are the late floors (the Ward, the Reactor) when the run has
+## them; floor 8 the first of cycle two when it has cycles. Each {"id", "label"} for the picker.
+static func move_choices(seed_: String, deck: Array, here: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var late := deck.has(Places.REACTOR)
+	var last := (Places.CYCLE_FLOORS + 1 if Places.cycles_in(deck) else Places.CYCLE_FLOORS) if late else Places.FIXED.size() - 1
+	for depth in range(1, last + 1):
+		if depth != here:
+			out.append({"id": str(depth), "label": move_label(seed_, deck, depth)})
+	return out
+
+## "FLOOR 3 - THE ANNEX": floor `depth` as this run draws it.
+static func move_label(seed_: String, deck: Array, depth: int) -> String:
+	var place: Variant = &"ward" if deck.has(Places.REACTOR) and Places.local_depth(depth, deck) == 6 else Places.place_at(seed_, depth, deck)
+	return "FLOOR %d - %s" % [depth, playtest_area(place)]
+
+func _open_move_picker() -> void:
+	var lc := link.client()
+	if lc == null or lc.seed == null:
+		return
+	var w: Variant = lc.latest
+	var here := int((w as Dictionary).get("depth", -1)) if w is Dictionary and str((w as Dictionary).get("phase", "")) != "riding" else -1
+	start.playtest_choices.clear()
+	start.playtest_choices.append({"id": "resume", "label": "RESUME"})
+	start.playtest_choices.append_array(move_choices(str(lc.seed), lc.floor_deck, here))
+	start.playtest_title = MOVE_TITLE
+	start.playtest_subtitle = MOVE_SUBTITLE
+	_move_picker = true
+	hud.menu_on = false
+	start.error = ""
+	start.show_screen("playtest")
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+## A choice on the host's picker: RESUME, or a floor (the room is asked; everyone sees the line once it is taken).
+func _move_chosen(id: String) -> void:
+	_move_picker = false
+	start.playtest_title = "HOST PLAYTEST"
+	start.playtest_subtitle = StartScreen.PLAYTEST_SUBTITLE
+	if id.is_valid_int() and link != null and not link.local:
+		link.rc.move_to(int(id))
+	_resume_playtest()
+
+## The line every screen shows as the host's move is made ("hostMoved"), and the host's refusals.
+func _host_moved_note(e: Dictionary, now: int) -> void:
+	var lc := link.client() if link != null else null
+	var to := int(e.get("depth", 0))
+	var where := move_label(str(lc.seed), lc.floor_deck, to) if lc != null and lc.seed != null else "FLOOR %d" % to
+	# Its own line high on the screen (hud.gd move_note_rect), never under a subtitle, for MOVE_NOTE_MS.
+	hud.move_note = host_moved_line(where, link != null and bool(link.rc.is_host()))
+	_move_note_until = now + MOVE_NOTE_MS
+
+static func host_moved_line(where: String, mine: bool) -> String:
+	return ("MOVING THE CREW TO " if mine else "THE HOST IS MOVING THE CREW TO ") + where
+
+## Every frame in a shared room: the host's refusals, and the move's event read straight from the run's client (the
+## frame that carries a new floor is not presented while the floor is built, so the line never waits on it).
+func _host_move_tick() -> void:
+	if hud.move_note != "" and Time.get_ticks_msec() > _move_note_until:
+		hud.move_note = ""
+	if link == null or link.local or link.rc.get("move_refusals") == null:
+		return
+	var refusals: Array = link.rc.move_refusals
+	if refusals.size() > _move_refusals_seen:
+		_move_refusals_seen = refusals.size()
+		hud.note = str(MOVE_REFUSED.get(str(refusals[-1]["why"]), "THE CREW CANNOT BE MOVED THERE NOW"))
+		_note_until = Time.get_ticks_msec() + 4000
+	var lc := link.client()
+	if lc == null:
+		return
+	if lc != _move_client:
+		_move_client = lc
+		_move_seen = lc.events.size()
+	while _move_seen < lc.events.size():
+		var e: Dictionary = lc.events[_move_seen]
+		_move_seen += 1
+		if str(e.get("type", "")) == "hostMoved":
+			_host_moved_note(e, Time.get_ticks_msec())
+# ---- end of PT4-HOST ---------------------------------------------------------------------------------------
 
 func _open_playtest() -> void:
 	var from_game := _playtest_active or _solo_game()
 	if not start.playtest_available or (mode != "title" and not from_game):
 		return
+	_move_picker = false
+	start.playtest_title = "HOST PLAYTEST"
+	start.playtest_subtitle = StartScreen.PLAYTEST_SUBTITLE
 	start.playtest_choices.clear()
 	if from_game:
 		start.playtest_choices.append({"id": "resume", "label": "RESUME"})
@@ -1105,6 +1207,9 @@ func _resume_playtest() -> void:
 
 func _select_playtest(id: String) -> void:
 	if start.screen != "playtest":
+		return
+	if _move_picker:
+		_move_chosen(id)
 		return
 	match id:
 		"title":
@@ -1577,7 +1682,9 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventKey:
 			var key := event as InputEventKey
 			if key.pressed and not key.echo and (key.physical_keycode == KEY_ESCAPE or key.physical_keycode == KEY_F6):
-				if _playtest_active or _solo_game():
+				if _move_picker:
+					_move_chosen("resume")
+				elif _playtest_active or _solo_game():
 					_resume_playtest()
 				else:
 					_back_to_title()
@@ -2227,6 +2334,7 @@ func _process(delta: float) -> void:
 		hud.note = ""
 	settings_panel.rc = link.rc if link != null else null
 	_host_tools_hud()
+	_host_move_tick()
 	StartScreen.menu_in_front(hud, start, menu_overlay, mode != "game")
 	hide_view.tuning = link.client().tuning if link != null and link.client() != null else null
 	if link == null:
@@ -5215,9 +5323,9 @@ func _esc_chose(id: String) -> void:
 		"host":
 			if not settings_panel.is_open():
 				settings_panel.open()
-			# HP1: in a shared room the floor picker is the lobby's START ON; say so once.
+			# HP1: in a shared room the floor picker is the lobby's START ON; say so once. PT4-HOST: in a run, F6.
 			if link != null and not link.local:
-				hud.note = F6_IN_ROOM
+				hud.note = F6_IN_ROOM if mode != "game" else HOST_KEYS_ROOM
 				_note_until = Time.get_ticks_msec() + 4000
 		"end":
 			# HP1b: the host ends a host-playtest run for everyone; the room sends the crew back to the lobby.
