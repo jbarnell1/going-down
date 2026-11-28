@@ -120,9 +120,29 @@ const MURAL_WALL := 6.0
 var murals: Array[Dictionary] = []
 ## Clear space kept between the piece and its wall.
 const PIECE_GAP := 0.06
-## The Meshy colour maps average about 0.33 (sRGB); this brings them up to the floor's faded paint (the tower less: its
-## panels are pale and went white under the bleach).
-const PIECE_GAIN := {&"slide": 2.8, &"frame": 2.0}
+## PT4 (the owner's playtest, 27 Nov: the made slides and the ready-made ones did not match, and the ready-made ones
+## were too light): every slide, tube and tower is one family. The ready-made pieces' maps go through the shader's
+## palette map (playroom_shade.gdshader `pal_map`, mirrored by `pal_map` below): their coloured plastic takes the
+## floor's four faded colours (PAL), shaded by the map's own light and dark about its mean luminance (PIECE_REF, the
+## map's area-weighted mean, linear; test_slide_family checks it against the map), the rest keeps its own colour at
+## PIECE_GREY. The hides' tube slides are drawn in the same colours, with the same wear (PIECE_GRIME) and banded
+## segments with pale flanges like the ready-made slide's. PIECE_GAIN is the last step to the floor's brightness: in the
+## game's own picture a slide's body is about as bright as the mat beside it (mean luma 0.95 to 1.25 times it; the
+## builder's own target), never the glowing pale it was.
+const PIECE_GAIN := {&"slide": 0.65, &"frame": 0.5}
+const PIECE_REF := {&"slide": 0.1045, &"frame": 0.0875}
+const PIECE_GREY := 0.3
+const PIECE_GRIME := 0.15
+## The palette map's thresholds and shading range, as in the shader.
+const PAL_SAT := Vector2(0.35, 0.6)
+const PAL_SHADE := Vector2(0.35, 1.3)
+## The hides' tube slides: segments round the tube, the pale flanges between their sections, and how much their
+## underside is shaded (a ready-made slide's map carries its own light and dark; these are drawn by code).
+const SLIDE_SEG := 20
+const FLANGE := Color(0.84, 0.84, 0.8)
+const SLIDE_SHADE := 0.24
+## The direction the tube slides are lit from for that shading (unit length).
+const SLIDE_LIGHT := Vector3(0.36, 0.8, 0.48)
 ## Pieces drawn: {kind, level, cell (Vector2i), pos, facing}.
 var pieces: Array[Dictionary] = []
 static var _piece_cache := {}
@@ -176,6 +196,8 @@ var mat_star: ShaderMaterial
 var mat_line: ShaderMaterial
 var mat_exit: ShaderMaterial
 var mat_mural: ShaderMaterial
+## PT4: the hides' tube slides, worn as the ready-made pieces are.
+var mat_slide: ShaderMaterial
 
 static var _tex := {}
 ## The sign atlas: text -> Rect2i, filled as signs are made.
@@ -502,6 +524,10 @@ func _materials() -> void:
 	mat_star = _glow_mat(STAR_LIT, null, false, STAR_DARK, 0.85, 1.5)
 	mat_line = _glow_mat(LINE_LIT, null, false, LINE_DARK, 0.75, 1.35)
 	mat_exit = _glow_mat(Color(1.1, 1.1, 1.1), null, false, Color(1.0, 1.25, 1.05), 1.0, 1.3)
+	mat_slide = _shade(null, 1, SELF_PROPS)
+	mat_slide.set_shader_parameter("grime_tex", GRIME_PHOTO)
+	mat_slide.set_shader_parameter("grime_amt", PIECE_GRIME)
+	mat_slide.set_shader_parameter("grime_scale", 1.0 / GRIME_M)
 	mat_mural = _shade(MURALS, 1, SELF_WALL, 0.3)
 	mat_mural.set_shader_parameter("grime_tex", GRIME_PHOTO)
 	mat_mural.set_shader_parameter("grime_amt", WALL_GRIME)
@@ -525,6 +551,7 @@ func _commit() -> void:
 			"pwalk": mi.material_override = mat_walk
 			"pceil": mi.material_override = mat_ceil
 			"pprops": mi.material_override = mat_props
+			"pslide": mi.material_override = mat_slide
 			"pdecal": mi.material_override = mat_decal
 			"pnet": mi.material_override = mat_net
 			"pbed": mi.material_override = mat_ballbed
@@ -575,8 +602,15 @@ func _prim(level: int, mesh: PrimitiveMesh, xf: Transform3D, col: Color, what :=
 	for k in idx.size():
 		# Inward: each triangle's winding reversed and its normals flipped.
 		var i := idx[k - 2 * (k % 3) + 2] if inward else idx[k]
-		st.set_normal((nb * ns[i]).normalized() * (-1.0 if inward else 1.0))
-		st.set_color(c)
+		var n := (nb * ns[i]).normalized() * (-1.0 if inward else 1.0)
+		st.set_normal(n)
+		if what == "pslide":
+			# A tube slide's own light and dark (the ready-made slide's map has it baked in): its underside and the side
+			# away from the room's light a little darker.
+			var kk := 1.0 - SLIDE_SHADE * (0.5 - 0.5 * n.dot(SLIDE_LIGHT))
+			st.set_color(Color(c.r * kk, c.g * kk, c.b * kk, c.a))
+		else:
+			st.set_color(c)
 		st.set_uv(Vector2.ZERO)
 		st.add_vertex(xf * vs[i])
 
@@ -990,22 +1024,35 @@ func _pit(h: Playroom.Hide, xf: Transform3D) -> Array:
 ## (level 1, the top of a slide).
 func _slide(h: Playroom.Hide, xf: Transform3D, col: Color, col2: Color) -> Array:
 	var r := 0.4
+	# PT4: drawn as the ready-made slide is made: sections of the floor's colours turn by turn, pale flanges between
+	# them, worn like it (mat_slide).
+	var col3 := PAL[(h.id + 1) % 4]
 	var tube_xf := xf * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.48, 0))
-	_prim(h.level, _tube(r, 0.9, 14), tube_xf, col)
+	_prim(h.level, _tube(r, 0.9, SLIDE_SEG), tube_xf, col, "pslide")
 	# Its dark inside, faced inwards and open at both ends: from the room the mouth is dark, and sat in it
 	# (the camera at the hide's eye) the tube's own wall is round the view out (MH1b: no mask drawn).
 	_prim(h.level, _tube(r - 0.03, 0.9, 14), tube_xf, DARK, "pprops", true)
 	# A flared mouth ring.
-	_prim(h.level, _tube(r + 0.06, 0.06, 14), xf * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.48, 0.45)), col2)
+	_prim(h.level, _tube(r + 0.06, 0.06, SLIDE_SEG), xf * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.48, 0.45)), col2, "pslide")
 	if h.level == 0:
-		# The climb starts on top of the mouth's tube, never down through it (the camera sits in there).
+		# The climb starts on top of the mouth's tube, never down through it (the camera sits in there): sections
+		# 0.6 m long in turn, a flange at every joint.
 		var top := _ceiling_y(0, int(xf.origin.x / S), int(xf.origin.z / S)) - xf.origin.y
-		_prim(h.level, _cyl(r * 0.85, r * 0.85, top - SLIDE_CLIMB, 14), xf * Transform3D(Basis.IDENTITY, Vector3(0, SLIDE_CLIMB + (top - SLIDE_CLIMB) * 0.5, -0.12)), col)
-		for k in int((top - 0.8) / 0.6):
-			_prim(h.level, _cyl(r * 0.9, r * 0.9, 0.05, 14), xf * Transform3D(Basis.IDENTITY, Vector3(0, 1.0 + k * 0.6, -0.12)), col2)
+		var ys: Array[float] = [SLIDE_CLIMB]
+		var y := 1.0
+		while y < top - 0.1:
+			ys.append(y)
+			y += 0.6
+		ys.append(top)
+		for i in ys.size() - 1:
+			var a := ys[i]
+			var b := ys[i + 1]
+			_prim(h.level, _cyl(r * 0.85, r * 0.85, b - a, SLIDE_SEG), xf * Transform3D(Basis.IDENTITY, Vector3(0, (a + b) * 0.5, -0.12)), col if i % 2 == 0 else col3, "pslide")
+			if i > 0:
+				_prim(h.level, _cyl(r * 0.9, r * 0.9, 0.05, SLIDE_SEG), xf * Transform3D(Basis.IDENTITY, Vector3(0, a, -0.12)), FLANGE, "pslide")
 	else:
 		# The top of a slide: a hood over the mouth and a ladder of padded rungs beside it.
-		_boxes(h.level, xf, [_b(1.0, 0.1, 1.0, 0, 1.0, -0.05, col2), _b(0.08, 1.0, 0.08, -0.46, 0, -0.45, col2), _b(0.08, 1.0, 0.08, 0.46, 0, -0.45, col2)])
+		_boxes(h.level, xf, [_b(1.0, 0.1, 1.0, 0, 1.0, -0.05, col2), _b(0.08, 1.0, 0.08, -0.46, 0, -0.45, FLANGE), _b(0.08, 1.0, 0.08, 0.46, 0, -0.45, FLANGE)], "pslide")
 	# The body for the footprint: the horizontal tube's box.
 	return [_b(r * 2.0, r * 2.0, 0.9, 0, 0.08, 0, col)]
 
@@ -1274,6 +1321,28 @@ func _dress_rooms() -> void:
 					avoid[Vector3i(level, cx, cy)] = true
 					_soft_shape(level, lv.cell_center(level, cx, cy) + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), rng)
 
+## The shader's palette map (playroom_shade.gdshader `pal_map`) on one linear colour of a ready-made piece's map, for
+## the tests: the coloured plastic as the nearest of PAL, shaded about `ref`; the rest its own colour at PIECE_GREY.
+static func pal_map(tl: Color, ref: float) -> Color:
+	var l := tl.r * 0.2126 + tl.g * 0.7152 + tl.b * 0.0722
+	var mx := maxf(tl.r, maxf(tl.g, tl.b))
+	var mn := minf(tl.r, minf(tl.g, tl.b))
+	var sat := (mx - mn) / maxf(mx, 0.0001)
+	var ch := Vector3(tl.r, tl.g, tl.b) / maxf(tl.r + tl.g + tl.b, 0.0001)
+	var best := Color.BLACK
+	var bd := INF
+	for c in PAL:
+		var p := c.srgb_to_linear()
+		var d := ch.distance_squared_to(Vector3(p.r, p.g, p.b) / (p.r + p.g + p.b))
+		if d < bd:
+			bd = d
+			best = p
+	var own := Color(tl.r, tl.g, tl.b) * (PIECE_GREY / ref)
+	var plastic := best * clampf(l / ref, PAL_SHADE.x, PAL_SHADE.y)
+	var out := own.lerp(plastic, smoothstep(PAL_SAT.x, PAL_SAT.y, sat))
+	out.a = 1.0
+	return out
+
 ## A ready-made piece: [mesh, colour texture], loaded once.
 static func piece_mesh(kind: StringName) -> Array:
 	if _piece_cache.has(kind):
@@ -1403,8 +1472,11 @@ func _place_pieces(avoid: Dictionary) -> void:
 				m.set_shader_parameter("photo_tex", got[1])
 				m.set_shader_parameter("corr_fixed", corr)
 				m.set_shader_parameter("photo_gain", float(PIECE_GAIN[pk]))
+				m.set_shader_parameter("photo_pal", 1.0)
+				m.set_shader_parameter("photo_ref", float(PIECE_REF[pk]))
+				m.set_shader_parameter("photo_grey", PIECE_GREY)
 				m.set_shader_parameter("grime_tex", GRIME_PHOTO)
-				m.set_shader_parameter("grime_amt", 0.15)
+				m.set_shader_parameter("grime_amt", PIECE_GRIME)
 				m.set_shader_parameter("grime_scale", 1.0 / GRIME_M)
 				mats[key] = m
 			mi.material_override = mats[key]

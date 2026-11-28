@@ -22,6 +22,12 @@ uniform float photo_scale = 0.5;
 uniform float corr_fixed = 0.0;
 // Mode 4: the ready-made models' colour maps are darker than the floor's bleached paint; this lifts them to it.
 uniform float photo_gain = 1.0;
+// Mode 4 with photo_pal 1 (PT4: the slides are one family): the map's strongly coloured plastic takes the nearest of the
+// floor's four faded colours, shaded by the map's own light and dark (its luminance over photo_ref, the map's mean,
+// held between 0.35 and 1.3); the rest (rails, panels, grey) keeps its own colour scaled to photo_grey at the mean.
+uniform float photo_pal = 0.0;
+uniform float photo_ref = 0.1;
+uniform float photo_grey = 0.3;
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform float detail_amt = 0.0;
 uniform float detail_scale = 0.5;
@@ -55,6 +61,28 @@ vec3 palette(float k) {
 	return i < 0.5 ? pal0.rgb : (i < 1.5 ? pal1.rgb : (i < 2.5 ? pal2.rgb : pal3.rgb));
 }
 
+vec3 pal_map(vec3 tl) {
+	float l = dot(tl, vec3(0.2126, 0.7152, 0.0722));
+	float mx = max(tl.r, max(tl.g, tl.b));
+	float mn = min(tl.r, min(tl.g, tl.b));
+	float sat = (mx - mn) / max(mx, 0.0001);
+	vec3 ch = tl / max(tl.r + tl.g + tl.b, 0.0001);
+	vec3 best = pal0.rgb;
+	float bd = 1e9;
+	for (int i = 0; i < 4; i++) {
+		vec3 p = i == 0 ? pal0.rgb : (i == 1 ? pal1.rgb : (i == 2 ? pal2.rgb : pal3.rgb));
+		vec3 d = ch - p / (p.r + p.g + p.b);
+		float dd = dot(d, d);
+		if (dd < bd) {
+			bd = dd;
+			best = p;
+		}
+	}
+	vec3 own = tl / photo_ref * photo_grey;
+	vec3 plastic = best * clamp(l / photo_ref, 0.35, 1.30);
+	return mix(own, plastic, smoothstep(0.35, 0.60, sat));
+}
+
 void fragment() {
 	vec2 uv = UV;
 	if (triplanar > 0.5) {
@@ -69,6 +97,9 @@ void fragment() {
 	}
 	if (mode > 3.5) {
 		t = texture(photo_tex, UV);
+		if (photo_pal > 0.5) {
+			t.rgb = pal_map(t.rgb);
+		}
 		t.rgb *= photo_gain;
 	}
 	if (scissor > 0.0 && t.a < scissor) discard;

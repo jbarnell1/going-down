@@ -4603,6 +4603,23 @@ func _command(c: String) -> String:
 			hide_view.overlay.visible = on
 		"props":
 			return JSON.stringify(level.prop_spots if level != null else [])
+		"playroom":
+			# PT4: the Playroom's slides as drawn (the ready-made pieces and the hides' tube slides), for the look tools;
+			# "playroom project x y z": where a world point falls in the picture, 0 to 1 across and down.
+			if level == null or not level.has_meta(&"playroom"):
+				return JSON.stringify({"error": "not the Playroom"})
+			if p.size() >= 5 and p[1] == "project":
+				var wp := Vector3(float(p[2]), float(p[3]), float(p[4]))
+				var vs := cam.get_viewport().get_visible_rect().size
+				var sp := cam.unproject_position(wp)
+				return JSON.stringify({"u": sp.x / vs.x, "v": sp.y / vs.y, "front": not cam.is_position_behind(wp)})
+			var pv: Node = level.get_meta(&"playroom")
+			var out: Array = []
+			for d: Dictionary in (pv.get("pieces") as Array) + (pv.get("furniture") as Array):
+				var at: Vector3 = d.pos
+				var f: Vector3 = d.get("facing", Vector3.ZERO)
+				out.append({"kind": str(d.kind), "hide": int(d.get("hide", -1)), "level": int(d.level), "pos": [at.x, at.y, at.z], "facing": [f.x, f.z]})
+			return JSON.stringify(out)
 		"down":
 			if not in_game:
 				return JSON.stringify({"ok": false, "error": "no run"})

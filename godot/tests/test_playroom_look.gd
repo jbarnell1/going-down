@@ -128,9 +128,121 @@ func test_photographs_are_on_the_surfaces(t: T) -> void:
 	for c in level.get_children():
 		if String(c.name).begins_with("Piece_"):
 			var m := (c as MeshInstance3D).material_override as ShaderMaterial
-			if float(m.get_shader_parameter("photo_gain")) >= 2.0 and m.get_shader_parameter("photo_tex") != null:
+			# PT4: no longer a flat lift of the map (it washed the slides out) but the floor's palette map.
+			if float(m.get_shader_parameter("photo_pal")) == 1.0 and m.get_shader_parameter("photo_tex") != null:
 				lifted += 1
-	t.check(lifted > 0 and lifted == (v.get("pieces") as Array).size(), "every Meshy piece draws its colour map lifted to the floor's paint (%d)" % lifted)
+	t.check(lifted > 0 and lifted == (v.get("pieces") as Array).size(), "every Meshy piece draws its colour map through the floor's palette (%d)" % lifted)
+	level.free()
+
+## The mean luminance (linear) of a ready-made piece's map over its mesh, area-weighted; and of the plastic part after
+## the palette map (each triangle sampled at its middle): [map mean, plastic mean after the map times its gain, the
+## plastic's share of the area, the largest distance of a plastic colour's hue from the nearest of PAL].
+func _piece_stats(kind: StringName) -> Array:
+	var got := View.piece_mesh(kind)
+	var mesh: Mesh = got[0]
+	var img: Image = (got[1] as Texture2D).get_image()
+	if img.is_compressed():
+		img.decompress()
+	var arr := mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var lin: Array[Color] = []
+	var areas: Array[float] = []
+	var sum := 0.0
+	var area := 0.0
+	for k in range(0, idx.size(), 3):
+		var ar := (vs[idx[k + 1]] - vs[idx[k]]).cross(vs[idx[k + 2]] - vs[idx[k]]).length() * 0.5
+		var uv := (uvs[idx[k]] + uvs[idx[k + 1]] + uvs[idx[k + 2]]) / 3.0
+		var px := img.get_pixel(clampi(int(uv.x * img.get_width()), 0, img.get_width() - 1), clampi(int(uv.y * img.get_height()), 0, img.get_height() - 1)).srgb_to_linear()
+		lin.append(px)
+		areas.append(ar)
+		sum += _y(px) * ar
+		area += ar
+	var ref := float(View.PIECE_REF[kind])
+	var gain := float(View.PIECE_GAIN[kind])
+	var plastic := 0.0
+	var parea := 0.0
+	var worst := 0.0
+	for i in lin.size():
+		var px := lin[i]
+		var mx := maxf(px.r, maxf(px.g, px.b))
+		var sat := (mx - minf(px.r, minf(px.g, px.b))) / maxf(mx, 0.0001)
+		if sat < View.PAL_SAT.y:
+			continue
+		var c := View.pal_map(px, ref) * gain
+		plastic += _y(c) * areas[i]
+		parea += areas[i]
+		var best := INF
+		for p in View.PAL:
+			var pl := p.srgb_to_linear()
+			best = minf(best, (Vector3(c.r, c.g, c.b) / (c.r + c.g + c.b)).distance_to(Vector3(pl.r, pl.g, pl.b) / (pl.r + pl.g + pl.b)))
+		worst = maxf(worst, best)
+	return [sum / area, plastic / maxf(parea, 0.0001), parea / area, worst]
+
+static func _y(c: Color) -> float:
+	return c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722
+
+## PT4 (the owner's playtest of 27 Nov: the slides drawn by code did not match the ready-made ones, which were too
+## light): the slides are one family. The ready-made slide's coloured plastic comes out in the floor's own four colours
+## and about as bright as the tube slides drawn by code; those are drawn in the same colours with the same wear and
+## light as the pieces, banded and flanged, and nothing of either glows.
+func test_slides_are_one_family(t: T) -> void:
+	# The shader's palette map is the one the tests mirror.
+	var code := (load("res://client/playroom_shade.gdshader") as Shader).code
+	t.check(code.contains("smoothstep(%.2f, %.2f, sat)" % [View.PAL_SAT.x, View.PAL_SAT.y]) and code.contains("clamp(l / photo_ref, %.2f, %.2f)" % [View.PAL_SHADE.x, View.PAL_SHADE.y]),
+		"the shader's palette map uses the thresholds and shading range the view names")
+	t.check(code.contains("t.rgb = pal_map(t.rgb);"), "the shader maps a piece's colours when photo_pal is on")
+	var means := {}
+	for kind: StringName in [&"slide", &"frame"]:
+		var st := _piece_stats(kind)
+		t.check(absf(float(st[0]) / float(View.PIECE_REF[kind]) - 1.0) < 0.05, "the %s's PIECE_REF %.4f is its map's mean luminance %.4f" % [kind, View.PIECE_REF[kind], st[0]])
+		t.check(float(st[3]) < 0.001, "the %s's coloured plastic comes out in the floor's own colours (hue off by at most %.4f)" % [kind, st[3]])
+		means[kind] = st
+	t.check(float(means[&"slide"][2]) > 0.3, "most of the ready-made slide is coloured plastic (%.2f of it)" % means[&"slide"][2])
+	var level := _build("arrival-a", true)
+	var v: Node = level.get_meta("playroom")
+	var ms: ShaderMaterial = v.get("mat_slide")
+	# The tube slides drawn by code: their mesh, its colours' mean luminance near the lift (unbleached) and their glow.
+	var ylin := 0.0
+	var n := 0
+	var glowing := 0
+	var meshes := 0
+	for c in level.get_children():
+		if c is MeshInstance3D and String(c.name).ends_with("_pslide") and (c as MeshInstance3D).mesh.get_surface_count() > 0:
+			meshes += 1
+			t.check((c as MeshInstance3D).material_override == ms, "%s draws with the tube slides' material" % c.name)
+			for col: Color in ((c as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] as PackedColorArray):
+				if col.a < 0.999:
+					glowing += 1
+				# Only the coloured plastic (a flange is pale grey), unbleached (bleached colours are greyed).
+				var mx := maxf(col.r, maxf(col.g, col.b))
+				if (mx - minf(col.r, minf(col.g, col.b))) / maxf(mx, 0.0001) >= View.PAL_SAT.y:
+					ylin += _y(col)
+					n += 1
+	t.check(meshes > 0 and n > 0, "the floor draws its tube slides (%d meshes)" % meshes)
+	t.eq(glowing, 0, "no vertex of a tube slide glows")
+	var code_y := ylin / maxi(n, 1)
+	var piece_y := float(means[&"slide"][1])
+	# Over the whole map (its dark inside and underside counted) the piece's plastic comes out a little under the tube
+	# slides'; in the game's own picture its outside measured 1.07 times the mat beside it and the tube slides 0.98
+	# (the look tool). Lifted 2.8 times as before, it comes out 3 times the tube slides here; in the picture the old
+	# lift measured 1.47 times the mat.
+	t.check(piece_y / code_y > 0.6 and piece_y / code_y < 1.2,
+		"the ready-made slide's plastic (%.3f) is about as bright as the tube slides' (%.3f): %.2f" % [piece_y, code_y, piece_y / code_y])
+	# The same wear and light: the pieces' grime and baked-in light are the tube slides'.
+	var pieces := 0
+	for c in level.get_children():
+		if String(c.name).begins_with("Piece_"):
+			var m := (c as MeshInstance3D).material_override as ShaderMaterial
+			pieces += 1
+			t.check(float(m.get_shader_parameter("grime_amt")) == float(ms.get_shader_parameter("grime_amt")) and m.get_shader_parameter("grime_tex") == ms.get_shader_parameter("grime_tex"),
+				"%s is worn as the tube slides are" % c.name)
+			t.check(float(m.get_shader_parameter("self_light")) == float(ms.get_shader_parameter("self_light")) and float(m.get_shader_parameter("bleach")) == float(ms.get_shader_parameter("bleach")),
+				"%s takes the same baked-in light and bleach" % c.name)
+			t.check(float(m.get_shader_parameter("photo_gain")) <= 1.0, "%s is not lifted past its map (it washed out)" % c.name)
+	t.check(pieces > 0, "the floor has ready-made pieces (%d)" % pieces)
+	t.note("plastic luminance: ready-made slide %.3f, tube slides %.3f (ratio %.2f); tower plastic %.3f" % [piece_y, code_y, piece_y / code_y, means[&"frame"][1]])
 	level.free()
 
 ## Lead C, 21 Nov: the Hanging Ward's second wallpaper read as a strong pink; it is pulled toward a dirty, faded
