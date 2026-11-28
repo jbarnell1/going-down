@@ -66,12 +66,22 @@ var web := OS.has_feature("web")
 var hints_on := true
 var caught_soft := false
 ## Drawn this frame (the game decides: the HUD's menu in a run, the overlay on the start screen).
-var shown := false
+## PT4-ESC: the node is hidden with it. A canvas item keeps the last picture it drew until it is drawn again, and
+## nothing redraws the menu once it is no longer shown: without this the card stayed painted over the game after
+## RESUME (the game had the mouse and the keys again, but the player could not see it).
+var shown := false:
+	set(v):
+		if v == shown:
+			return
+		shown = v
+		visible = v
+		queue_redraw()
 var _top_sel := 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	visible = shown
 
 ## Open at the top with the first row (RESUME) chosen.
 func open_menu() -> void:

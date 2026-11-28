@@ -5288,10 +5288,51 @@ func _menu_command(p: PackedStringArray) -> String:
 			ev.pressed = true
 			_sync_esc_menu()
 			_input(ev)
+		"real":
+			# PT4-ESC: the test channel with the mouse taken as a player's is (automation off), to see RESUME for real.
+			automated = p.size() > 2 and p[2] == "0"
+		"send":
+			# PT4-ESC: an event through the engine's own input path (Input.parse_input_event), as a real key or click:
+			# send key NAME [up] | send click X Y [up] | send row ID (a click on the row's middle).
+			var what2 := p[2] if p.size() > 2 else ""
+			var ev2: InputEvent = null
+			if what2 == "key" and p.size() > 3:
+				var k2 := InputEventKey.new()
+				k2.physical_keycode = OS.find_keycode_from_string(p[3])
+				k2.keycode = k2.physical_keycode
+				k2.pressed = not (p.size() > 4 and p[4] == "up")
+				ev2 = k2
+			elif what2 in ["click", "row"]:
+				var at2 := Vector2(-1, -1)
+				if what2 == "click" and p.size() > 4:
+					at2 = Vector2(float(p[3]), float(p[4]))
+				elif what2 == "row" and p.size() > 3:
+					var ids2: Array = esc_menu.describe()["rows"]
+					var i2 := ids2.find(p[3])
+					var rects2: Array = esc_menu.layout(esc_menu.size)["rows"]
+					if i2 < 0 or i2 >= rects2.size():
+						return JSON.stringify({"error": "no row " + p[3]})
+					at2 = (rects2[i2] as Rect2).get_center()
+				var mb2 := InputEventMouseButton.new()
+				mb2.button_index = MOUSE_BUTTON_LEFT
+				mb2.position = at2
+				mb2.global_position = at2
+				mb2.pressed = not (p.size() > 5 and p[5] == "up") and not (what2 == "row" and p.size() > 4 and p[4] == "up")
+				ev2 = mb2
+			if ev2 == null:
+				return JSON.stringify({"error": "send what"})
+			Input.parse_input_event(ev2)
 	_sync_esc_menu()
 	var d := esc_menu.describe()
 	d["menu"] = hud.menu_on if mode == "game" else menu_overlay
 	d["mouse"] = Input.mouse_mode
+	d["esc"] = _esc_menu
+	d["t_menu"] = t_menu
+	d["overlay"] = menu_overlay
+	d["hud_menu"] = hud.menu_on
+	d["automated"] = automated
+	d["walk"] = mode == "game" and not kiosk.is_open() and not settings_panel.is_open() and not bright_card.is_open() and not _esc_menu_shown()
+	d["mode"] = mode
 	d["panel"] = settings_panel.is_open()
 	d["bright"] = bright_card.is_open()
 	return JSON.stringify(d)
