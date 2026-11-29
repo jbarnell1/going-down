@@ -147,6 +147,7 @@ const FILES: Array[String] = [
 	"test_danger_roost",
 	# END roost
 	# DANGER snare
+	"test_danger_snare",
 	# END snare
 	# DANGER steam
 	"test_danger_steam",

@@ -478,6 +478,19 @@ const ROWS: Array = [
 	[&"danger.roost.spacing", &"danger_roost", "ROOSTS APART BY", "least cells between two roosts", "cells", 6.0, 3.0, 10.0, 1.0, &"floor", &"DG", W],
 	# END roost rows
 	# DANGER snare rows
+	[&"danger.snare.count", &"danger_snare", "SAPLINGS PER FLOOR", "how many bent saplings an Arboretum floor with them gets", "", 2.0, 0.0, 4.0, 1.0, &"floor", &"DG", W],
+	[&"danger.snare.min_steps", &"danger_snare", "NONE NEARER THE LIFT", "no sapling's loop within this many steps of the landing", "cells", 8.0, 4.0, 30.0, 1.0, &"floor", &"DG", W],
+	[&"danger.snare.spacing", &"danger_snare", "SAPLINGS APART", "the least distance between two loops, and from other dangers", "m", 10.0, 6.0, 30.0, 0.5, &"floor", &"DG", F],
+	[&"danger.snare.lamp_clear", &"danger_snare", "AWAY FROM THE LAMPS", "no loop within this of a landmark's lamp", "m", 4.0, 0.0, 8.0, 0.5, &"floor", &"DG", F],
+	[&"danger.snare.loop_r", &"danger_snare", "THE LOOP", "a body's middle this near the loop's middle at a walk or a run springs it", "m", 0.5, 0.3, 0.8, 0.05, &"floor", &"DG", F],
+	[&"danger.snare.hum_r", &"danger_snare", "STRAIN HEARD FROM", "how far the bent wood's groan carries", "m", 10.0, 6.0, 20.0, 0.5, &"floor", &"DG", F],
+	[&"danger.snare.spring_loud", &"danger_snare", "THE CRACK", "how far the sapling's spring carries", "m", 14.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.snare.slip_hold", &"danger_snare", "THE SLIP", "how long the last player up staggers when the peg slips", "s", 1.0, 0.0, 3.0, 0.1, &"now", &"DG", F],
+	[&"danger.snare.slip_loud", &"danger_snare", "THE SLIP'S KNOCK", "how far the knock carries when the peg slips for the last one up", "m", 6.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.snare.kick_gap", &"danger_snare", "BETWEEN KICKS", "the least time between two kicks while F is held", "s", 1.5, 0.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.snare.cone_r", &"danger_snare", "A CONE SPRINGS IT", "a pinecone landing this near the loop springs it empty", "m", 0.8, 0.0, 1.5, 0.05, &"now", &"DG", F],
+	[&"danger.snare.hang_feet", &"danger_snare", "HUNG THIS HIGH", "a hung player's feet above the ground", "m", 2.1, 1.6, 2.6, 0.05, &"floor", &"DG", F],
+	[&"danger.snare.turn_s", &"danger_snare", "ONE TURN ON THE ROPE", "a hung player turns once round in this long", "s", 20.0, 8.0, 60.0, 1.0, &"floor", &"DG", F],
 	# END snare rows
 	# DANGER steam rows
 	[&"danger.steam.build", &"danger_steam", "THE KNOCKS COME BEFORE", "seconds of knocks, rising hiss and the amber lamp before the steam vents", "s", 1.5, 1.0, 3.0, 0.1, &"now", &"DG", F],
@@ -620,6 +633,9 @@ const WIRED_IDS: Array[StringName] = [
 	&"danger.roost.count", &"danger.roost.trigger", &"danger.roost.stir", &"danger.roost.walk_floor", &"danger.roost.loud", &"danger.roost.cone", &"danger.roost.burst", &"danger.roost.away", &"danger.roost.settle", &"danger.roost.calm", &"danger.roost.lift_clear", &"danger.roost.spacing",
 	# END roost wired
 	# DANGER snare wired
+	&"danger.snare.count", &"danger.snare.min_steps", &"danger.snare.spacing", &"danger.snare.lamp_clear", &"danger.snare.loop_r",
+	&"danger.snare.hum_r", &"danger.snare.spring_loud", &"danger.snare.slip_hold", &"danger.snare.slip_loud", &"danger.snare.kick_gap",
+	&"danger.snare.cone_r", &"danger.snare.hang_feet", &"danger.snare.turn_s",
 	# END snare wired
 	# DANGER steam wired
 	&"danger.steam.build", &"danger.steam.jet", &"danger.steam.rest_lit", &"danger.steam.rest_dark", &"danger.steam.purge", &"danger.steam.purge_cut", &"danger.steam.purge_restore", &"danger.steam.grace", &"danger.steam.cry", &"danger.steam.blind", &"danger.steam.flinch_hold", &"danger.steam.hall", &"danger.steam.crawl",
