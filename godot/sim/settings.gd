@@ -437,6 +437,17 @@ const ROWS: Array = [
 	[&"danger.hold_max", &"danger", "HELD OR BLINDED AT MOST", "the longest a danger may hold or blind a player", "s", 3.0, 0.5, 6.0, 0.5, &"now", &"DG", F],
 	[&"danger.dark_max", &"danger", "DARK AT MOST", "the longest a danger may keep a stretch dark", "s", 10.0, 1.0, 20.0, 0.5, &"now", &"DG", F],
 	# DANGER badge_doors rows
+	[&"danger.badge_doors.green", &"danger_badge_doors", "GREEN FOR", "how long a badge door stands open, its buzzer included", "s", 5.0, 2.0, 15.0, 0.5, &"now", &"DG", F],
+	[&"danger.badge_doors.warn", &"danger_badge_doors", "BUZZER FOR", "the buzzer and amber blink before it shuts (never under 1 s)", "s", 1.5, 1.0, 3.0, 0.1, &"now", &"DG", F],
+	[&"danger.badge_doors.slide", &"danger_badge_doors", "LEAF SLIDES IN", "how long the leaf takes to slide shut or open", "s", 0.5, 0.3, 1.0, 0.1, &"now", &"DG", F],
+	[&"danger.badge_doors.red", &"danger_badge_doors", "RED FOR", "how long a badge door stays shut (never past the base's longest)", "s", 18.0, 5.0, 29.0, 1.0, &"now", &"DG", F],
+	[&"danger.badge_doors.chirp", &"danger_badge_doors", "CHIRP BEFORE OPENING", "the reader chirps this long before the door opens", "s", 1.0, 0.5, 3.0, 0.1, &"now", &"DG", F],
+	[&"danger.badge_doors.hold_clear", &"danger_badge_doors", "BUZZER AFTER A HOLD", "once nobody stands in a held doorway, it buzzes this long and shuts (never under 1 s)", "s", 1.0, 1.0, 3.0, 0.1, &"now", &"DG", F],
+	[&"danger.badge_doors.badge", &"danger_badge_doors", "THE TEMP BADGES FROM", "a shut door opens for the Temp when it comes this near, and stays open while it is", "m", 2.5, 1.0, 4.0, 0.1, &"now", &"DG", F],
+	[&"danger.badge_doors.count", &"danger_badge_doors", "BADGE DOORS A FLOOR", "how many doors on an Annex floor carry a lock", "", 4.0, 0.0, 10.0, 1.0, &"floor", &"DG", W],
+	[&"danger.badge_doors.from", &"danger_badge_doors", "NONE NEARER THE LIFT", "no badge door within this walk of the lift", "m", 12.0, 6.0, 30.0, 1.0, &"floor", &"DG", F],
+	[&"danger.badge_doors.apart", &"danger_badge_doors", "BADGE DOORS APART", "the least distance between two badge doors", "m", 14.0, 8.0, 40.0, 1.0, &"floor", &"DG", F],
+	[&"danger.badge_doors.push", &"danger_badge_doors", "SHUT LEAF PUTS BACK", "a player found in a shut leaf's way is put back this far, the way they came", "m", 2.0, 0.5, 2.0, 0.1, &"now", &"DG", F],
 	# END badge_doors rows
 	# DANGER failing_lights rows
 	[&"danger.failing_lights.lit", &"danger_failing_lights", "LIT BEAT", "how long a failing run stays lit each time round, its warning included", "s", 9.0, 4.0, 30.0, 0.5, &"next", &"DG", F],
@@ -572,6 +583,17 @@ const WIRED_IDS: Array[StringName] = [
 	# DG0: the dangers. Kinds list their rows only between their own markers.
 	&"danger.per_floor", &"danger.per_floor_deep", &"danger.deep_from", &"danger.door_max", &"danger.hold_max", &"danger.dark_max",
 	# DANGER badge_doors wired
+	&"danger.badge_doors.green",
+	&"danger.badge_doors.warn",
+	&"danger.badge_doors.slide",
+	&"danger.badge_doors.red",
+	&"danger.badge_doors.chirp",
+	&"danger.badge_doors.hold_clear",
+	&"danger.badge_doors.badge",
+	&"danger.badge_doors.count",
+	&"danger.badge_doors.from",
+	&"danger.badge_doors.apart",
+	&"danger.badge_doors.push",
 	# END badge_doors wired
 	# DANGER failing_lights wired
 	&"danger.failing_lights.lit", &"danger.failing_lights.warn", &"danger.failing_lights.dark", &"danger.failing_lights.length",
