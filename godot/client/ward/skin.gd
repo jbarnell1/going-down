@@ -395,7 +395,49 @@ static func dress_house(view: Node3D, root: Node3D, site: Dictionary, fixture: H
 	number.position = Vector3(plate_x, 1.62, -0.095)
 	number.rotation.y = PI
 	node.add_child(number)
+	name_board(node, fixture, str(site.style), colors)
 	return node
+
+## POL-B: the HUD names the house that holds the lift's call button ("THE LIFT'S CALL BUTTON IS IN THE ATTIC
+## WORKSHOP"), but the fronts across the gap read as dark slabs with only their doorways lit, and nothing on a house
+## said which one it was. Each front now carries its name on one line of a painted board over the door hood, in the
+## same self-lit cream as the house number, NAME_LETTER to the em so it reads from the walkway outside the next house
+## (at 0.2 m it was a smear at 9.5 m in the exported game). The board is trim like the number's plate, between the
+## hood's top (2.50 m) and the storey above (2.98 m); a name too long for its front is drawn smaller to fit.
+const NAME_LETTER := 0.34
+const NAME_FONT := 64
+const NAME_BOTTOM := 2.51
+const NAME_HEIGHT := 0.46
+const NAME_FRONT := -House.WALL_THICKNESS * 0.5
+
+static func name_board(node: Node3D, fixture: House, style: String, colors: Dictionary) -> Label3D:
+	var words := style.replace("_", " ").to_upper()
+	var width := fixture.floor_bounds.size.x
+	var board_w := minf(width - 0.6, float(words.length()) * NAME_LETTER * 0.62 + 0.36)
+	var centre := Vector3(clampf(fixture.door.get_center().x, -(width - board_w) * 0.5 + 0.3, (width - board_w) * 0.5 - 0.3),
+		NAME_BOTTOM + NAME_HEIGHT * 0.5, NAME_FRONT - 0.015)
+	var board := MeshInstance3D.new()
+	board.name = "NameBoard"
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(board_w, NAME_HEIGHT, 0.03)
+	board.mesh = mesh
+	if colors.has("trim"):
+		board.material_override = colors["trim"]
+	board.position = centre
+	board.add_to_group(GROUP)
+	node.add_child(board)
+	var label := Label3D.new()
+	label.name = "HouseName"
+	label.text = words
+	label.font_size = NAME_FONT
+	var drawn := ThemeDB.fallback_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_FONT).x
+	label.pixel_size = minf(NAME_LETTER / float(NAME_FONT), (board_w - 0.2) / maxf(1.0, drawn))
+	label.modulate = Color("#d8c9a8")
+	label.outline_size = 0
+	label.position = Vector3(centre.x, centre.y, NAME_FRONT - 0.035)
+	label.rotation.y = PI
+	node.add_child(label)
+	return label
 
 # ------------------------------------------------------------------------------------------------
 # The lift's shaft.

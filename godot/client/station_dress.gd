@@ -64,6 +64,8 @@ const C_RUST := Color(0.85, 0.55, 0.38)
 const C_VALVE := Color(0.85, 0.22, 0.12)
 const C_SIGN := Color(0.88, 0.85, 0.74, 0.82)
 const C_WARN := Color(0.93, 0.76, 0.18, 0.88)
+## A door plate's enamel (POL-B): dark under the cream words.
+const C_PLATE := Color(0.1, 0.12, 0.11)
 
 var lv: Level
 var view: Node3D
@@ -1185,7 +1187,7 @@ func _signs() -> void:
 			while s < v.y - 0.9:
 				spots.append([si, s])
 				s += 3.1
-		# Over each door: the room beyond.
+		# Beside each door: the room beyond (POL-B: a plate at eye height, see DOOR_PLATE_Y).
 		for o: Vector4 in side["openings"]:
 			if o.z > 0.01 or o.w > DOOR_TOP + 0.01:
 				continue
@@ -1196,7 +1198,7 @@ func _signs() -> void:
 				continue
 			var kind := str(lv.plan.rooms[room].kind)
 			if ROOM_SIGNS.has(kind):
-				_sign(side, mid, 2.68, ROOM_SIGNS[kind], C_SIGN, 0.0024)
+				_door_plate(si, side, o, ROOM_SIGNS[kind])
 	var order := range(spots.size())
 	for i in range(order.size() - 1, 0, -1):
 		var j := _rng.randi_range(0, i)
@@ -1213,11 +1215,90 @@ func _signs() -> void:
 		var clear := true
 		for c: Dictionary in clusters:
 			clear = clear and (c["at"] as Vector3).distance_to(p) > 1.4
+		for d: Dictionary in door_plates:
+			clear = clear and (int(d["side"]) != si or absf(float(d["s"]) - s) > 2.4)
 		if not clear:
 			continue
 		var text: String = HALL_SIGNS[placed]
 		_sign(sides[si], s, 1.85, text, C_WARN if text.begins_with("KEEP") or text.begins_with("HEARING") else C_SIGN, 0.003)
 		placed += 1
+
+## POL-B: the room's name over a door out of the hall stood at 2.68 m, between the steam main (2.36 m, proud of the
+## wall) and the high run (2.97 m), so from the hall's floor it was hidden behind the pipe or lost in the dark under
+## the ceiling: the switch room, the one room a crew must find in the cut, had no name a player could read. It is
+## now a plate at eye height, the words on two lines, beside the door on plain wall (no other opening, growth or
+## lamp there; the nearest such place on either side, up to DOOR_PLATE_REACH past the jamb). A low opening (the
+## cable crawl's mouth) has its plate just over the mouth instead. Over the door as before only when neither fits.
+## Its middle's height, between the lagged main's top (1.75 m) and the steam main's underside (2.25 m).
+const DOOR_PLATE_Y := 2.0
+## Letter height (the old over-door sign's) and the gap from the door's jamb to the plate's near edge.
+const DOOR_PLATE_PX := 0.0024
+## Half the plate's height: two lines of words and a margin. The plate is dark enamel under cream words: cream
+## words straight on the cream upper wall did not read even at eye height (exported game, seeds polb-a and polb-c).
+const DOOR_PLATE_HALF_H := 0.21
+const DOOR_PLATE_MARGIN := 0.08
+const DOOR_PLATE_GAP := 0.14
+## How far past the jamb (beyond the gap) a plate may move to find plain wall, in steps of DOOR_PLATE_STEP.
+const DOOR_PLATE_REACH := 2.1
+const DOOR_PLATE_STEP := 0.3
+## An opening lower than this is a mouth: its plate goes over it, its middle this far over the mouth's top.
+const MOUTH_TOP := 1.5
+const MOUTH_ABOVE := 0.3
+## Each door plate drawn: {side, s, y, text, at (world, the words' middle), width, door (the opening's middle)}.
+var door_plates: Array[Dictionary] = []
+## Each door whose plate went back over the door: {text, why} (for the checks' messages).
+var door_plate_misses: Array[Dictionary] = []
+
+func _door_plate(si: int, side: Dictionary, o: Vector4, text: String) -> void:
+	var words := text.split(" ", false)
+	var longest := 0
+	for w: String in words:
+		longest = maxi(longest, w.length())
+	var width := float(longest) * DOOR_PLATE_PX * 64.0 * 0.62
+	var half := width * 0.5
+	var mid := (o.x + o.y) * 0.5
+	var why: Array[String] = []
+	# The places to try, nearest first: [s, y].
+	var tries: Array = []
+	if o.w < MOUTH_TOP:
+		tries.append([mid, o.w + MOUTH_ABOVE])
+	var k := 0.0
+	while k <= DOOR_PLATE_REACH + 0.001:
+		tries.append([o.y + DOOR_PLATE_GAP + half + k, DOOR_PLATE_Y])
+		tries.append([o.x - DOOR_PLATE_GAP - half - k, DOOR_PLATE_Y])
+		k += DOOR_PLATE_STEP
+	for tr: Array in tries:
+		var s: float = tr[0]
+		var y: float = tr[1]
+		var fits := false
+		for v: Vector2 in free_spans(side, WALL_HALF + 0.05, float(side["len"]) - WALL_HALF - 0.05, y - 0.2, y + 0.2, 0.05):
+			fits = fits or (s - half >= v.x and s + half <= v.y)
+		if not fits:
+			why.append("%.2f@%.2f: wall" % [s - mid, y])
+			continue
+		var p := at_side(side, s, y, WALL_HALF + 0.006)
+		var clear := true
+		for c: Dictionary in clusters:
+			clear = clear and (c["at"] as Vector3).distance_to(p) > 0.9
+		for l: Vector3 in _lamps:
+			clear = clear and not (absf(l.y - y) < 0.4 and l.distance_to(p) < 0.9)
+		for g: Dictionary in segments:
+			clear = clear and not (int(g["side"]) == si and float(g["s0"]) < s + half and float(g["s1"]) > s - half
+				and absf(float(g["h"]) - y) < float(g["ro"]) + 0.03 + DOOR_PLATE_HALF_H)
+		if not clear:
+			why.append("%.2f@%.2f: growth, lamp or pipe" % [s - mid, y])
+			continue
+		var before := int(counts.get("sign", 0))
+		_sign(side, s, y, "\n".join(words), C_SIGN, DOOR_PLATE_PX)
+		if int(counts.get("sign", 0)) > before:
+			var nv: Vector3 = side["n"]
+			var back := Transform3D(Basis((side["dir"] as Vector3), Vector3.UP, nv), at_side(side, s, y, WALL_HALF + 0.0015))
+			_box("steel", back, Vector3(width + DOOR_PLATE_MARGIN * 2.0, DOOR_PLATE_HALF_H * 2.0, 0.003), C_PLATE)
+			door_plates.append({"side": si, "s": s, "y": y, "text": text, "at": p, "width": width, "door": mid, "mouth": o.w < MOUTH_TOP, "top": o.w,
+				"backing": {"front": WALL_HALF + 0.003, "w": width + DOOR_PLATE_MARGIN * 2.0, "h": DOOR_PLATE_HALF_H * 2.0, "color": C_PLATE}})
+			return
+	door_plate_misses.append({"text": text, "why": "; ".join(why)})
+	_sign(side, mid, 2.68, text, C_SIGN, 0.0024)
 
 func _sign(side: Dictionary, s: float, y: float, text: String, col: Color, px: float) -> void:
 	var p := at_side(side, s, y, WALL_HALF + 0.006)

@@ -166,6 +166,8 @@ const FILES: Array[String] = [
 	"prop_deal_read", "test_one_voice",
 	"prop_minder_instr",
 	"test_pola_looks",
+	"test_ward_names",
+	"test_station_signs",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).
