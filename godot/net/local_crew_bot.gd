@@ -39,6 +39,9 @@ var stand_yaw := 0.0
 ## DG0, test only: walk to stand_at instead of being put there; hold F (a heal, a cut down, a pull up).
 var stand_walk := false
 var stand_use := false
+## DG0R4, test only: on the Hanging Ward the Ward's own walk model (sim/ward/state.gd, the host's), set by
+## net/local_room.gd each poll while a stand-in is asked for; null on every other place.
+var stand_ward: RefCounted = null
 
 func poll(s: Run.RunState, now: float, dt: float, human_id: String) -> void:
 	var own: Run.RunPlayer
@@ -65,10 +68,7 @@ func poll(s: Run.RunState, now: float, dt: float, human_id: String) -> void:
 		# DG0's test channel `standin`: a friend for pictures. Standing still at a spot (the host places it there), or
 		# walking straight to it at a walk (`standin walk`), holding F when asked (`standin use 1`). Down, it stays put.
 		if own.status == &"ok" and stand_walk:
-			var to := Vector2(stand_at.x - _walker.body.x, stand_at.z - _walker.body.z)
-			var step := to.limit_length(Stamina.WALK_SPEED * dt)
-			if step.length() > 1e-6:
-				_walker.body = Run.move_in_run(s, _walker.body, step.x, step.y, Bot.BOT_RADIUS)
+			_stand_walk(s, dt)
 		elif own.status == &"ok":
 			_walker.body = stand_at
 		else:
@@ -89,6 +89,29 @@ func poll(s: Run.RunState, now: float, dt: float, human_id: String) -> void:
 		_walker.walk = null
 		_destination = null
 		_scout = null
+
+## DG0R4, `standin walk`: towards stand_at at a walk by the place's own movement rules. On the Ward its walk model (its
+## footing, walkways and walls: the Ward's rules, so a gust can trip the stand-in), straight there. Elsewhere the grid's
+## walk model along the floor's path to its cell (round walls, trees and furniture), then straight to the spot.
+func _stand_walk(s: Run.RunState, dt: float) -> void:
+	var to := Vector2(stand_at.x - _walker.body.x, stand_at.z - _walker.body.z)
+	var step := to.limit_length(Stamina.WALK_SPEED * dt)
+	if step.length() <= 1e-6:
+		return
+	if stand_ward != null:
+		var from := Vector3(_walker.body.x, _walker.body.y, _walker.body.z)
+		var w: Vector3 = stand_ward.call("walk", from, step)
+		_walker.body = Move.Body.make(w.x, w.z, _walker.body.level, w.y)
+		_walker.yaw = atan2(-step.x, -step.y)
+		return
+	var goal := Move.cell_of(s.plan, stand_at)
+	var here := Move.cell_of(s.plan, _walker.body)
+	if goal != null and here != null and not here.equals(goal):
+		var before := _walker.body
+		_walk_to(s, goal, dt, Stamina.WALK_SPEED)
+		if Vector2(_walker.body.x - before.x, _walker.body.z - before.z).length() > 1e-6:
+			return
+	_walker.body = Run.move_in_run(s, _walker.body, step.x, step.y, Bot.BOT_RADIUS)
 
 func _decide(s: Run.RunState, dt: float, human: Run.RunPlayer, input: Client.LocalFrame) -> void:
 	if s.phase == &"arriving":

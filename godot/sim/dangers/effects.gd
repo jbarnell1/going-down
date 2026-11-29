@@ -38,6 +38,9 @@ class DangerFloor:
 	var pins: Dictionary = {}
 	## Noises made on the last danger step, heard by the residents on the next run tick: [x, y, z, level, loud, by].
 	var heard: Array = []
+	## DG0R4: lures asked on the last danger step (the Playroom's Minder, sim/seek.gd FloorInput.lures):
+	## [x, z, level, reach, secs].
+	var lures: Array = []
 	## Prompts: [record id, text, reach].
 	var prompts: Array = []
 	## Test channel: record id -> state to force at the next step.
@@ -61,6 +64,7 @@ class DangerFloor:
 		d.fx = fx
 		d.pins = pins
 		d.heard = heard
+		d.lures = lures
 		d.prompts = prompts
 		d.forced = forced
 		d.last = last

@@ -166,3 +166,10 @@ class Asks:
 
 	func cue(rec: Dictionary, cue_name: StringName, at: Move.Body) -> bool:
 		return _do.call(&"cue", rec, [cue_name, at])
+
+	## DG0R4, the Playroom only (refused elsewhere): a lure at `at` for the Minder. Heard during a count's search (never
+	## in the 6 s or the time to hide, never outside a count) when the Minder is within `reach` metres on its level: it
+	## walks there as it walks to a player's spot (sim/seek.gd goal &"spot"), makes its sweep there, then searches on.
+	## It gives the lure up after `secs`, or when the count ends. It finds and takes only by its own rule.
+	func lure(rec: Dictionary, at: Move.Body, reach: float, secs: float) -> bool:
+		return _do.call(&"lure", rec, [at, reach, secs])

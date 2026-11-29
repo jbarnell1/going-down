@@ -2596,6 +2596,8 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	_dangers_frame(s, me, dt)
 	if dangers_view != null:
 		cam.rotation.z = dangers_view.shake()
+		# DG0R4: a kind's hold lurch tips the view (a positive dip looks down).
+		cam.rotation.x -= dangers_view.lurch_now().y
 	if not held:
 		_eye_check(me)
 	# DV1: out, the camera goes to a crewmate's eyes (before the crew is drawn, so their own figure is hidden).
@@ -2617,6 +2619,8 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 
 	# Everyone else, and their name tags (not through walls, fading with distance, not in the dark).
 	var dark: bool = s["dark"]
+	# DG0R4: the pinned players a kind's view draws itself are not drawn lying here too.
+	others.drawn_elsewhere = dangers_view.self_drawn() if dangers_view != null else {}
 	others.update(dt, _ward_unwrapped(s["others"]), cam.position)
 	_show_split(s, dt)
 	_name_tags(s, dark)
@@ -2840,7 +2844,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	down_view.update(s, link.my_id(), link.names(), holding, announcer.place, _pressure())
 	# DG0: a crewmate pinned by a danger is cut down or pulled up by the heal's own hold; the words say which.
 	if dangers_view != null:
-		_danger_down_words()
+		_danger_down_words(s, holding)
 	var me_down := str(me["status"]) == "down" or str(me["status"]) == "out" or _left_out(s)
 	# The four-slot inventory (S1): the squares and what F would take or give here, from the host's block.
 	var lc0 := link.client()
@@ -3455,15 +3459,23 @@ func _ride_rows(s: Dictionary, rows: PackedStringArray) -> PackedStringArray:
 func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 	var c := link.client()
 	var dg: Variant = (c.latest as Dictionary).get("dangers") if c != null and c.latest is Dictionary else null
-	if dangers_view != null and (not is_instance_valid(dangers_view) or dangers_view.get_parent() != level):
+	# DG0R4: on the Hanging Ward the views go under the Ward's own world (the floor plan's level is hidden there), made
+	# once it exists, with its model in ctx.ward and its node in ctx.ward_node.
+	var on_ward := c != null and ward_native_on(c.latest)
+	var ward_ok := _ward_floor != null and is_instance_valid(_ward_floor)
+	var host: Node3D = (_ward_floor if ward_ok else null) if on_ward else level
+	if dangers_view != null and (not is_instance_valid(dangers_view) or dangers_view.get_parent() != host):
+		if is_instance_valid(dangers_view):
+			dangers_view.queue_free()
 		dangers_view = null
 	if dangers_view == null:
-		if not dg is Dictionary or level == null:
+		if not dg is Dictionary or host == null:
 			return
 		dangers_view = DangersView.new()
-		level.add_child(dangers_view)
-		dangers_view.setup({"plan": link.plan, "place": str(link.plan_dict.get("place", "")), "depth": int(s.get("depth", 0)),
-			"level": level, "floor_seed": str(link.plan_dict.get("seed", "")), "ward": _ward_floor.model if _ward_floor != null and is_instance_valid(_ward_floor) else null})
+		host.add_child(dangers_view)
+		dangers_view.setup({"plan": link.plan, "place": "ward" if on_ward else str(link.plan_dict.get("place", "")), "depth": int(s.get("depth", 0)),
+			"level": level, "floor_seed": str(link.plan_dict.get("seed", "")), "ward": _ward_floor.model if on_ward else null,
+			"ward_node": _ward_floor if on_ward else null})
 	dangers_view.me = link.my_id()
 	dangers_view.blink_dark = bool(s.get("dark", false))
 	dangers_view.soft = caught_pref.soft
@@ -3472,18 +3484,10 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 
 ## DG0: the down screen's words for a danger's pinned player (sim/dangers.gd pins): the helper's prompt says cut down
 ## or pull up, and the pinned player's second line is the kind's hint (a prompt with a negative reach) or nothing.
-func _danger_down_words() -> void:
-	var my := link.my_id()
-	if down_view.prompt.begins_with("HOLD F TO HELP") and down_view.target != "":
-		var pin: Variant = dangers_view.pin_of(down_view.target)
-		if pin is Array:
-			down_view.prompt = down_view.prompt.replace("HOLD F TO HELP", "HOLD F TO CUT THEM DOWN" if str(pin[1]) == "hang" else "HOLD F TO PULL THEM UP")
-	var mine: Variant = dangers_view.pin_of(my)
-	if mine is Array and down_view.line2 != "":
-		down_view.line2 = ""
-		down_view.line2 = DangersView.hint_for(dangers_view.block, mine)
-		if down_view.line.begins_with("A CREWMATE CAN HOLD F"):
-			down_view.line = "A CREWMATE CAN CUT YOU DOWN" if str(mine[1]) == "hang" else "A CREWMATE CAN PULL YOU UP"
+## DG0R4: a cut down or pull up is free on floors with counted heals, so no heal count and no "NO HEALS LEFT" for it
+## (client/dangers/dangers_view.gd down_words).
+func _danger_down_words(s: Dictionary, holding: bool) -> void:
+	DangersView.down_words(down_view, dangers_view.block, link.my_id(), s, holding)
 
 func _show_down(s: Dictionary, now: int, dt: float, noise: bool) -> void:
 	var shown := not noise and hud.end_lines.is_empty()

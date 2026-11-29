@@ -2997,6 +2997,8 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 	if s.dangers != null:
 		for dn: Array in (s.dangers as DangerFx.DangerFloor).heard:
 			fl.noises.append([float(dn[0]), float(dn[2]), int(dn[3]), float(dn[4]), str(dn[5])])
+		# DG0R4: and its lures (only ever a kind's ask.lure).
+		fl.lures = (s.dangers as DangerFx.DangerFloor).lures.duplicate()
 	# The seek runs on the run's own clock: every time in its events and state is host time.
 	var base := ss.copy()
 	base.t = t_prev

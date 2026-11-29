@@ -6,6 +6,8 @@
 extends Node3D
 
 const Registry = preload("res://client/dangers/registry.gd")
+const DownView = preload("res://client/down_view.gd")
+const Run = preload("res://sim/run.gd")
 
 ## Set by client/main.gd each frame: the local player's id and whether the lift's blink or blackout darkens the floor.
 var me := ""
@@ -128,6 +130,8 @@ func on_events(events: Array) -> void:
 		var v: Node = _views.get(int(e["id"]))
 		if v != null:
 			v.call("event", e, ht)
+			if ty == "dangerHold" or ty == "dangerStumble":
+				_ask_lurch(e, v)
 
 ## A player's running effect [id, kind, until] or null; `kind` ("" any) picks one when several run (hold and blind).
 func fx_of(id: String, kind := "") -> Variant:
@@ -148,18 +152,98 @@ static func hint_for(b: Dictionary, pin: Array) -> String:
 
 ## A player's pin [id, style, x, y, z, record id] or null.
 func pin_of(id: String) -> Variant:
-	for p: Array in block.get("pins", []):
+	return pin_in(block, id)
+
+static func pin_in(b: Dictionary, id: String) -> Variant:
+	for p: Array in b.get("pins", []):
 		if str(p[0]) == id:
 			return p
 	return null
 
-## The camera's stagger (radians of roll) for the local player's stumble, 0 otherwise.
+## DG0R4: the down screen's words (client/down_view.gd `dv`, already updated this frame from snapshot `s`) for a
+## danger's pinned player. A cut down or pull up is never counted as a heal (sim/run.gd: free on floors with counted
+## heals), so for a pinned crewmate the helper reads the plain action and its bar, never "NO HEALS LEFT" nor a heal
+## count; the pinned player reads who may cut them down or pull them up, and who is doing it. `holding`: F held.
+static func down_words(dv: Object, b: Dictionary, my: String, s: Dictionary, holding: bool) -> void:
+	var target := str(dv.get("target"))
+	var pin: Variant = pin_in(b, target) if target != "" else null
+	var prompt := str(dv.get("prompt"))
+	if pin is Array and (prompt == DownView.NO_HEALS or prompt.begins_with("HOLD F TO HELP")):
+		dv.set("prompt", "HOLD F TO CUT THEM DOWN" if str(pin[1]) == "hang" else "HOLD F TO PULL THEM UP")
+		var fill := 0.0
+		var downs: Variant = s.get("downs")
+		var row: Variant = DownView._row((downs as Dictionary)["down"], target) if downs is Dictionary else null
+		if holding and row is Dictionary and str(row["healer"]) == my and row["healFrom"] != null:
+			fill = clampf((float(s.get("hostNow", 0.0)) - float(row["healFrom"])) / float(row.get("healFor", Run.HEAL_TIME)), 0.0, 1.0)
+		dv.set("fill", fill)
+	var mine: Variant = pin_in(b, my)
+	if mine is Array and str(dv.get("line2")) != "":
+		var hang := str(mine[1]) == "hang"
+		dv.set("line2", hint_for(b, mine))
+		var line := str(dv.get("line"))
+		if line.begins_with("A CREWMATE CAN HOLD F") or line == DownView.NO_HEALS:
+			dv.set("line", "A CREWMATE CAN CUT YOU DOWN" if hang else "A CREWMATE CAN PULL YOU UP")
+		elif line.ends_with(" IS HELPING YOU UP"):
+			dv.set("line", line.trim_suffix(" IS HELPING YOU UP") + (" IS CUTTING YOU DOWN" if hang else " IS PULLING YOU UP"))
+
+## DG0R4: the players a kind's view draws itself while they are pinned (its draws_pinned(pin) says so), id -> true. The
+## game's own lying figure of each (client/others_view.gd) is hidden while it is here, on every screen, and drawn again
+## as soon as the pin ends or the view goes.
+func self_drawn() -> Dictionary:
+	var out := {}
+	for p: Array in block.get("pins", []):
+		var v: Node = _views.get(int(p[5])) if p.size() > 5 else null
+		if v != null and v.has_method("draws_pinned") and bool(v.call("draws_pinned", p)):
+			out[str(p[0])] = true
+	return out
+
+## The camera's stagger (radians of roll) for the local player's stumble, 0 otherwise; plus (DG0R4) a kind's lurch.
 func shake() -> float:
+	var roll := lurch_now().x
 	var f: Variant = fx_of(me, "stumble")
 	if not f is Array:
-		return 0.0
+		return roll
 	var left := float(f[2]) - ht
-	return sin(left * 18.0) * 0.06 * clampf(left, 0.0, 1.0)
+	return sin(left * 18.0) * 0.06 * clampf(left, 0.0, 1.0) + roll
+
+## DG0R4, the hold's camera lurch: a kind's view may answer a dangerHold or dangerStumble event of its own on the local
+## player with lurch(e) -> Vector2(roll, dip) in degrees (default none). The base then eases the victim's own camera
+## over the hold's host time: a quick lean in (LURCH_IN of the hold), held, and eased back out by its end. At most
+## LURCH_MAX degrees each way; halved with CAUGHT SCENES SOFT. It ends with the hold (a pin, or the hold gone, stops it).
+const LURCH_MAX := 6.0
+const LURCH_IN := 0.2
+## [from, until, roll rad, dip rad] or empty.
+var _lurch: Array = []
+
+## The lurch's weight (0..1) at `u` (0 at the hold's start, 1 at its end): eased in over LURCH_IN, out over the rest.
+static func lurch_weight(u: float) -> float:
+	if u <= 0.0 or u >= 1.0:
+		return 0.0
+	if u < LURCH_IN:
+		return smoothstep(0.0, LURCH_IN, u)
+	return 1.0 - smoothstep(LURCH_IN, 1.0, u)
+
+## (roll, pitch) radians for the local camera now: roll added by shake(), the dip by client/main.gd to the pitch.
+func lurch_now() -> Vector2:
+	if _lurch.is_empty():
+		return Vector2.ZERO
+	var from := float(_lurch[0])
+	var until := float(_lurch[1])
+	if ht >= until or (fx_of(me, "hold") == null and fx_of(me, "stumble") == null) or pin_of(me) != null:
+		if ht >= until:
+			_lurch = []
+		return Vector2.ZERO
+	var w := lurch_weight((ht - from) / maxf(1e-3, until - from)) * (0.5 if soft else 1.0)
+	return Vector2(float(_lurch[2]), float(_lurch[3])) * w
+
+func _ask_lurch(e: Dictionary, v: Node) -> void:
+	if str(e.get("playerId", "")) != me or not v.has_method("lurch"):
+		return
+	var a: Variant = v.call("lurch", e)
+	if not a is Vector2 or (a as Vector2) == Vector2.ZERO:
+		return
+	var deg := (a as Vector2).clamp(Vector2(-LURCH_MAX, -LURCH_MAX), Vector2(LURCH_MAX, LURCH_MAX))
+	_lurch = [float(e.get("t", ht)), float(e.get("until", ht)), deg_to_rad(deg.x), deg_to_rad(deg.y)]
 
 ## Whether the room's light is on at `at` now (see kind_view.gd lit()).
 func lit(at: Vector3) -> bool:

@@ -171,6 +171,8 @@ class Ctx:
 	var ward: Variant
 	var kind: StringName
 	var changed_players := false
+	## DG0R4: the ids that sent an input this tick (id -> true), or null (a test's own Ctx: everyone counts as playing).
+	var inputs: Variant = null
 
 ## One step after the run's tick (see the header). Mutates `s` (a state this tick made: dangers, players, down,
 ## spots) and appends to `events`. `ward`: the Hanging Ward's rules object when stepped by net/host.gd there.
@@ -181,6 +183,7 @@ static func step(s: Run.RunState, inputs: Array[Run.PlayerInput], dt: float, eve
 	var t := s.t
 	# The noises of the last step were heard by this tick's run.
 	d.heard = []
+	d.lures = []
 	d.prompts = []
 	var c := Ctx.new()
 	c.s = s
@@ -189,6 +192,11 @@ static func step(s: Run.RunState, inputs: Array[Run.PlayerInput], dt: float, eve
 	c.events = events
 	c.t = t
 	c.ward = ward
+	# DG0R4: who is actually playing this tick (a player who dropped off sends no input).
+	var sent := {}
+	for i in inputs:
+		sent[i.id] = true
+	c.inputs = sent
 	# Pins first: healed, out or gone players come down off their pin onto its stand spot.
 	_settle_pins(c)
 	var key := floor_key(s, ward)
@@ -465,11 +473,13 @@ static func _hidden(s: Run.RunState, id: String) -> bool:
 			return true
 	return false
 
-## Up players other than `except`: on their feet with nothing holding them, out of the car.
+## Up players other than `except`: on their feet with nothing holding them, out of the car, and (DG0R4) sending input
+## this tick, as Api.Who.up: a player who has dropped off is not someone who can come and help.
 static func up_count(c: Ctx, except: String) -> int:
 	var n := 0
 	for p in c.players:
-		if p.id != except and p.status == &"ok" and not p.aboard and not c.d.pins.has(p.id):
+		if p.id != except and p.status == &"ok" and not p.aboard and not c.d.pins.has(p.id) \
+				and (c.inputs == null or (c.inputs as Dictionary).has(p.id)):
 			n += 1
 	return n
 
@@ -640,6 +650,13 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 			return true
 		&"prompt":
 			d.prompts.append([rid, str(a[0]), float(a[1])])
+			return true
+		&"lure":
+			# DG0R4: the Minder's lure, the Playroom only (sim/seek.gd FloorInput.lures, read on the next run tick).
+			var at: Move.Body = a[0]
+			if at == null or c.ward != null or s.seek == null or float(a[1]) <= 0.0 or float(a[2]) <= 0.0:
+				return false
+			d.lures.append([at.x, at.z, at.level, float(a[1]), float(a[2])])
 			return true
 		&"cue":
 			var at: Move.Body = a[1]

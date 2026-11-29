@@ -28,6 +28,18 @@ func frame(_rec: Dictionary, _ht: float, _delta: float) -> void:
 func event(_e: Dictionary, _ht: float) -> void:
 	pass
 
+## DG0R4, optional: true when this view draws the pinned player of `pin` ([id, style, x, y, z, record id], one of this
+## record's) itself. The game's own lying figure of them is then hidden on every screen while they are pinned, and
+## drawn again when the pin ends or this view goes. Default: the game's figure is drawn.
+func draws_pinned(_pin: Array) -> bool:
+	return false
+
+## DG0R4, optional: the camera lurch for this record's dangerHold or dangerStumble event `e` on the local player:
+## Vector2(roll, dip) in degrees (each at most DangersView.LURCH_MAX; a positive dip tips the view down), eased by the
+## base over the hold's host time, halved with CAUGHT SCENES SOFT. Default none.
+func lurch(_e: Dictionary) -> Vector2:
+	return Vector2.ZERO
+
 # --- helpers --------------------------------------------------------------------------------------
 
 ## The game's mix (assets/sfx/MIX.md, client/sfx.gd): every sound plays at the voice's own level (Sfx.BASE_DB), its

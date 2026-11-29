@@ -257,6 +257,9 @@ class FloorInput:
 	## DG0 (sim/dangers.gd): noises a danger made last tick, each [x, z, level, loud (metres), by (player id or "")].
 	## Empty unless the run has dangers.
 	var noises: Array = []
+	## DG0R4 (sim/dangers.gd ask.lure): lures a danger asked for last tick, each [x, z, level, reach (metres), secs].
+	## Empty unless a danger kind asks for one by name.
+	var lures: Array = []
 
 # ---------------------------------------------------------------------------------------------
 # The floor's lists, worked out once.
@@ -490,6 +493,9 @@ class SeekState:
 	var fetch_len: float = FETCH_TIME
 	## MA1 (with_calm; see the section at the end). Off: every rule above is as before.
 	var calm: bool = false
+	## DG0R4: a danger's lure during this count's search, [x, z, level, until (run time)], or null (always null unless a
+	## danger kind asks for one; null, every rule here is as before).
+	var lure: Variant = null
 
 	func copy() -> SeekState:
 		var s := SeekState.new()
@@ -527,6 +533,7 @@ class SeekState:
 		s.ignored = ignored
 		s.visits = visits
 		s.noise = noise
+		s.lure = lure
 		return s
 
 class SeekStep:
@@ -891,6 +898,16 @@ static func step_seek(prev: SeekState, inputs: Array[SeekInput], dt: float, fl: 
 					dn_by = p.id
 		if dn_by != "":
 			_note(noisy, dn_by, WHY_DANGER)
+	# DG0R4: a danger's lure, heard only in a count's search (in the 6 s and the time to hide it does not listen) within
+	# its reach of the Minder on its level. A newer one replaces the last; it looks again now.
+	for lu: Array in fl.lures:
+		if not seeking or int(lu[2]) != m.body.level:
+			continue
+		if not _touching(m.body, Move.Body.make(float(lu[0]), float(lu[1]), int(lu[2]), m.body.y), float(lu[3])):
+			continue
+		s.lure = [float(lu[0]), float(lu[1]), int(lu[2]), t + float(lu[4])]
+		if m.goal_kind != &"spot" or m.goal_id != LURE_GOAL:
+			m.replan_in = 0.0
 	if not noisy.is_empty():
 		level = NOISE_FULL
 	s.noise = level
@@ -915,6 +932,12 @@ static func step_seek(prev: SeekState, inputs: Array[SeekInput], dt: float, fl: 
 			var mark: Vector2i = s.ignored[p.id]
 			if p.status != &"ok" or mark.x != p.zone or mark.y != (p.hide if p.phase == &"inside" else -1):
 				s.ignored.erase(p.id)
+
+	# DG0R4: a lure is given up at its time or when the count is over; walking to it, the Minder looks again.
+	if s.lure != null and (not s.counting or t >= float((s.lure as Array)[3]) - EPS):
+		s.lure = null
+		if m.goal_kind == &"spot" and m.goal_id == LURE_GOAL and m.mode == &"search":
+			m.goal_kind = &""
 
 	# 5. The Minder.
 	var before := m.body
@@ -1325,6 +1348,9 @@ static func _after_sweep(s: SeekState, m: MinderState, t: float, events: Array[D
 	var kind := m.goal_kind
 	var zid := m.goal_id
 	m.goal_kind = &""
+	# DG0R4: the sweep at a lure is its end.
+	if kind == &"spot" and zid == LURE_GOAL:
+		s.lure = null
 	if kind != &"zone":
 		return
 	var list: PackedInt32Array = s.floor.zone_hides.get(zid, PackedInt32Array())
@@ -1377,6 +1403,16 @@ static func _choose(s: SeekState, m: MinderState, input_of: Dictionary) -> void:
 		var hb := hide_front_body(plan, s.floor.hide_by_id[m.draw_hide])
 		_goal_body(plan, m, &"draw", m.draw_hide, hb)
 		return
+	# DG0R4: a danger's lure (sim/dangers.gd ask.lure): to its cell as to a player's spot, a sweep there (in _seek_step).
+	if s.lure != null:
+		var lu: Array = s.lure
+		var lc := Move.cell_of(plan, Move.Body.make(float(lu[0]), float(lu[1]), int(lu[2]), 0.0))
+		# Off the floor's grid (or on no level it has): no way there, so it is given up.
+		if lc.level >= 0 and Floor.in_bounds(plan, lc.x, lc.y) and Floor.pos_index(plan, lc) < dist.size() \
+				and dist[Floor.pos_index(plan, lc)] >= 0:
+			_goal_body(plan, m, &"spot", LURE_GOAL, Move.body_at_cell(plan, lc))
+			return
+		s.lure = null
 	# 1. The nearest reason.
 	var best := -1
 	var best_d := 1 << 30
@@ -1463,6 +1499,8 @@ const ANGER_RATES := {&"sprint": 0.5, &"squeaker": 0.5, &"bump": 1.0, &"light": 
 const ANGER_LUMPS := {&"ballpit": 0.34, &"flap": 0.34, &"tape": 0.34, &"emote": 0.34, &"toy": 0.34, &"danger": 0.34}
 ## DG0 (sim/dangers.gd): a danger's noise within its reach of the Minder, one lump, as a dropped tape is.
 const WHY_DANGER := &"danger"
+## DG0R4: the goal id of a lure's spot (a player's spot has their index, 0 and up).
+const LURE_GOAL := -2
 const ANGER_COOL := 0.02
 ## Outside a count: within this of it (out of a hide, same level) it grabs you; holds you this long
 ## (its mask in your face), then drags you to the party table at DRAG_SPEED, DRAG_BEHIND behind it. A drag

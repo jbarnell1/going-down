@@ -18,6 +18,9 @@ const STEP_DB := {"walk": -8.0, "creep": -20.0, "sprint": -3.0}
 const NEAR_CAMERA := 0.35
 
 var sfx: Sfx
+## DG0R4: players a danger's view draws itself while they are pinned (client/dangers/dangers_view.gd self_drawn), id ->
+## true, set by client/main.gd each frame: their figure here is not drawn meanwhile.
+var drawn_elsewhere: Dictionary = {}
 ## id -> {view: CrewView, index, last: Vector3, speed, steps}
 var figures := {}
 
@@ -77,7 +80,7 @@ func update(dt: float, others: Array, cam: Vector3) -> void:
 		view.set_downed(st == "caught" or st == "down", str(fig["status"]) == "down" and st == "ok" and stance == "")
 		fig["status"] = st
 		view.set_stance(stance)
-		view.visible = st != "out" and st != "leftBehind" and (Vector2(pos.x - cam.x, pos.z - cam.z).length() > NEAR_CAMERA or absf(pos.y - cam.y) > 2.5)
+		view.visible = not drawn_elsewhere.has(id) and st != "out" and st != "leftBehind" and (Vector2(pos.x - cam.x, pos.z - cam.z).length() > NEAR_CAMERA or absf(pos.y - cam.y) > 2.5)
 		# Footsteps, from where they are.
 		if sp > CrewView.MOVING and st == "ok" and stance == "" and sfx != null:
 			var steps := float(fig["steps"]) + sp * dt / float(STEP_LEN.get(gait, 0.75))

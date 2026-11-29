@@ -132,6 +132,7 @@ const FILES: Array[String] = [
 	"test_dangers_base",
 	"test_dangers_net",
 	"test_dangers_dark",  # DG0D
+	"test_dangers_round4",  # DG0R4
 	# DANGER badge_doors
 	# END badge_doors
 	# DANGER failing_lights

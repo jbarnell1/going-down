@@ -488,6 +488,8 @@ func poll(now: float) -> void:
 		if _bot_network != null:
 			_bot_network.now = _vt
 			for bot in _crew_bots:
+				# DG0R4 (test channel `standin` only): the Ward's walk model for a stand-in walking there.
+				bot.stand_ward = host._ward_review if bot.stand_at != null and host._ward_review != null and host.ward_native() else null
 				bot.poll(host.state, _vt, dt, ME)
 		host.update(_vt)
 		host_us += Time.get_ticks_usec() - t0
@@ -529,6 +531,12 @@ func test_standin(body: Move.Body, yaw: float, walk := false) -> String:
 	bot.stand_at = body
 	bot.stand_yaw = yaw
 	bot.stand_walk = walk
+	# DG0R4: on the Hanging Ward the spot's feet are the Ward's footing (its walkway or floor), not the grid's.
+	if body != null and host._ward_review != null and host.ward_native():
+		var y: float = host._ward_review.footing.height_at(Vector2(body.x, body.z), host._ward_review.bridge_lowered)
+		if is_finite(y):
+			body = Move.Body.make(body.x, body.z, body.level, y)
+		bot.stand_at = body
 	if body == null:
 		bot.stand_use = false
 	elif not walk:
