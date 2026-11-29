@@ -501,6 +501,19 @@ const ROWS: Array = [
 	# DANGER trapdoor rows
 	# END trapdoor rows
 	# DANGER waking_toys rows
+	[&"danger.waking_toys.notice", &"danger_waking_toys", "A SLEEPING TOY SNORES WITHIN", "anyone on their feet this near makes it snore (its warning)", "m", 4.5, 3.0, 8.0, 0.5, &"now", &"DG", F],
+	[&"danger.waking_toys.trigger", &"danger_waking_toys", "A WALK WAKES IT WITHIN", "walking or sprinting this near wakes it; a creep never does", "m", 1.5, 0.8, 2.5, 0.1, &"now", &"DG", F],
+	[&"danger.waking_toys.wake", &"danger_waking_toys", "IT YAWNS FOR", "from waking to its song (never under 1 s)", "s", 1.5, 1.0, 3.0, 0.1, &"now", &"DG", F],
+	[&"danger.waking_toys.freeze", &"danger_waking_toys", "STILL THIS LONG SETTLES IT", "still or creeping for the end of the yawn sends it back to sleep (at most the yawn less 0.3 s)", "s", 0.7, 0.3, 1.2, 0.1, &"now", &"DG", F],
+	[&"danger.waking_toys.song", &"danger_waking_toys", "IT SINGS FOR", "how long its song lasts", "s", 4.0, 2.0, 8.0, 0.5, &"now", &"DG", F],
+	[&"danger.waking_toys.rest", &"danger_waking_toys", "THEN IT LIES QUIET FOR", "after its song it cannot wake for this long", "s", 20.0, 5.0, 60.0, 5.0, &"now", &"DG", F],
+	[&"danger.waking_toys.loud", &"danger_waking_toys", "ITS SONG CARRIES", "the song's noise reaches the resident this far (as far as it is heard)", "m", 30.0, 4.0, 40.0, 1.0, &"now", &"DG", F],
+	[&"danger.waking_toys.count", &"danger_waking_toys", "TOYS ON A FLOOR", "at most; fewer where fewer fit", "", 10.0, 0.0, 24.0, 1.0, &"floor", &"DG", W],
+	[&"danger.waking_toys.apart", &"danger_waking_toys", "TOYS AT LEAST THIS FAR APART", "so one walk wakes one", "m", 6.0, 3.0, 15.0, 0.5, &"floor", &"DG", F],
+	[&"danger.waking_toys.from", &"danger_waking_toys", "NO TOYS NEAR THE LIFT", "none within this share of the farthest walk from the lift", "in 100", 30.0, 10.0, 70.0, 5.0, &"floor", &"DG", W],
+	[&"danger.waking_toys.lure", &"danger_waking_toys", "A SONG IN A SEARCH DRAWS IT FOR", "a song during the count's search draws the resident to look there, given up after this long", "s", 20.0, 5.0, 60.0, 5.0, &"now", &"DG", F],
+	[&"danger.waking_toys.duck_count", &"danger_waking_toys", "TOYS QUIETER IN THE COUNT", "every toy sound is this much quieter during the call and the time to hide", "dB", 10.0, 0.0, 18.0, 1.0, &"now", &"DG", F],
+	[&"danger.waking_toys.duck_search", &"danger_waking_toys", "TOYS QUIETER IN THE SEARCH", "every toy sound is this much quieter while the resident searches", "dB", 4.0, 0.0, 18.0, 1.0, &"now", &"DG", F],
 	# END waking_toys rows
 	# Player speeds, last (the owner: "player speeds come last").
 	[&"player.walk", &"moving", "WALK", "a player's walking speed", "m/s", 3.0, 2.0, 4.0, 0.1, &"floor", &"LS6", F],
@@ -617,6 +630,7 @@ const WIRED_IDS: Array[StringName] = [
 	# DANGER trapdoor wired
 	# END trapdoor wired
 	# DANGER waking_toys wired
+	&"danger.waking_toys.notice", &"danger.waking_toys.trigger", &"danger.waking_toys.wake", &"danger.waking_toys.freeze", &"danger.waking_toys.song", &"danger.waking_toys.rest", &"danger.waking_toys.loud", &"danger.waking_toys.count", &"danger.waking_toys.apart", &"danger.waking_toys.from", &"danger.waking_toys.lure", &"danger.waking_toys.duck_count", &"danger.waking_toys.duck_search",
 	# END waking_toys wired
 ]
 
