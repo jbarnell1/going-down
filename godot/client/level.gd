@@ -117,6 +117,15 @@ var mat_hide: ShaderMaterial
 ## (tests: {piece, kind, rect}: the mesh's floor footprint, world x, z, measured from what was drawn).
 var pieces: Array[Furniture.Piece] = []
 var furniture_drawn: Array[Dictionary] = []
+## POL-A: the Clinic's furniture keeps the walls' own light (wall_self_light) where the walls have it: the downward
+## lamps light a cabinet's or a bed's upright faces hardly at all, so beside the evenly bright walls near the lift
+## every piece read near-black. Each piece takes the share its spot's walls keep (FURNITURE_STEPS steps of how clean
+## the spot is: none by the far side, as the walls), and it follows the lamps like the walls (update_lights).
+## [material, share]; empty on every other floor.
+const FURNITURE_STEPS := 4
+var lit_furniture: Array = []
+var _lit_hide_mats := {}
+var _lit_prop_mats := {}
 
 static var _shared := {}
 
@@ -236,6 +245,14 @@ func walkable(level: int, x: int, y: int) -> bool:
 
 func pidx(level: int, x: int, y: int) -> int:
 	return level * W * H + y * W + x
+
+## POL-A: the share of the walls' own light a piece of furniture on this cell keeps (the walls' own dirt curve,
+## surface.gdshader, in FURNITURE_STEPS steps); -1 where the walls have none (every floor but the Clinic).
+func furniture_share(level: int, x: int, y: int) -> float:
+	if wall_lit <= 0.0:
+		return -1.0
+	var clean := 1.0 - WALL_SELF_DIRT * smoothstep(0.2, 0.85, corruption(level, x, y))
+	return roundf(clampf(clean, 0.0, 1.0) * FURNITURE_STEPS) / FURNITURE_STEPS
 
 ## 0 at the lift, 1 at the farthest walkable place (walking distance, from the rules).
 func corruption(level: int, x: int, y: int) -> float:
@@ -624,6 +641,8 @@ func _commit_chunks() -> void:
 			"ceiling": mi.material_override = mat_ceiling
 			"rail": mi.material_override = mat_rail
 			"hidef": mi.material_override = mat_hide
+			"hidelit0", "hidelit1", "hidelit2", "hidelit3", "hidelit4":
+				mi.material_override = _lit_hide_mat(float(what.substr(7).to_int()) / FURNITURE_STEPS)
 			"bumper":
 				mi.material_override = mat_hide
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -814,6 +833,10 @@ func update_lights(delta: float, _cam_pos: Vector3) -> void:
 		var wall_self := wall_self_light(pk, _emergency)
 		if not is_equal_approx(float(mat_wall.get_shader_parameter("self_light")), wall_self):
 			mat_wall.set_shader_parameter("self_light", wall_self)
+		for lf: Array in lit_furniture:
+			var e := wall_self * float(lf[1])
+			if not is_equal_approx(float((lf[0] as ShaderMaterial).get_shader_parameter("emit")), e):
+				(lf[0] as ShaderMaterial).set_shader_parameter("emit", e)
 	# (LT1: no shadow re-pick by camera distance here any more: see _build_lights.)
 # --- signs and stains -------------------------------------------------------------------------
 
@@ -880,7 +903,7 @@ func _build_furniture() -> void:
 	for pc: Furniture.Piece in pieces:
 		if pc.hide >= 0:
 			var h: PlayroomLib.Hide = hides[pc.hide]
-			ANNEX_VIEW.draw_hide_into(self, h, true, "hidef")
+			ANNEX_VIEW.draw_hide_into(self, h, true, _hide_chunk(h.level, int(floor(h.inside.x / 100.0 / S)), int(floor(h.inside.y / 100.0 / S))))
 			furniture_drawn.append({"piece": pc.id, "kind": String(pc.kind), "rect": ANNEX_VIEW.boxes_rect(ANNEX_VIEW.hide_xf(h), ANNEX_VIEW.hide_boxes(h.kind, true)),
 				"top": _boxes_top(ANNEX_VIEW.hide_boxes(h.kind, true))})
 			continue
@@ -892,12 +915,12 @@ func _build_furniture() -> void:
 		if pc.kind == &"bench" or pc.kind == &"planter":
 			var boxes: Array = ANNEX_VIEW.catalogue()[ANNEX_VIEW.catalogue_name(pc.kind)]["boxes"]
 			var xf := Transform3D(Basis(Vector3.UP, atan2(-f.x, -f.y)), Vector3(cx, pc.level * LH, cz))
-			ANNEX_VIEW.draw_hide_into_boxes(self, pc.level, xf, boxes, "hidef")
+			ANNEX_VIEW.draw_hide_into_boxes(self, pc.level, xf, boxes, _hide_chunk(pc.level, int(floor(cx / S)), int(floor(cz / S))))
 			foot = ANNEX_VIEW.boxes_rect(xf, boxes)
 			top = _boxes_top(boxes)
 		else:
 			# The glb's front faces +z: turn it to the piece's facing.
-			var n := _make_prop(String(pc.kind), atan2(f.x, f.y), 0.0)
+			var n := _make_prop(String(pc.kind), atan2(f.x, f.y), 0.0, furniture_share(pc.level, int(floor(cx / S)), int(floor(cz / S))))
 			var box := _prop_box(n)
 			n.position = Vector3(cx - (box.position.x + box.size.x * 0.5), pc.level * LH - box.position.y, cz - (box.position.z + box.size.z * 0.5))
 			add_child(n)
@@ -932,7 +955,7 @@ func _prop_scene(name: String) -> PackedScene:
 	return _prop_scenes[name]
 
 # One shared shader for every prop: the glb's own colours come from its vertex colours.
-func _make_prop(name: String, yaw: float, tip: float) -> Node3D:
+func _make_prop(name: String, yaw: float, tip: float, share := -1.0) -> Node3D:
 	var n: Node3D = _prop_scene(name).instantiate()
 	n.rotation = Vector3(0, yaw, 0)
 	if tip != 0.0:
@@ -942,12 +965,33 @@ func _make_prop(name: String, yaw: float, tip: float) -> Node3D:
 		for i in m.get_surface_count():
 			var src := m.surface_get_material(i) as BaseMaterial3D
 			var key: Variant = src if src else "none"
-			if not _prop_mat_cache.has(key):
+			# A lit piece's materials are this floor's own (they follow this floor's lamps), not the shared cache.
+			var cache := _prop_mat_cache
+			if share >= 0.0:
+				key = [key, share]
+				cache = _lit_prop_mats
+			if not cache.has(key):
 				var col := src.albedo_color if src else Color.WHITE
 				var tex: Texture2D = src.albedo_texture if src else null
-				_prop_mat_cache[key] = prop_material(col, tex, true)
-			mi.set_surface_override_material(i, _prop_mat_cache[key])
+				cache[key] = prop_material(col, tex, true)
+				if share >= 0.0:
+					lit_furniture.append([cache[key], share])
+					(cache[key] as ShaderMaterial).set_shader_parameter("emit", wall_lit * share)
+			mi.set_surface_override_material(i, cache[key])
 	return n
+
+## POL-A: the chunk a hide (or a bench, a planter) drawn on this cell goes into: by its share of the walls' light.
+func _hide_chunk(level: int, x: int, y: int) -> String:
+	var share := furniture_share(level, x, y)
+	return "hidef" if share < 0.0 else "hidelit%d" % int(roundf(share * FURNITURE_STEPS))
+
+func _lit_hide_mat(share: float) -> ShaderMaterial:
+	if not _lit_hide_mats.has(share):
+		var m := prop_material(Color.WHITE, null, true)
+		_lit_hide_mats[share] = m
+		lit_furniture.append([m, share])
+		m.set_shader_parameter("emit", wall_lit * share)
+	return _lit_hide_mats[share]
 
 # The prop's bounding box in its parent's space, as it is turned now (position ignored).
 func _prop_box(n: Node3D) -> AABB:

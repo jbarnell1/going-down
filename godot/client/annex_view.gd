@@ -135,7 +135,8 @@ static func dress(level: Level, source_plan: FloorLib.FloorPlan = null, source_h
 	# The furniture is the rules' (sim/furniture.gd): drawn whatever props_on says, since it blocks you.
 	v._furniture(source_plan)
 	# LA1: cream-painted wooden frames on the doorways, kept off the furniture (client/door_frames.gd).
-	preload("res://client/door_frames.gd").build(level, preload("res://client/door_frames.gd").ANNEX)
+	preload("res://client/door_frames.gd").build(level, FRAME_TRIM)
+	v._light_frames()
 	if level.props_on:
 		v._pictures()
 		# LA2: skirting, sockets, switches, hanging signs, cable trays and the atrium (client/annex_dress.gd).
@@ -405,6 +406,18 @@ func _materials() -> void:
 	lv.panels.append({"mat": mat_panel, "dead": false, "k": 1.0})
 	mat_exit = _glow(Color(1.4, 1.4, 1.4), atlas_tex(), Color.BLACK)
 	mat_exit.set_shader_parameter("energy", 0.0)
+
+## POL-A: the door frames' paint: a darker cream trim than the wall (about 0.7 of its brightness on screen, near the
+## skirting's warmth), so an opening reads as an opening from down a corridor without the frame going black.
+const FRAME_TRIM := Color(0.70, 0.62, 0.44)
+
+## POL-A: the door frames lit as the Annex lights everything else (its own baked-in light and pale haze, falling with
+## the panels in a blink or the dark). With the plain prop material they had only the panels' downward light on their
+## upright faces and no haze, so every frame read as a near-black outline on the cream walls.
+func _light_frames() -> void:
+	for c: Node in lv.get_children():
+		if c is MeshInstance3D and String(c.name).ends_with("_dframe"):
+			(c as MeshInstance3D).material_override = mat_props
 
 func _commit() -> void:
 	for key: String in lv._chunks:
