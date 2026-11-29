@@ -322,7 +322,9 @@ func test_quota_prompt_and_refusal_fit_above_a_long_intercom_caption(t: T) -> vo
 	hud.prompt = "F  CALL"
 	hud.quota_line = "NOT YET: 400 OF 1160"
 	hud.subtitle = "That's today's debt covered. Anything further is greed, and we encourage greed.\nDAY EARNED 1200 OF 1200\nBANK UNLOCKED. FLOOR QUOTA STILL NEEDED TO CALL."
-	t.check(hud._prompt_y(2.0) + 50.0 < hud._subtitle_top(), "CALL panel clears the caption at 640x360")
+	# POL-C: the caption moves for the prompts, never the prompts for the caption (tests/test_caption_band.gd).
+	t.check(not hud.subtitle_rect().intersects(hud.prompt_band()) and hud.prompt_band().size.y > 0.0, "CALL panel clears the caption at 640x360")
+	t.check(hud.subtitle_rect().end.y < 315.0, "caption clears the inventory slots, wherever it sits")
 	t.check(hud._subtitle_bottom() < 315.0, "caption clears the inventory slots")
 	hud.quota_line = ""
 	t.eq(hud._prompt_y(2.0), 360.0 * 0.62, "unrelated prompts keep the old position")

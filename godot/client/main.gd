@@ -3187,6 +3187,14 @@ func _ward_frame(_dt: float) -> void:
 		if not drawn.is_empty():
 			ward["rigger"] = drawn
 	_ward_floor.update(ward, host_now, link.my_id(), feet, latest["players"], c.events, link.names(), cam.global_transform, self)
+	# POL-C: placed in the Ward's lift (the arrival), face out of its doors as on every other floor (client/play_link.gd
+	# faces the floor plan's car, which is not drawn here).
+	var placed_at: Variant = snap.get("placed")
+	if placed_at is Dictionary:
+		var out_yaw: Variant = ward_arrival_yaw(_ward_floor.model, Vector3(float(placed_at["x"]), float(placed_at["y"]), float(placed_at["z"])))
+		if out_yaw != null:
+			yaw = float(out_yaw)
+			pitch = 0.0
 	link.call_spot = _ward_floor.call_spot()
 	# The floor plan's own resident, lift and lines are not on this floor.
 	level.visible = false
@@ -3222,6 +3230,13 @@ func _ward_frame(_dt: float) -> void:
 		if str(row["id"]) == link.my_id() and link.body != null:
 			link.body = _ward_floor.reconcile(link.body, row["body"], c._seq, c._host_tank_seq, link.frame != null and link.frame.placed != null)
 			break
+
+## POL-C: the yaw that faces out of the Ward's lift doors for a player placed at `feet` in its car, else null. The car
+## runs back along -z from its doorway (sim/ward/state.gd lift_door, in_lift), so out is +z: yaw PI.
+static func ward_arrival_yaw(model: Variant, feet: Vector3) -> Variant:
+	if model == null or not model.in_lift(feet):
+		return null
+	return PI
 
 ## IV1: the late floor a snapshot shows ("ward", "reactor", or "" elsewhere and at home): the announcer's lines that
 ## the Ward's clock or the Reactor's power make wrong.

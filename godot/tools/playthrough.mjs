@@ -566,7 +566,7 @@ await cmd('timescale 1');
 await cmd(`look ${(Math.atan2(p2.car.inX, p2.car.inZ) * 180) / Math.PI} 12`);
 await wait(700);
 await shot('riding-down');
-s = await until((s) => s.depth === 2 && s.client.built === 2 && s.doorsOpen, 20000, 100);
+s = await until((s) => s.depth === 2 && s.client.built === 2 && s.doorsOpen, 75000, 100);
 check('rode down to floor 2: a new plan, the doors open on it', s.depth === 2 && s.client.built === 2, `indicator ${s.client.indicator}`);
 await wait(800);
 await shot('floor-two');

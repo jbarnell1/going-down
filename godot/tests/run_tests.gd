@@ -168,6 +168,10 @@ const FILES: Array[String] = [
 	"test_pola_looks",
 	"test_ward_names",
 	"test_station_signs",
+	"test_stale_lines",
+	"test_caption_band",
+	"test_tag_clear",
+	"test_arrival_facing",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).

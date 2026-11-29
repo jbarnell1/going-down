@@ -85,6 +85,9 @@ const KIND_NAMES := {"pit": "BALL PIT", "slide": "TUBE SLIDE", "den": "CRAWL DEN
 	"chest": "TOY CHEST", "cubby": "COAT CUBBY", "bed": "UNDER THE BED", "cabinet": "IN THE CABINET", "desk": "UNDER THE DESK",
 	"shed": "IN THE SHED", "bench": "UNDER THE BENCH", "under": "UNDER THE BANDSTAND", "log": "IN THE HOLLOW LOG",
 	"wardrobe": "IN THE WARDROBE", "bath": "IN THE BATH"}
+## The places whose hides sim/hiding.gd runs (sim/run.gd hides_here): the prompt and the inside, no count. POL-C: the
+## Arboretum was missing, so its sheds, benches, bandstand and logs never showed their F prompt.
+const HIDING_ONLY := ["clinic", "annex", "arboretum"]
 const HEALTH_RATES := "WALK -3/S  SPRINT -8/S  STILL OR CREEP +1/S"
 ## PT1 (the Minder's hunt, sim/seek.gd): walking and sprinting cost health only while it searches.
 const HUNT_HEALTH_RATES := "WALK -3/S  SPRINT -8/S ONLY WHILE IT SEARCHES  STILL OR CREEP +1/S"
@@ -368,7 +371,7 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 		# Nothing is drawn over the picture in a Ward hide: the furniture round the camera is the frame.
 		show_nothing_over()
 		return {"on": false}
-	if place == "clinic" or place == "annex":
+	if HIDING_ONLY.has(place):
 		# Hiding off the Playroom (sim/hiding.gd): the hides' prompts, the dark inside and the gap; no count.
 		if count_n != 0 or dark != 0.0 or not _hats.is_empty():
 			reset()

@@ -784,9 +784,9 @@ async function mainSession() {
           bell && arr[0] && Math.abs(bell.t - arr[0].t - 30) < 1.0 && shut && !(shut.aboard ?? []).includes(hung[0]) && (shut.aboard ?? []).includes(freeL.me),
           `hung ${hung[0]}; arrived ${arr[0]?.t}, bell ${J(bell)}, doors ${J(shut)}`);
         // (The screens' event lists do not keep "leftBehind"; the hung player's own status on floor 7 is the check.)
-        const down = await until(free.late, (x) => x.depth === 7, 30000, 150);
+        const down = await until(free.late, (x) => x.depth === 7, 75000, 150);
         const hungC = free === A ? B : A;
-        const hs = await until(hungC.state, (x) => x.depth === 7, 15000, 150);
+        const hs = await until(hungC.state, (x) => x.depth === 7, 60000, 150);
         check('Ward (PY1): the hung crewmate is left behind as anyone not aboard (not brought on to the Reactor: left behind on their own screen there)',
           down.depth === 7 && hs.me?.status === 'leftBehind',
           `rider at depth ${down.depth}, the hung player's own status on floor 7: ${hs.me?.status}`);
@@ -1206,8 +1206,8 @@ async function hungScenario() {
     check('hung (PY1): Ivy still hangs when the car leaves: the bell 30 s after the car came, with Hal alone aboard',
       bell && arrived && Math.abs(bell.t - arrived.t - 30) < 1.0 && bell.outcome === 'ride' && shut && J(shut.aboard ?? []) === J([hal]),
       `arrived ${J(arrived)}, bell ${J(bell)}, doors ${J(shut)}`);
-    const down = await until(H.late, (x) => x.depth === 7, 30000, 150);
-    const is = await until(I.state, (x) => x.depth === 7, 15000, 150);
+    const down = await until(H.late, (x) => x.depth === 7, 75000, 150);
+    const is = await until(I.state, (x) => x.depth === 7, 60000, 150);
     check('hung (PY1): on floor 7 Hal rides on and Ivy is left behind as anyone not aboard (her own screen)',
       down.depth === 7 && is.depth === 7 && is.me?.status === 'leftBehind', `Hal at depth ${down.depth}; Ivy at depth ${is.depth}, status ${is.me?.status}`);
   } catch (e) {

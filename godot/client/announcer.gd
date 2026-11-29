@@ -101,6 +101,47 @@ var tenant_said: Array = []
 ## never cut a line the old rules would not cut (announcer-hints.md 4: hints never cut): they outlive it.
 const DANGER := ["taken", "hint_down_crew", "hint_down_you"]
 const DANGER_LIFE_MS := 30000
+## POL-C: lines that outlive what they describe. A danger line may wait 30 s, and any line waits behind a long one, so a
+## line whose state has ended by the time it would start is dropped from the queue, and cut if it is being said (the
+## pattern of quotaMet and hint_call_dead). On these events (the down hints, the Tenant's clock and the Ward's lift have
+## their own rules below: _drop_stale_downs, tenantArrived, WARD_STALE):
+##  - carLeft: the car is gone, so "your car is here", "board", "step off", the vote and the call lines are false.
+##  - carArrived: "your car is on its way" and "that button works when..." are past.
+##  - dayMet: "BANK is locked" is false.
+##  - rodeDown / rodeUp (_new_floor): everything about the floor left behind.
+## STALE_CUT: of those, the ones also cut mid-line (an instruction to do what can no longer be done). "bell" ("Doors
+## closing!") is not cut: it was true when it started and the car leaving finishes it.
+const STALE_ON := {
+	"carLeft": ["arrived", "lights", "bell", "called", "quota", "hint_board", "hint_straggler", "hint_car_stay",
+		"hint_car_here", "hint_vote", "hint_bank_locked", "hint_call_dead", "car_waiting"],
+	"carArrived": ["called", "hint_call_dead"],
+	"dayMet": ["hint_bank_locked"],
+}
+const STALE_CUT := ["arrived", "lights", "called", "quota", "hint_board", "hint_straggler", "hint_car_stay", "hint_car_here",
+	"hint_vote", "hint_bank_locked", "hint_call_dead", "car_waiting"]
+## The floor's own lines, dropped (and cut) when the crew rides away from it.
+const FLOOR_BOUND := ["hint_down_crew", "hint_down_you", "hint_out", "quota", "called", "hint_call_dead", "blackout", "lights",
+	"hint_listen", "tenant_doors", "tenant_five", "tenant_two", "tenant_one", "tenant", "tenant_met", "hint_hide_idle",
+	"hint_play_table", "hint_play_no_run", "hint_play_instruments"]
+const TENANT_BEATS := ["tenant_doors", "tenant_five", "tenant_two", "tenant_one"]
+## The Ward's lift lines a later one makes false: cue -> the cues it drops (and cuts).
+const WARD_STALE := {
+	"ward_called": ["ward_station"],
+	"ward_lift_returned": ["ward_lift_departed", "ward_lift_last_minute", "ward_station", "ward_called"],
+	"ward_lift_final_call": ["ward_lift_departed", "ward_lift_last_minute", "ward_station", "ward_called"],
+	"ward_lift_closed": ["ward_lift_departed", "ward_lift_last_minute", "ward_lift_returned", "ward_lift_final_call", "ward_station", "ward_called"],
+	"ward_left_behind": ["ward_lift_departed", "ward_lift_last_minute", "ward_lift_returned", "ward_lift_final_call", "ward_station", "ward_called"],
+}
+## POL-C: who is down on this screen's floor now and by what ("danger", "catch", ...: the "downed" event's `by`). The
+## crew's down hint stays only while someone other than me is still down; and a player taken out after a danger's
+## down is never announced with a line that says the staff found them.
+var _down := {}
+## The "taken" lines that say a resident did it (the manifest's words): never dealt for a danger's down.
+const STAFF_TAKEN := ["taken_4"]
+var _taken_not_staff := false
+## The Ward's colleagues on hold now (ward_hung / ward_cut): "please cut them down" goes when nobody is.
+var _ward_hung := 0
+
 ## While the ride-up reel or the prison's cassette plays (hold_chatter), only these may speak.
 const HOLD_EXEMPT := ["taken", "hint_down_crew", "hint_down_you", "wipe"]
 ## The Ward's lift lines (assets/ward/voice/<voice>/; their words as recorded, assets_src/voice/ward_lines.mjs),
@@ -308,7 +349,39 @@ func start_run(new_night := true, night_key := "") -> void:
 	_wiped_day = false
 	_day_took = false
 	_places_today = {}
+	_down.clear()
+	_ward_hung = 0
 	request("board", EXPIRE_BOARD_MS)
+
+## POL-C: drops every queued line of `moments`, and cuts the one being said when it is one of them and in STALE_CUT
+## (or `cut_all`). A hint cut this way is given back to the gate (it was not heard).
+func drop_stale(moments: Array, cut_all := false) -> void:
+	queue = queue.filter(func(q: Dictionary) -> bool: return not moments.has(str(q.moment)))
+	var mo := str(current.get("moment", ""))
+	if mo != "" and moments.has(mo) and (cut_all or STALE_CUT.has(mo) or DANGER.has(mo) or mo.begins_with("ward_") or TENANT_BEATS.has(mo)):
+		_cut()
+
+## POL-C: player `pid` is no longer down (healed, or out): my own down hint goes when it is me; the crew's when nobody
+## but me is still down.
+func _drop_stale_downs(pid: String) -> void:
+	_down.erase(pid)
+	var drop: Array = []
+	if pid == my_id:
+		drop.append("hint_down_you")
+	if not _down.keys().any(func(k: Variant) -> bool: return str(k) != my_id):
+		drop.append("hint_down_crew")
+	if not drop.is_empty():
+		drop_stale(drop)
+
+func _is_beat_caption(text: String) -> bool:
+	if text == "":
+		return false
+	for mo: String in TENANT_BEAT_LINES:
+		for o: Array in TENANT_BEAT_LINES[mo]:
+			var parts := str(o[1]).split("{m}")
+			if text.begins_with(parts[0]) and text.ends_with(parts[parts.size() - 1]):
+				return true
+	return false
 
 ## The run's events from a frame.
 func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> void:
@@ -341,6 +414,8 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 	if dealt:
 		_deal_wait_until = now + DEAL_WAIT_MS
 	for e: Dictionary in events:
+		if STALE_ON.has(str(e.type)):
+			drop_stale(STALE_ON[str(e.type)])
 		match str(e.type):
 			"crewNoisy":
 				hush()
@@ -407,6 +482,8 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 			"banked":
 				request("banked", EXPIRE_LONG_MS)
 			"wiped":
+				_down.clear()
+				drop_stale(["hint_down_crew", "hint_down_you", "hint_out"])
 				request("wipe", EXPIRE_LONG_MS)
 				if days_on:
 					_wiped_day = true
@@ -417,10 +494,18 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 				if not wiped and not downed.has(str(e.get("playerId", ""))):
 					request("taken")
 			"downed":
+				_down[str(e.get("playerId", ""))] = str(e.get("by", ""))
 				hint("hint_down_you" if str(e.get("playerId", "")) == my_id else "hint_down_crew")
+			"healed":
+				_drop_stale_downs(str(e.get("playerId", "")))
 			"out":
+				var by := str(_down.get(str(e.get("playerId", "")), ""))
+				_drop_stale_downs(str(e.get("playerId", "")))
 				if not wiped:
+					# A danger's down (a fall, a hang): no line that says a resident found them.
+					_taken_not_staff = by == "danger"
 					request("taken")
+					_taken_not_staff = false
 					hint("hint_out")
 			"startedHunting":
 				hint("hint_listen")
@@ -431,6 +516,10 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 					_bed_seen = true
 			"tenantArrived":
 				if tenant_latest == null or TenantClock.arrived_here(e, tenant_latest):
+					# "The Tenant arrives in one minute" is past once it has arrived.
+					drop_stale(TENANT_BEATS)
+					if _is_beat_caption(caption):
+						caption_until = 0
 					var mo := "tenant_met" if bool(e.get("quotaMet", false)) else "tenant"
 					_later.append({"at": now + TENANT_DELAY_MS, "id": mo, "unless": "keep", "expire": EXPIRE_LONG_MS})
 			"quotaMet":
@@ -488,6 +577,11 @@ func _new_floor() -> void:
 	if bool(current.get("after_search", false)):
 		_cut()
 	queue = queue.filter(func(q: Dictionary) -> bool: return not bool(q.get("after_search", false)))
+	# POL-C: the floor left behind: its downs, its clock, its quota and its lift are not this floor's.
+	_down.clear()
+	_ward_hung = 0
+	var ward_lines: Array = WARD_LINES.keys()
+	drop_stale(FLOOR_BOUND + ward_lines, true)
 	hints.new_floor()
 	_marks_floor = 0
 	_later = _later.filter(func(l: Dictionary) -> bool: return str(l.get("unless", "")) == "keep")
@@ -801,6 +895,15 @@ func ward_line(cue: String) -> void:
 		lines[cue] = {"id": cue, "moment": cue, "plain": WARD_LINES[cue], "dir": "res://assets/ward/voice", "path": voice_path(cue, "res://assets/ward/voice")}
 		by_moment[cue] = [cue]
 		priority[cue] = WARD_PRIORITY
+	# POL-C: a later lift line makes the earlier ones false; "please cut them down" goes once nobody is on hold.
+	if WARD_STALE.has(cue):
+		drop_stale(WARD_STALE[cue])
+	if cue == "ward_hung":
+		_ward_hung += 1
+	elif cue == "ward_cut":
+		_ward_hung = maxi(0, _ward_hung - 1)
+		if _ward_hung == 0:
+			drop_stale(["ward_hung"])
 	request(cue, EXPIRE_LONG_MS)
 
 ## HUD1: one of the Tenant clock's moments (TENANT_BEAT_LINES); `minutes`: the floor's clock in whole minutes (the
@@ -942,6 +1045,18 @@ func _deal(moment: String) -> String:
 		return ""
 	var options: Array = by_moment[moment]
 	var deck: Array = decks.get(moment, [])
+	if _taken_not_staff:
+		# POL-C: a danger's out. The next line of the deck that does not name the staff; the staff's line keeps its place.
+		for i in deck.size():
+			if not STAFF_TAKEN.has(deck[i]) and line_ok(deck[i]):
+				var got: String = deck[i]
+				deck.remove_at(i)
+				decks[moment] = deck
+				return got
+		var others := options.filter(func(x: String) -> bool: return not STAFF_TAKEN.has(x) and line_ok(x))
+		if others.size() > 1:
+			others.erase(last_of.get(moment, ""))
+		return "" if others.is_empty() else str(others[_rng.randi_range(0, others.size() - 1)])
 	for _round in 2:
 		if deck.is_empty():
 			deck = options.filter(func(x: String) -> bool: return line_ok(x))

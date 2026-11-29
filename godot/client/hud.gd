@@ -413,12 +413,9 @@ func _draw_quota_corner(px: float, margin: Vector2) -> void:
 
 ## The call panel's words under the prompt: amber while counting, green once met, red (blinking) when a
 ## press was refused.
-func _prompt_y(px: float) -> float:
-	var y := size.y * 0.62
-	if quota_line != "" and subtitle != "":
-		var panel_offset := 15.0 if prompt != "" else 0.0
-		y = minf(y, _subtitle_top() - (panel_offset + 13.0) * px)
-	return y
+## POL-C: a prompt for an action never moves for a caption (the caption moves: _subtitle_layout).
+func _prompt_y(_px: float) -> float:
+	return size.y * 0.62
 
 ## The call panel's words under the prompt: amber while counting, green once met, red (blinking) for a refusal.
 func _draw_quota(px: float, now: int) -> void:
@@ -490,7 +487,7 @@ func _draw_eyes(px: float, now: int) -> void:
 	var gap := 7.0 * px
 	var total := need * w + (need - 1) * gap
 	var y := floorf(size.y * 0.84)
-	if subtitle != "":
+	if subtitle != "" and bool(_subtitle_layout()["below"]):
 		# Above the subtitles, never over them.
 		y = minf(y, floorf(_subtitle_top() - h * 0.5 - 6.0 * px))
 	var x0 := floorf((size.x - total) * 0.5)
@@ -635,14 +632,93 @@ func _draw_tags(px: float) -> void:
 			continue
 		# Half as big again as the HUD (main.gd), whole pixels; a dark outline all round reads on any wall.
 		var tp := roundf(px * float(t.get("size", 1.0)))
-		var w := PixelFont.width(text) * tp
-		var p: Vector2 = t["pos"]
-		var at := Vector2(floorf(p.x - w * 0.5), floorf(p.y - 9 * tp))
+		var at := tag_at(t, px)
 		var o := maxf(1.0, floorf(tp * 0.5))
 		var ink := Color(0, 0, 0, 0.8 * a)
 		for dv: Vector2 in [Vector2(-o, 0), Vector2(o, 0), Vector2(0, -o), Vector2(0, o), Vector2(-o, -o), Vector2(o, -o), Vector2(-o, o), Vector2(o, o)]:
 			PixelFont.draw(self, text, at + dv, tp, ink)
 		PixelFont.draw(self, text, at, tp, Color(0.96, 0.96, 0.92, a))
+
+## POL-C: where name tag `t` is drawn (its text's top left, window pixels): over its crewmate's head, but kept on the
+## screen and clear of the HUD's fixed elements (fixed_rects): a tag that would land on one is moved just past it, down
+## for one in the upper half of the screen, up for one in the lower half.
+func tag_at(t: Dictionary, px: float) -> Vector2:
+	var tp := roundf(px * float(t.get("size", 1.0)))
+	var w := PixelFont.width(str(t["text"])) * tp
+	var h := 7.0 * tp
+	var o := maxf(1.0, floorf(tp * 0.5))
+	var p: Vector2 = t["pos"]
+	var at := Vector2(floorf(p.x - w * 0.5), floorf(p.y - 9 * tp))
+	at.x = clampf(at.x, o + px, maxf(o + px, size.x - w - o - px))
+	at.y = clampf(at.y, o + px, maxf(o + px, size.y - h - o - px))
+	var keep := fixed_rects()
+	for _i in 6:
+		var r := Rect2(at - Vector2(o, o), Vector2(w + 2.0 * o, h + 2.0 * o))
+		var hit := -1
+		for k in keep.size():
+			if keep[k].intersects(r):
+				hit = k
+				break
+		if hit < 0:
+			break
+		var kr := keep[hit]
+		if kr.get_center().y < size.y * 0.5:
+			at.y = kr.end.y + o + px
+		else:
+			at.y = kr.position.y - h - o - px
+	return at.floor()
+
+## POL-C: the HUD's fixed elements as drawn now (window pixels), which name tags keep clear of: PLAY and the corners'
+## lines, the noise meter's corner, the banners and notes high on the screen, the subtitles and the prompts.
+func fixed_rects() -> Array[Rect2]:
+	var px := _scale()
+	var out: Array[Rect2] = []
+	var margin := Vector2(maxf(size.x * 0.06, 16.0), maxf(size.y * 0.06, 12.0))
+	var centred := func(text: String, y: float) -> void:
+		if text != "":
+			var tw := PixelFont.width(text) * px
+			out.append(Rect2(floorf((size.x - tw) * 0.5) - 4.0 * px, y - 3.0 * px, tw + 8.0 * px, 13.0 * px))
+	if osd_on:
+		var pw := PixelFont.width("PLAY >") * px
+		# PLAY and the corner's lines under it (the floor, the day, the losses, the Tenant: at most a few rows).
+		var rows := 1 + (1 if floor_quota_line != "" else 0) + (1 if day_line != "" else 0) + loss_rows.size() + (1 if tenant_line != "" else 0)
+		var cw := pw
+		for l: String in [floor_quota_line, day_line, tenant_line]:
+			cw = maxf(cw, PixelFont.width(l) * px)
+		for l: String in loss_rows:
+			cw = maxf(cw, PixelFont.width(l) * px)
+		var top := margin.y + (31.0 if count_text != "" or count_by != "" else 12.0) * px
+		out.append(Rect2(size.x - margin.x - cw - 2.0 * px, margin.y - 2.0 * px, cw + 4.0 * px, top - margin.y + 10.0 * px * maxi(0, rows - 1) + 11.0 * px))
+		# The time and the tape's value, bottom right.
+		var bw := maxf(PixelFont.width("SP 0:00:00"), PixelFont.width(tape_text)) * px
+		out.append(Rect2(size.x - margin.x - bw - 2.0 * px, size.y - margin.y - 23.0 * px, bw + 4.0 * px, 25.0 * px))
+	# The top-left corner: the noise meter (client/mic_hud.gd) and the mark line.
+	out.append(Rect2(0.0, 0.0, maxf(PixelFont.width("NOISE ") * px + 80.0 * px, PixelFont.width(mark_line) * px + 8.0 * px + margin.x), margin.y + 12.0 * px))
+	centred.call(stand_line, floorf(size.y * 0.13))
+	if not out_on:
+		centred.call(watch_note, floorf(size.y * 0.2))
+	centred.call(count_text, maxf(size.y * 0.06, 12.0))
+	centred.call(count_by, maxf(size.y * 0.06, 12.0) + 14 * px)
+	centred.call(party_note, floorf(size.y * 0.22))
+	if move_note != "":
+		out.append(move_note_rect())
+	if subtitle != "":
+		out.append(subtitle_rect())
+	# The prompts, each as wide as it is drawn (the caption's band is the whole width; a tag beside a prompt is fine).
+	if prompt != "" and not black and not menu_on:
+		var pw := PixelFont.width(prompt) * px
+		out.append(Rect2((size.x - pw) * 0.5 - 4.0 * px, _prompt_y(px) - 3.0 * px, pw + 8.0 * px, 16.0 * px))
+	if quota_line != "" and not black:
+		centred.call(quota_line, floorf(_prompt_y(px)) + (15 * px if prompt != "" else 0.0))
+	if seek_note != "" and not black and prompt == "":
+		centred.call(seek_note, floorf(size.y * 0.66))
+	if down_head != "" and not black:
+		var y := floorf(floorf(size.y * 0.5) + RING_RADIUS * px + 10 * px)
+		for l: String in [down_line, down_line2]:
+			if l != "":
+				centred.call(l, y)
+				y += 16 * px
+	return out
 
 ## Six labels round the middle of the screen, the one aimed at lit; a line toward it.
 func _draw_wheel(px: float) -> void:
@@ -791,37 +867,85 @@ func move_note_rect() -> Rect2:
 
 ## The subtitle box (window pixels) for the subtitle as it is now (tests).
 func subtitle_rect() -> Rect2:
-	var rows := _subtitle_rows()
-	var w := 10
-	for r in rows:
-		w = maxi(w, PixelFont.width(r))
-	w += 6
-	var sc := clampf(floor(size.x * 0.92 / w), 1.0, 4.0)
-	var h := (rows.size() * 10 + 4) * sc
-	return Rect2((size.x - w * sc) * 0.5, _subtitle_bottom() - h, w * sc, h)
+	var l := _subtitle_layout()
+	var sc := float(l["sc"])
+	var h := (int(l["rows"]) * 10 + 4) * sc
+	return Rect2((size.x - int(l["w"]) * sc) * 0.5, float(l["bottom"]) - h, int(l["w"]) * sc, h)
 
-## Where the subtitle box's top edge is (window pixels).
+## Where the subtitle box's bottom edge sits in the bottom band (window pixels).
 func _subtitle_bottom() -> float:
 	return size.y * (0.87 if quota_line != "" else 0.91)
 
 func _subtitle_top() -> float:
+	return subtitle_rect().position.y
+
+## POL-C, captions and prompts: a prompt for an action is never covered by a caption. Prompts keep their own band
+## (prompt_band: the prompt and its bar, the call panel's line under it, the hide's line, the down lines and their bar);
+## captions keep to the bottom band. Where the caption at its size would reach up into the prompts, it moves, never the
+## prompt: first smaller, down to 2 (the smallest size that reads at 640 x 360), then, if it still does not
+## fit under them, above the prompts at its own size; under them at the smallest size only when neither fits.
+## {sc, w (font pixels), rows, bottom (window pixels), below}.
+func _subtitle_layout() -> Dictionary:
 	var rows := _subtitle_rows()
 	var w := 10
 	for r in rows:
 		w = maxi(w, PixelFont.width(r))
 	w += 6
-	var sc := clampf(floor(size.x * 0.92 / w), 1.0, 4.0)
-	return _subtitle_bottom() - (rows.size() * 10 + 4) * sc
+	var n := rows.size()
+	var nat := clampf(floor(size.x * 0.92 / w), 1.0, 4.0)
+	var bottom := _subtitle_bottom()
+	var out := {"sc": nat, "w": w, "rows": n, "bottom": bottom, "below": true}
+	var band := prompt_band()
+	if band.size.y <= 0.0:
+		return out
+	var gap := 3.0 * _scale()
+	var lo := band.end.y + gap
+	for sc: float in [nat, nat - 1.0, nat - 2.0]:
+		if sc >= minf(2.0, nat) and bottom - (n * 10 + 4) * sc >= lo:
+			out["sc"] = sc
+			return out
+	# Above the prompts: under the high notes (the host's move line, at a fifth of the height).
+	var hi := size.y * 0.2 + 14.0 * _scale()
+	var above := band.position.y - gap
+	for sc: float in [nat, nat - 1.0, 1.0]:
+		if sc >= 1.0 and above - (n * 10 + 4) * sc >= hi:
+			return {"sc": sc, "w": w, "rows": n, "bottom": above, "below": false}
+	out["sc"] = 1.0
+	return out
+
+## POL-C: the band the prompts for an action take now (window pixels; an empty rect when none shows): the union of
+## every one drawn this frame, as _draw places them.
+func prompt_band() -> Rect2:
+	var px := _scale()
+	var band := Rect2()
+	var any := false
+	var parts: Array[Rect2] = []
+	if prompt != "" and not black and not menu_on:
+		var py := _prompt_y(px)
+		parts.append(Rect2(0.0, py - 3.0 * px, size.x, 16.0 * px))
+	if quota_line != "" and not black:
+		var qy := floorf(_prompt_y(px)) + (15 * px if prompt != "" else 0.0)
+		parts.append(Rect2(0.0, qy - 3.0 * px, size.x, 13.0 * px))
+	if seek_note != "" and not black and prompt == "":
+		parts.append(Rect2(0.0, floorf(size.y * 0.66) - 3.0 * px, size.x, 13.0 * px))
+	if down_head != "" and not black:
+		var y := floorf(floorf(size.y * 0.5) + RING_RADIUS * px + 10 * px)
+		for l: String in [down_line, down_line2]:
+			if l != "":
+				parts.append(Rect2(0.0, y - 3.0 * px, size.x, 16.0 * px))
+				y += 16 * px
+	for r in parts:
+		band = r if not any else band.merge(r)
+		any = true
+	return band
 
 func _draw_subtitle(_px: float) -> void:
 	var rows := _subtitle_rows()
-	var w := 10
-	for r in rows:
-		w = maxi(w, PixelFont.width(r))
-	w += 6
+	var l := _subtitle_layout()
+	var w := int(l["w"])
 	var h := rows.size() * 10 + 4
-	var sc := clampf(floor(size.x * 0.92 / w), 1.0, 4.0)
-	var origin := Vector2((size.x - w * sc) * 0.5, _subtitle_bottom() - h * sc)
+	var sc := float(l["sc"])
+	var origin := Vector2((size.x - w * sc) * 0.5, float(l["bottom"]) - h * sc)
 	draw_rect(Rect2(origin, Vector2(w, h) * sc), Color(0, 0, 0, 0.45))
 	for i in rows.size():
 		var r: String = rows[i]

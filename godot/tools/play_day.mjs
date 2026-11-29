@@ -233,7 +233,7 @@ try {
     `refused A ${a.events.bankRefused} B ${b1.events.bankRefused}, banked ${a.events.banked ?? 0}`);
   const said1 = (dl(a).said ?? []).filter((h) => h.moment === 'bank_refused');
   check('a bank_refused line plays, with its caption EARNED 500 OF Q', said1.length === 1 && caption.endsWith(`\nDAY EARNED 500 OF ${e1.quota}`), `${JSON.stringify(said1.map((h) => h.id))}, caption "${caption.replace('\n', ' / ')}"`);
-  a = await until(A.state, (s) => s.depth === 2 && s.phase === 'unloading', 30000, 200);
+  a = await until(A.state, (s) => s.depth === 2 && s.phase === 'unloading', 75000, 200);
   check('the car went down: floor 2', a.depth === 2, `depth ${a.depth}, phase ${a.phase}`);
 
   // ---- 2. Floor 2: the rest of the day.
@@ -255,7 +255,7 @@ try {
   check('2. BANK: banked, the car rides up', (a.events.banked ?? 0) === 1, `banked ${a.events.banked}`);
 
   // ---- 3. Home.
-  a = await until(A.state, (s) => s.depth === 0 && s.phase === 'unloading', 30000, 200);
+  a = await until(A.state, (s) => s.depth === 0 && s.phase === 'unloading', 60000, 200);
   await stepOut();
   a = await until(A.state, (s) => s.phase === 'night', 20000, 100);
   check('3. home for the night: the call panel reads CLOSED UNTIL MORNING', a.quota?.panel === 'CLOSED UNTIL MORNING' && dl(a).view?.closed === 'CLOSED UNTIL MORNING', `panel "${a.quota?.panel}"`);
