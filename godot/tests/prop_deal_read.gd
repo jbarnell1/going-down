@@ -217,7 +217,7 @@ func test_the_rooms_ask_for_it(t: T) -> void:
 		if str(m["name"]) == "_init":
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
-	t.eq(names[-1], "deal_read_", "deal_read_ is HostRules' last parameter")
+	t.eq(names[-2], "deal_read_", "deal_read_ is HostRules' last parameter but one (the Playroom instrument flag follows it)")
 	var args: Array = [true, 1, Places.FULL]
 	for k in range(3, names.size()):
 		args.append(names[k] == "deal_read_")
@@ -232,8 +232,8 @@ func test_the_rooms_ask_for_it(t: T) -> void:
 	t.check(HostRules.deal_read_by_arg(), "on unless the room is started with deal_read=0")
 	var room := FileAccess.get_file_as_string("res://server/room.gd")
 	var local := FileAccess.get_file_as_string("res://net/local_room.gd")
-	t.check(room.contains("HostRules.deal_read_by_arg())"), "server/room.gd passes it last")
-	t.check(local.contains("HostRules.deal_read_by_arg())"), "net/local_room.gd passes it last")
+	t.check(room.contains("HostRules.deal_read_by_arg(),"), "server/room.gd passes it last")
+	t.check(local.contains("HostRules.deal_read_by_arg(),"), "net/local_room.gd passes it last")
 
 # ---------------------------------------------------------------------------------------------
 # The settings' proof (tests/prop_settings.gd test_deal_read_settings calls it).

@@ -332,6 +332,19 @@
 # ("playroomArrived", "sprintDuringHunt") for the announcer.
 # The Minder's hunt (PT1, `minder_hunt`, with_minder_hunt: the same again, Seek.with_hunt): the Minder never acts on
 # an instrument, its anger fills sooner, and health drains only while it searches (seek.gd "PT1").
+# The Playroom's instrument (PT4, `minder_instr`, with_minder_instr; net/host_rules.gd asks for it only with the hunt,
+# so a ticking instrument is never a reason to look in a hide; tests and every stored result leave it off, and then
+# nothing here happens). From the owner's playtest of 27 Nov ("3 close searches max out the level"):
+#  - a player sitting back in a hide records the Minder while it searches within minder.instr_reach (MINDER_INSTR_REACH)
+#    of them on the same level, by the same nearness curve at the true distance. The instrument still never records
+#    outside a search, nor a player in its view;
+#  - whoever records the Minder is paid minder.instr_pay (MINDER_INSTR_PAY) of that curve: measured in
+#    tests/prop_minder_instr.gd so that, for the crew of four the game is designed around, three close searches (the
+#    Minder within 2 m of a hidden player) fill the floor's quota in the median, and one does not;
+#  - the crew's repeat factor is off for the Minder (Instr.EntityTick.repeat false). Instead each player's pay steps
+#    down by the same factors (1, 0.5, 0.2) for every earlier count on this floor in which they recorded it
+#    (minder_rec, emptied with each new Playroom; _minder_instr_pay). Repeats still pay less, but one count is one
+#    reading for a player, and a crewmate's reading never cuts it.
 # The party table (T15h, `party_table`, with_party_table: the same again, Seek.with_party; the game's rooms turn it on
 # with the tuned Playroom; tests and every stored result leave it off, and then nothing below happens): a player on
 # their feet holding F (PlayerInput.use) at the table for 3 s frees everyone seated (seek.gd "tableFreed"): their run
@@ -607,6 +620,10 @@ const CRAWL_RADIUS := 0.3
 const KEEPER_HEALS := 2
 
 const EPS := 1e-9
+## PT4 (see the header): how near the Minder must search for a player sitting back in a hide to record it (metres,
+## the live setting minder.instr_reach), and what recording it pays of the nearness curve (minder.instr_pay).
+const MINDER_INSTR_REACH := 4.0
+const MINDER_INSTR_PAY := 3.0
 ## How far onto the landing side of the wall line the doorway channel reaches, beyond a body's radius.
 const DOOR_ZONE_SLACK := 0.01
 
@@ -1354,10 +1371,18 @@ class RunState:
 	## PT4-LIFT, time to read the deal's card (with_deal_read; net/host_rules.gd deal_read; sim/deal.gd "Time to read
 	## it"). Off: today's deal.
 	var deal_read := false
+	## PT4, the Playroom's instrument (with_minder_instr; net/host_rules.gd minder_instr; see "PT4" in the header).
+	## Off: nothing below reads it, and the Minder is recorded exactly as every stored result has it.
+	var minder_instr := false
+	## PT4: the counts on this floor in which each player recorded the Minder ({player id: Array of count numbers}),
+	## emptied with every new Playroom. Replaced, never edited.
+	var minder_rec: Dictionary = {}
 
 	func copy() -> RunState:
 		var s := RunState.new()
 		s.deal_read = deal_read
+		s.minder_instr = minder_instr
+		s.minder_rec = minder_rec
 		s.last_stand = last_stand
 		s.stand = stand
 		s.orderly_fix = orderly_fix
@@ -1841,6 +1866,13 @@ static func with_economy_fix(s0: RunState) -> RunState:
 	s.economy_fix = true
 	if s.quota and not s.orientation and s.floor_needed > 0 and not at_home(s):
 		s.floor_needed = 0 if s.station != null else floor_quota(s.depth, quota_crew(s.players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), true)
+	return s
+
+## Turns PT4 on (see "PT4" in the header): on every Playroom from now on a player sitting back in a hide records the
+## Minder searching near them, and its readings step down per player and per count instead of per reading.
+static func with_minder_instr(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.minder_instr = true
 	return s
 
 ## Turns RX3's seek fix on: the Reactor's four go only where they can walk and give up a seek after
@@ -2897,6 +2929,7 @@ static func _sync_seek(s: RunState) -> void:
 		s.seek = Seek.with_calm(s.seek as Seek.SeekState)
 	s.seek_drops = []
 	s.seek_call_at = -1.0
+	s.minder_rec = {}
 
 ## The run's view of a seek player: whether the rules hold their body (in a hide, found, taken, down).
 static func _seek_holds(sp: Seek.SeekPlayer) -> bool:
@@ -2909,6 +2942,8 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 	var ss: Seek.SeekState = s.seek
 	var drops := s.seek_drops
 	s.seek_drops = []
+	if s.minder_instr:
+		_note_minder_rec(s, ss)
 	var inputs: Array[Seek.SeekInput] = []
 	for p in players:
 		var sp := Seek.player_of(ss, p.id)
@@ -3046,9 +3081,13 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 			if sp.phase == &"inside":
 				if sp.peeking:
 					holders[p.id] = true
+				elif s.minder_instr and _minder_within(sp.body, mm.body, Settings.f(s.tuning, &"minder.instr_reach", MINDER_INSTR_REACH)):
+					holders[p.id] = true
 			elif not Seek.in_view(s.plan, mm.body, mm.yaw, sp.body):
 				holders[p.id] = true
 	et.holders = holders
+	if s.minder_instr:
+		_minder_instr_pay(s, ns, et, players)
 
 	# The last count over: the car is here, doors open, boarding as on any floor.
 	for e in r.events:
@@ -3062,6 +3101,44 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 			events.append({"type": "carArrived", "t": t, "wait": t - s.seek_call_at if s.seek_call_at >= 0.0 else 0.0})
 			events.append({"type": "doorsOpened", "t": t, "depth": s.depth, "reason": "boarding"})
 	return et
+
+## PT4: whether a hidden player at `hider` is within `reach` of the Minder (straight 3D distance between the feet,
+## the instrument's own distance), on the same level: a hide holds no line to another level.
+static func _minder_within(hider: Move.Body, minder: Move.Body, reach: float) -> bool:
+	return hider.level == minder.level and Instr.feet_distance(hider, minder) <= reach + EPS
+
+## PT4: notes, at the start of a Playroom tick, the count each player's instrument recorded the Minder in on the
+## tick before (the count's number; nothing outside a count records it).
+static func _note_minder_rec(s: RunState, ss: Seek.SeekState) -> void:
+	if not ss.counting or s.crew == null:
+		return
+	for m in s.crew.members:
+		if m.instrument.rate <= 0.0:
+			continue
+		var had: Array = s.minder_rec.get(m.id, [])
+		if had.has(ss.counts):
+			continue
+		var next := s.minder_rec.duplicate()
+		var list := had.duplicate()
+		list.append(ss.counts)
+		next[m.id] = list
+		s.minder_rec = next
+
+## PT4: the Minder's pay this tick, per holder (Instr.EntityTick.pay; the crew's repeat factor is off for it). Each
+## player's factor steps down by the instrument's own repeat factors (1, 0.5, 0.2) for every earlier count on this
+## floor in which they recorded it, so the same count pays the same, whoever else recorded it; and everyone recording
+## it is paid minder.instr_pay of the nearness curve.
+static func _minder_instr_pay(s: RunState, ns: Seek.SeekState, et: Instr.EntityTick, players: Array[RunPlayer]) -> void:
+	et.repeat = false
+	var pay := {}
+	var paid := Settings.f(s.tuning, &"minder.instr_pay", MINDER_INSTR_PAY * 100.0) / 100.0
+	for p in players:
+		var earlier := 0
+		for n: int in s.minder_rec.get(p.id, []):
+			if n < ns.counts:
+				earlier += 1
+		pay[p.id] = Instr.repeat_factor(earlier) * paid
+	et.pay = pay
 
 # ---------------------------------------------------------------------------------------------
 # The Arboretum (see the header): the Groundskeeper, who hears.

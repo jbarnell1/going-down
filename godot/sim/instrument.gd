@@ -167,6 +167,10 @@ class EntityTick:
 	var pay: Variant = null
 	## A Ward limb in world space, or empty for the normal body-based distance.
 	var limb := PackedVector3Array()
+	## Whether the crew's repeat factor applies to this entity's readings (true for every resident). PT4 (the
+	## Playroom's Minder with sim/run.gd minder_instr on) sets it false and steps its own factor per player and
+	## per count through `pay` instead; false: the factor is 1, and a closed reading still counts as a repeat.
+	var repeat := true
 
 	static func make(id_: String, trait_: StringName, prev_: Entity.OrderlyState, next_: Entity.OrderlyState, events_: Array[Dictionary]) -> EntityTick:
 		var e := EntityTick.new()
@@ -372,7 +376,7 @@ static func step_instrument(plan: Floor.FloorPlan, prev: Instrument, holder_body
 		if cur != null and (cur.entity_id != best.id or cur.trait_name != best.trait_name):
 			out.closed.append(cur)
 			cur = null
-		var factor: float = factor_for.call(best.id, best.trait_name)
+		var factor: float = factor_for.call(best.id, best.trait_name) if best.repeat else 1.0
 		var rate := rate_at(best_d, tuning) * factor
 		if best.pay != null:
 			rate *= float((best.pay as Dictionary).get(holder_id, 1.0))

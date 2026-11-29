@@ -167,6 +167,11 @@
 #    deal's card stays up for its reading time before a majority can decide it (unless everyone has answered), the
 #    ride lasts that and deal.answer more, and the result stays deal.settle seconds (sim/deal.gd "Time to read it").
 #    The game's rooms ask for it unless started with `deal_read=0` (deal_read_by_arg). Off: today's deal.
+#  - PT4, `minder_instr`, the last parameter, after `deal_read`: off unless asked, and only with `minder_hunt` (so an
+#    instrument ticking in a hide is never a reason to look in it). On the Playroom a player sitting back in a hide records
+#    the Minder while it searches within minder.instr_reach of them, and its readings step down per player and per count
+#    (sim/run.gd "PT4"). The game's rooms ask for it with the tuned Playroom unless started with `minder_instr=0`
+#    (minder_instr_by_arg). Off: the Minder is recorded as before, nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -307,10 +312,12 @@ var ward_homes: bool
 var ward_stairs: bool
 ## DG0, the enabled danger kinds (the last parameter, after ward_stairs_; see the header). Empty: off.
 var dangers: Array[StringName] = []
-## RX3, the Reactor's seek fix (the last parameter, after dangers_; see the header). Off: today's seek.
+## RX3, the Reactor's seek fix (the parameter after dangers_; see the header). Off: today's seek.
 var reactor_seek: bool
 ## PT4-LIFT, time to read the deal's card (the last parameter, after reactor_seek_; see the header). Only with `deal`.
 var deal_read: bool
+## PT4, the Playroom's instrument (the last parameter, after deal_read_; see the header). Only with minder_hunt.
+var minder_instr: bool
 var nightly_reels: bool
 var orientation := false
 var orientation_prelude := false
@@ -342,7 +349,7 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		minder_calm_: bool = false, down_ring_: bool = false, pn_fixes_: bool = false, last_stand_: bool = false,
 		deal_: bool = false, split_: bool = false, economy_fix_: bool = false, voice_: bool = false,
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
-		reactor_seek_: bool = false, deal_read_: bool = false) -> void:
+		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false) -> void:
 	# PT4-LIFT: only with the deal.
 	deal_read = deal_read_ and deal_
 	# DG0: a caller that fills every parameter with false (tests that build the list by name) means none.
@@ -373,6 +380,8 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 	# RX3: only with the Reactor as a place (the four it fixes live there).
 	reactor_seek = reactor_seek_ and reactor_place
 	minder_hunt = minder_hunt_
+	# PT4: only with the hunt (PT1), under which the Minder never acts on an instrument's ticking.
+	minder_instr = minder_instr_ and minder_hunt_
 	late_floors = late_floors_
 	party_table = party_table_
 	second_orderly = second_orderly_
@@ -510,6 +519,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	# RX3: the Reactor's seek fix (sim/station_floor.gd seek_fix).
 	if reactor_seek and not s.reactor_seek:
 		s = Run.with_reactor_seek(s)
+	# PT4: the Playroom's instrument (sim/run.gd "PT4").
+	if minder_instr and not s.minder_instr:
+		s = Run.with_minder_instr(s)
 	# DG0: the dangers (sim/dangers.gd); nothing at all with none enabled.
 	if not dangers.is_empty() and s.dangers == null:
 		s = Dangers.with_dangers(s, dangers)
@@ -695,6 +707,11 @@ static func reactor_seek_by_arg() -> bool:
 ## PT4-LIFT: the deal's card stays up long enough to read in the game's rooms unless started with `deal_read=0`.
 static func deal_read_by_arg() -> bool:
 	return not _arg_off("deal_read")
+
+## PT4: the Playroom's instrument in the game's rooms unless started with `minder_instr=0` (or `?minder_instr=0` on the
+## web page).
+static func minder_instr_by_arg() -> bool:
+	return not _arg_off("minder_instr")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

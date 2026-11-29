@@ -173,6 +173,10 @@ const ROWS: Array = [
 	[&"minder.anger_hide", &"minder", "HIDING ANGERS IT BY", "getting into a hide adds this to its anger bar", "in 100", 10.0, 0.0, 50.0, 1.0, &"now", &"MA1", W],
 	[&"minder.anger_open", &"minder", "OPENING SOMETHING ANGERS IT BY", "opening a drawer or a box adds this to its anger bar", "in 100", 10.0, 0.0, 50.0, 1.0, &"now", &"MA1", W],
 	[&"minder.stalk", &"minder", "WALKS TO A PLAYER IT SEES AT", "between counts, toward a player in its view (walk 3, creep 1.2)", "m/s", 1.5, 0.5, 2.9, 0.1, &"now", &"MA1", F],
+	# PT4, the owner's playtest of 27 Nov (sim/run.gd "PT4"): on in the game's rooms. Today's are Run.MINDER_INSTR_REACH
+	# and Run.MINDER_INSTR_PAY (in 100).
+	[&"minder.instr_reach", &"minder", "HIDERS RECORD IT WITHIN", "a player sitting back in a hide records its search this near", "m", 4.0, 1.5, 9.0, 0.5, &"now", &"PT4", F],
+	[&"minder.instr_pay", &"minder", "ITS SEARCH PAYS", "in 100 of the usual pay, for everyone recording it", "in 100", 300.0, 50.0, 400.0, 5.0, &"now", &"PT4", W],
 	[&"minder.voice", &"minder", "HEARS VOICES", "in 100 of a voice's reach: angers it, and a talking hider is heard in a count; 0 is deaf", "in 100", 100.0, 0.0, 200.0, 10.0, &"now", &"VC1", W],
 	# The party table (T15h, sim/seek.gd "Party table"): on in the game's rooms. Today's are Seek.FETCH_TIME, FETCH_ANGER
 	# and FETCH_REACH. The health the freed get back is heal.health. Read by the rules and by the client's table
@@ -547,6 +551,8 @@ const WIRED_IDS: Array[StringName] = [
 	&"orderly.reach_walk", &"orderly.dirty_from",
 	# MA1 and DR1: the owner's playtest of 20 Nov.
 	&"minder.after_hunt", &"minder.anger_hide", &"minder.anger_open", &"minder.stalk", &"down.ring",
+	# PT4: the Playroom's instrument.
+	&"minder.instr_reach", &"minder.instr_pay",
 	# LS1: the sole survivor's bonus (North Star B7).
 	&"last_stand.bonus",
 	# ED1: the elevator deal.
