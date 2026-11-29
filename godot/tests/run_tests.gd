@@ -157,6 +157,8 @@ const FILES: Array[String] = [
 	"test_danger_test_tile",
 	# END test_tile
 	# DANGER trapdoor
+	"test_danger_trapdoor",
+	"test_danger_trapdoor_net",
 	# END trapdoor
 	# DANGER waking_toys
 	"test_danger_waking_toys",

@@ -527,6 +527,16 @@ const ROWS: Array = [
 	[&"danger.test_tile.loud", &"danger_test_tile", "NOISE REACH", "how far its noise carries", "m", 10.0, 2.0, 30.0, 1.0, &"now", &"DG", F],
 	# END test_tile rows
 	# DANGER trapdoor rows
+	[&"danger.trapdoor.count", &"danger_trapdoor", "HOW MANY", "trapdoors on a floor that has them", "", 1.0, 0.0, 4.0, 1.0, &"floor", &"DG", W],
+	[&"danger.trapdoor.min_steps", &"danger_trapdoor", "NO NEARER THE LIFT THAN", "cells of walking from the lift to a trapdoor", "cells", 6.0, 3.0, 30.0, 1.0, &"floor", &"DG", W],
+	[&"danger.trapdoor.strikes", &"danger_trapdoor", "GIVES WAY ON STEP", "hard steps onto it (or a second body on it) before it opens; the first ones only crack it", "", 2.0, 2.0, 3.0, 1.0, &"now", &"DG", W],
+	[&"danger.trapdoor.crack_grace", &"danger_trapdoor", "AFTER THE CRACK, ONLY CREAKS FOR", "how long after it cracks further steps only make it creak, so a crew close behind can get off", "s", 1.5, 1.0, 4.0, 0.1, &"now", &"DG", F],
+	[&"danger.trapdoor.hiss_r", &"danger_trapdoor", "DRAUGHT HEARD WITHIN", "how far its draught is heard", "m", 8.0, 6.0, 16.0, 1.0, &"now", &"DG", F],
+	[&"danger.trapdoor.crack_loud", &"danger_trapdoor", "CRACK CARRIES", "how far the first crack is heard by the floor", "m", 6.0, 0.0, 16.0, 1.0, &"now", &"DG", F],
+	[&"danger.trapdoor.open_loud", &"danger_trapdoor", "GIVING WAY CARRIES", "how far the floor giving way (or holding with a groan) is heard", "m", 14.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.trapdoor.lip", &"danger_trapdoor", "HANGS ON THE EDGE FOR", "how long a player hangs before they drop to the floor below", "s", 10.0, 5.0, 15.0, 0.5, &"next", &"DG", F],
+	[&"danger.trapdoor.failsafe_hold", &"danger_trapdoor", "STUMBLE WHEN IT HOLDS", "how long the last player up is held when it will not take them", "s", 1.0, 0.0, 3.0, 0.1, &"now", &"DG", F],
+	[&"danger.trapdoor.crack_hold", &"danger_trapdoor", "FLOOR DIPS UNDER THE STEP FOR", "how long the one who cracks it is held as the floor dips under them (0: not at all)", "s", 0.3, 0.0, 1.0, 0.1, &"now", &"DG", F],
 	# END trapdoor rows
 	# DANGER waking_toys rows
 	[&"danger.waking_toys.notice", &"danger_waking_toys", "A SLEEPING TOY SNORES WITHIN", "anyone on their feet this near makes it snore (its warning)", "m", 4.5, 3.0, 8.0, 0.5, &"now", &"DG", F],
@@ -662,6 +672,9 @@ const WIRED_IDS: Array[StringName] = [
 	&"danger.test_tile.delay", &"danger.test_tile.loud",
 	# END test_tile wired
 	# DANGER trapdoor wired
+	&"danger.trapdoor.count", &"danger.trapdoor.min_steps", &"danger.trapdoor.strikes", &"danger.trapdoor.hiss_r",
+	&"danger.trapdoor.crack_loud", &"danger.trapdoor.open_loud", &"danger.trapdoor.lip", &"danger.trapdoor.failsafe_hold",
+	&"danger.trapdoor.crack_grace", &"danger.trapdoor.crack_hold",
 	# END trapdoor wired
 	# DANGER waking_toys wired
 	&"danger.waking_toys.notice", &"danger.waking_toys.trigger", &"danger.waking_toys.wake", &"danger.waking_toys.freeze", &"danger.waking_toys.song", &"danger.waking_toys.rest", &"danger.waking_toys.loud", &"danger.waking_toys.count", &"danger.waking_toys.apart", &"danger.waking_toys.from", &"danger.waking_toys.lure", &"danger.waking_toys.duck_count", &"danger.waking_toys.duck_search",

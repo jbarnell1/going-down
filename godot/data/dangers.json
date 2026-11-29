@@ -9,7 +9,7 @@
     "snare": {"places": ["arboretum"], "active": true, "test_only": false},
     "steam":{"places": ["reactor"], "active": false, "test_only": false},
     "test_tile": {"places": ["clinic", "annex", "playroom", "arboretum", "reactor", "ward"], "active": false, "test_only": true},
-    "trapdoor": {"places": ["clinic", "annex", "playroom", "arboretum", "reactor"], "active": true, "test_only": false},
+    "trapdoor": {"places": ["clinic", "annex"], "active": true, "test_only": false},
     "waking_toys": {"places": ["playroom"], "active": false, "test_only": false},
     "~": {}
   }
