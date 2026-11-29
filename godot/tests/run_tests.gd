@@ -140,6 +140,7 @@ const FILES: Array[String] = [
 	"test_danger_failing_lights",
 	# END failing_lights
 	# DANGER grabber
+	"test_danger_grabber",
 	# END grabber
 	# DANGER gusts
 	# END gusts

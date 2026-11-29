@@ -460,6 +460,21 @@ const ROWS: Array = [
 	[&"danger.failing_lights.from", &"danger_failing_lights", "HOW FAR IN", "how far from the lift a failing run starts: in 100 of the walk to the far end", "in 100", 60.0, 30.0, 90.0, 5.0, &"floor", &"DG", F],
 	# END failing_lights rows
 	# DANGER grabber rows
+	[&"danger.grabber.count", &"danger_grabber", "LAMPS PER FLOOR", "how many hang on a floor that has them", "", 1.0, 0.0, 3.0, 1.0, &"floor", &"DG", W],
+	[&"danger.grabber.min_steps", &"danger_grabber", "NO NEARER THE LIFT THAN", "cells walked from the landing to the nearest lamp", "cells", 8.0, 4.0, 30.0, 1.0, &"floor", &"DG", W],
+	[&"danger.grabber.trigger_r", &"danger_grabber", "POOL OF LIGHT", "how near the lamp's point a player wakes it", "m", 1.0, 0.6, 1.4, 0.05, &"now", &"DG", F],
+	[&"danger.grabber.linger", &"danger_grabber", "WAKES ON A STANDER AFTER", "standing or creeping in the pool this long wakes it", "s", 3.0, 1.5, 10.0, 0.5, &"now", &"DG", F],
+	[&"danger.grabber.tell", &"danger_grabber", "WHIRR BEFORE THE LUNGE", "from the whirr to the lunge", "s", 0.6, 0.4, 1.5, 0.05, &"now", &"DG", F],
+	[&"danger.grabber.reach", &"danger_grabber", "LUNGE REACH", "a target still this near at the lunge is taken", "m", 2.4, 1.5, 3.0, 0.1, &"now", &"DG", F],
+	[&"danger.grabber.rearm", &"danger_grabber", "QUIET AFTER A MISS", "how long it stays spent after a miss or a let go", "s", 6.0, 3.0, 20.0, 1.0, &"now", &"DG", F],
+	[&"danger.grabber.hum_r", &"danger_grabber", "HUM CARRIES", "how far the bulb's buzz and the reel are heard", "m", 10.0, 6.0, 20.0, 1.0, &"now", &"DG", F],
+	[&"danger.grabber.hang_feet", &"danger_grabber", "HUNG THIS HIGH", "feet above the floor while hung", "m", 0.45, 0.4, 1.0, 0.05, &"now", &"DG", F],
+	[&"danger.grabber.turn_s", &"danger_grabber", "ONE TURN ON THE CORD", "seconds for a hung player to turn once round", "s", 20.0, 8.0, 60.0, 1.0, &"now", &"DG", F],
+	[&"danger.grabber.kick_loud", &"danger_grabber", "KICK RATTLE", "a hung player's kick rattles the shade for the crew to hear, never the resident (0: no kick)", "m", 8.0, 0.0, 16.0, 1.0, &"now", &"DG", F],
+	[&"danger.grabber.kick_gap", &"danger_grabber", "KICKS EVERY", "time between kicks while F is held", "s", 1.5, 0.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.grabber.cut_loud", &"danger_grabber", "CUT DOWN NOISE", "how far the cord parting and the shade crashing carry", "m", 12.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.grabber.miss_loud", &"danger_grabber", "MISS NOISE", "how far a miss carries (half for a lunge at nothing)", "m", 3.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.grabber.miss_blind", &"danger_grabber", "MISS FLASH", "how long a missed lone player is dazzled", "s", 1.0, 0.0, 3.0, 0.1, &"now", &"DG", F],
 	# END grabber rows
 	# DANGER gusts rows
 	# END gusts rows
@@ -626,6 +641,9 @@ const WIRED_IDS: Array[StringName] = [
 	&"danger.failing_lights.count", &"danger.failing_lights.first_count", &"danger.failing_lights.apart", &"danger.failing_lights.from",
 	# END failing_lights wired
 	# DANGER grabber wired
+	&"danger.grabber.count", &"danger.grabber.min_steps", &"danger.grabber.trigger_r", &"danger.grabber.linger", &"danger.grabber.tell",
+	&"danger.grabber.reach", &"danger.grabber.rearm", &"danger.grabber.hum_r", &"danger.grabber.hang_feet", &"danger.grabber.turn_s",
+	&"danger.grabber.kick_loud", &"danger.grabber.kick_gap", &"danger.grabber.cut_loud", &"danger.grabber.miss_loud", &"danger.grabber.miss_blind",
 	# END grabber wired
 	# DANGER gusts wired
 	# END gusts wired
