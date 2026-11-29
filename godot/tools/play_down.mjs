@@ -270,6 +270,9 @@ try {
   check('Ann\'s timer counts down', shown2 < shown1 - 0.7 && shown2 > 0, `${r2(shown1)} s then ${r2(shown2)} s a second later; "${a.downs.hud.head}"`);
   const { t: b1, seenDown } = await bobGoes;
   b = b1;
+  // The bend eases in: wait for it (it was sampled at whatever moment the earlier checks happened to end, 0.09 on a
+  // quiet machine and 0.7 on a busy one), for as long as the resident is still bending.
+  b = await until(B.state, (s) => (s.downs?.bend ?? 0) > 0.5 || s.orderly?.mode !== "bending", 4000, 50);
   // LS1 (North Star B7): Ann down leaves Bob the last one up: the spotlight on both screens, the music cut.
   const ls = (s) => s.lastStand ?? {};
   check('LS1: Bob is the last one up: his screen prints his tape\'s bonus, Ann\'s says the cameras are on him, the music is cut on both',
