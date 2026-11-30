@@ -1218,6 +1218,9 @@ func _step(now: float) -> void:
 				if dp.input != null and dp.input.get("deal") is Array:
 					answers[rp.id] = dp.input["deal"]
 		s = Run.with_deal_answers(s, Run.deal_crew(s, deal_on), answers, extra)
+		# K1, the lift's terminal (sim/contract.gd): the contract's answer rides on the same input, after the card's.
+		if s.terminal != null:
+			s = Run.with_terminal_answers(s, Run.deal_crew(s, deal_on), answers, extra)
 
 	# 4. Inputs.
 	var inputs: Array[Run.PlayerInput] = []
@@ -2027,6 +2030,11 @@ func world(full: bool = false) -> Dictionary:
 		var deal_block: Variant = Run.Deal.block(s.deal)
 		if deal_block != null:
 			out["deal"] = deal_block
+	# K1 (Protocol "term"): the terminal's offer, answers, the halt, the live contract and the last settle; absent with it off.
+	if s.terminal != null:
+		var term_block: Variant = Run.Contract.block(s.terminal)
+		if term_block != null:
+			out["terminal"] = term_block
 	return out
 
 ## DF1 (sim/run.gd "Pressures"): the near light every screen draws, the heals left to the crew on this floor (-1: no

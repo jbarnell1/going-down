@@ -101,6 +101,8 @@ const SECTIONS: Array = [
 	[&"hiding", &"hiding", "HIDING"],
 	[&"pressure", &"deeper", "FLOOR 8 AND DEEPER"],
 	[&"deal", &"deal", "THE DEAL"],
+	# K1: the lift's terminal (sim/contract.gd), in the deal's group.
+	[&"terminal", &"deal", "THE TERMINAL"],
 	[&"danger", &"dangers", "EVERY DANGER"],
 	[&"danger_badge_doors", &"dangers", "BADGE DOORS (THE ANNEX)"],
 	[&"danger_failing_lights", &"dangers", "FAILING LIGHTS (THE CLINIC)"],
@@ -445,6 +447,28 @@ const ROWS: Array = [
 	[&"deal.read_wps", &"deal", "THE CARD IS READ AT", "words a second: the card stays up 2 s plus its words at this pace before most of the crew can decide it (unless everyone has answered)", "words/s", 3.0, 1.0, 6.0, 0.5, &"next", &"PT4", F],
 	[&"deal.answer", &"deal", "TIME TO ANSWER AFTER READING", "the ride lasts the card's reading time and this much more (and a double or nothing's the same)", "s", 5.0, 0.0, 20.0, 1.0, &"next", &"PT4", F],
 	[&"deal.settle", &"deal", "THE RESULT STAYS UP", "once nothing is left to choose, the car arrives this long after", "s", 7.0, 3.0, 20.0, 1.0, &"next", &"PT4", F],
+	# K1: the lift's terminal (sim/contract.gd; off unless the room is started with terminal=1). The halt between floors.
+	[&"terminal.ceiling", &"terminal", "THE CAR IS HELD AT MOST", "between floors for the card and the contract, however long anyone takes to answer (a contract that needs longer to read and answer is not offered that ride)", "s", 75.0, 20.0, 150.0, 5.0, &"next", &"K1", F],
+	[&"terminal.answer", &"terminal", "TIME TO ANSWER BOTH", "the halt lasts the longer reading time (the card's or the contract's, side by side) and this much more, unless everyone has answered", "s", 8.0, 0.0, 30.0, 1.0, &"next", &"K1", F],
+	[&"terminal.settle", &"terminal", "THE CAR MOVES ON FOR", "once the halt is over, the car arrives this long after", "s", 7.0, 3.0, 20.0, 1.0, &"next", &"K1", F],
+	[&"terminal.edge", &"terminal", "A CONTRACT PAYS", "of a fair pay: once a contract has a record, its pay is this divided by how often its record says it was made, rounded down (under 1 is the house's edge)", "times", 0.9, 0.5, 1.0, 0.05, &"next", &"K1", F],
+	[&"terminal.net_cap", &"terminal", "CONTRACT WINNINGS AT MOST", "times what the tapes bank that day: a day's contract winnings beyond it are not paid", "times", 0.5, 0.0, 2.0, 0.05, &"day", &"K1", F],
+	[&"terminal.share1", &"terminal", "SMALL STAKE", "percent of the tapes the crew holds", "%", 10.0, 1.0, 100.0, 1.0, &"next", &"K1", W],
+	[&"terminal.share2", &"terminal", "MIDDLE STAKE", "percent of the tapes the crew holds", "%", 25.0, 1.0, 100.0, 1.0, &"next", &"K1", W],
+	[&"terminal.share3", &"terminal", "LARGE STAKE", "percent of the tapes the crew holds", "%", 50.0, 1.0, 100.0, 1.0, &"next", &"K1", W],
+	[&"terminal.clock.clinic", &"terminal", "ON THE CLOCK, CLINIC", "the time the contract gives to meet the floor quota from the doors opening", "s", 240.0, 60.0, 900.0, 10.0, &"next", &"K1", W],
+	[&"terminal.clock.annex", &"terminal", "ON THE CLOCK, ANNEX", "the time the contract gives to meet the floor quota from the doors opening", "s", 300.0, 60.0, 900.0, 10.0, &"next", &"K1", W],
+	[&"terminal.clock.playroom", &"terminal", "ON THE CLOCK, PLAYROOM", "the time the contract gives to meet the floor quota from the doors opening", "s", 360.0, 60.0, 900.0, 10.0, &"next", &"K1", W],
+	[&"terminal.clock.arboretum", &"terminal", "ON THE CLOCK, ARBORETUM", "the time the contract gives to meet the floor quota from the doors opening", "s", 360.0, 60.0, 900.0, 10.0, &"next", &"K1", W],
+	[&"terminal.pay.home", &"terminal", "EVERYONE HOME STARTS AT", "its pay (N for 1) until its record has terminal.record_min judged contracts", "for 1", 2.0, 2.0, 20.0, 1.0, &"next", &"K3", W],
+	[&"terminal.pay.clock", &"terminal", "ON THE CLOCK STARTS AT", "its pay (N for 1) until its record has terminal.record_min judged contracts", "for 1", 2.0, 2.0, 20.0, 1.0, &"next", &"K3", W],
+	[&"terminal.pay.soft", &"terminal", "SOFT SHOES STARTS AT", "its pay (N for 1) until its record has terminal.record_min judged contracts", "for 1", 2.0, 2.0, 20.0, 1.0, &"next", &"K3", W],
+	[&"terminal.pay.second", &"terminal", "SECOND LOOK STARTS AT", "its pay (N for 1) until its record has terminal.record_min judged contracts", "for 1", 2.0, 2.0, 20.0, 1.0, &"next", &"K3", W],
+	[&"terminal.pay.stays", &"terminal", "ONE STAYS STARTS AT", "its pay (N for 1) until its record has terminal.record_min judged contracts", "for 1", 2.0, 2.0, 20.0, 1.0, &"next", &"K3", W],
+	[&"terminal.pay.dark", &"terminal", "NO LIGHTS STARTS AT", "its pay (N for 1) until its record has terminal.record_min judged contracts", "for 1", 2.0, 2.0, 20.0, 1.0, &"next", &"K3", W],
+	[&"terminal.record_min", &"terminal", "PAY FROM THE RECORD AFTER", "judged contracts of one kind, place and crew size: from then its pay is the edge divided by how often its record says it was made", "contracts", 30.0, 1.0, 1000.0, 1.0, &"next", &"K3", W],
+	[&"terminal.pay_lo", &"terminal", "LOWEST PAY FROM THE RECORD", "N for 1", "for 1", 2.0, 2.0, 20.0, 1.0, &"next", &"K3", W],
+	[&"terminal.pay_hi", &"terminal", "HIGHEST PAY FROM THE RECORD", "N for 1, and the pay of one whose record was never made", "for 1", 9.0, 2.0, 50.0, 1.0, &"next", &"K3", W],
 	# DG0: every danger (sim/dangers.gd). Kinds add their rows only between their own markers below.
 	[&"danger.per_floor", &"danger", "DANGERS PER FLOOR", "how many kinds of danger a floor gets (floors 1 to 7)", "", 1.0, 0.0, 3.0, 1.0, &"floor", &"DG", W],
 	[&"danger.per_floor_deep", &"danger", "DANGERS PER DEEP FLOOR", "how many kinds of danger a floor gets from the deep floor on", "", 2.0, 0.0, 3.0, 1.0, &"floor", &"DG", W],
@@ -651,6 +675,13 @@ const WIRED_IDS: Array[StringName] = [
 	&"deal.hazard_pay", &"deal.dark_pay", &"deal.express_pay", &"deal.squeak_loud", &"deal.torch_dim", &"deal.second_time",
 	# PT4-LIFT: time to read the card.
 	&"deal.read_wps", &"deal.answer", &"deal.settle",
+	# K1: the lift's terminal.
+	&"terminal.ceiling", &"terminal.answer", &"terminal.settle", &"terminal.edge", &"terminal.net_cap",
+	&"terminal.share1", &"terminal.share2", &"terminal.share3",
+	&"terminal.clock.clinic", &"terminal.clock.annex", &"terminal.clock.playroom", &"terminal.clock.arboretum",
+	# K3: the record and the pay set from it.
+	&"terminal.pay.home", &"terminal.pay.clock", &"terminal.pay.soft", &"terminal.pay.second", &"terminal.pay.stays", &"terminal.pay.dark",
+	&"terminal.record_min", &"terminal.pay_lo", &"terminal.pay_hi",
 	# SR1: split reality.
 	&"split.read_rise", &"split.alone_rise", &"split.alone_m", &"split.dark_rise", &"split.lift_fall", &"split.first_at",
 	&"split.calm_at", &"split.every", &"split.chance", &"split.lasts",

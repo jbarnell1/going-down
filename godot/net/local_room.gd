@@ -45,6 +45,7 @@
 extends "res://net/room_client.gd"
 
 const Profiles = preload("res://net/profiles.gd")
+const Contract = preload("res://sim/contract.gd")
 const SaveSlip = preload("res://net/save_slip.gd")
 
 const Host = preload("res://net/host.gd")
@@ -115,6 +116,10 @@ var host_us := 0
 ## Live settings: this room's desk (no file until open_settings gives it one).
 var desk: TuningDesk = TuningDesk.new()
 var solo_profile_path := ""
+## K3: the lift contracts' record (only with the terminal on), kept beside the solo save by the same store: the file
+## record_path() names, read as the run starts, written whenever a contract is judged; missing or broken: empty.
+var contract_record: Dictionary = {}
+var _record_read := false
 var _solo_profile := {}
 var _vt := 0.0
 var _last_real := -1.0
@@ -388,7 +393,9 @@ func start_run() -> void:
 		# PT4: the Playroom's instrument, with the tuned Playroom (minder_instr=0 switches it off).
 		playroom_tuned_on() and HostRules.minder_instr_by_arg(),
 		# G1: the Recreation Room in the prison, with the full deck (off unless started with recreation=1; only with the day loop).
-		Session.deck == Places.FULL and not _orientation_playtest and HostRules.recreation_by_arg())
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.recreation_by_arg(),
+		# K1: the lift's terminal, only with the deal (terminal=1 switches it on until its screen is judged).
+		HostRules.terminal_by_arg())
 	if _orientation_playtest:
 		rules.enable_orientation()
 	elif orientation_campaign and _playtest_depth < 0:
@@ -414,6 +421,10 @@ func start_run() -> void:
 		_client_pipe = Transport.Pipe.new(ME, Callable(self, "_from_client"), Callable(self, "_to_host"))
 		host_link = _host_pipe
 		human_link = _client_pipe
+	if rules.terminal and not _record_read:
+		_record_read = true
+		contract_record = Contract.record_from_text(ProfileStore.read(record_path()))
+	rules.terminal_record = contract_record
 	var prepare := Callable(self, "_prepare_playtest_prison") if _playtest_depth == 0 else Callable(rules, "prepare")
 	host = Host.new(host_link, run_seed, roster, _vt, prepare, Callable(rules, "step"), roster)
 	if not solo_profile_path.is_empty():
@@ -632,7 +643,15 @@ func _tune_apply(note: Dictionary) -> void:
 	if host != null:
 		host.set_tuning(desk.in_force(), desk.rev, note)
 
+## K3: where the solo record is kept: beside the solo save ("" with no save, so nothing is written).
+func record_path() -> String:
+	return "" if solo_profile_path.is_empty() else solo_profile_path.get_basename() + "-contracts.txt"
+
 func _tune_tick(events: Array) -> void:
+	var rec := Contract.record_after(host.state if host != null else null, contract_record)
+	if rec != contract_record:
+		contract_record = rec
+		ProfileStore.store(record_path(), Contract.record_text(rec))
 	if host != null and orientation_campaign:
 		orientation_paid = host.state.orientation_paid
 	if host != null and not solo_profile_path.is_empty():

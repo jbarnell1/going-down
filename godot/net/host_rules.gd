@@ -179,6 +179,12 @@
 #    the dangers. The game's rooms ask for it (with the full deck) only when started with `recreation=1`
 #    (recreation_by_arg; the lead's ruling of 29 Nov: off until three judges pass it). Off: the prison, the deck and every
 #    snapshot are exactly as before. The house secret in its seeds is made here per room (rec_secret), never sent.
+#  - K1, `terminal`, the last parameter, after `recreation_`: off unless asked, and only with `deal`. The lift's
+#    terminal offers a contract beside the card on the rides that deal one, the car halts between floors until both
+#    are answered or their reading and answer time runs out (never past terminal.ceiling), the host judges the
+#    contract on the next floor from the run's own record, and the bank adds what the contracts moved
+#    (sim/contract.gd, sim/run.gd "The terminal"). The game's rooms pass it only when started with `terminal=1`
+#    (terminal_by_arg): it stays off until its screen (K2) is judged. Off: nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -333,6 +339,11 @@ var rec_bays: Array = []
 ## G1: the house secret in every Recreation Room seed (sim/recreation.gd seed_of). Made in prepare() from the engine's
 ## secure random, once per room; never sent, never logged or printed. A test may set it before prepare().
 var rec_secret := ""
+## K1, the lift's terminal (the last parameter, after recreation_; see the header). Only with `deal`.
+var terminal: bool
+## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
+## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
+var terminal_record: Dictionary = {}
 var nightly_reels: bool
 var orientation := false
 var orientation_prelude := false
@@ -364,7 +375,10 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		minder_calm_: bool = false, down_ring_: bool = false, pn_fixes_: bool = false, last_stand_: bool = false,
 		deal_: bool = false, split_: bool = false, economy_fix_: bool = false, voice_: bool = false,
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
-		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false) -> void:
+		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false,
+		terminal_: bool = false) -> void:
+	# K1: the terminal only with the deal (its halt and its card share one ride).
+	terminal = terminal_ and deal_
 	# PT4-LIFT: only with the deal.
 	deal_read = deal_read_ and deal_
 	# DG0: a caller that fills every parameter with false (tests that build the list by name) means none.
@@ -585,6 +599,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	# PT4-LIFT: the card stays up long enough to read and answer.
 	if deal_read and s.deal != null and not s.deal_read:
 		s = Run.with_deal_read(s)
+	# K1: the lift's terminal, beside the card.
+	if terminal and s.deal != null and s.terminal == null:
+		s = Run.with_terminal(s, terminal_record)
 	# SR1: exposure starts at nothing for everyone.
 	if split and s.split == null:
 		s = Split.with_split(s)
@@ -756,6 +773,11 @@ static func rec_bays_by_arg() -> Array:
 			return Array(a.trim_prefix("rec_bays=").split(","))
 	return []
 
+## K1: the lift's terminal in the game's rooms only when started with `terminal=1` (or `?terminal=1` on the web page):
+## off until its screen is judged and seen in a window.
+static func terminal_by_arg() -> bool:
+	return _arg_on("terminal")
+
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).
 static func ward_lift_clear_by_arg() -> bool:
@@ -792,6 +814,15 @@ func step_dangers(state: Run.RunState, inputs: Array[Run.PlayerInput], dt: float
 ## ST1: a stair has a body in the game's rooms unless started with `ward_stairs=0` (or `?ward_stairs=0` on the web page).
 static func ward_stairs_by_arg() -> bool:
 	return not _arg_off("ward_stairs")
+
+## Whether `name=1` was given on the command line (or `?name=1` on the web page).
+static func _arg_on(name: String) -> bool:
+	for raw in OS.get_cmdline_user_args():
+		if raw.trim_prefix("--") == name + "=1":
+			return true
+	if OS.has_feature("web"):
+		return str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('%s') ?? ''" % name, true)) == "1"
+	return false
 
 static func _arg_off(name: String) -> bool:
 	for raw in OS.get_cmdline_user_args():

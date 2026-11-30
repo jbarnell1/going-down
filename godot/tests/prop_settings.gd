@@ -82,6 +82,7 @@ const LastStand = preload("res://sim/last_stand.gd")
 const Deal = preload("res://sim/deal.gd")
 const PropDeal = preload("res://tests/prop_deal.gd")
 const PropDealRead = preload("res://tests/prop_deal_read.gd")
+const PropTerminal = preload("res://tests/prop_terminal.gd")
 const PropSplit = preload("res://tests/prop_split.gd")
 const Split = preload("res://sim/split.gd")
 
@@ -320,6 +321,28 @@ const PROOFS := {
 	&"deal.read_wps": "test_deal_read_settings",
 	&"deal.answer": "test_deal_read_settings",
 	&"deal.settle": "test_deal_read_settings",
+	# K1: the lift's terminal.
+	&"terminal.ceiling": "test_terminal_settings",
+	&"terminal.answer": "test_terminal_settings",
+	&"terminal.settle": "test_terminal_settings",
+	&"terminal.edge": "test_terminal_settings",
+	&"terminal.net_cap": "test_terminal_settings",
+	&"terminal.share1": "test_terminal_settings",
+	&"terminal.share2": "test_terminal_settings",
+	&"terminal.share3": "test_terminal_settings",
+	&"terminal.clock.clinic": "test_terminal_settings",
+	&"terminal.clock.annex": "test_terminal_settings",
+	&"terminal.clock.playroom": "test_terminal_settings",
+	&"terminal.clock.arboretum": "test_terminal_settings",
+	&"terminal.pay.home": "test_terminal_settings",
+	&"terminal.pay.clock": "test_terminal_settings",
+	&"terminal.pay.soft": "test_terminal_settings",
+	&"terminal.pay.second": "test_terminal_settings",
+	&"terminal.pay.stays": "test_terminal_settings",
+	&"terminal.pay.dark": "test_terminal_settings",
+	&"terminal.record_min": "test_terminal_settings",
+	&"terminal.pay_lo": "test_terminal_settings",
+	&"terminal.pay_hi": "test_terminal_settings",
 	# SR1: split reality.
 	&"split.read_rise": "test_split_numbers",
 	&"split.alone_rise": "test_split_numbers",
@@ -381,6 +404,11 @@ const MORE: Array[StringName] = [
 	&"orderly.reach_walk", &"orderly.dirty_from", &"last_stand.bonus",
 	&"deal.ride", &"deal.squeak_in", &"deal.squeak", &"deal.torch_in", &"deal.torch", &"deal.second_in", &"deal.second", &"deal.dark_in", &"deal.dark", &"deal.express_in", &"deal.express", &"deal.double_in", &"deal.double_drop", &"deal.hazard_pay", &"deal.dark_pay", &"deal.express_pay", &"deal.squeak_loud", &"deal.torch_dim", &"deal.second_time",
 	&"deal.read_wps", &"deal.answer", &"deal.settle",
+	&"terminal.ceiling", &"terminal.answer", &"terminal.settle", &"terminal.edge", &"terminal.net_cap",
+	&"terminal.share1", &"terminal.share2", &"terminal.share3",
+	&"terminal.clock.clinic", &"terminal.clock.annex", &"terminal.clock.playroom", &"terminal.clock.arboretum",
+	&"terminal.pay.home", &"terminal.pay.clock", &"terminal.pay.soft", &"terminal.pay.second", &"terminal.pay.stays", &"terminal.pay.dark",
+	&"terminal.record_min", &"terminal.pay_lo", &"terminal.pay_hi",
 	&"pay.cycle1", &"pay.cycle2", &"pay.cycle3",
 	&"groundskeeper.voice", &"minder.voice", &"reactor.voice", &"rigger.voice_reach",
 	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout"]
@@ -435,6 +463,19 @@ static func game_values() -> Dictionary:
 		&"deal.squeak_loud": Deal.SQUEAK_LOUD, &"deal.torch_dim": float(Deal.TORCH_DIM), &"deal.second_time": Deal.SECOND_TIME,
 		# PT4-LIFT: time to read the card (on in the game's rooms with the deal).
 		&"deal.read_wps": Deal.READ_WPS, &"deal.answer": Deal.ANSWER, &"deal.settle": Deal.SETTLE,
+		# K1: the lift's terminal (off in the game's rooms until terminal=1; these are its numbers when on).
+		&"terminal.ceiling": PropTerminal.Contract.CEILING, &"terminal.answer": PropTerminal.Contract.ANSWER, &"terminal.settle": PropTerminal.Contract.SETTLE,
+		&"terminal.edge": PropTerminal.Contract.EDGE, &"terminal.net_cap": PropTerminal.Contract.NET_CAP,
+		&"terminal.share1": float(PropTerminal.Contract.SHARES[1]), &"terminal.share2": float(PropTerminal.Contract.SHARES[2]),
+		&"terminal.share3": float(PropTerminal.Contract.SHARES[3]),
+		&"terminal.clock.clinic": float(PropTerminal.Contract.clock_default(&"clinic")),
+		&"terminal.clock.annex": float(PropTerminal.Contract.clock_default(&"annex")),
+		&"terminal.clock.playroom": float(PropTerminal.Contract.clock_default(&"playroom")),
+		&"terminal.clock.arboretum": float(PropTerminal.Contract.clock_default(&"arboretum")),
+		&"terminal.pay.home": float(PropTerminal.Contract.start_pay(null, &"home")), &"terminal.pay.clock": float(PropTerminal.Contract.start_pay(null, &"clock")),
+		&"terminal.pay.soft": float(PropTerminal.Contract.start_pay(null, &"soft")), &"terminal.pay.second": float(PropTerminal.Contract.start_pay(null, &"second")),
+		&"terminal.pay.stays": float(PropTerminal.Contract.start_pay(null, &"stays")), &"terminal.pay.dark": float(PropTerminal.Contract.start_pay(null, &"dark")),
+		&"terminal.record_min": float(PropTerminal.Contract.RECORD_MIN), &"terminal.pay_lo": float(PropTerminal.Contract.PAY_LO), &"terminal.pay_hi": float(PropTerminal.Contract.PAY_HI),
 		# SR1: split reality (sim/split.gd).
 		&"split.read_rise": Split.READ_RISE, &"split.alone_rise": Split.ALONE_RISE, &"split.alone_m": Split.ALONE_METRES,
 		&"split.dark_rise": Split.DARK_RISE, &"split.lift_fall": Split.LIFT_FALL, &"split.first_at": float(Split.FIRST_AT),
@@ -688,7 +729,7 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 244, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four)")
+	t.eq(rows.size(), 265, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -742,7 +783,7 @@ func test_registry_rows(t: T) -> void:
 	t.eq(by_group.get(&"earning", 0), 18, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four)")
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
 	t.eq(by_group.get(&"deeper", 0), 10, "floor 8 and deeper")
-	t.eq(by_group.get(&"deal", 0), 22, "the deal (ED1, and PT4-LIFT's three)")
+	t.eq(by_group.get(&"deal", 0), 43, "the deal (ED1, PT4-LIFT's three, K1's terminal twelve and K3's record nine)")
 	t.eq(by_group.get(&"speeds", 0), 4, "player speeds, the last group")
 	t.eq(group_order[group_order.size() - 1], &"speeds", "player speeds come last")
 	t.eq(Settings.LIFT_DELAY_MIN, Run.CALL_START_DELAY_MIN, "the pair rule's start delay is the run's")
@@ -2699,6 +2740,11 @@ func test_deal_settings(t: T) -> void:
 ## (tests/prop_deal_read.gd settings_proof).
 func test_deal_read_settings(t: T) -> void:
 	PropDealRead.settings_proof(t)
+
+## K1: the terminal's twelve (the halt's ceiling, the time to answer, the time it moves on, the edge, the day's cap, the
+## three stakes and ON THE CLOCK's four times) each move what they name (tests/prop_terminal.gd settings_proof).
+func test_terminal_settings(t: T) -> void:
+	PropTerminal.settings_proof(t)
 
 func test_orderly_fix_settings(t: T) -> void:
 	var plan := PropFix.Plans.plan("seed-0", 2)

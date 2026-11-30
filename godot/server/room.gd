@@ -90,6 +90,7 @@ extends RefCounted
 const Upgrades = preload("res://sim/upgrades.gd")
 const Profiles = preload("res://net/profiles.gd")
 const Recreation = preload("res://sim/recreation.gd")
+const Contract = preload("res://sim/contract.gd")
 
 const Run = preload("res://sim/run.gd")
 const Protocol = preload("res://net/protocol.gd")
@@ -247,6 +248,10 @@ var _day_logged := 1
 var desk: TuningDesk
 var _tune_host := ""
 var profiles: Profiles
+## K3: the lift contracts' record (sim/contract.gd record_key -> [made, judged]), only with the terminal on. Kept by
+## this room in memory, like the players' profiles: the server writes no file (net/save_slip.gd: the players keep
+## their own stamped saves), so a server restart starts the record again from nothing.
+var contract_record: Dictionary = {}
 ## HP1: the host's START ON (see the block at the end): the floor the next run starts on as a host playtest, or
 ## -1 for the normal start. And whether the run on now was started that way (no profiles, no prelude).
 var start_on := -1
@@ -530,13 +535,17 @@ func _start(now: float) -> void:
 		# PT4: the Playroom's instrument, with the tuned Playroom (minder_instr=0 switches it off).
 		playroom_tuned and HostRules.minder_instr_by_arg(),
 		# G1: the Recreation Room in the prison (off unless started with recreation=1; only with the day loop).
-		not (ward_review or reactor_review or orientation_review) and HostRules.recreation_by_arg())
+		not (ward_review or reactor_review or orientation_review) and HostRules.recreation_by_arg(),
+		# K1: the lift's terminal, only with the deal (terminal=1 switches it on until its screen is judged).
+		HostRules.terminal_by_arg())
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:
 		rules.enable_orientation_prelude()
 	_transport = RoomTransport.new(self)
 	_day_logged = 1
+	# K3: the run starts from the record kept so far (used only with the terminal on).
+	rules.terminal_record = contract_record
 	var prepare := Callable(self, "_prepare_playtest_prison") if playtest_run and start_on == 0 else Callable(rules, "prepare")
 	host = Host.new(_transport, seed, roster, now, prepare, Callable(rules, "step"))
 	# HP1: a playtest run neither reads nor writes anyone's campaign profile (credits, upgrades, day).
@@ -693,6 +702,7 @@ func _tune_update(now: float) -> void:
 ## After every tick of the run: the car leaving lets the waiting `floor` values in, lights out the `day` ones.
 func _tune_tick(events: Array) -> void:
 	_checkpoint_profiles(events)
+	contract_record = Contract.record_after(host.state if host != null else null, contract_record)
 	if desk.on_events(events) and host != null:
 		host.set_tuning(desk.in_force(), desk.rev)
 		_tune_send_all(desk.message(_tune_host))

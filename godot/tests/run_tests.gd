@@ -187,6 +187,8 @@ const FILES: Array[String] = [
 	# END twenty_one
 	# MACHINE wheel
 	# END wheel
+	"prop_terminal",
+	"prop_contract_rates",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).

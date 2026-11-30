@@ -19,6 +19,7 @@ const Inventory = preload("res://sim/inventory.gd")
 const Homes = preload("res://sim/ward/homes.gd")
 const Dangers = preload("res://sim/dangers.gd")
 const Recreation = preload("res://sim/recreation.gd")
+const Contract = preload("res://sim/contract.gd")
 
 ## Every data file the rules (sim/, net/, server/) read at run time.
 const FILES: Array[String] = [
@@ -30,6 +31,7 @@ const FILES: Array[String] = [
 	"res://data/ward_homes.json",  # sim/ward/homes.gd: the Hanging Ward's house types (WH1, ward_homes)
 	"res://data/dangers.json",  # sim/dangers.gd: the danger kinds' places and the enabled list (DG0, shipped empty)
 	"res://data/recreation.json",  # sim/recreation.gd: the Recreation Room's bays, award and machines' pay tables (G1)
+	"res://data/contracts.json",  # sim/contract.gd: the lift terminal's contracts, their floors and printed rates (K1)
 ]
 
 ## How much of `path` the rules' own loader read: the count of its entries (templates, awards, nodes);
@@ -58,6 +60,26 @@ static func read(path: String) -> int:
 		"res://data/recreation.json":
 			# The machines' blocks (one per machine, the template's included), when the three bays are named.
 			return (Recreation.data().get("machines", {}) as Dictionary).size() if Recreation.data_bays().size() == 3 else 0
+		"res://data/contracts.json":
+			# Every contract kind with its floors, and for each floor a rate entry in shape for every crew size band
+			# (and cycle, ON THE CLOCK): the count of entries.
+			var rates := Contract.data_rates()
+			var entries := 0
+			for k in Contract.KINDS:
+				var floors: Array = Contract.info(k).get("floors", [])
+				if floors.is_empty():
+					return 0
+				# K3: every kind has a whole starting pay the wire accepts.
+				var pay: Variant = Contract.info(k).get("pay")
+				if not (pay is float or pay is int) or float(pay) != floorf(float(pay)) or int(pay) < Contract.PAY_MIN or int(pay) > Contract.PAY_MAX:
+					return 0
+				for f: Variant in floors:
+					for b in Contract.BANDS:
+						for c: String in (Contract.CYCLES if k == &"clock" else [""] as Array[String]):
+							if not Contract.entry_ok(Contract.entry_at(rates, StringName(str(f)), k, b, c)):
+								return 0
+							entries += 1
+			return entries
 	return -1
 
 ## Reads every file in FILES. Returns {"ok": bool, "files": int (read), "missing": "<file name>" (the

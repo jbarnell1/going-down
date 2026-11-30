@@ -39,6 +39,8 @@ const Settings = preload("res://sim/settings.gd")
 const Inventory = preload("res://sim/inventory.gd")
 const Shop = preload("res://sim/shop.gd")
 const Deal = preload("res://sim/deal.gd")
+## K1: the lift's terminal's block (sim/contract.gd enc, dec).
+const Contract = preload("res://sim/contract.gd")
 
 const PROTOCOL_VERSION := 1
 const SOLID_BASELINE := 1
@@ -698,7 +700,7 @@ static func enc_world(w: Dictionary) -> Array:
 		while out.size() < WORLD_SHOP_INDEX:
 			out.append(null)
 		out.append(enc_shop(w["shop"]))
-	if w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null or w.get("rec") != null:
+	if w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null or w.get("rec") != null or w.get("terminal") != null:
 		var extensions := {}
 		# G1 (sim/recreation.gd block): the Recreation Room, at home with the flag on.
 		if w.get("rec") != null:
@@ -719,6 +721,9 @@ static func enc_world(w: Dictionary) -> Array:
 			extensions["standee"] = str(w["standee"])
 		if w.get("deal") != null:
 			extensions["deal"] = Deal.enc(w["deal"])
+		# K1 (sim/contract.gd block): the lift's terminal, only in a run with it.
+		if w.get("terminal") != null:
+			extensions["term"] = Contract.enc(w["terminal"])
 		# SR1 (sim/split.gd view): one player's own exposure, false calm and false sights; only in that player's world.
 		if w.get("split") != null:
 			var sp: Dictionary = w["split"]
@@ -1265,7 +1270,11 @@ static func encode(m: Dictionary) -> String:
 				inp.append(q3(float(skip_at)) if skip_at != null else -1.0)
 			if deal_in != null:
 				var da: Array = deal_in
-				inp.append([int(da[0]), int(da[1]), str(da[2]), int(da[3]), int(da[4])])
+				var row: Array = [int(da[0]), int(da[1]), str(da[2]), int(da[3]), int(da[4])]
+				# K1: the contract's answer after the card's [contract seq, choice, share, named] (sim/contract.gd answer).
+				if da.size() >= 9:
+					row.append_array([int(da[5]), int(da[6]), int(da[7]), str(da[8])])
+				inp.append(row)
 			elif mic_on:
 				inp.append(0)
 			if mic_on:
@@ -1545,6 +1554,12 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 				c.bad = true
 				return {}
 			out["deal"] = deal
+		if extensions.has("term"):
+			var term: Variant = Contract.dec(extensions["term"])
+			if term == null:
+				c.bad = true
+				return {}
+			out["terminal"] = term
 		if extensions.has("tenant"):
 			var tenant := _a(c, extensions["tenant"], 2, 2)
 			if c.bad:
@@ -1717,10 +1732,16 @@ static func decode(text: String) -> Variant:
 					out["skipReelAt"] = skip
 				# VC1: with the voice after it, 0 in the deal's place is no answer.
 				if not (a.size() == 30 and _is_num(a[28]) and float(a[28]) == 0.0):
-					var da := _a(c, a[28], 5, 5)
+					var da := _a(c, a[28], 5, 9)
+					if c.bad or (da.size() != 5 and da.size() != 9):
+						return null
+					var dl: Array = [_i(c, da[0], 0, MAX_COUNT), _i(c, da[1], 0, 2), _s(c, da[2]), _i(c, da[3], 0, 2), _i(c, da[4], -1, MAX_COUNT)]
+					# K1: the contract's answer [contract seq, choice 0/1/2, share 0 to 3, named]; nothing else is accepted.
+					if da.size() == 9:
+						dl.append_array([_i(c, da[5], 0, MAX_COUNT), _i(c, da[6], 0, 2), _i(c, da[7], 0, 3), _s(c, da[8])])
 					if c.bad:
 						return null
-					out["deal"] = [_i(c, da[0], 0, MAX_COUNT), _i(c, da[1], 0, 2), _s(c, da[2]), _i(c, da[3], 0, 2), _i(c, da[4], -1, MAX_COUNT)]
+					out["deal"] = dl
 				if a.size() == 30:
 					# VC1: the microphone's level, clamped to 0..15.
 					if not _is_num(a[29]):

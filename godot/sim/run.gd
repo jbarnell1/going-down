@@ -485,6 +485,8 @@ const LastStand = preload("res://sim/last_stand.gd")
 const DangerFx = preload("res://sim/dangers/effects.gd")
 ## ED1, the elevator deal (with_deal; see "The elevator deal" below and sim/deal.gd).
 const Deal = preload("res://sim/deal.gd")
+## K1, the lift's terminal (with_terminal; see "The terminal" below and sim/contract.gd).
+const Contract = preload("res://sim/contract.gd")
 
 # ---------------------------------------------------------------------------------------------
 # Tuning.
@@ -1371,6 +1373,9 @@ class RunState:
 	## PT4-LIFT, time to read the deal's card (with_deal_read; net/host_rules.gd deal_read; sim/deal.gd "Time to read
 	## it"). Off: today's deal.
 	var deal_read := false
+	## K1, the lift's terminal (with_terminal; net/host_rules.gd terminal; sim/contract.gd): the contracts (a
+	## Contract.TerminalState), or null with the terminal off, when nothing reads it. Replaced, never edited.
+	var terminal: RefCounted = null
 	## PT4, the Playroom's instrument (with_minder_instr; net/host_rules.gd minder_instr; see "PT4" in the header).
 	## Off: nothing below reads it, and the Minder is recorded exactly as every stored result has it.
 	var minder_instr := false
@@ -1385,6 +1390,7 @@ class RunState:
 		var s := RunState.new()
 		s.recreation = recreation
 		s.deal_read = deal_read
+		s.terminal = terminal
 		s.minder_instr = minder_instr
 		s.minder_rec = minder_rec
 		s.last_stand = last_stand
@@ -2008,7 +2014,10 @@ static func with_deal_answers(s: RunState, crew: Array[String], answers: Diction
 	if nd == d:
 		return s
 	var out := s.copy()
-	if nd.offer != null and Deal.settled(nd.offer) and not (d.offer != null and Deal.settled(d.offer)):
+	if s.terminal != null and (s.terminal as Contract.TerminalState).offer != null:
+		# K1: with a contract offered on this ride the terminal's halt sets the ride's length (with_terminal_answers).
+		pass
+	elif nd.offer != null and Deal.settled(nd.offer) and not (d.offer != null and Deal.settled(d.offer)):
 		# Nothing left to choose: the car arrives DEAL_SETTLED after it, never sooner than a ride without a card.
 		# PT4-LIFT (deal_read): deal.settle after it, so the result can be read and heard.
 		var base_left := nd.offer.opened + Settings.f(s.tuning, &"lift.ride", RIDE_TIME) - s.t
@@ -2055,6 +2064,191 @@ static func _deal_wake(s: RunState, t: float, events: Array[Dictionary]) -> void
 		o.lonely_phase = &"lurk"
 	s.orderly = o
 	events.append({"type": "startedHunting", "t": t})
+
+# ---------------------------------------------------------------------------------------------
+# The terminal (K1; the lead's gambling design; sim/contract.gd has the whole rule). Off (RunState.terminal null),
+# nothing here runs. On (only with the deal): _ride_down judges the floor's contract as the car leaves and opens this
+# ride's offer beside the card, and the car halts between floors (the ride is the halt and terminal.settle); the
+# crew's answers come in through with_terminal_answers between ticks (net/host.gd, after the card's); the halt ends
+# when the card and the contract are both decided, or on its clock, never past terminal.ceiling (_step_terminal);
+# the arrival makes a taken contract live; _step_terminal judges it every tick from the run's own record; BANK
+# judges it before banking; _settle_day adds the contracts' net to what is banked.
+
+## Turns the terminal on (a run with the deal that has not ticked yet). `record`: the record of judged contracts the
+## room has kept so far (null: none yet); the host adds to it as contracts are judged (Contract.leave).
+static func with_terminal(s0: RunState, record: Variant = null) -> RunState:
+	var s := s0.copy()
+	s.terminal = Contract.make(record)
+	return s
+
+## The pot a contract stakes from: every tape the crew holds, less what contracts have lost since the bank, whole
+## credits, never under 0. Contract winnings are never in it (they are never staked again).
+static func terminal_pot(s: RunState) -> int:
+	var v := 0.0
+	for m in s.crew.members:
+		v += TapeLib.tape_value(_held_tapes(m))
+	var net := (s.terminal as Contract.TerminalState).net if s.terminal != null else 0
+	return maxi(0, floori(v) + mini(0, net))
+
+## The ride's offer (from _ride_down, after the card): the same rides that deal a card, for the floor one down.
+static func _terminal_ride(s: RunState, players: Array[RunPlayer], t: float, events: Array[Dictionary]) -> void:
+	if s.going_up or at_home(s) or s.orientation or not Deal.deals_on(s.depth):
+		return
+	var place := Places.place_at(s.seed, s.depth + 1, s.deck)
+	var up := 0
+	for p in players:
+		if p.status == &"ok":
+			up += 1
+	# Nothing to stake (the smallest stake under 1 credit): no offer, no halt.
+	var pot := terminal_pot(s)
+	if Contract.least_stake(s.tuning, pot) < 1:
+		return
+	var ts: Contract.TerminalState = s.terminal
+	var facts := {"crew": up, "lights": s.lamp or s.flare, "quota": s.quota, "depth": s.depth + 1}
+	var kind := Contract.draw(s.seed, s.day_index, s.depth, place, facts)
+	if kind == &"":
+		return
+	var o := Contract.preview(s.tuning, ts.record, kind, place, pot, up, s.depth + 1)
+	var d: Deal.DealState = s.deal
+	var card_read := Deal.read_time(s.tuning, d.offer.card, s.players.size()) if d != null and d.offer != null else 0.0
+	var times := Contract.halt_times(s.tuning, card_read, Contract.read_time(s.tuning, o))
+	if not Contract.fits(times):
+		# The time to answer is never cut: a halt that would pass the ceiling offers no contract this ride.
+		return
+	var nt := Contract.open(ts, o, s.day_index, s.depth, t, times)
+	s.terminal = nt
+	s.timer = maxf(Settings.f(s.tuning, &"lift.ride", RIDE_TIME), (nt.offer.hold_until - t) + Contract.settle_time(s.tuning))
+	if d != null and d.offer != null:
+		s.deal = Deal.with_closes(d, t + s.timer)
+	events.append({"type": "terminalHeld", "t": t, "seq": nt.offer.seq, "kind": String(kind), "holdUntil": nt.offer.hold_until,
+		"ceilingAt": nt.offer.ceiling_at, "pot": pot})
+
+## The car leaves the floor with `aboard` ({id: true}): the floor's contract is judged and settled (Contract.leave).
+static func _terminal_leave(s: RunState, players: Array[RunPlayer], aboard: Dictionary, t: float, events: Array[Dictionary]) -> void:
+	var ts: Contract.TerminalState = s.terminal
+	if ts.live == null:
+		return
+	var ok := {}
+	for p in players:
+		if aboard.has(p.id) and p.status == &"ok":
+			ok[p.id] = true
+	s.terminal = Contract.leave(ts, ok, t, events)
+
+## Whether the card has nothing left to choose on this ride (or there is none).
+static func _card_done(s: RunState) -> bool:
+	var d: Deal.DealState = s.deal
+	return d == null or d.offer == null or Deal.settled(d.offer)
+
+## The halt is over at `t`: the car arrives terminal.settle later (never sooner than a ride without one).
+static func _terminal_release(s: RunState, out: RunState, t: float, events: Array[Dictionary]) -> void:
+	var ts: Contract.TerminalState = out.terminal
+	var base_left := ts.offer.opened + Settings.f(s.tuning, &"lift.ride", RIDE_TIME) - t
+	out.terminal = Contract.release(ts, t, events)
+	var left := minf(out.timer, maxf(base_left, Contract.settle_time(s.tuning)))
+	out.timer = left
+	var d: Deal.DealState = out.deal
+	if d != null and d.offer != null:
+		out.deal = Deal.with_closes(d, t + left)
+
+## The crew's answers to the contract this tick (sim/contract.gd answer; `answers` the card's, {id: [seq, choice,
+## pick, double, use, contract seq, contract choice, share, named]}), and the halt: a double or nothing on the card gets
+## its own time, and once the card and the contract are both decided the car moves. Returns `s` when nothing changes.
+static func with_terminal_answers(s: RunState, crew: Array[String], answers: Dictionary, events: Array[Dictionary]) -> RunState:
+	if s.terminal == null or s.phase != &"riding" or s.going_up:
+		return s
+	var ts: Contract.TerminalState = s.terminal
+	if ts.offer == null:
+		return s
+	var nt := Contract.answer(ts, crew, answers, s.t, events)
+	var out := s.copy()
+	out.terminal = nt
+	if nt.halted:
+		var d: Deal.DealState = s.deal
+		if d != null and d.offer != null and d.offer.dbl_state == &"offered" and not nt.dbl_added:
+			nt = Contract.with_hold(nt, s.t + Deal.double_read_time(s.tuning, d.offer.dbl_card) + Contract.answer_time(s.tuning))
+			out.terminal = nt
+			out.timer = maxf(out.timer, (nt.offer.hold_until - s.t) + Contract.settle_time(s.tuning))
+			out.deal = Deal.with_closes(d, s.t + out.timer)
+		if Contract.decided(nt) and _card_done(s):
+			_terminal_release(s, out, s.t, events)
+	if out.terminal == ts and out.timer == s.timer:
+		return s
+	return out
+
+## One tick of the terminal (from _step_once, after everything else): the halt's clock, and the live contract judged
+## from this tick's record (`events` holds the tick's events so far).
+static func _step_terminal(prev: RunState, s: RunState, input_of: Dictionary, t: float, events: Array[Dictionary]) -> void:
+	var ts: Contract.TerminalState = s.terminal
+	if ts.halted and ts.offer != null and s.phase == &"riding" and t >= minf(ts.offer.hold_until, ts.offer.ceiling_at) - EPS:
+		_terminal_release(s, s, t, events)
+		ts = s.terminal
+	var l := ts.live
+	if l == null or l.status != &"holding" or s.depth != l.depth or s.day_index != l.day:
+		return
+	if not (s.phase in [&"unloading", &"away", &"coming", &"boarding"]):
+		return
+	var dt := maxf(EPS, t - prev.t)
+	var before := {}
+	for p in prev.players:
+		before[p.id] = p.body
+	# The floor's crew who dropped off (on their feet or down, sending no input): they leave the crew.
+	var dropped: Array = []
+	for p in s.players:
+		if l.crew.has(p.id) and (p.status == &"ok" or p.status == &"down") and not input_of.has(p.id):
+			dropped.append(p.id)
+	var rows: Array = []
+	for p in s.players:
+		var red := false
+		var inp: PlayerInput = input_of.get(p.id)
+		if p.status == &"ok" and not p.aboard and inp != null and not in_car(s.car, p.body):
+			var b0: Variant = before.get(p.id)
+			var moved := 0.0
+			if b0 is Move.Body:
+				moved = M.hypot2(p.body.x - (b0 as Move.Body).x, p.body.z - (b0 as Move.Body).z) / dt
+			# What SOFT SHOES prints: a sprint while moving, or a shout.
+			red = (inp.gait == &"sprint" and moved > Noises.MOVING) or voice_level_of(s, p, inp) >= Noises.VOICE_SHOUT_AT
+		rows.append({"id": p.id, "status": String(p.status), "aboard": p.aboard, "red": red,
+			"at_lift": in_car(s.car, p.body) or _at_call(p.body, s.car, {})})
+	var recorders: Array = []
+	var lights := false
+	# NO LIGHTS: every lamp is switched off as the doors open (the first judged tick); only a lamp switched on, or a
+	# flare used, after that loses it.
+	var doors := l.started < 0.0
+	if doors and l.kind == &"dark":
+		_terminal_lamps_off(s, t, events)
+	for e: Dictionary in events:
+		match str(e["type"]):
+			"readingClosed":
+				var r: Variant = e.get("reading")
+				if r is TapeLib.Reading and (r as TapeLib.Reading).trait_name != &"found" and float(e.get("value", 0.0)) > 0.0:
+					recorders.append(str(e.get("playerId", "")))
+			"flareUsed":
+				lights = lights or not doors
+			"lampSwitched":
+				if e.get("on", false) == true:
+					lights = lights or not doors
+	var facts := {"players": rows, "recorders": recorders, "lights": lights, "quota_met": s.quota_met, "dropped": dropped}
+	s.terminal = Contract.observe(ts, facts, t, events)
+
+## NO LIGHTS (K1): every lamp on is switched off by the rules as the doors open.
+static func _terminal_lamps_off(s: RunState, t: float, events: Array[Dictionary]) -> void:
+	var lamps := s.lamps.duplicate()
+	var changed := false
+	for p in s.players:
+		var identity := str(s.flare_profiles.get(p.id, p.id))
+		var lamp: Variant = lamps.get(identity)
+		if lamp is Dictionary and bool((lamp as Dictionary).get("on", false)):
+			var off := (lamp as Dictionary).duplicate()
+			off["on"] = false
+			lamps[identity] = off
+			changed = true
+			events.append({"type": "lampSwitched", "t": t, "playerId": p.id, "on": false, "by": "contract"})
+	if changed:
+		s.lamps = lamps
+
+## Whether the car is held between floors by the terminal now (K1): no lamp drains then.
+static func terminal_halted(s: RunState) -> bool:
+	return s.terminal != null and (s.terminal as Contract.TerminalState).halted
 
 ## The seconds a player going down now has before they are out: DOWN_TIME (down.time), or with DR1 DOWN_RING_TIME
 ## (down.ring). The Orderly's bend lasts as long, since the run lets it go only at the heal or the out.
@@ -4620,6 +4814,12 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 			s.station = stf
 		if s.economy_fix and not ward.is_empty():
 			_leave_hung(s, players, aboard_ids)
+		if s.terminal != null:
+			# K1: the floor's contract is judged as the car leaves for BANK, before what is banked is counted.
+			var leaving := {}
+			for id in aboard_ids:
+				leaving[id] = true
+			_terminal_leave(s, players, leaving, t, events)
 		_bank(s, players, aboard_ids, t, events)
 		if station_floor and cycles_on(s):
 			# Cycles: the Reactor's return finishes the cycle, as bank_reactor does, unless that was the game over.
@@ -4948,6 +5148,13 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 			s.deal = Deal.arrive(s.deal, depth, s.day_index, t, events)
 			if Deal.holds(s.deal, &"express_awake", depth, s.day_index):
 				_deal_wake(s, t, events)
+		if s.terminal != null:
+			# K1: a contract taken on the ride is live on this floor (void if the car stopped elsewhere).
+			var here: Array[String] = []
+			for p in players:
+				if p.status == &"ok":
+					here.append(p.id)
+			s.terminal = Contract.arrive(s.terminal, depth, s.day_index, here, t, events)
 
 	s.players = players
 	_sync_seek(s)
@@ -4960,6 +5167,8 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 	_wipe_if_out(s, players, t, events)
 	if s.nerve_passive:
 		_step_nerve(prev, s, input_of, dt, events)
+	if s.terminal != null:
+		_step_terminal(prev, s, input_of, t, events)
 	_step_last_stand(s, events, false)
 	return res
 
@@ -4993,6 +5202,9 @@ static func _wipe_if_out(s: RunState, players: Array[RunPlayer], t: float, event
 ## cycles the Hanging Ward's lift (step_ward). Everyone not aboard is lost for this floor, with what they hold; so
 ## is everything on the floor. The riding phase's end (step_run) is the arrival on the next floor.
 static func _ride_down(s: RunState, players: Array[RunPlayer], aboard_ids: Dictionary, t: float, events: Array[Dictionary]) -> void:
+	if s.terminal != null:
+		# K1: the floor's contract is judged as the car leaves, before anyone left behind is marked.
+		_terminal_leave(s, players, aboard_ids, t, events)
 	var next_tape := s.crew.next_tape
 	var members: Array[Instr.CrewMember] = []
 	for m in s.crew.members:
@@ -5041,6 +5253,8 @@ static func _ride_down(s: RunState, players: Array[RunPlayer], aboard_ids: Dicti
 	events.append({"type": "carLeft", "t": t, "reason": "ride"})
 	if s.deal != null:
 		_deal_ride(s, t, events)
+	if s.terminal != null:
+		_terminal_ride(s, players, t, events)
 
 ## Whether the run repeats its floors in cycles (FL2, see the header): the deck carries Places.CYCLES.
 static func cycles_on(s: RunState) -> bool:
@@ -5526,6 +5740,16 @@ static func _settle_day(s: RunState, t: float, banked: int, events: Array[Dictio
 	# The car waits: whoever it left out today is paid nothing today (see the header).
 	var crew := day_crew(s)
 	var earned := floori(s.day_earned) if s.day_lock else banked
+	if s.terminal != null:
+		# K1: the contracts' net goes into what is banked, never under 0; the day's verdict is judged on `earned` as
+		# the rules counted it without them, so a lost contract never turns a met day into a missed one. A wipe banks
+		# nothing, as ever, and the net goes with the pot.
+		# A positive net counts at most terminal.net_cap of what the tapes bank (Contract.counted_net).
+		var ts: Contract.TerminalState = s.terminal
+		var counted := 0 if wiped else Contract.counted_net(s.tuning, ts.net, banked)
+		if not wiped:
+			banked = maxi(0, banked + counted)
+		s.terminal = Contract.banked(ts, t, events, counted)
 	var r := Day.end_day(s.day_state, banked, earned, crew, s.wallets, day_floor_quota(s), s.seed, wiped, s.quick_fingers or s.field_dressing or s.steady_gaze or s.throwing_arm, s.economy_fix)
 	s.wallets = r.wallets
 	s.day_next = r.state
@@ -6137,7 +6361,7 @@ static func _step_lamps(s: RunState, players: Array[RunPlayer], input_of: Dictio
 			if wanted != on:
 				events.append({"type": "lampSwitched", "t": t, "playerId": p.id, "on": wanted})
 			on = wanted
-		if on:
+		if on and not terminal_halted(s):
 			charge = maxf(0.0, charge - dt)
 			if charge <= 0.000001:
 				charge = 0.0

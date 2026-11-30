@@ -378,8 +378,9 @@ func test_off_changes_nothing(t: T) -> void:
 	t.eq(r.state.wallets.keys(), before.keys(), "and touches no wallet")
 	var room := FileAccess.get_file_as_string("res://server/room.gd")
 	var local := FileAccess.get_file_as_string("res://net/local_room.gd")
-	t.check(room.contains("and HostRules.recreation_by_arg())"), "server/room.gd passes it last")
-	t.check(local.contains("and HostRules.recreation_by_arg())"), "net/local_room.gd passes it last")
+	# K1 added terminal_ after it, so the rooms pass it next to last.
+	t.check(room.contains("and HostRules.recreation_by_arg(),"), "server/room.gd passes it, right before the terminal")
+	t.check(local.contains("and HostRules.recreation_by_arg(),"), "net/local_room.gd passes it, right before the terminal")
 	t.check(not HostRules.recreation_by_arg(), "the rooms leave it off unless started with recreation=1 (the lead's ruling)")
 
 # ---------------------------------------------------------------------------------------------

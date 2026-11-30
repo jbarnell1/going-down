@@ -1,0 +1,142 @@
+{
+  "version": 2,
+  "about": "The lift terminal's contracts (sim/contract.gd; run flag terminal). floors: the places that may print each. clock: ON THE CLOCK's printed seconds per place (the live settings terminal.clock.<place> start from these). rates: the make-rate by place, contract, crew size band (1, 2, 3-4, 5-8) and, for clock, cycle (c1, c2, c3 = cycle 3 and deeper); each {measured, rate (0 to 1), runs (simulated runs it came from)}. Only a measured rate is ever offered or printed; these SIMULATED rates are never offered or printed (the lead's ruling, 29 Nov). pay: each kind's starting pay (N for 1; live setting terminal.pay.<kind>) until the room's RECORD of real play has terminal.record_min judged contracts of it (sim/contract.gd pay_of); the offer prints that record, never these rates. A measured entry also carries made and trials (one letter per trial it came from, M made, L lost, V void). Written only by tools/contract_rates.gd (K3; how it measures: tests/contract_bench.gd); an entry without 385 settled trials stays unmeasured and is never offered.",
+  "contracts": {
+    "home": {"floors":["clinic","annex","playroom","arboretum"],"pay":2},
+    "clock": {"floors":["clinic","annex","playroom","arboretum"],"pay":2,"clock":{"clinic":240,"annex":300,"playroom":360,"arboretum":360}},
+    "soft": {"floors":["playroom","arboretum"],"pay":2},
+    "second": {"floors":["clinic","annex","playroom","arboretum"],"pay":2},
+    "stays": {"floors":["clinic","arboretum"],"pay":2},
+    "dark": {"floors":["clinic","annex","playroom","arboretum"],"pay":2}
+  },
+  "rates": {
+    "clinic": {
+      "home": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "clock": {
+        "1": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "2": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "3-4": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "5-8": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}}
+      },
+      "second": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "stays": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "dark": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      }
+    },
+    "annex": {
+      "home": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "clock": {
+        "1": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "2": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "3-4": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "5-8": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}}
+      },
+      "second": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "dark": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      }
+    },
+    "playroom": {
+      "home": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "clock": {
+        "1": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "2": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "3-4": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "5-8": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}}
+      },
+      "soft": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "second": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "dark": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      }
+    },
+    "arboretum": {
+      "home": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "clock": {
+        "1": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "2": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "3-4": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}},
+        "5-8": {"c1":{"measured":false,"rate":0,"runs":0},"c2":{"measured":false,"rate":0,"runs":0},"c3":{"measured":false,"rate":0,"runs":0}}
+      },
+      "soft": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "second": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "stays": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      },
+      "dark": {
+        "1": {"measured":false,"rate":0,"runs":0},
+        "2": {"measured":false,"rate":0,"runs":0},
+        "3-4": {"measured":false,"rate":0,"runs":0},
+        "5-8": {"measured":false,"rate":0,"runs":0}
+      }
+    }
+  }
+}

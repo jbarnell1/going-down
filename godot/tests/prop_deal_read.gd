@@ -217,7 +217,7 @@ func test_the_rooms_ask_for_it(t: T) -> void:
 		if str(m["name"]) == "_init":
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
-	t.eq(names[-3], "deal_read_", "deal_read_ is HostRules' last parameter but two (the Playroom instrument flag and G1's recreation_ follow it)")
+	t.eq(names[-4], "deal_read_", "deal_read_ is followed by the Playroom instrument flag, then G1's recreation_ and K1's terminal_")
 	var args: Array = [true, 1, Places.FULL]
 	for k in range(3, names.size()):
 		args.append(names[k] == "deal_read_")
