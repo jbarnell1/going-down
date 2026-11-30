@@ -477,6 +477,18 @@ const ROWS: Array = [
 	[&"danger.grabber.miss_blind", &"danger_grabber", "MISS FLASH", "how long a missed lone player is dazzled", "s", 1.0, 0.0, 3.0, 0.1, &"now", &"DG", F],
 	# END grabber rows
 	# DANGER gusts rows
+	[&"danger.gusts.on", &"danger_gusts", "GUSTS BLOW", "the wind through the Ward's cavern comes at all (0 stops it)", "on/off", 1.0, 0.0, 1.0, 1.0, &"now", &"DG", W],
+	[&"danger.gusts.rise", &"danger_gusts", "WIND RISES FOR", "how long the wind is heard rising before the walkways sway (never under 1.5)", "s", 2.5, 1.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.gusts.sway", &"danger_gusts", "WALKWAYS SWAY FOR", "how long the walkways sway", "s", 3.0, 1.5, 6.0, 0.1, &"now", &"DG", F],
+	[&"danger.gusts.first_min", &"danger_gusts", "FIRST GUST AFTER AT LEAST", "seconds from the lift leaving the crew to the first rise, at the earliest", "s", 25.0, 0.0, 300.0, 5.0, &"floor", &"DG", F],
+	[&"danger.gusts.first_max", &"danger_gusts", "FIRST GUST AFTER AT MOST", "the same, at the latest", "s", 45.0, 0.0, 300.0, 5.0, &"floor", &"DG", F],
+	[&"danger.gusts.gap_min", &"danger_gusts", "BETWEEN GUSTS AT LEAST", "seconds from one sway's end to the next rise, at the shortest", "s", 40.0, 20.0, 300.0, 5.0, &"now", &"DG", F],
+	[&"danger.gusts.gap_max", &"danger_gusts", "BETWEEN GUSTS AT MOST", "the same, at the longest", "s", 70.0, 20.0, 300.0, 5.0, &"now", &"DG", F],
+	[&"danger.gusts.hold_speed", &"danger_gusts", "STEADY BELOW", "moving slower than this on a walkway in a sway never stumbles", "m/s", 0.6, 0.3, 1.2, 0.1, &"now", &"DG", F],
+	[&"danger.gusts.creep_safe", &"danger_gusts", "CREEPING STEADIES", "a crouched creep crosses a swaying walkway without stumbling (0: it stumbles like a walk)", "on/off", 1.0, 0.0, 1.0, 1.0, &"now", &"DG", W],
+	[&"danger.gusts.stumble_hold", &"danger_gusts", "A STUMBLE HOLDS FOR", "how long a stumbling player cannot move (at most a second under a chase's stillness)", "s", 0.8, 0.3, 1.0, 0.1, &"now", &"DG", F],
+	[&"danger.gusts.grace", &"danger_gusts", "SWAY FORGIVES FIRST", "stopping within the sway's first moment never stumbles (delay and reaction)", "s", 0.45, 0.0, 0.6, 0.05, &"now", &"DG", F],
+	[&"danger.gusts.loud", &"danger_gusts", "A STUMBLE IS HEARD WITHIN", "the bang of a stumble, this near the house the Rigger is at", "m", 80.0, 0.0, 80.0, 5.0, &"now", &"DG", F],
 	# END gusts rows
 	# DANGER roost rows
 	[&"danger.roost.count", &"danger_roost", "ROOSTS A FLOOR", "trees with a roost of birds on an Arboretum floor (fewer when fewer fit)", "", 4.0, 0.0, 8.0, 1.0, &"floor", &"DG", W],
@@ -656,6 +668,9 @@ const WIRED_IDS: Array[StringName] = [
 	&"danger.grabber.kick_loud", &"danger.grabber.kick_gap", &"danger.grabber.cut_loud", &"danger.grabber.miss_loud", &"danger.grabber.miss_blind",
 	# END grabber wired
 	# DANGER gusts wired
+	&"danger.gusts.on", &"danger.gusts.rise", &"danger.gusts.sway", &"danger.gusts.first_min", &"danger.gusts.first_max",
+	&"danger.gusts.gap_min", &"danger.gusts.gap_max", &"danger.gusts.hold_speed", &"danger.gusts.stumble_hold",
+	&"danger.gusts.grace", &"danger.gusts.loud", &"danger.gusts.creep_safe",
 	# END gusts wired
 	# DANGER roost wired
 	&"danger.roost.count", &"danger.roost.trigger", &"danger.roost.stir", &"danger.roost.walk_floor", &"danger.roost.loud", &"danger.roost.cone", &"danger.roost.burst", &"danger.roost.away", &"danger.roost.settle", &"danger.roost.calm", &"danger.roost.lift_clear", &"danger.roost.spacing",
