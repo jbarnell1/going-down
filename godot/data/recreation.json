@@ -4,7 +4,18 @@
   "award": {"id": "most_generous", "title": "Most Generous to the Company", "line": "{name} gave {n} credits back to the Company tonight. It was noticed."},
   "machines": {
     "coin": {"title": "THE COIN", "stakes": [5, 10], "heads_in": 47, "reveal": 1.5, "max_pay": 20},
-    "payroll": {},
+    "payroll": {"title": "THE PAYROLL", "stakes": [5, 10, 20], "spin": 2.5, "stop_gap": 0.65, "max_pay": 1000,
+      "reels": [
+        ["stamp", "lift", "tape", "lift", "bell", "tape", "keys", "lift"],
+        ["stamp", "tape", "mask", "tape", "bell", "mask", "keys", "tape"],
+        ["stamp", "keys", "bell", "mask", "keys", "lift", "bell", "keys"]],
+      "lines": [
+        {"id": "three_stamps", "text": "THREE STAMPS", "short": "3 STAMPS", "all": "stamp", "pays": 50},
+        {"id": "three_bells", "text": "THREE BELLS", "short": "3 BELLS", "all": "bell", "pays": 8},
+        {"id": "three_keys", "text": "THREE KEYS", "short": "3 KEYS", "all": "keys", "pays": 6},
+        {"id": "two_stamps", "text": "TWO STAMPS", "short": "2 STAMPS", "count": "stamp", "n": 2, "pays": 5},
+        {"id": "one_stamp", "text": "ONE STAMP", "short": "1 STAMP", "count": "stamp", "n": 1, "pays": 2},
+        {"id": "nothing", "text": "NOTHING", "short": "NOTHING", "pays": 0}]},
     "twenty_one": {},
     "wheel": {}
   }

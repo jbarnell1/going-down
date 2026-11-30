@@ -393,13 +393,18 @@ const ROWS: Array = [
 	[&"marks.pad", &"earning", "ARROWS ON THE PAD", "the Annex's marks, a floor", "arrows", 3.0, 0.0, 9.0, 1.0, &"floor", &"LS5", W],
 	[&"badge.chance", &"earning", "BADGE CHANCE ON FLOOR 1", "an old crew badge hidden in distant searchable furniture", "%", 75.0, 0.0, 100.0, 1.0, &"floor", &"T30", W],
 	[&"badge.depth_chance", &"earning", "BADGE CHANCE, EACH FLOOR DEEPER", "percentage points added per floor, up to certainty", "%", 8.0, 0.0, 25.0, 1.0, &"floor", &"T30", W],
-	# G1 (sim/recreation.gd): the Recreation Room, on in the game's rooms. The allowance holds from the next day; a
-	# machine's pay table is never a setting (its plate has printed it), only its timings are.
+	# G1 (sim/recreation.gd): the Recreation Room, OFF in the game's rooms unless started with recreation=1, and its
+	# rows show in the host's panel only then (client/settings_panel.gd section_shown). The allowance holds from the next
+	# day; a machine's pay table is never a setting (its plate has printed it), only its timings are.
 	[&"rec.allowance_min", &"recreation", "RECREATION ALLOWANCE AT LEAST", "credits each convict may stake a night, however little they banked", "credits", 40.0, 0.0, 400.0, 5.0, &"day", &"G1", W],
 	[&"rec.allowance_share", &"recreation", "RECREATION ALLOWANCE SHARE", "in 100 of what they banked today, when that is more", "in 100", 25.0, 0.0, 100.0, 5.0, &"day", &"G1", W],
 	[&"rec.reveal_max", &"recreation", "A RESULT LANDS WITHIN", "the longest a machine may take to show a result it has decided", "s", 8.0, 2.0, 15.0, 0.5, &"now", &"G1", F],
 	[&"rec.keep_shown", &"recreation", "A RESULT STAYS UP FOR", "seconds a settled play stays on the machine", "s", 6.0, 1.0, 20.0, 0.5, &"now", &"G1", F],
 	# MACHINE payroll rows
+	# G2F (sim/recreation/payroll.gd): the drums' time from the pull to the third stop, and the gap between stops. A new
+	# pull uses them; the screens read the gap from the pull's own numbers, so every screen stops the drums alike.
+	[&"rec.payroll.spin", &"rec_payroll", "DRUMS TURN FOR", "seconds from the pull to the third drum's stop", "s", 2.5, 1.5, 6.0, 0.25, &"now", &"G2", F],
+	[&"rec.payroll.stop_gap", &"rec_payroll", "GAP BETWEEN DRUM STOPS", "seconds between one drum's stop and the next", "s", 0.65, 0.3, 1.5, 0.05, &"now", &"G2", F],
 	# END payroll rows
 	# MACHINE twenty_one rows
 	# END twenty_one rows
@@ -693,6 +698,7 @@ const WIRED_IDS: Array[StringName] = [
 	# G1: the Recreation Room. Machines list their rows only between their own markers.
 	&"rec.allowance_min", &"rec.allowance_share", &"rec.reveal_max", &"rec.keep_shown",
 	# MACHINE payroll wired
+	&"rec.payroll.spin", &"rec.payroll.stop_gap",
 	# END payroll wired
 	# MACHINE twenty_one wired
 	# END twenty_one wired

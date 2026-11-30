@@ -78,7 +78,9 @@ func test_the_plate_faces_the_staking_spot(t: T) -> void:
 		var plate: MeshInstance3D = pv.rec_plates[i]
 		var to := plate.position - eye
 		var off := rad_to_deg(ahead.angle_to(to.normalized()))
-		t.check(off <= 30.0, "bay %d's plate is %.1f degrees off straight ahead from the staking spot (at most 30)" % [i + 1, off])
+		# G2F (the lead's ruling 1): the larger table plate hangs just inside the front on the right, about 35 degrees off;
+		# it is read crisp on the HUD when looked at (hud.gd plate_rows), so 36 is the bound now.
+		t.check(off <= 36.0, "bay %d's plate is %.1f degrees off straight ahead from the staking spot (at most 36)" % [i + 1, off])
 		t.check(absf(plate.position.x - Prison.REC_BAY_X_M[i]) < Prison.REC_BAY_W_M * 0.5 and plate.position.z > Prison.REC_BAY_FRONT_Z_M, "bay %d's plate is inside its own bay" % (i + 1))
 		t.check(plate.position.y > 1.1 and plate.position.y < 1.9, "at eye height (%.2f)" % plate.position.y)
 		var facing := -plate.global_transform.basis.z if plate.is_inside_tree() else -plate.transform.basis.z
@@ -99,19 +101,19 @@ func test_a_machine_hangs_in_its_bay(t: T) -> void:
 	rv.update(lv, pv, _block(["coin", "", ""], [["p0", 40, 10]]), me, "p0", 1.0, 0.016, names)
 	t.check(rv.views.has(0) and (rv.views[0] as Node3D).get_parent() == lv, "the coin's view stands in bay 1")
 	t.check(((rv.views[0] as Node3D).position - pv.rec_bay_origins[0]).length() < 1e-6, "at the bay's origin")
-	var lines := Recreation.plate_lines(Recreation.plate_of(&"coin"))
-	t.eq(pv.rec_plate_rows[0], PrisonView.rec_plate_wrap(lines), "bay 1's plate carries exactly the plate's words")
+	var lines := Recreation.plate_rows(Recreation.plate_of(&"coin"))
+	t.eq(pv.rec_plate_rows[0], PrisonView.rec_plate_wrap(lines, [""]), "bay 1's plate carries exactly the plate's rows (G2F: a table, a footer row kept)")
 	t.check(pv.rec_empty_cards[0] == null and pv.rec_empty_cards[1] != null and pv.rec_empty_cards[1].visible, "OUT OF ORDER is gone from bay 1; the empty bays keep it")
 	t.eq(rv.bay_here, 0, "the player stands at bay 1")
 	# The base's stake pattern (U6): the game's prompt style, E for the next printed stake.
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  MORE", "the base's stake prompt")
+	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  CHANGE STAKE", "the base's stake prompt")
 	t.eq(rv.request(&"use"), ["stake", 5], "F asks the host for the picked stake, nothing more")
 	t.check(rv.step_stake(), "E steps the stake")
-	t.eq(rv.prompt, "F  STAKE 10 CREDITS    E  MORE", "to 10")
+	t.eq(rv.prompt, "F  STAKE 10 CREDITS    E  CHANGE STAKE", "to 10")
 	t.eq(rv.request(&"use"), ["stake", 10], "F asks for 10")
 	rv.step_stake()
 	rv.update(lv, pv, _block(["coin", "", ""], [["p0", 40, 10]]), me, "p0", 1.05, 0.016, names)
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  MORE", "and round to 5")
+	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  CHANGE STAKE", "and round to 5")
 	# U5: less left than 10, only 5 is offered; less than 5, the allowance is spent.
 	rv.update(lv, pv, _block(["coin", "", ""], [["p0", 37, 30]]), me, "p0", 1.1, 0.016, names)
 	t.eq(rv.prompt, "F  STAKE 5 CREDITS", "7 left: only 5, and no E")
@@ -126,14 +128,14 @@ func test_a_machine_hangs_in_its_bay(t: T) -> void:
 	flying["plays"] = [[1, "p0", 0, "coin", 5, "decided", 1.0, [1, 12], "heads", 10, 3.0]]
 	rv.update(lv, pv, flying, me, "p0", 1.2, 0.016, names)
 	t.eq(rv.prompt, "FLIPPING", "a decided coin still in the air says so")
-	t.check(pv.rec_plate_rows[0].has("IN PLAY: ANA, 5"), "the plate shows who is playing and the stake (%s)" % str(pv.rec_plate_rows[0]))
+	t.check(pv.rec_plate_rows[0].any(func(r: String) -> bool: return r.begins_with("IN PLAY: ANA, 5")), "the plate shows who is playing and the stake (%s)" % str(pv.rec_plate_rows[0]))
 	# U8: one seat; a second convict is told who has it.
 	rv.update(lv, pv, flying, me, "p1", 1.2, 0.016, names)
 	t.eq(rv.prompt, "IN USE BY ANA", "a second convict at a one-seat machine")
 	t.eq(rv.request(&"use"), [], "and F asks nothing")
-	rv.update(lv, pv, flying, me, "p0", 3.5, 0.016, names)
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  MORE", "landed, the bay takes the next stake")
-	t.eq(pv.rec_plate_rows[0], PrisonView.rec_plate_wrap(lines), "and the plate's footer is gone")
+	rv.update(lv, pv, flying, me, "p0", 3.0 + RecView.HOLD_AFTER + 0.1, 0.016, names)
+	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  CHANGE STAKE", "landed (and HOLD_AFTER on, G2F), the bay takes the next stake")
+	t.eq(pv.rec_plate_rows[0], PrisonView.rec_plate_wrap(lines, [""]), "and the plate's footer is empty again")
 	# U10: reach is measured to the front line: the bay's corner is in reach.
 	var corner := {"x": Prison.REC_BAY_X_M[0] + Prison.REC_BAY_W_M * 0.5 - 0.1, "z": Prison.REC_BAY_FRONT_Z_M - 1.0, "level": 0}
 	rv.update(lv, pv, _block(["coin", "", ""], [["p0", 40, 10]]), corner, "p0", 4.0, 0.016, names)

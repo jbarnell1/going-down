@@ -57,6 +57,7 @@ const TuningDesk = preload("res://net/tuning_desk.gd")
 const CrewBot = preload("res://net/local_crew_bot.gd")
 const TestSwitches = preload("res://net/test_switches.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
+const Recreation = preload("res://sim/recreation.gd")
 
 ## The file playing alone keeps the host's changes in (client/main.gd passes it unless automated).
 const SETTINGS_FILE := "user://settings.json"
@@ -598,6 +599,23 @@ func test_credits(n: int, who: String = ME) -> bool:
 	ns.wallets = wallets
 	host.state = ns
 	return true
+
+## G2F, TEST ONLY (client/main.gd `recsecret`, behind testport= only): the house secret of this room, the player's
+## own, becomes `secret`, so a look run can picture a chosen result (a secret found by a headless search). Answers what
+## that search needs: {ok, night (the run's seed), day, next: {"<player>|<machine>": the next play number}}. A real
+## room (net/host.gd, server/room.gd) has no such hook and never sends or logs its secret.
+func test_rec_secret(secret: String) -> Dictionary:
+	if host == null or host.state == null or host.state.recreation == null or secret.is_empty():
+		return {"ok": false}
+	var ns := host.state.copy()
+	var r: Recreation.RecState = (ns.recreation as Recreation.RecState).copy()
+	r.secret = secret
+	ns.recreation = r
+	host.state = ns
+	var next := {}
+	for key: String in r.counts:
+		next[key] = int(r.counts[key]) + 1
+	return {"ok": true, "night": ns.base_seed, "day": ns.day_index, "next": next}
 
 ## G1, test hook (`standin stake <n>`): the stand-in asks the host for a Recreation Room stake of n from where it
 ## stands (a second convict at a bay, for pictures). False with no stand-in.

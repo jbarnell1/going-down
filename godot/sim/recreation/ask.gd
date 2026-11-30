@@ -110,6 +110,12 @@ func roll(play: Dictionary, label: String, lo: int, hi: int) -> int:
 ## few cards seen. Not enumerable: a machine that shuffles is played by choice (CONTRACT.md section 5).
 func shuffle(play: Dictionary, label: String, n: int) -> Array[int]:
 	drew[int(play.get("id", -1))] = true
+	# G2F (the G1 judge's N3): a shuffle is never fixed or range-checked, so a machine of rolls (one that declares an
+	# outcome space) must not shuffle: a fault, and in the exact check a label outside the space, which refuses the plate.
+	if not space.is_empty():
+		fault("recreation: %s shuffled (%s) but declares an outcome space: a machine of rolls only rolls" % [str(play.get("machine", "")), label])
+		if not fixed.is_empty():
+			missing["shuffle:" + label] = true
 	var out: Array[int] = []
 	for i in n:
 		out.append(i)

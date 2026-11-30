@@ -138,8 +138,15 @@ var mark_line := ""
 var floor_quota_met := false
 var day_line := ""
 ## G1: the Recreation Room's allowance while standing in the room ("RECREATION ALLOWANCE 40  LEFT 30", or the spent
-## words; "" elsewhere): client/recreation/rec_view.gd hud_line. Drawn steady under the day's lines.
+## words; "" elsewhere): client/recreation/rec_view.gd hud_line. G2F: drawn steady at the top centre under the bed
+## count (rec_line_at), off the odds plate's rows in the right of the picture.
 var rec_line := ""
+## G2F: at a bay of the Recreation Room the prompt sits on the low row (the inventory's note row: _prompt_y), clear of
+## the drums, the result card and the plate; client/main.gd holds it back while that note shows.
+var prompt_low := false
+## G2F (the G1 judge's N1): the bay's odds plate, crisp in the HUD's own pixels, while the player looks at it
+## (client/recreation/rec_view.gd plate_shown: the world plate's own rows); [] for none. plate_rect places it.
+var plate_rows: Array = []
 var loss_rows := PackedStringArray()
 var day_met := false
 ## The Tenant clock (client/tenant_clock.gd, TT1): its line, last in the corner stack under PLAY ("" for none), and
@@ -335,6 +342,8 @@ func _draw() -> void:
 		_draw_quota(px, now)
 	if not board_lines.is_empty() and not black:
 		_draw_board(px)
+	if plate_shown_now():
+		_draw_plate(px)
 	if mark_line != "" and not black:
 		var at := Vector2(maxf(size.x * 0.06, 16.0), maxf(size.y * 0.06, 12.0))
 		draw_rect(Rect2(at - Vector2(4, 3) * px, Vector2(PixelFont.width(mark_line) + 8, 13) * px), Color(0, 0, 0, 0.58))
@@ -415,9 +424,7 @@ func _draw_quota_corner(px: float, margin: Vector2) -> void:
 		PixelFont.draw_shadowed(self, loss_rows[i], Vector2(x, y), px, Color("#ffd27a") if i == 0 else Color("#f4f4ec"))
 		y += 10.0 * px
 	if rec_line != "" and osd_on:
-		var x := size.x - margin.x - PixelFont.width(rec_line) * px
-		PixelFont.draw_shadowed(self, rec_line, Vector2(x, y), px, Color("#f4f4ec"), Color(0, 0, 0, 0.55))
-		y += 10.0 * px
+		PixelFont.draw_shadowed(self, rec_line, rec_line_at(px), px, Color("#f4f4ec"), Color(0, 0, 0, 0.55))
 	# Not over the down timer (big, at a fifth of the height) or the out screen.
 	var tna := float(_a.get("tenant", 0.0))
 	if tenant_line != "" and down_head == "" and not out_on and tna > 0.01:
@@ -426,8 +433,60 @@ func _draw_quota_corner(px: float, margin: Vector2) -> void:
 ## The call panel's words under the prompt: amber while counting, green once met, red (blinking) when a
 ## press was refused.
 ## POL-C: a prompt for an action never moves for a caption (the caption moves: _subtitle_layout).
-func _prompt_y(_px: float) -> float:
+func _prompt_y(px: float) -> float:
+	if prompt_low:
+		# G2F: the inventory's note row (client/inventory_view.gd: its row's top less 16 font pixels).
+		return floorf(size.y - 21.0 * px) - 16.0 * px
 	return size.y * 0.62
+
+## G2F: where the Recreation allowance line is drawn (its text's top left): centred, under the bed count's two rows.
+func rec_line_at(px: float) -> Vector2:
+	return Vector2(floorf((size.x - PixelFont.width(rec_line) * px) * 0.5), maxf(size.y * 0.06, 12.0) + 28.0 * px)
+
+## G2F: the crisp plate's box (window pixels): down the left of the picture, as the report board is.
+func plate_rect() -> Rect2:
+	var px := _scale()
+	var w := 10
+	var rows := _plate_drawn()
+	for l: Variant in rows:
+		w = maxi(w, PixelFont.width(str(l)))
+	var origin := Vector2(maxf(size.x * 0.04, 8.0), floorf(size.y * 0.16))
+	# Under the allowance line where the two would meet (a narrow window).
+	if rec_line != "" and osd_on:
+		var ra := rec_line_at(px)
+		if ra.x < origin.x + (w + 5) * px:
+			origin.y = maxf(origin.y, ra.y + 15.0 * px)
+	return Rect2(origin - Vector2(5, 4) * px, Vector2(w + 10, rows.size() * 10 + 10) * px)
+
+## The plate's rows as drawn: the world plate's own, less the blank rows it keeps at its foot for who is playing.
+func _plate_drawn() -> Array:
+	var rows := plate_rows.duplicate()
+	while not rows.is_empty() and str(rows[rows.size() - 1]) == "":
+		rows.pop_back()
+	return rows
+
+## Whether the crisp plate shows now: never over the prompt or a caption, nor with the screen black or a menu up.
+func plate_shown_now() -> bool:
+	if plate_rows.is_empty() or black or menu_on or out_on:
+		return false
+	var r := plate_rect()
+	if subtitle != "" and subtitle_rect().intersects(r):
+		return false
+	if prompt != "":
+		var px := _scale()
+		var pw := PixelFont.width(prompt) * px
+		if Rect2((size.x - pw) * 0.5 - 4.0 * px, _prompt_y(px) - 3.0 * px, pw + 8.0 * px, 16.0 * px).intersects(r):
+			return false
+	return true
+
+func _draw_plate(px: float) -> void:
+	var r := plate_rect()
+	draw_rect(r, Color(0.86, 0.84, 0.74, 0.94))
+	draw_rect(r, Color(0.3, 0.3, 0.26, 1.0), false, px)
+	var origin := r.position + Vector2(5, 4) * px
+	var rows := _plate_drawn()
+	for i in rows.size():
+		PixelFont.draw(self, str(rows[i]), origin + Vector2(0, i * 10) * px, px, Color(0.1, 0.12, 0.1))
 
 ## The call panel's words under the prompt: amber while counting, green once met, red (blinking) for a refusal.
 func _draw_quota(px: float, now: int) -> void:
@@ -721,6 +780,11 @@ func fixed_rects() -> Array[Rect2]:
 	# The top-left corner: the noise meter (client/mic_hud.gd) and the mark line.
 	out.append(Rect2(0.0, 0.0, maxf(PixelFont.width("NOISE ") * px + 80.0 * px, PixelFont.width(mark_line) * px + 8.0 * px + margin.x), margin.y + 12.0 * px))
 	centred.call(stand_line, floorf(size.y * 0.13))
+	if rec_line != "" and osd_on:
+		var ra := rec_line_at(px)
+		out.append(Rect2(ra - Vector2(2, 2) * px, Vector2(PixelFont.width(rec_line) + 4, 11) * px))
+	if plate_shown_now():
+		out.append(plate_rect())
 	if not out_on:
 		centred.call(watch_note, floorf(size.y * 0.2))
 	centred.call(count_text, maxf(size.y * 0.06, 12.0))

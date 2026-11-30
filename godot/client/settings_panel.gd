@@ -84,12 +84,24 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build()
 
+## G2F (the G1 judge's N5): the Recreation Room's rows (its section and each machine's) show only while the room is
+## on: -1 asks the start argument (HostRules.recreation_by_arg, the game's rooms' own switch), 0 or 1 says (tests).
+var rec_room := -1
+
+func _rec_on() -> bool:
+	return rec_room == 1 or (rec_room < 0 and preload("res://net/host_rules.gd").recreation_by_arg())
+
+## Whether settings section `id` shows (a Recreation Room section only with the room on).
+static func section_shown(id: StringName, rec_on: bool) -> bool:
+	return rec_on or not (id == &"recreation" or String(id).begins_with("rec_"))
+
 func _build() -> void:
 	_sections = [{"id": &"changes", "title": "TONIGHT'S CHANGES", "group": &"", "rows": []}]
 	var groups := Settings.groups()
+	var rec_on := _rec_on()
 	for g in groups:
 		for sec in Settings.sections():
-			if sec["group"] != g["id"]:
+			if sec["group"] != g["id"] or not section_shown(sec["id"], rec_on):
 				continue
 			var rows: Array = []
 			for s in Settings.list(true):
@@ -165,8 +177,9 @@ func _section_rows(i: int) -> Array:
 	if i == 0:
 		var out: Array = []
 		var asked := _asked()
+		var rec_on := _rec_on()
 		for s in Settings.list(true):
-			if asked.has(s.id) or _in_force().has(s.id):
+			if (asked.has(s.id) or _in_force().has(s.id)) and section_shown(s.section, rec_on):
 				out.append(s)
 		return out
 	return _sections[i]["rows"]

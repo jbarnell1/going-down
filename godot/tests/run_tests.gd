@@ -182,6 +182,7 @@ const FILES: Array[String] = [
 	# G1: the Recreation Room's base, then one block per machine (CONTRACT.md section 1).
 	"test_recreation", "test_recreation_net", "test_recreation_view", "test_recreation_fixes",
 	# MACHINE payroll
+	"test_rec_payroll",
 	# END payroll
 	# MACHINE twenty_one
 	# END twenty_one

@@ -18,6 +18,15 @@ const HOLD_SECONDS := 0.6
 
 ## The bay's prompt for a convict with no credits saved (the allowance is never more than their savings).
 const NO_CREDITS_TEXT := "NOTHING SAVED TO STAKE."
+## G2F: the bay's prompt (and the "poor" refusal) when the savings are under every stake the bay could offer: it names
+## the savings, so it never reads as a spent allowance or a bug.
+const POOR_TEXT := "NOT ENOUGH CREDITS SAVED. YOU HAVE %d."
+## G2F (the UX judge): after the player's own play lands, the stake prompt waits this long, so the landed result and
+## the machine's card are seen clear of it.
+const HOLD_AFTER := 1.5
+## G2F (the G1 judge's N1): the plate is read crisp on the HUD while the player, at a bay with no play open, looks
+## within this angle (degrees) of the plate's middle.
+const PLATE_AIM_DEG := 16.0
 
 ## What a refusal says, by the host's why (the inventory's note style). "closed" is said by when it happened.
 const REFUSED := {
@@ -45,15 +54,21 @@ var _pick := {}
 var _can_stake: Array = []
 ## True while the player has a play open at the bay they stand at: the machine's keys, not the base's.
 var playing := false
+## G2F: the plate's rows exactly as the bay's plate in the world prints them (PrisonView.rec_plate_rows), while the
+## player at a bay with no play open looks at that plate; [] otherwise. The HUD draws them crisp (hud.gd plate_rows).
+var plate_shown: Array = []
 ## The machine at the bay wants F held (its view's `uses_hold`): the HUD shows a fill while F is down.
 var wants_hold := false
 
 ## One frame. `level`: the prison's Level node; `pv`: its PrisonView; `block`: the host's rec block or null; `me`: the
 ## player's own snapshot row ({x, z, level}); `my_id`; `ht`: host time now; `names`: id -> name.
-func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: String, ht: float, delta: float, names: Dictionary = {}) -> void:
+## G2F: `savings`: the player's credits (-1: not known), so no stake past them is offered; `look`: [eye, forward] of
+## the camera (empty: not known), so the plate can be read on the HUD when looked at.
+func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: String, ht: float, delta: float, names: Dictionary = {}, savings: int = -1, look: Array = []) -> void:
 	if level != _level:
 		views = {}
 		_level = level
+	plate_shown = []
 	prompt = ""
 	bay_here = -1
 	_plays_here = []
@@ -84,7 +99,8 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		var plays := plays_at(b, i)
 		(views[i] as Node3D).call("frame", row, plays, ht, delta)
 		# The odds plate, printed by the base for every machine: the plate's words, then who is playing and for what.
-		pv.call("print_plate", i, Recreation.plate_lines(Recreation.plate_of(name)), playing_lines(plays, names, ht))
+		var plate := Recreation.plate_of(name)
+		pv.call("print_plate", i, Recreation.plate_rows(plate), plate_footer(plate, playing_lines(plays, names, ht)))
 	bay_here = bay_near(b, float(me.get("x", -100.0)), float(me.get("z", -100.0)), int(me.get("level", 0)))
 	if bay_here < 0 or not views.has(bay_here):
 		return
@@ -96,6 +112,14 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	if playing:
 		prompt = str(view.call("prompt", my_id, _plays_here))
 		wants_hold = bool(view.call("uses_hold"))
+		_pick_to(view, 0)
+		return
+	if plate_aimed(pv, bay_here, look):
+		var rows: Array = pv.get("rec_plate_rows")
+		plate_shown = (rows[bay_here] as Array).duplicate() if bay_here < rows.size() else []
+	# Just landed: the result is seen first, the next stake after HOLD_AFTER.
+	if landed_since(_plays_here, my_id, ht) < HOLD_AFTER:
+		_pick_to(view, 0)
 		return
 	var al := allowance_of(b, my_id)
 	var cap := int(al.get("cap", 0))
@@ -103,23 +127,85 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	var by := in_use_by(_plays_here, my_id, Recreation.machine(name_here).seats(Recreation.cfg(name_here)), ht)
 	if by != "":
 		prompt = "IN USE BY %s" % str(names.get(by, by)).to_upper()
+		_pick_to(view, 0)
 		return
-	if not al.is_empty() and cap <= 0:
+	_pick_to(view, 0)
+	if savings == 0 or (not al.is_empty() and cap <= 0):
 		prompt = NO_CREDITS_TEXT
 		return
+	# The stakes the allowance still allows, then those the savings cover (G2F: never offer what the host refuses).
+	var by_allow: Array[int] = []
 	for st: Variant in Recreation.plate_of(name_here).get("stakes", []):
 		if al.is_empty() or int(st) <= left:
-			_can_stake.append(int(st))
+			by_allow.append(int(st))
+	for st in by_allow:
+		if savings < 0 or st <= savings:
+			_can_stake.append(st)
 	if _can_stake.is_empty():
-		prompt = Recreation.SPENT_TEXT
+		# Spent only once something was staked today (the G1 judge's N4); else the savings are the reason.
+		if by_allow.is_empty() and int(al.get("staked", 0)) > 0:
+			prompt = Recreation.SPENT_TEXT
+		else:
+			prompt = POOR_TEXT % maxi(0, savings if savings >= 0 else cap)
 		return
 	var k := clampi(int(_pick.get(bay_here, 0)), 0, _can_stake.size() - 1)
 	_pick[bay_here] = k
 	prompt = stake_prompt(int(_can_stake[k]), _can_stake.size() > 1)
+	_pick_to(view, int(_can_stake[k]))
+
+## G2F: tells the machine's view which stake is picked (0: none), so its button can stand pressed in before the pull.
+static func _pick_to(view: Node3D, stake: int) -> void:
+	if view != null and view.has_method("pick"):
+		view.call("pick", stake)
+
+## Seconds since the player's own latest play at this bay landed (INF when none has).
+static func landed_since(plays: Array, me: String, ht: float) -> float:
+	var best := INF
+	for p: Array in plays:
+		if str(p[1]) == me and float(p[10]) >= 0.0 and ht >= float(p[10]):
+			best = minf(best, ht - float(p[10]))
+	return best
+
+## Whether the camera (`look`: [eye, forward]) points within PLATE_AIM_DEG of bay `bay`'s plate.
+static func plate_aimed(pv: Object, bay: int, look: Array) -> bool:
+	if look.size() < 2 or pv == null:
+		return false
+	var plates: Array = pv.get("rec_plates")
+	if bay < 0 or bay >= plates.size() or not is_instance_valid(plates[bay]) or not (plates[bay] as Node3D).is_inside_tree():
+		return false
+	var to: Vector3 = (plates[bay] as Node3D).global_position - (look[0] as Vector3)
+	var fwd: Vector3 = look[1]
+	if to.length() < 0.01 or fwd.length() < 0.01:
+		return false
+	return rad_to_deg(to.angle_to(fwd)) <= PLATE_AIM_DEG
+
+## The plate's footer: who is playing; a table plate keeps one row for it always, so it never changes size.
+static func plate_footer(plate: Dictionary, playing: Array[String]) -> Array[String]:
+	if playing.is_empty() and not Recreation.plate_table(plate).is_empty():
+		return [""] as Array[String]
+	return playing
+
+## G2F, for the tests' state command: the bay here and every bay's view as it stands (card, drums on the line, turning).
+func describe() -> Dictionary:
+	var out := {"bay": bay_here, "prompt": prompt, "playing": playing, "plateShown": plate_shown.size(), "views": {}}
+	for i: int in views:
+		var v: Node3D = views[i]
+		var d := {}
+		for key: String in ["card_rows", "duty_lit", "turning", "card_emit", "picked"]:
+			var val: Variant = v.get(key)
+			if val != null:
+				d[key] = val
+		if v.has_method("shown"):
+			var line: Array = []
+			for k in 3:
+				line.append((v.call("shown", k) as Array)[1])
+			d["line"] = line
+		(out["views"] as Dictionary)[str(i)] = d
+	return out
 
 ## The base's stake prompt, the same at every machine.
 static func stake_prompt(stake: int, more: bool) -> String:
-	return "F  STAKE %d CREDITS" % stake + ("    E  MORE" if more else "")
+	return "F  STAKE %d CREDITS" % stake + ("    E  CHANGE STAKE" if more else "")
 
 ## What the bay the player stands at asks for this key (&"use" F, &"alt" E, &"hold" F held): ["stake", n], ["act", a]
 ## or [] (nothing to send). Not playing, F stakes the picked stake (E steps it: step_stake).
@@ -256,10 +342,13 @@ static func settled_line(e: Dictionary) -> String:
 		return "%s%s%d CREDITS INTO YOUR SAVINGS." % [head, text, pay]
 	return "%s%sYOUR %d CREDITS WENT TO THE COMPANY." % [head, text, stake]
 
-## The one line a player's own recRefused gets. `night`: lights out now; `morning`: the wake in the cells.
-static func refused_line(e: Dictionary, names: Dictionary, night: bool, morning: bool) -> String:
+## The one line a player's own recRefused gets. `night`: lights out now; `morning`: the wake in the cells; `savings`:
+## the player's credits (-1: not known), named in the "poor" refusal (G2F).
+static func refused_line(e: Dictionary, names: Dictionary, night: bool, morning: bool, savings: int = -1) -> String:
 	var why := str(e.get("why", ""))
 	match why:
+		"poor":
+			return POOR_TEXT % savings if savings >= 0 else str(REFUSED["poor"])
 		"spent":
 			return Recreation.SPENT_TEXT
 		"closed":
@@ -271,14 +360,14 @@ static func refused_line(e: Dictionary, names: Dictionary, night: bool, morning:
 
 ## The note a host event gives this player ("" for none): their own recSettled (settled_line) or recRefused
 ## (refused_line). client/main.gd says it in the inventory's one-line note.
-static func note_for(e: Dictionary, my_id: String, names: Dictionary, night: bool, morning: bool) -> String:
+static func note_for(e: Dictionary, my_id: String, names: Dictionary, night: bool, morning: bool, savings: int = -1) -> String:
 	if str(e.get("playerId", "")) != my_id:
 		return ""
 	match str(e.get("type", "")):
 		"recSettled":
 			return settled_line(e)
 		"recRefused":
-			return refused_line(e, names, night, morning)
+			return refused_line(e, names, night, morning, savings)
 	return ""
 
 ## The report board with the award: under the day's report, or alone (its title its heading) when there is none yet.

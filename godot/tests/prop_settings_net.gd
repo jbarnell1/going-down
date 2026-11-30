@@ -469,13 +469,28 @@ func test_the_panel_reads_the_registry(t: T) -> void:
 	p._build()
 	p.rc = lr
 	var d := p.describe()
+	# The Recreation Room's rows show only while the room is on (it is off here), so a host is never offered a row
+	# that does nothing; every other wired row shows.
 	var want: Array = []
+	var every: Array = []
 	for s in Settings.list(true):
-		want.append(String(s.id))
+		every.append(String(s.id))
+		if SettingsPanel.section_shown(s.section, false):
+			want.append(String(s.id))
 	var got: Array = []
 	for r: Dictionary in d["rows"]:
 		got.append(r["id"])
 	t.eq(got, want, "the panel's rows are the registry's wired rows, in its order, group by group")
+	t.check(want.size() < every.size(), "the room's rows are among the wired rows (so hiding them is tested)")
+	var p_on := SettingsPanel.new()
+	p_on.rec_room = 1
+	p_on._build()
+	p_on.rc = lr
+	var got_on: Array = []
+	for r_on: Dictionary in p_on.describe()["rows"]:
+		got_on.append(r_on["id"])
+	t.eq(got_on, every, "with the Recreation Room on, the panel shows every wired row")
+	p_on.free()
 	t.check(d["host"] == true and d["top"] == "HOST SETTINGS", "alone, the panel is live")
 	# A pair-breaking arrow is grey: FEWEST FLOORS one under MOST cannot go up.
 	lr.tune_set(&"lift.floors_min", 11)

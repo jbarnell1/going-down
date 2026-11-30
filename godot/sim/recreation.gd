@@ -338,6 +338,13 @@ static func _guard(r: RecState, name: StringName, bay: Dictionary, a: Ask) -> vo
 		Ask.fault("recreation: %s put %d numbers in its bay's n (at most %d)" % [String(name), (bay["n"] as Array).size(), N_MAX])
 		bay["n"] = (bay["n"] as Array).slice(0, N_MAX)
 
+## Every bay idle with nothing kept (as a fresh evening leaves it).
+static func _bays_fresh(r: RecState) -> bool:
+	for b in r.bays:
+		if StringName(b["state"]) != &"idle" or not (b["n"] as Array).is_empty() or not (b["k"] as Dictionary).is_empty():
+			return false
+	return true
+
 static func _bay_of(r: RecState, i: int) -> Dictionary:
 	for b in r.bays:
 		if int(b["bay"]) == i:
@@ -355,7 +362,10 @@ static func step(s: Run.RunState, inputs: Array[Run.PlayerInput], _dt: float, ev
 	var waking := s.shop and s.shop_state != null and (s.shop_state as Shop.ShopState).wake_until >= 0.0
 	var dark := s.lights_out_t >= 0.0 or (s.bed != null and Day.is_lights_out(s.bed, t)) or waking
 	# Nothing to do: away from home with nothing open and the night's record already cleared.
-	if not home and r0.plays.is_empty() and r0.ledger.is_empty() and r0.allow.is_empty():
+	# G2F (the G2 mechanics judge): the allowance and the play numbers belong to the day, not to the visit home, so they
+	# are kept on leaving and cleared only when the day changes (below): a second visit home in one day can never repeat
+	# a result or refill the allowance.
+	if not home and r0.plays.is_empty() and r0.ledger.is_empty() and _bays_fresh(r0):
 		return
 	var r := r0.copy()
 	s.recreation = r
@@ -364,9 +374,6 @@ static func step(s: Run.RunState, inputs: Array[Run.PlayerInput], _dt: float, ev
 		r.plays = []
 		r.booked = {}
 		r.ledger = []
-		r.allow = {}
-		r.counts = {}
-		r.day = -1
 		for i in r.bays.size():
 			r.bays[i] = _fresh_bay(int(r.bays[i]["bay"]), StringName(r.bays[i]["machine"]), t)
 		return
@@ -677,6 +684,55 @@ static func plate_lines(p: Dictionary) -> Array[String]:
 		out.append("%s: %s.%s" % [str(l["text"]), chance_text(l["in"]), pays_text(l)])
 	out.append("%sTHIS MACHINE RETURNS %d IN EVERY 100." % [PLAYED_WELL_TEXT if bool(p.get("played_well", false)) else "", int(p.get("returns", 0))])
 	return out
+
+## The plate as a printed table (G2F, the lead's ruling: never wrapped), for a plate whose every chance is over one
+## total and every pay is "n for 1": the title, the stakes, the units once in two header rows, one row per line (its
+## short name left, its count in the total and its pay right-aligned), the total, the return. TABLE_COLS characters a
+## row at most. [] for any other plate (played well, mixed totals, a pay of n for 2): that plate prints plate_lines.
+const TABLE_COLS := 23
+const TABLE_NAME := 10
+const TABLE_COUNT := 7
+static func plate_table(p: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	var lines: Array = p.get("lines", [])
+	if bool(p.get("played_well", false)) or lines.is_empty():
+		return out
+	var total := int((lines[0] as Dictionary)["in"][1])
+	var sum := 0
+	for l: Dictionary in lines:
+		if int(l["in"][1]) != total or Ask.pays_of(l)[1] != 1 or str(l.get("short", l["text"])).length() > TABLE_NAME:
+			return out
+		sum += int(l["in"][0])
+	if sum != total:
+		return out
+	var pay_w := TABLE_COLS - TABLE_NAME - TABLE_COUNT - 1
+	var row := func(a: String, b: String, c: String) -> String:
+		return (a.rpad(TABLE_NAME) + b.lpad(TABLE_COUNT) + " " + c.lpad(pay_w)).strip_edges(false, true)
+	out.append(str(p.get("title", "")))
+	var st := PackedStringArray()
+	for v: Variant in p.get("stakes", []):
+		st.append(str(int(v)))
+	if st.size() == 1:
+		out.append("STAKE %s" % st[0])
+	elif st.size() > 1:
+		out.append("STAKE %s OR %s" % [", ".join(st.slice(0, st.size() - 1)), st[st.size() - 1]])
+	out.append("CREDITS FROM SAVINGS")
+	out.append("")
+	out.append(row.call("", "CHANCE", "PAYS"))
+	out.append(row.call("", "IN %d" % total, "FOR 1"))
+	for l: Dictionary in lines:
+		var pq := Ask.pays_of(l)
+		out.append(row.call(str(l.get("short", l["text"])), str(int(l["in"][0])), str(maxi(0, pq[0]))))
+	out.append(row.call("IN ALL", str(total), ""))
+	out.append("")
+	out.append("RETURNS %d IN EVERY 100" % int(p.get("returns", 0)))
+	return out
+
+## The rows a bay's plate prints (client/prison_view.gd print_plate, and the same rows crisp on the HUD): the table
+## when the plate is one, else plate_lines.
+static func plate_rows(p: Dictionary) -> Array[String]:
+	var t := plate_table(p)
+	return t if not t.is_empty() else plate_lines(p)
 
 ## The plate's own sums: {"ok", "why"}: returns 90..96; every pay a whole [num, den] (never variable); every printed
 ## stake times every pay a whole credit and within the machine's max_pay (`c`, its data block); the chances summing to

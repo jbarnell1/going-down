@@ -2935,6 +2935,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var bed: Variant = s.get("bed")
 	var home := s.get("day") != null and int(s["depth"]) == 0 and bed is Dictionary
 	hud.prompt_fill = -1.0
+	hud.prompt_low = false
 	# Down first, then out (client/down_view.gd): your own timer or the out screen, or a crewmate to help.
 	var holding: bool = t_use if t_use != null else (mode == "game" and not kiosk.is_open() and not settings_panel.is_open() and Input.is_action_pressed("use"))
 	down_view.update(s, link.my_id(), link.names(), holding, announcer.place, _pressure())
@@ -2978,7 +2979,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 			if str(e.get("type", "")) in ["recDecided", "recSettled", "recCue"]:
 				rec_view.event(e, float(s.get("hostNow", 0.0)))
 			# G1: the player's own stake ends with one line saying what it came to or where it went; a refusal, why.
-			var rec_note := RecView.note_for(e, link.my_id(), link.names(), _lights_out, _wake_left(s) >= 0.0)
+			var rec_note := RecView.note_for(e, link.my_id(), link.names(), _lights_out, _wake_left(s) >= 0.0, _rec_savings())
 			if rec_note != "":
 				inv_view.say(rec_note, now)
 	var wake_left := _wake_left(s)
@@ -3011,6 +3012,10 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 			prompt = "F  READ REMISSION NOTICE"
 		elif home and wake_left < 0.0 and rec_view.prompt != "":
 			prompt = rec_view.prompt   # G1: the bay of the Recreation Room the player stands at (not in the morning wake)
+			# G2F: on the low row, and held back while the inventory's note (a result or a refusal) shows there.
+			if inv_view.message_now(now) != "":
+				prompt = ""
+			hud.prompt_low = true
 			if rec_view.wants_hold and _rec_f_at >= 0.0:
 				hud.prompt_fill = clampf((Time.get_ticks_msec() / 1000.0 - _rec_f_at) / RecView.HOLD_SECONDS, 0.0, 1.0)
 		elif station != "":
@@ -4203,6 +4208,7 @@ func _update_remission_notice(s: Dictionary) -> void:
 ## number is the host's (the day block), and every time is host time against the host clock.
 func _show_day(s: Dictionary, now: int) -> void:
 	hud.rec_line = ""
+	hud.plate_rows = []
 	hud.count_text = ""
 	hud.big_note = ""
 	hud.fade = 0.0
@@ -4242,7 +4248,9 @@ func _show_day(s: Dictionary, now: int) -> void:
 	var rc_client := link.client()
 	var rb: Variant = rc_client.rec() if rc_client != null else null
 	var me_row: Dictionary = s["me"]
-	rec_view.update(level, pv, rb, me_row, link.my_id(), hn, get_process_delta_time(), link.names())
+	rec_view.update(level, pv, rb, me_row, link.my_id(), hn, get_process_delta_time(), link.names(), _rec_savings(),
+		[cam.global_position, -cam.global_basis.z] if cam != null and cam.is_inside_tree() else [])
+	hud.plate_rows = rec_view.plate_shown
 	_rec_f_frame()
 	hud.rec_line = RecView.hud_line(rb, link.my_id(), float(me_row["x"]), float(me_row["z"]), int(me_row["level"]))
 	# The award has its own heading: with no report yet it stands alone, never under NO REPORT YET.
@@ -4274,6 +4282,10 @@ func _rec_send(key: StringName) -> bool:
 	pending_inv_op = str(rr[0])
 	pending_inv_arg = int(rr[1])
 	return true
+
+## G2F: the player's savings for the Recreation Room's prompt and refusal (-1 while the shop's block is not here).
+func _rec_savings() -> int:
+	return shop_view.credits if snap.get("shop") != null else -1
 
 ## G1: F at a bay: a hold past RecView.HOLD_SECONDS asks &"hold" once; let go sooner, it asks &"use".
 func _rec_f_frame() -> void:
@@ -4652,7 +4664,7 @@ func _command(c: String) -> String:
 			if not in_game:
 				return JSON.stringify({"ok": false, "error": "no run"})
 			return JSON.stringify(link.teleport(int(p[1]), int(p[2]), int(p[3])))
-		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto", "credits", "standme":
+		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto", "credits", "standme", "recsecret":
 			return _danger_test_command(p)
 		"walkto":
 			if not in_game:
@@ -4940,6 +4952,10 @@ func _command(c: String) -> String:
 ##   standin <level> <x> <z> [yaw] | standin off: the first crew bot (start with bots=1) stands still there;
 ##   dangerfx: the "dangers" block as this screen has it now;
 ##   credits <n> (G1, alone only): the player's savings become n (a look run's stake in the Recreation Room).
+##   recsecret <text> (G2F, alone only, TEST ONLY): the house secret becomes <text>, so a look run can picture a chosen
+##   result; answers the night seed, the day and the player's next play number at each machine for the search
+##   (godot/tools/../.local look scripts). Never in a real room: only this test channel (testport=) and only the
+##   player's own LocalRoom have it (tests/test_rec_payroll.gd says so).
 func _danger_test_command(p: PackedStringArray) -> String:
 	if _test_port <= 0:
 		return "unknown command"
@@ -5005,6 +5021,10 @@ func _danger_test_command(p: PackedStringArray) -> String:
 			if p.size() < 3 or not (link.local and link.rc is LocalRoom):
 				return JSON.stringify({"ok": false, "error": "dangerstate <id> <state>, alone only"})
 			return JSON.stringify({"ok": (link.rc as LocalRoom).test_danger_state(int(p[1]), StringName(p[2]))})
+		"recsecret":
+			if p.size() < 2 or not (link.local and link.rc is LocalRoom):
+				return JSON.stringify({"ok": false, "error": "recsecret <text>, alone only"})
+			return JSON.stringify((link.rc as LocalRoom).test_rec_secret(p[1]))
 		"credits":
 			# G1: `credits <n>`: alone only, the player's savings become n (a look run's stake in the Recreation Room).
 			if p.size() < 2 or not (link.local and link.rc is LocalRoom):
@@ -5375,6 +5395,7 @@ func _test_state() -> Dictionary:
 			"caughtScene": caught_scene.call(&"describe", Time.get_ticks_msec()) if caught_scene != null else {},
 			"wentDown": hud.went_down, "end": hud.end_lines.map(func(l: Dictionary) -> String: return str(l["text"])), "tapeText": hud.tape_text_of(), "hudShown": Array(hud.visible_lines(Time.get_ticks_msec())), "display": hud.display,
 			"prompt": hud.prompt, "menu": hud.menu_on, "built": built_depth, "hudSize": [hud.size.x, hud.size.y], "lift": _lift_drawn(),
+			"rec": rec_view.describe(), "recPlateOnHud": hud.plate_shown_now(), "promptLow": hud.prompt_low,
 			"wheel": wheel_open, "wheelSel": hud.wheel_sel, "note": hud.note, "tags": hud.tags.map(func(t: Dictionary) -> String: return str(t["text"])), "tagRange": TAG_RANGE,
 			"camY": cam.position.y, "board": _board, "count": hud.count_text, "bigNote": hud.big_note,
 			"fade": hud.fade, "lightsOut": _lights_out, "goingUp": s.get("goingUp", false), "centerNote": hud.center_note,

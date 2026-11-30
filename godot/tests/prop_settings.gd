@@ -275,6 +275,8 @@ const PROOFS := {
 	&"rec.reveal_max": "test_recreation_numbers",
 	&"rec.keep_shown": "test_recreation_numbers",
 	# MACHINE payroll proofs
+	&"rec.payroll.spin": "test_payroll_numbers",
+	&"rec.payroll.stop_gap": "test_payroll_numbers",
 	# END payroll proofs
 	# MACHINE twenty_one proofs
 	# END twenty_one proofs
@@ -393,6 +395,7 @@ const MORE: Array[StringName] = [
 	&"minder.instr_reach", &"minder.instr_pay",
 	&"rec.allowance_min", &"rec.allowance_share", &"rec.reveal_max", &"rec.keep_shown",
 	# MACHINE payroll more
+	&"rec.payroll.spin", &"rec.payroll.stop_gap",
 	# END payroll more
 	# MACHINE twenty_one more
 	# END twenty_one more
@@ -446,6 +449,8 @@ static func game_values() -> Dictionary:
 		&"rec.reveal_max": Recreation.REVEAL_MAX,
 		&"rec.keep_shown": Recreation.KEEP_SHOWN,
 		# MACHINE payroll values
+		&"rec.payroll.spin": 2.5,
+		&"rec.payroll.stop_gap": 0.65,
 		# END payroll values
 		# MACHINE twenty_one values
 		# END twenty_one values
@@ -729,7 +734,7 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 265, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine)")
+	t.eq(rows.size(), 267, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -780,7 +785,7 @@ func test_registry_rows(t: T) -> void:
 	t.eq(by_group.get(&"residents", 0), 125, "residents (WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
 	t.eq(by_group.get(&"lift", 0), 18, "the lift and the dark (and the Ward's lift, PL2, its call and web, WC1, and its layout, WG1)")
 	t.eq(by_group.get(&"players", 0), 44, "players (DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
-	t.eq(by_group.get(&"earning", 0), 18, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four)")
+	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
 	t.eq(by_group.get(&"deeper", 0), 10, "floor 8 and deeper")
 	t.eq(by_group.get(&"deal", 0), 43, "the deal (ED1, PT4-LIFT's three, K1's terminal twelve and K3's record nine)")
@@ -1299,6 +1304,12 @@ static func down_and_out(seed: String, given: Dictionary, retune: Variant = null
 ## G1's four (sim/recreation.gd): measured in the prison's Recreation Room with the flag on (tests/test_recreation.gd).
 func test_recreation_numbers(t: T) -> void:
 	TestRec.settings_proof(t)
+
+# MACHINE payroll methods (G2F: a machine's settings proof is a method here, CONTRACT.md CHANGES)
+## G2's two (sim/recreation/payroll.gd): measured on real host pulls with the room on (tests/test_rec_payroll.gd).
+func test_payroll_numbers(t: T) -> void:
+	preload("res://tests/test_rec_payroll.gd").settings_proof(t)
+# END payroll methods
 
 ## PT4's two (sim/run.gd "PT4"): measured on the game's Playroom with the flag on (tests/prop_minder_instr.gd's rig).
 func test_minder_instr_numbers(t: T) -> void:

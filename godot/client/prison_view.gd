@@ -890,11 +890,14 @@ func _rec_clock(at: Vector3) -> void:
 
 ## The fill of the Recreation Room's two lamps of light (the style judge: as bright as the hall beside it).
 const REC_FILL := 1.3
-## The odds plate's card: its width (m), the characters a row holds, and the font pixels per row.
-const REC_PLATE_W := 0.8
-const REC_PLATE_CHARS := 18
+## The odds plate's card: its width (m), the characters a row holds, and the font pixels per row. G2F (the lead's
+## ruling 1): a table of 23 characters a row (Recreation.TABLE_COLS), 1.15 m wide, so a capital (7 font pixels) is
+## 5.6 cm and covers at least 7 rows of the 480 x 270 tape from the staking spot (tests/test_rec_payroll.gd).
+const REC_PLATE_W := 1.15
+const REC_PLATE_CHARS := 23
+const REC_PLATE_EMPTY_W := 0.8
 const REC_PLATE_LINE := 9
-const REC_PLATE_PAD := 4
+const REC_PLATE_PAD := 3
 const REC_PLATE_CREAM := Color(0.86, 0.84, 0.74)
 const REC_PLATE_INK := Color(0.1, 0.12, 0.1)
 const REC_PLATE_RED := Color(0.55, 0.08, 0.05)
@@ -906,10 +909,10 @@ const REC_EYE := 1.6
 static func rec_stake_spot(i: int) -> Vector2:
 	return Vector2(Prison.REC_BAY_X_M[i], Prison.REC_BAY_FRONT_Z_M - REC_STAKE_SPOT)
 
-## The plate's centre: inside the bay, 0.85 m to the player's right of its middle (west: the player faces south),
-## 0.35 m behind the front line, at eye height. Machines keep clear of it (the contract).
+## The plate's centre: 0.88 m to the player's right of the bay's middle (west: the player faces south), just inside the
+## front line (0.05 m), at eye height: about 1.53 m from the staking spot. Machines keep clear of it (the contract).
 static func rec_plate_centre(i: int) -> Vector3:
-	return Vector3(Prison.REC_BAY_X_M[i] - 0.85, 1.55, Prison.REC_BAY_FRONT_Z_M + 0.35)
+	return Vector3(Prison.REC_BAY_X_M[i] - 0.88, REC_EYE, Prison.REC_BAY_FRONT_Z_M + 0.05)
 
 ## The way the plate faces: flat, towards the staking spot.
 static func rec_plate_normal(i: int) -> Vector3:
@@ -917,7 +920,8 @@ static func rec_plate_normal(i: int) -> Vector3:
 	var sp := rec_stake_spot(i)
 	return Vector3(sp.x - c.x, 0.0, sp.y - c.z).normalized()
 
-## The plate's rows: the lines wrapped at REC_PLATE_CHARS on word breaks, then (after a gap row "") the footer rows.
+## The plate's rows: each line that fits REC_PLATE_CHARS kept exactly as it is (a table's rows keep their columns,
+## G2F), a longer one wrapped on word breaks; then (after a gap row "") the footer rows.
 static func rec_plate_wrap(lines: Array, footer: Array = []) -> Array[String]:
 	var out: Array[String] = []
 	for part: Array in [lines, footer]:
@@ -926,6 +930,9 @@ static func rec_plate_wrap(lines: Array, footer: Array = []) -> Array[String]:
 		if not out.is_empty():
 			out.append("")
 		for l: Variant in part:
+			if str(l).length() <= REC_PLATE_CHARS:
+				out.append(str(l))
+				continue
 			var row := ""
 			for w: String in str(l).split(" ", false):
 				if row == "":
@@ -988,7 +995,9 @@ func _rec_plate_draw(i: int, rows: Array, empty: String) -> void:
 	var parts: Array = []
 	var img := rec_plate_image(rows, empty)
 	img.generate_mipmaps()
-	var size := Vector2(REC_PLATE_W, REC_PLATE_W * float(img.get_height()) / float(img.get_width()))
+	# G2F: an empty bay's OUT OF ORDER card keeps its old size, so it never stands in a watcher's way.
+	var pw := REC_PLATE_W if not rows.is_empty() else REC_PLATE_EMPTY_W
+	var size := Vector2(pw, pw * float(img.get_height()) / float(img.get_width()))
 	var c := rec_plate_holders[i]
 	# A tall plate hangs lower, never below 0.9 m off the floor.
 	c.y = maxf(0.9 + size.y * 0.5, minf(c.y, 2.5 - size.y * 0.5))
