@@ -1635,6 +1635,13 @@ func test_push_is_heard(t: T) -> void:
 	var rec := _rec(25.0)
 	rec["since"] = 10.0
 	var v := _view(rec)
+	# The test's own camera, well clear of the leaf: a view left queued for freeing by an earlier test in the same
+	# engine (the runner draws no frame between tests) may still hold the current camera, and one standing at the
+	# leaf would spend the reader's "no" in the frame below, before the push.
+	var own_cam := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(own_cam)
+	own_cam.global_position = v.global_position + Vector3(0.0, 1.6, 6.0)
+	own_cam.make_current()
 	v.frame(rec, 10.1, 0.016)
 	var n0 := (v.describe()["played"] as Array).size()
 	v.event({"type": "dangerNoise", "id": 0}, 10.2)
@@ -1642,6 +1649,7 @@ func test_push_is_heard(t: T) -> void:
 	v.event({"type": "dangerPush", "id": 0, "playerId": "a"}, 10.2)
 	var got: Array = (v.describe()["played"] as Array).slice(n0)
 	t.eq(got, [[&"bump", &"item"], [&"denied", &"item"]], "a push: the bump, then the reader's no, both near sounds")
+	own_cam.free()
 	v.queue_free()
 
 ## Steps a bench `secs` seconds and counts warn -> held -> warn cycles (a buzzer that cries wolf).
