@@ -598,6 +598,15 @@ static func room_of(tuning: Settings.Values, pot: int, net: int) -> int:
 ## fits, each floored to whole credits, keeping their proportions. Null (no contract that ride) when the smallest is
 ## then under 1 credit or the three are not three different numbers. Every printed win then fits the room: what is
 ## printed is always what is paid, and a long shot comes back as a small stake at its full pay.
+## What a contract of `pay` for 1 at `stake` adds to the day's net when it settles as `status`: made stake x (pay - 1),
+## lost -stake, anything else 0. The one sum leave() pays and every screen prints before the take (K2X).
+static func paid_for(status: StringName, stake: int, pay: int) -> int:
+	if status == &"made":
+		return stake * (pay - 1)
+	if status == &"lost":
+		return -stake
+	return 0
+
 static func with_room(o: Offer, room: int) -> Offer:
 	var per := maxi(1, o.pay - 1)
 	var top := maxi(o.stakes[0], maxi(o.stakes[1], o.stakes[2]))
@@ -919,7 +928,7 @@ static func leave(st: TerminalState, ok: Dictionary, t: float, events: Array[Dic
 			events.append({"type": "contractMade", "t": t, "seq": nl.seq, "kind": String(nl.kind)})
 		nl.at = t
 	var out := st.copy()
-	nl.paid = nl.stake * (nl.pay - 1) if nl.status == &"made" else (-nl.stake if nl.status == &"lost" else 0)
+	nl.paid = paid_for(nl.status, nl.stake, nl.pay)
 	nl.settled = true
 	out.net = st.net + nl.paid
 	# The record: a contract judged made or lost counts (a void one never does), at this moment, by the host.
@@ -1031,7 +1040,7 @@ static func what_line(kind: StringName, clock := 0, named := "") -> String:
 		&"second":
 			return "TWO DIFFERENT PLAYERS EACH RECORD THE RESIDENT."
 		&"stays":
-			return ("%s NEVER LEAVES THE LIFT." % named.to_upper()) if named != "" else "A NAMED TAKER NEVER LEAVES THE LIFT."
+			return ("%s NEVER LEAVES THE LIFT." % named.to_upper()) if named != "" else "ONE OF YOU NEVER LEAVES THE LIFT."
 		&"dark":
 			return "NO LAMP OR FLARE LIT ON THE FLOOR."
 	return ""
@@ -1082,16 +1091,24 @@ static func live_line(l: Live) -> String:
 			return "CONTRACT VOID."
 	return ""
 
-## The settle, as the terminal prints it on the ride after.
-static func settle_lines(l: Live) -> PackedStringArray:
+## The company's word after a settle's true number (K2X): one dry line for a win and one for a loss.
+const MADE_GLOSS := "WELL ASSESSED."
+const LOST_GLOSS := "THANK YOU FOR YOUR CONFIDENCE."
+
+## The settle, as the terminal prints it on the ride after. `who`: the name of the one named (ONE STAYS), printed in
+## place of THEY in the why when given (the rules keep the why as judged).
+static func settle_lines(l: Live, who := "") -> PackedStringArray:
 	if l == null:
 		return PackedStringArray()
 	var n := str(NAME.get(l.kind, ""))
 	match l.status:
 		&"made":
-			return PackedStringArray(["CONTRACT MADE: %s." % n, "%d ADDED TO THE DAY'S PAY." % l.paid])
+			return PackedStringArray(["CONTRACT MADE: %s." % n, "%d ADDED TO THE DAY'S PAY." % l.paid, MADE_GLOSS])
 		&"lost":
-			return PackedStringArray(["CONTRACT LOST: %s." % n, l.why + ".", "%d TAKEN FROM THE DAY'S PAY." % -l.paid])
+			var why := l.why
+			if who != "" and why.begins_with("THEY "):
+				why = who.to_upper() + why.substr(4)
+			return PackedStringArray(["CONTRACT LOST: %s." % n, why + ".", "%d TAKEN FROM THE DAY'S PAY." % -l.paid, LOST_GLOSS])
 		&"void":
 			return PackedStringArray(["CONTRACT VOID: %s." % n, l.why + "." if l.why != "" else "", "THE STAKE IS UNTOUCHED."])
 	return PackedStringArray()

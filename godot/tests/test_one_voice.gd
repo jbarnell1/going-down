@@ -199,3 +199,20 @@ func test_a_number_under_a_count_line_is_not_voiced(t: T) -> void:
 	t.check(bool(a.said_count[-1].get("voiced", false)) and a._busy("number"), "a number with nothing else speaking is voiced")
 	t.eq(int(a.voices()), 1, "and it is the only voice")
 	a.free()
+
+# K2X: with the lift terminal on, the card's reading closes with its offer (client/main.gd calls drop_deal_offer when
+# the panel's card is decided or the panel closes): no caption of the reading beside the card's answer.
+func test_the_reading_closes_with_the_terminals_card(t: T) -> void:
+	var a := _ann("ov-k2x")
+	_ride_with_card(a, &"squeak")
+	_run(a, 500)
+	t.eq(a.shown(), Deal.read_line(&"squeak"), "the reading is being said")
+	a.drop_deal_offer()
+	a.deal_say(Deal.passed_line())
+	var subs: Array = []
+	_run(a, 3000, subs)
+	t.check(not subs.has(Deal.read_line(&"squeak")), "after the card is decided the reading's caption is gone: %s" % [subs])
+	t.check(subs.has(Deal.passed_line()), "and the answer is said: %s" % [subs])
+	a.free()
+	var src := FileAccess.get_file_as_string("res://client/main.gd")
+	t.check(src.contains("if terminal_view.on:") and src.contains("announcer.drop_deal_offer()"), "main closes the reading only with the terminal on")

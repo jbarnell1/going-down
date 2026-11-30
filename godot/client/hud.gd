@@ -20,6 +20,9 @@ var tape_value := 0.0
 var _jump_at := -100000
 var subtitle := ""
 var prompt := ""
+## K2X: rects a name tag is never drawn on (the lift terminal's panel while it is up; client/main.gd sets it, and with the
+## terminal off it stays empty, so nothing changes). A tag there belongs to a crewmate the panel hides, so it is not drawn.
+var tag_clear_rects: Array[Rect2] = []
 var black := false
 var went_down := false
 var end_lines: Array = []      # [{text, strong}]
@@ -643,6 +646,8 @@ func _draw_tags(px: float) -> void:
 		var tp := roundf(px * float(t.get("size", 1.0)))
 		var at := tag_at(t, px)
 		var o := maxf(1.0, floorf(tp * 0.5))
+		if tag_hidden(t, px):
+			continue
 		var ink := Color(0, 0, 0, 0.8 * a)
 		for dv: Vector2 in [Vector2(-o, 0), Vector2(o, 0), Vector2(0, -o), Vector2(0, o), Vector2(-o, -o), Vector2(o, -o), Vector2(-o, o), Vector2(o, o)]:
 			PixelFont.draw(self, text, at + dv, tp, ink)
@@ -676,6 +681,18 @@ func tag_at(t: Dictionary, px: float) -> Vector2:
 		else:
 			at.y = kr.position.y - h - o - px
 	return at.floor()
+
+## K2X: whether tag `t` would touch one of tag_clear_rects (the terminal's panel) and so is not drawn.
+func tag_hidden(t: Dictionary, px: float) -> bool:
+	if tag_clear_rects.is_empty():
+		return false
+	var tp := roundf(px * float(t.get("size", 1.0)))
+	var o := maxf(1.0, floorf(tp * 0.5))
+	var r := Rect2(tag_at(t, px) - Vector2(o, o), Vector2(PixelFont.width(str(t["text"])) * tp + 2.0 * o, 7.0 * tp + 2.0 * o))
+	for k in tag_clear_rects:
+		if k.intersects(r):
+			return true
+	return false
 
 ## POL-C: the HUD's fixed elements as drawn now (window pixels), which name tags keep clear of: PLAY and the corners'
 ## lines, the noise meter's corner, the banners and notes high on the screen, the subtitles and the prompts.

@@ -794,6 +794,20 @@ static func deal_line_id(text: String) -> String:
 		return "deal_double"
 	return ""
 
+## K2X: the card's reading is closed with its offer (only the lift terminal calls it, client/main.gd, when the panel's
+## card is decided or the panel closes): a reading still queued is dropped and one being said is cut, so its caption
+## never stays up beside the card's answer.
+func drop_deal_offer() -> void:
+	var mos: Array = []
+	for card in DEAL_CARDS:
+		var id := "deal_offer_%s" % card
+		mos.append(str(lines[id].get("moment", id)) if lines.has(id) else id)
+	drop_stale(mos, true)
+	for i in range(_deal_lines.size() - 1, -1, -1):
+		if _deal_ids[i].begins_with("deal_offer_"):
+			_deal_lines.remove_at(i)
+			_deal_ids.remove_at(i)
+
 func deal_say(text: String, id := "") -> void:
 	if text == "":
 		return

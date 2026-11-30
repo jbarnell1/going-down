@@ -1,10 +1,12 @@
 # The lift's terminal in the car (K2): the self-assessment kiosk, bolted to the car's back wall in its left corner
 # (the BANK side's far corner, clear of the doors, the faces and day monitors, the paper notices and both floor
 # halves: tests/test_terminal_view.gd). Its body is assets/props/terminal_kiosk.glb (rebuilt from nothing by
-# assets_src/blender/terminal/build_terminal.py), coloured with the car's own prop material so it takes the car's light
-# as the lining does. On its markers this file draws: the screen (both offers' names, the pay, the stakes, the halt's
-# countdown and one lamp pair per player: the card's and the contract's), the lamp on top (lit amber and blinking
-# while the car is held, "HELD FOR SELF-ASSESSMENT" on the screen), the two big buttons' glow and the plate.
+# assets_src/blender/terminal/build_terminal.py), drawn with the prop material so it takes the car's light as the lining
+# does: K2X, the company's cream and green (the Recreation Room's), its wear painted in its textures. On its markers this
+# file draws: the screen (both offers' names, the pay, the stakes, the halt's countdown and one lamp pair per player: the
+# card's and the contract's), the lamp on top (lit amber while the car is held, blinking, and throwing an amber pool on
+# the corner; "HELD FOR SELF-ASSESSMENT" on the screen), the two big buttons' glow, the plate under the screen and the
+# SELF-ASSESSMENT stencil on the hood.
 # It decides nothing: client/terminal_view.gd screen() gives it the host's blocks as plain values.
 extends Node3D
 
@@ -17,15 +19,24 @@ const SCREEN_PX := Vector2i(86, 59)
 const SCREEN_M := Vector2(0.36, 0.36 * 59.0 / 86.0)
 const SCREEN_CHARS := 14
 const SCREEN_ROWS := 6
-const PLATE_PX := Vector2i(172, 17)
-const PLATE_M := Vector2(0.34, 0.34 * 17.0 / 172.0)
-const PLATE_TEXT: Array[String] = ["SELF-ASSESSMENT.", "YOUR CONFIDENCE IS AN ASSET."]
+## K2X: the plate under the screen, one sentence on two lines, each letter about 3.9 cm tall (twice K2's), and the
+## stencil on the hood's fascia.
+const PLATE_PX := Vector2i(93, 18)
+const PLATE_M := Vector2(0.50, 0.50 * 18.0 / 93.0)
+const PLATE_TEXT: Array[String] = ["YOUR CONFIDENCE", "IS AN ASSET."]
+const STENCIL_PX := Vector2i(93, 11)
+const STENCIL_M := Vector2(0.44, 0.44 * 11.0 / 93.0)
+const STENCIL_TEXT := "SELF-ASSESSMENT"
+## K2X: the lamp's pool while the car is held (lit and between blinks), its reach.
+const POOL_LIT := 1.5
+const POOL_DIM := 0.9
+const POOL_RANGE := 3.0
 ## Where it stands in the car's frame (client/lift.gd: x right walking in, z out of the car, the back wall at -depth):
 ## its middle this far in from the left wall, its back this far off the back wall's lining.
 const FROM_LEFT := 0.30
 const OFF_BACK := 0.045
 ## The glb's back face is this far behind its origin (build_terminal.py: the pedestal's half depth).
-const BACK := 0.12
+const BACK := 0.13
 
 const BG := Color("#071010")
 const INK := Color("#bfe8dc")
@@ -64,19 +75,26 @@ func build() -> void:
 		for i in mi.mesh.get_surface_count():
 			var m: Material = mi.get_active_material(i)
 			var col := Color(0.4, 0.45, 0.46)
+			var tex: Texture2D = null
 			if m is BaseMaterial3D:
 				col = (m as BaseMaterial3D).albedo_color
-			mi.set_surface_override_material(i, Level.prop_material(col))
+				tex = (m as BaseMaterial3D).albedo_texture
+			# A painted face (the wear) keeps its texture; the rest are plain colours.
+			mi.set_surface_override_material(i, Level.prop_material(Color.WHITE if tex != null else col, tex))
 	_screen_img = Image.create(SCREEN_PX.x, SCREEN_PX.y, false, Image.FORMAT_RGB8)
 	_screen_img.fill(BG)
 	_screen_tex = ImageTexture.create_from_image(_screen_img)
 	_quad(body, "Screen", SCREEN_M, Level.glow_material(Color.WHITE, 0.9, _screen_tex), "TerminalScreen")
 	var plate_img := Image.create(PLATE_PX.x, PLATE_PX.y, false, Image.FORMAT_RGBA8)
-	plate_img.fill(Color(0.52, 0.43, 0.24))
+	plate_img.fill(Color(0.74, 0.62, 0.36))
 	for i in PLATE_TEXT.size():
 		var t: String = PLATE_TEXT[i]
-		PixelFont.blit(plate_img, t, Vector2i((PLATE_PX.x - PixelFont.width(t)) / 2, 1 + i * 8), Color(0.12, 0.09, 0.04))
+		PixelFont.blit(plate_img, t, Vector2i((PLATE_PX.x - PixelFont.width(t)) / 2, 1 + i * 9), Color(0.12, 0.09, 0.04))
 	_quad(body, "Plate", PLATE_M, Level.prop_material(Color.WHITE, ImageTexture.create_from_image(plate_img)), "TerminalPlate")
+	var sten_img := Image.create(STENCIL_PX.x, STENCIL_PX.y, false, Image.FORMAT_RGBA8)
+	sten_img.fill(Color(0.33, 0.42, 0.37))
+	PixelFont.blit(sten_img, STENCIL_TEXT, Vector2i((STENCIL_PX.x - PixelFont.width(STENCIL_TEXT)) / 2, 2), Color(0.86, 0.84, 0.74))
+	_quad(body, "Stencil", STENCIL_M, Level.prop_material(Color.WHITE, ImageTexture.create_from_image(sten_img)), "TerminalStencil")
 	_lamp_mat = Level.glow_material(Color(0.35, 0.2, 0.08), 0.6)
 	var lamp_at := _marker(body, "Lamp")
 	var dome := SphereMesh.new()
@@ -91,7 +109,8 @@ func build() -> void:
 	_lamp_light = OmniLight3D.new()
 	_lamp_light.light_color = Color(1.0, 0.62, 0.2)
 	_lamp_light.light_energy = 0.0
-	_lamp_light.omni_range = 1.6
+	_lamp_light.omni_range = POOL_RANGE
+	_lamp_light.shadow_enabled = false
 	_lamp_light.position = lamp_at + Vector3(0, 0.05, 0.05)
 	add_child(_lamp_light)
 	for b: String in ["ButtonLeft", "ButtonRight"]:
@@ -196,7 +215,7 @@ func show_screen(s: Dictionary) -> void:
 	_screen_key = key
 	_lamp_mat.set_shader_parameter("color", Color(1.0, 0.65, 0.2) if lamp_lit else (Color(0.6, 0.38, 0.12) if halted else Color(0.3, 0.18, 0.07)))
 	_lamp_mat.set_shader_parameter("energy", 1.6 if lamp_lit else 0.6)
-	_lamp_light.light_energy = 0.5 if lamp_lit else 0.0
+	_lamp_light.light_energy = (POOL_LIT if lamp_lit else POOL_DIM) if halted else 0.0
 	var open := mode == "offer" and int(s.get("contract_state", 1)) == 0
 	for m in _btn_mats:
 		m.set_shader_parameter("color", Color(1.0, 0.78, 0.4) if open else Color(0.25, 0.22, 0.18))

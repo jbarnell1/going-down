@@ -29,6 +29,10 @@
 #      whole inside its row at 1280x720 and 960x540, and every word of the settle reaches the kiosk's glass, page by page.
 #  15. A host's move during the halt sends no terminalMoved: the lamp, the HELD row, the countdown and the hum clear on
 #      the block's halted false alone.
+#  16-22 (K2X, the judges' fixes): the contract box's heading and the strip's two-answers line at every size, also with
+#      a settle up; the cost row is what the settle then pays (pays 2, 4, 9); the lamps carry a tick, a cross or nothing;
+#      ONE STAYS's floor line says who stays; the settle's sound has its own player and the chime waits for it; the
+#      crew's lead on the strip is the rules' own; the settle names who and adds the company's word.
 #  (11 reads the host's own holdUntil: since K1F the card's and the contract's readings one after the other, less the
 #  notice, then terminal.answer; the screen computes no time of its own.)
 extends RefCounted
@@ -828,11 +832,14 @@ func test_the_keys_are_free_and_printed_as_prompts(t: T) -> void:
 	for k in ours:
 		t.check(not used.has(OS.get_keycode_string(k)), "%s is no key the game prints elsewhere" % OS.get_keycode_string(k))
 	t.check(used.has("L") and used.has("F"), "the scan finds the game's own prompts (L for the lamp, F to use): %s" % [used.keys()])
-	# Printed as the HUD's prompts are: the key, two spaces, what it does; parts four spaces apart.
-	var px := RegEx.create_from_string("^[A-Z0-9-]+( [A-Z])?  [A-Z][A-Z ]*$")
+	# K2X: one prompt form for the card and the contract: the key, one space, what it does; the pairs apart by a comma
+	# (the pixel font's wrap draws a run of spaces as one, so a gap of spaces alone ran "J PASS Z X STAKE" together).
+	var px := RegEx.create_from_string("^[A-Z0-9/-]+ [A-Z][A-Z ]*$")
 	for line: String in [TerminalView.KEYS_LINE, TerminalView.KEYS_CARD, TerminalView.KEYS_VOTE, TerminalView.KEYS_STAYS]:
-		for part in line.split("    ", false):
-			t.check(px.search(part) != null, "'%s' is printed as a prompt (KEY  WHAT)" % part)
+		t.check(not line.contains("  "), "'%s' has no run of spaces (drawn as one)" % line)
+		for part in line.split(", ", false):
+			t.check(px.search(part) != null, "'%s' is printed as a prompt (KEY WHAT)" % part)
+	t.eq(TerminalView.KEYS_CARD.substr(0, 7) + TerminalView.KEYS_LINE.substr(0, 7), "Y TAKE,K TAKE,", "the card and the contract print their keys in one form: take first, then pass")
 
 func test_who_answers_and_who_is_told_why(t: T) -> void:
 	var crew := ids(4)
@@ -954,9 +961,11 @@ func test_every_settle_why_fits_its_row(t: T) -> void:
 	for w: Array in WHYS:
 		for kind: StringName in Contract.KINDS:
 			var tb := settled_block(kind, w[0], w[1], w[2])
-			var lines := Contract.settle_lines(TerminalView.live_of(tb["last"]))
+			var who := "BARTHOLOMEW" if kind == &"stays" else ""
+			var lines := Contract.settle_lines(TerminalView.live_of(tb["last"]), who)
 			if w[1] != "":
-				t.check(lines.has(str(w[1]) + "."), "%s %s: the rules print the why %s (%s)" % [kind, w[0], w[1], lines])
+				var why := str(w[1]).replace("THEY ", "BARTHOLOMEW ") if who != "" else str(w[1])
+				t.check(lines.has(why + "."), "%s %s: the rules print the why %s (%s)" % [kind, w[0], why, lines])
 			for sz: Vector2 in [Vector2(1280, 720), SMALLEST]:
 				var tag := "%dx%d %s %s %s" % [int(sz.x), int(sz.y), kind, w[0], w[1]]
 				var hud := busy_hud(sz, true, true, false)
@@ -1062,3 +1071,304 @@ static func _has_halt_row(v: TerminalView) -> bool:
 		if s == Contract.halt_line() or s.begins_with("MOVES IN "):
 			return true
 	return false
+
+# ---------------------------------------------------------------------------------------------
+# 16 to 22 (K2X, the two judges' fixes).
+
+## The terminal with `kind` open and held for crew `crew` and, on the same ride, the settle of the last contract
+## (ONE STAYS, named crew[1], `status`, paid `paid`): both on the panel at once.
+static func open_with_settle(kind: StringName, crew: Array[String], status: StringName, paid: int) -> Dictionary:
+	var st := term_state(kind, 400, crew)
+	var l := Contract.Live.new()
+	l.seq = 7
+	l.kind = &"stays"
+	l.pay = 2
+	l.stake = 20
+	l.depth = 1
+	l.day = 1
+	l.named = crew[1]
+	l.status = status
+	l.why = "THEY LEFT THE LIFT" if status == &"lost" else ""
+	l.paid = paid
+	l.at = 99.0
+	l.settled = true
+	st.last = l
+	return wire(st)
+
+## 16. The contract box says what it is and the strip that there are two answers, at every size, with a settle row up.
+func test_the_contract_says_what_it_is_and_that_there_are_two_answers(t: T) -> void:
+	var crew := ids(8)
+	for sz: Vector2 in [SMALLEST, Vector2(1280, 720), Vector2(1920, 1080)]:
+		for with_settle: bool in [false, true]:
+			var tb: Dictionary = open_with_settle(&"stays", crew, &"lost", -20) if with_settle else term_block(&"stays", 123456, crew)
+			var hud := busy_hud(sz, true, true, false)
+			var v := view(sz, tb, card_block(&"second"), 8)
+			v.prompt = PROMPT
+			v.avoid = avoid_of(hud, sz)
+			var lay := v.layout(sz, v.avoid)
+			v.dry_draw()
+			var tag := "%dx%d %s (%s)" % [int(sz.x), int(sz.y), "with a settle" if with_settle else "no settle", TerminalView.MODES[int(lay["mode"])]]
+			t.check(bool(lay["fits"]), "%s: the panel fits" % tag)
+			var in_box := ""
+			var in_strip := ""
+			for d: Array in v.drawn:
+				if (lay["contract"] as Rect2).encloses(d[1]):
+					in_box += str(d[0]) + " "
+				if (lay["foot"] as Rect2).encloses(d[1]):
+					in_strip += str(d[0]) + " "
+			t.check(in_box.contains(TerminalView.EYEBROW) and in_box.contains(TerminalView.HEADING), "%s: the contract box is headed %s, %s (%s)" % [tag, TerminalView.EYEBROW, TerminalView.HEADING, in_box.substr(0, 60)])
+			t.check(in_strip.contains(TerminalView.TWO_ANSWERS), "%s: the strip says there are two answers: %s" % [tag, in_strip.substr(0, 200)])
+			if with_settle:
+				# The settle is on it too: whole, or (only at the smallest window with everything up) its short form.
+				t.check(in_strip.contains("CONTRACT LOST: ONE STAYS.") and in_strip.contains("20 TAKEN FROM THE DAY'S PAY."), "%s: and the settle is on it too: %s" % [tag, in_strip.substr(0, 120)])
+				t.check(bool(lay["short_settle"]) or in_strip.contains("THANK YOU FOR YOUR CONFIDENCE."), "%s: with the company's word unless short" % tag)
+				t.check(not bool(lay["short_settle"]) or sz == SMALLEST, "%s: the short form only at the smallest window" % tag)
+				# The cost row whole where the column holds it on one line, its short form only where it does not.
+				var cost := TerminalView.cost_line(tb["offer"], 1)
+				var short := TerminalView.cost_line(tb["offer"], 1, true)
+				t.check(in_box.contains(cost) if sz != SMALLEST else (in_box.contains(short) and not in_box.contains(cost)), "%s: the cost row as it fits (%s)" % [tag, in_box])
+			free_view(v)
+			hud.free()
+	t.check(TerminalView.TWO_ANSWERS.contains("Y/N") and TerminalView.TWO_ANSWERS.contains("K/J") and TerminalView.TWO_ANSWERS.contains("NO ANSWER IS A PASS"), "the line names both answers' keys and that no answer is a pass")
+
+## 17. The cost row: what the picked stake costs and wins is what the settle then pays, at pays 2, 4 and 9.
+func test_the_cost_row_is_what_the_settle_pays(t: T) -> void:
+	for rate: float in [0.4, 0.225, 0.05]:
+		var rec := PropTerminal.rec_table({&"home": rate}, [&"home"])
+		var seed := PropTerminal.seed_offering(&"home", 1, 3, {}, rec)
+		if not t.check(seed != "", "rate %.3f: a seed offers EVERYONE HOME" % rate):
+			continue
+		var s: Run.RunState = PropTerminal.PropDeal.ride(PropTerminal.at_floor(seed, 1, 3, {}, true, 200, rec))[0]
+		var o := PropTerminal.offer_of(s)
+		var tb := wire(PropTerminal.term(s))
+		var v := view(Vector2(1280, 720), tb, null, 3, "p0", false)
+		var rows: Array[String] = []
+		for share: int in [1, 2, 3]:
+			rows.append(TerminalView.cost_line(tb["offer"], share))
+		v._cshare = 3
+		t.eq(str(v.describe()["cost"]), rows[2], "pay %d: the panel's cost row is the picked stake's" % o.pay)
+		free_view(v)
+		# Taken at the largest stake: the settle pays exactly the row's MADE, or takes its LOST.
+		var take := {}
+		for id: String in ["p0", "p1", "p2"]:
+			take[id] = PropTerminal.ans(0, 0, o.seq, Contract.TAKE, 3)
+		var arrived: Run.RunState = PropTerminal.ride_for(s, 150.0, take)[0]
+		if not t.check(PropTerminal.term(arrived).live != null, "pay %d: live on the floor" % o.pay):
+			continue
+		var stake := o.stakes[2]
+		t.eq(rows[2], "STAKE %d FROM THE DAY'S PAY. MADE: +%d. LOST: -%d." % [stake, stake * (o.pay - 1), stake], "pay %d: the row in the lead's words" % o.pay)
+		var ev: Array[Dictionary] = []
+		var made := Contract.leave(PropTerminal.term(arrived), {"p0": true, "p1": true, "p2": true}, arrived.t, ev)
+		t.check(made.last.status == &"made" and rows[2].contains("MADE: %+d." % made.last.paid), "pay %d: made, the settle pays %+d, as the row printed (%s)" % [o.pay, made.last.paid, rows[2]])
+		var lost := Contract.leave(PropTerminal.term(arrived), {"p0": true, "p1": true}, arrived.t, ev)
+		t.check(lost.last.status == &"lost" and rows[2].contains("LOST: %d." % lost.last.paid), "pay %d: lost, the settle takes %d, as the row printed" % [o.pay, lost.last.paid])
+		t.check(" ".join(Contract.settle_lines(made.last)).contains("%d ADDED" % made.last.paid), "pay %d: the settle's words carry the same number" % o.pay)
+
+## 18. The lamps are told apart by a glyph as well as a colour: a tick took, a cross passed, empty has not answered.
+func test_the_lamps_carry_a_glyph(t: T) -> void:
+	var crew := ids(3)
+	var tb := term_block(&"soft", 400, crew, {"p0": [Contract.TAKE, 1, ""], "p1": [Contract.PASS, 0, ""]})
+	var cb := card_block(&"squeak", [["p0", Deal.TAKE, ""], ["p1", Deal.PASS, ""]])
+	for sz: Vector2 in [SMALLEST, Vector2(1280, 720)]:
+		var v := view(sz, tb, cb, 3, "p2", false)
+		v.dry_draw()
+		t.eq(v.glyph_names(), ["tick", "tick", "cross", "cross", "empty", "empty"], "%dx%d: the lamps' glyphs, card then contract, per player" % [int(sz.x), int(sz.y)])
+		for g: Array in v.glyphs:
+			t.check((str(g[1]) == "empty") == (int(g[2]) == 0), "%dx%d: a %s lamp inks %d pixels" % [int(sz.x), int(sz.y), g[1], g[2]])
+		free_view(v)
+	t.check(TerminalView.glyph_of(1) != TerminalView.glyph_of(2), "the tick and the cross are different shapes")
+
+## 19. On the floor, ONE STAYS says who stays: YOU on the named player's screen, the name on the others'.
+func test_the_floor_says_who_stays(t: T) -> void:
+	var crew := ids(4)
+	var a := {}
+	for id in crew:
+		a[id] = [Contract.TAKE, 2, "p1"]
+	var st := term_state(&"stays", 400, crew, a)
+	var ev: Array[Dictionary] = []
+	st = Contract.arrive(st, 2, 1, crew, 150.0, ev)
+	var b: Variant = wire(st)
+	if not t.check(b["live"] is Dictionary, "ONE STAYS is live on the floor"):
+		return
+	var stake := int(b["live"]["stake"])
+	for me: String in ["p1", "p0"]:
+		for sz: Vector2 in SIZES:
+			var hud := busy_hud(sz)
+			var v := view(sz, null, null, 4)
+			v.update(b, null, me, crew, ["SAM", "JO", "AL", "MO"], names_of(4, false), null, 151.0, 2, 1, false, false)
+			var want := ("YOU STAY IN THE LIFT." if me == "p1" else "JO STAYS IN THE LIFT.") + " %d AT STAKE." % stake
+			t.eq([v.live_text(), v.live_text2()], ["CONTRACT: ONE STAYS. HOLDING.", want], "%s at %dx%d: the floor's two lines" % [me, int(sz.x), int(sz.y)])
+			v.dry_draw()
+			t.check(texts(v).has(want), "%s: the second line is drawn" % me)
+			var r := v.live_rect()
+			for d: Array in v.drawn:
+				t.check(r.encloses(d[1]), "%s: %s inside the floor box %s" % [me, d[0], r])
+			for k: Rect2 in TerminalView.hud_rects(hud.fixed_rects(), sz):
+				t.check(not r.intersects(k), "%dx%d: the floor lines %s are clear of %s" % [int(sz.x), int(sz.y), r, k])
+			free_view(v)
+			hud.free()
+
+## 20. The settle is heard: its sound on its own player, the next offer's chime CHIME_AFTER later on another.
+func test_the_settle_is_heard_before_the_chime(t: T) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var crew := ids(4)
+	for status: StringName in [&"made", &"lost"]:
+		var v := view(Vector2(1280, 720), null, null, 4)
+		tree.root.add_child(v)
+		var tb := open_with_settle(&"soft", crew, status, 20 if status == &"made" else -20)
+		v.update(tb, null, "p0", crew, ["SAM", "JO", "AL", "MO"], names_of(4, false), null, 101.0, 1, 1, true, false)
+		var want := "terminal_coins" if status == &"made" else "terminal_debit"
+		t.eq(v.sound_log.size(), 1, "%s: the settle's sound alone at first (%s)" % [status, v.sound_log])
+		t.check(not v.sound_log.is_empty() and v.sound_log[0][0] == want and v.sound_log[0][1] == "settle", "%s: %s on the settle's player" % [status, want])
+		v.tick_sounds(1.0)
+		t.eq(v.sound_log.size(), 1, "%s: no chime a second later" % status)
+		v.tick_sounds(0.6)
+		t.check(v.sound_log.size() == 2 and v.sound_log[1][0] == "terminal_chime" and v.sound_log[1][1] == "chime", "%s: then the chime on its own player (%s)" % [status, v.sound_log])
+		if v.sound_log.size() == 2:
+			t.check(float(v.sound_log[1][2]) - float(v.sound_log[0][2]) >= TerminalView.CHIME_AFTER - 1e-6, "%s: %.1f s after the settle" % [status, float(v.sound_log[1][2]) - float(v.sound_log[0][2])])
+		var sp := v.sound_player("settle")
+		var cp := v.sound_player("chime")
+		t.check(sp != null and cp != null and sp != cp, "%s: two players, so the chime never cuts the settle off" % status)
+		if sp != null and sp.stream != null:
+			t.check(sp.stream.resource_path.get_file().begins_with(want), "%s: the settle's player still holds %s after the chime" % [status, want])
+		tree.root.remove_child(v)
+		free_view(v)
+	# With no settle the chime is at once, as before.
+	var w := view(Vector2(1280, 720), null, null, 4)
+	w.update(term_block(&"soft", 400, crew), null, "p0", crew, ["SAM", "JO", "AL", "MO"], names_of(4, false), null, 101.0, 1, 1, true, false)
+	t.eq(w.played, ["terminal_chime"] as Array[String], "no settle: the chime at once")
+	free_view(w)
+
+## 21. While the contract is open the strip shows the crew's lead: the rules' own share and the one most named.
+func test_the_strip_shows_the_crews_lead(t: T) -> void:
+	var crew := ids(4)
+	var nm := names_of(4, false)
+	var none := view(Vector2(1280, 720), term_block(&"stays", 400, crew), null, 4, "p0", false)
+	t.eq(none.crew_line(), "", "nobody has taken it: no crew line")
+	free_view(none)
+	var a := {"p0": [Contract.TAKE, 3, "p2"], "p1": [Contract.TAKE, 2, "p2"], "p2": [Contract.TAKE, 2, "p0"]}
+	var st := term_state(&"stays", 400, crew, a)
+	var b := wire(st)
+	var v := view(Vector2(1280, 720), b, null, 4, "p0", false)
+	var share := Contract.share_of(st.offer)
+	t.eq(share, 2, "the rules lead with the second stake")
+	var who := Contract.named_of(st.offer, crew)
+	t.eq(v.crew_line(), "CREW SO FAR: STAKE %d, %s STAYS." % [int(b["offer"]["stakes"][share - 1]), str(nm[who]).to_upper()], "the line is the rules' lead")
+	var me := view(Vector2(1280, 720), b, null, 4, "p2", false)
+	t.check(me.crew_line().ends_with(", YOU STAY."), "the one most named reads YOU: %s" % me.crew_line())
+	v.dry_draw()
+	t.check(texts(v).has(v.crew_line()), "it is drawn on the strip")
+	free_view(v)
+	free_view(me)
+	# A tie of names is not guessed at.
+	var tie := term_block(&"stays", 400, crew, {"p0": [Contract.TAKE, 1, "p1"], "p1": [Contract.TAKE, 1, "p2"]})
+	var w := view(Vector2(1280, 720), tie, null, 4, "p0", false)
+	t.check(w.crew_line() != "" and not w.crew_line().contains("STAY"), "a tie names nobody: %s" % w.crew_line())
+	free_view(w)
+
+## 22. The settle prints the name for THEY and the company's word after its true number.
+func test_the_settle_names_and_glosses(t: T) -> void:
+	var crew := ids(4)
+	var v := view(Vector2(1280, 720), open_with_settle(&"soft", crew, &"lost", -20), null, 4, "p0", false)
+	t.eq(Array(v.screen()["settle"]), ["CONTRACT LOST: ONE STAYS.", "JO LEFT THE LIFT.", "20 TAKEN FROM THE DAY'S PAY.", Contract.LOST_GLOSS], "a loss: the name, the true number, then the company's word")
+	free_view(v)
+	var m := view(Vector2(1280, 720), open_with_settle(&"soft", crew, &"made", 20), null, 4, "p0", false)
+	t.eq(Array(m.screen()["settle"]), ["CONTRACT MADE: ONE STAYS.", "20 ADDED TO THE DAY'S PAY.", Contract.MADE_GLOSS], "a win: the true number, then the company's word")
+	free_view(m)
+	for g: String in [Contract.MADE_GLOSS, Contract.LOST_GLOSS]:
+		t.check(g.split(" ").size() <= 6 and not g.contains("SAD") and not g.contains("SORRY"), "%s is short and dry" % g)
+
+## 23 (K2X). The kiosk is noticed and belongs: as tall as a crewmate, 0.6 m wide, the company's cream and green with
+## its wear painted, the plate under the screen at twice K2's letters, the stencil on the hood, and an amber pool while
+## the car is held (and none otherwise).
+func test_the_kiosk_is_the_companys_and_is_noticed(t: T) -> void:
+	var ki := TerminalKiosk.new()
+	ki.build()
+	var box := AABB()
+	var first := true
+	var textured := 0
+	var colours: Array[Color] = []
+	for mi: MeshInstance3D in ki.find_children("*", "MeshInstance3D", true, false):
+		if mi.name != "Body" and not str(ki.get_path_to(mi)).begins_with("Body"):
+			continue
+		var bb: AABB = ki._local_xf(mi) * mi.mesh.get_aabb()
+		box = bb if first else box.merge(bb)
+		first = false
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_surface_override_material(i) as ShaderMaterial
+			if m != null and m.get_shader_parameter("tex") != null:
+				textured += 1
+			if m != null:
+				colours.append(m.get_shader_parameter("albedo"))
+	t.check(absf(box.size.x - 0.60) < 0.04, "the head is about 0.60 m wide (%.2f)" % box.size.x)
+	var top := 0.0
+	var head_top := Vector3.ZERO
+	for n: String in ["Lamp"]:
+		head_top = ki._marker(ki.get_node("Body"), n)
+	top = head_top.y - 0.06
+	t.check(absf(top - 1.75) < 0.03, "its top is about 1.75 m (%.2f)" % top)
+	t.check(textured >= 2, "its wear is painted: %d textured faces" % textured)
+	var cream := false
+	var green := false
+	for c in colours:
+		cream = cream or (absf(c.r - 0.83) < 0.03 and absf(c.g - 0.79) < 0.03 and absf(c.b - 0.64) < 0.03)
+		green = green or (absf(c.r - 0.33) < 0.03 and absf(c.g - 0.42) < 0.03 and absf(c.b - 0.37) < 0.03)
+	t.check(cream and green, "in the prison's cream and green (cream %s, green %s)" % [cream, green])
+	var plate := ki.get_node("TerminalPlate") as MeshInstance3D
+	var screen := ki.get_node("TerminalScreen") as MeshInstance3D
+	var letter := TerminalKiosk.PLATE_M.x / float(TerminalKiosk.PLATE_PX.x) * 7.0
+	t.check(letter >= 2.0 * 0.0168, "the plate's letters are %.1f cm tall (twice K2's 1.7 cm)" % (letter * 100.0))
+	t.check(plate.position.y < screen.position.y and plate.position.y > screen.position.y - 0.3, "the plate is just under the screen (%.2f under %.2f)" % [plate.position.y, screen.position.y])
+	t.eq(" ".join(TerminalKiosk.PLATE_TEXT), "YOUR CONFIDENCE IS AN ASSET.", "the plate's words")
+	var sten := ki.get_node_or_null("TerminalStencil") as MeshInstance3D
+	t.check(sten != null and sten.position.y > screen.position.y, "the SELF-ASSESSMENT stencil is on the hood above the screen")
+	# The pool: amber, bright and wide while held, out otherwise.
+	ki.show_screen({"mode": "offer", "halted": true, "t": 0.0, "lamps": []})
+	t.check(ki._lamp_light.light_energy >= 1.4 and ki._lamp_light.omni_range >= 2.9, "held: an amber pool (energy %.1f, range %.1f m)" % [ki._lamp_light.light_energy, ki._lamp_light.omni_range])
+	t.check(ki._lamp_light.light_color.r > ki._lamp_light.light_color.b * 2.0, "and amber")
+	ki.show_screen({"mode": "offer", "halted": false, "t": 0.0, "lamps": []})
+	t.check(is_zero_approx(ki._lamp_light.light_energy), "moving: no pool")
+	ki.free()
+
+## 24 (K2X follow-up, the lead). At 1280x720 with an offer and no settle the titles stand at the title size: the card's
+## title and the contract's name each alone on its row at twice the HUD's size, the same words as the tight layout,
+## and no row of either box crosses its border.
+func test_the_titles_stand_at_1280(t: T) -> void:
+	var sz := Vector2(1280, 720)
+	var tight := 0
+	for card: StringName in Deal.CARDS:
+		for kind: StringName in Contract.KINDS:
+			for n: int in [4, 8]:
+				var hud := busy_hud(sz, true, true, false)
+				# As in the picture that lost them: two have taken (this player's row and the crew's line), no record.
+				var tb := term_block(kind, 400, ids(n), {"p0": [Contract.TAKE, 1, ""], "p1": [Contract.TAKE, 1, ""]}, true, card, {})
+				var cb := card_block(card)
+				var v := view(sz, tb, cb, n)
+				v.prompt = PROMPT
+				v.avoid = avoid_of(hud, sz)
+				var lay := v.layout(sz, v.avoid)
+				v.dry_draw()
+				var tag := "%s+%s crew %d (%s)" % [card, kind, n, TerminalView.MODES[int(lay["mode"])]]
+				var title: String = v.card_printed(cb["offer"])[1]
+				var cname: String = v.contract_printed(tb["offer"])[0]
+				var big := float(lay["px"]) * 2.0 * 7.0
+				var got_title := false
+				var got_name := false
+				for d: Array in v.drawn:
+					var r: Rect2 = d[1]
+					if str(d[0]) == title and (lay["card"] as Rect2).encloses(r) and absf(r.size.y - big) < 0.5:
+						got_title = true
+					if str(d[0]) == cname and (lay["contract"] as Rect2).encloses(r) and absf(r.size.y - big) < 0.5:
+						got_name = true
+					var inside := false
+					for part: String in ["card", "contract", "foot"]:
+						if (lay[part] as Rect2).grow(-1.0).encloses(r):
+							inside = true
+					t.check(inside, "%s: %s at %s inside its box" % [tag, d[0], r])
+				t.check(bool(lay["fits"]) and (bool(lay["titles"]) or int(lay["mode"]) != TerminalView.TIGHT), "%s: fits with its titles" % tag)
+				t.check(got_title and got_name, "%s: %s and %s each alone on a row at the title size" % [tag, title, cname])
+				if int(lay["mode"]) == TerminalView.TIGHT:
+					tight += 1
+				free_view(v)
+				hud.free()
+	t.check(tight > 0, "the tight layout (the words that read in time) was among the cases: %d" % tight)

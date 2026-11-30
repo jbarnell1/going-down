@@ -671,7 +671,7 @@ func test_through_a_real_ride(t: T) -> void:
 	Run._ride_down(leaving, players, aboard, leaving.t, ev)
 	t.eq(term(leaving).last.status, &"made", "everyone aboard as the car leaves: made")
 	t.eq(term(leaving).net, 50, "the net is +50")
-	t.eq(" ".join(Contract.settle_lines(term(leaving).last)), "CONTRACT MADE: EVERYONE HOME. 50 ADDED TO THE DAY'S PAY.", "the settle prints it")
+	t.eq(" ".join(Contract.settle_lines(term(leaving).last)), "CONTRACT MADE: EVERYONE HOME. 50 ADDED TO THE DAY'S PAY. " + Contract.MADE_GLOSS, "the settle prints it")
 	t.eq(Contract.bank_counted(leaving.tuning, term(leaving), 200), 50, "and the bank pays exactly what was printed")
 	t.eq(Contract.bank_counted(leaving.tuning, term(leaving), 40), 50, "even when fewer tapes reach the bank than were held at the offer")
 	t.eq(Run.terminal_pot(leaving), 200, "the pot staked next is the tapes only: winnings are never staked again")
@@ -898,7 +898,10 @@ func test_one_stays_needs_the_named_to_take(t: T) -> void:
 	var r3: Array = ride_for(s, (o.read_until - o.opened) + 1.0, agreed)
 	var a := offer_of(r3[0])
 	t.check(a.state == &"taken" and a.named == "p3", "the one named takes it too: taken, p3 stays (%s, %s)" % [a.state, a.named])
-	t.check(Contract.what_line(&"stays").contains("TAKER"), "the offer says the one named is a taker: %s" % Contract.what_line(&"stays"))
+	# K2X (the lead's ruling, from the style judge): the offer no longer says "taker" (engine words); it says one of the
+	# crew stays, and the panel's own line names who (client/terminal_view.gd KEYS_STAYS, yourself when you take).
+	t.eq(Contract.what_line(&"stays"), "ONE OF YOU NEVER LEAVES THE LIFT.", "the offer says one of the crew never leaves the lift")
+	t.eq(Contract.what_line(&"stays", 0, "Ann"), "ANN NEVER LEAVES THE LIFT.", "and, once taken, who")
 
 ## MUST 3 (the judge's solo probe): a crew of one is never offered SECOND LOOK or ONE STAYS.
 func test_a_crew_of_one(t: T) -> void:
@@ -1028,7 +1031,7 @@ func test_what_is_printed_is_paid(t: T) -> void:
 			aboard[p.id] = true
 		Run._ride_down(leaving, players, aboard, leaving.t, [])
 		var won := o.stakes[2] * (o.pay - 1)
-		t.eq(" ".join(Contract.settle_lines(term(leaving).last)), "CONTRACT MADE: EVERYONE HOME. %d ADDED TO THE DAY'S PAY." % won, "pay %d: the settle prints the win" % o.pay)
+		t.eq(" ".join(Contract.settle_lines(term(leaving).last)), ("CONTRACT MADE: EVERYONE HOME. %d ADDED TO THE DAY'S PAY. " % won) + Contract.MADE_GLOSS, "pay %d: the settle prints the win" % o.pay)
 		for tapes: int in [200, 0]:
 			t.eq(Contract.bank_counted(leaving.tuning, term(leaving), tapes), won, "pay %d, %d tapes at the bank: it pays exactly the %d printed" % [o.pay, tapes, won])
 	# Through a real ride: a day already up to its room offers nothing, and the ride is the card's.

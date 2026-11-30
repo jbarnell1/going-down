@@ -290,6 +290,8 @@ var lamp_view: LampViewScript
 var deal_view: DealViewScript
 var terminal_view: TerminalViewScript
 var _terminal_kiosk: Node3D = null
+## K2X: whether the panel showed the card still open last frame (its reading is closed with it).
+var _term_card_open := false
 var esc_menu: EscMenuScript
 ## EM1: a start-screen setting opened from the menu: the menu comes back when its card or page closes.
 var _overlay_back := false
@@ -1920,6 +1922,13 @@ func _terminal_frame(s: Dictionary) -> void:
 	# the deal's own, exactly as with the terminal off.
 	if deal_view != null:
 		deal_view.hide_card = terminal_view.panel_up()
+	# K2X: once the panel's card is decided, or the panel closes (the crew moved), its reading is not said on over it.
+	if terminal_view.on:
+		var cb: Variant = terminal_view.card_offer()
+		var card_open: bool = terminal_view.panel_up() and cb is Dictionary and int(cb["state"]) == 0
+		if _term_card_open and not card_open and announcer != null:
+			announcer.drop_deal_offer()
+		_term_card_open = card_open
 	if not terminal_view.on or not terminal_view.ever_offered():
 		return
 	if lift != null and is_instance_valid(lift) and (_terminal_kiosk == null or not is_instance_valid(_terminal_kiosk) or _terminal_kiosk.get_parent() != lift) and lift.half >= 1.6:
@@ -3063,6 +3072,12 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		if terminal_view.panel_up():
 			prompt = ""
 			hud.prompt_fill = -1.0
+		# K2X: a crewmate's name tag never sits under the panel's border (client/hud.gd tag_at).
+		var pr: Variant = terminal_view.last_layout.get("panel") if terminal_view.panel_up() else null
+		var clear_of: Array[Rect2] = []
+		if pr is Rect2:
+			clear_of.append((pr as Rect2).grow(2.0))
+		hud.tag_clear_rects = clear_of
 	hud.prompt = prompt
 	_show_finds(s, now)
 	_show_day_lock(s)
@@ -4719,6 +4734,7 @@ func _command(c: String) -> String:
 			if d["kiosk"]:
 				d["kioskRows"] = _terminal_kiosk.get("screen_rows")
 				d["kioskLamp"] = _terminal_kiosk.get("lamp_lit")
+				d["kioskPool"] = (_terminal_kiosk.get("_lamp_light") as OmniLight3D).light_energy
 				d["kioskAt"] = _late_plain((_terminal_kiosk as Node3D).global_position)
 				d["screenAt"] = _late_plain((_terminal_kiosk.get_node("TerminalScreen") as Node3D).global_position)
 			d["hudPrompt"] = hud.prompt
