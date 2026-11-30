@@ -15,6 +15,8 @@ static func _load() -> void:
 	_glyphs[","] = ["00000", "00000", "00000", "00000", "01100", "00100", "01000"]
 	_glyphs["!"] = ["00100", "00100", "00100", "00100", "00100", "00000", "00100"]
 	_glyphs["?"] = ["01110", "10001", "00001", "00010", "00100", "00000", "00100"]
+	# K2: a percent sign, so no "%" is ever drawn blank (the lift terminal itself prints no percent since K3R).
+	_glyphs["%"] = ["11000", "11001", "00010", "00100", "01000", "10011", "00011"]
 
 static func known(ch: String) -> bool:
 	_load()

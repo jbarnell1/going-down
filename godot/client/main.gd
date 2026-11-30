@@ -124,6 +124,9 @@ const FlareViewScript = preload("res://client/flare_view.gd")
 const LampViewScript = preload("res://client/lamp_view.gd")
 ## ED1: the elevator deal's card, its answer and its marks (client/deal_view.gd).
 const DealViewScript = preload("res://client/deal_view.gd")
+## K2: the lift's terminal on screen and in the car (client/terminal_view.gd, client/terminal_kiosk.gd); only with its block.
+const TerminalViewScript = preload("res://client/terminal_view.gd")
+const TerminalKioskScript = preload("res://client/terminal_kiosk.gd")
 ## EM1: the Esc menu (RESUME, SETTINGS, CONTROLS, HOST TOOLS, LEAVE RUN, QUIT GAME), over the HUD.
 const EscMenuScript = preload("res://client/esc_menu.gd")
 ## ED1: how dark a Lights Out floor is (a blackout's dark is 0.07), and how far a squeaky carrier walks between squeaks.
@@ -285,6 +288,8 @@ var skills_view: SkillsViewScript
 var flare_view: FlareViewScript
 var lamp_view: LampViewScript
 var deal_view: DealViewScript
+var terminal_view: TerminalViewScript
+var _terminal_kiosk: Node3D = null
 var esc_menu: EscMenuScript
 ## EM1: a start-screen setting opened from the menu: the menu comes back when its card or page closes.
 var _overlay_back := false
@@ -951,6 +956,11 @@ func _build_view() -> void:
 	deal_view = DealViewScript.new()
 	deal_view.name = "DealView"
 	hud.add_child(deal_view)
+	terminal_view = TerminalViewScript.new()
+	terminal_view.name = "TerminalView"
+	terminal_view.deal_view = deal_view
+	terminal_view.hud_node = hud
+	hud.add_child(terminal_view)
 	# LK1: the Esc menu on its own layer, above the HUD's counters, the noise meter and the host's panel.
 	var menu_layer := CanvasLayer.new()
 	menu_layer.name = "EscMenuLayer"
@@ -1792,6 +1802,10 @@ func _input(event: InputEvent) -> void:
 		if k.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER] and _vote_reel():
 			get_viewport().set_input_as_handled()
 			return
+		# K2: the terminal's contract keys while one is open (K, J, the arrows); never the card's.
+		if terminal_view != null and not _esc_menu and not wheel_open and terminal_view.key(k):
+			get_viewport().set_input_as_handled()
+			return
 		# ED1: the deal's keys while its card is up (Y, N, 1 to 8), and O for a Second Opinion.
 		if deal_view != null and not _esc_menu and not wheel_open and deal_view.key(k):
 			get_viewport().set_input_as_handled()
@@ -1859,6 +1873,64 @@ func _input(event: InputEvent) -> void:
 		elif k.physical_keycode == KEY_T:
 			var st: float = tape_mat.get_shader_parameter("strength")
 			tape_mat.set_shader_parameter("strength", 0.0 if st > 0.5 else 1.0)
+
+## ED1: the deal's answer for this input; K2: with the terminal's contract answer after it (net/protocol.gd: nine values).
+func _deal_answer() -> Variant:
+	var da: Variant = deal_view.answer() if deal_view != null else null
+	var ca: Array = terminal_view.contract_answer() if terminal_view != null else []
+	if ca.is_empty():
+		return da
+	var out: Array = (da as Array).duplicate() if da is Array else [0, 0, "", 0, -1]
+	out.append_array(ca)
+	return out
+
+## K2: the terminal's block of the newest snapshot (Protocol "term"), or null (the flag off: never one).
+func _terminal_block() -> Variant:
+	var c: Variant = link.client() if link != null else null
+	var latest: Variant = c.latest if c != null else null
+	return latest.get("terminal") if latest is Dictionary else null
+
+## K2 this frame: the panel, the floor line, the kiosk in the car (made the first time a block shows), the hum.
+func _terminal_frame(s: Dictionary) -> void:
+	if terminal_view == null:
+		return
+	var c: Variant = link.client() if link != null else null
+	var latest: Variant = c.latest if c != null else null
+	var riding := str(s.get("phase", "")) == "riding"
+	var crew_ids: Array[String] = []
+	var seat: Array[String] = []
+	var me_status := "out"
+	var me_aboard := false
+	if latest is Dictionary:
+		for row: Dictionary in latest["players"]:
+			seat.append(str(link.names().get(str(row["id"]), str(row["id"]))))
+			if str(row["status"]) == "ok" and bool(row.get("aboard", false)):
+				crew_ids.append(str(row["id"]))
+			if str(row["id"]) == link.my_id():
+				me_status = str(row["status"])
+				me_aboard = bool(row.get("aboard", false))
+	terminal_view.me_status = me_status
+	terminal_view.me_aboard = me_aboard
+	var tn: Variant = c.tuning if c != null else null
+	terminal_view.card_choice = deal_view._choice if deal_view != null else 0
+	terminal_view.floor_line_y = floorf(hud.size.y * 0.30) + deal_view.floor_line_count() * 10.0 * maxf(2.0, floorf(hud.size.y / 320.0)) if deal_view != null else -1.0
+	terminal_view.update(_terminal_block(), _deal_block(), link.my_id(), crew_ids, seat, link.names(), tn, float(s.get("hostNow", 0.0)),
+		_deal_depth(), _deal_day(), riding, bool(s.get("goingUp", false)))
+	# The card moves onto the panel only while the panel is up (a ride with a contract): with nothing offered the card is
+	# the deal's own, exactly as with the terminal off.
+	if deal_view != null:
+		deal_view.hide_card = terminal_view.panel_up()
+	if not terminal_view.on or not terminal_view.ever_offered():
+		return
+	if lift != null and is_instance_valid(lift) and (_terminal_kiosk == null or not is_instance_valid(_terminal_kiosk) or _terminal_kiosk.get_parent() != lift) and lift.half >= 1.6:
+		_terminal_kiosk = TerminalKioskScript.new()
+		lift.add_child(_terminal_kiosk)
+		_terminal_kiosk.call(&"place", lift.half, lift.depth)
+	if _terminal_kiosk != null and is_instance_valid(_terminal_kiosk):
+		_terminal_kiosk.call(&"show_screen", terminal_view.screen())
+	# The car held between floors: no ride rumble (the terminal's hum instead). Only on a ride with a contract.
+	if riding and terminal_view.contract_offer() != null:
+		sfx.ride(not terminal_view.halted())
 
 ## ED1: the deal's block of the newest snapshot (Protocol "deal"), or null; the floor and the day it is shown on.
 func _deal_block() -> Variant:
@@ -2535,7 +2607,7 @@ func _game_input(dt: float) -> Dictionary:
 		# Findables (FD10): F held for the search client/search_view.gd offered on the last frame.
 		"search": search_view.want_search and not hide and not call, "searchFast": search_view.want_fast,
 		"invSel": inv_sel, "invOp": inv_op, "invArg": inv_arg, "skipReelAt": _reel_skip_at,
-		"deal": deal_view.answer() if deal_view != null else null,
+		"deal": _deal_answer(),
 		# VC1: how loud this player is (the loudest window since the last frame), and whether the microphone listens.
 		"voice": mic.take() if mic != null else 0, "mic": mic != null and mic.listening()}
 
@@ -2826,6 +2898,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		lift.show_notice(_notice_minutes, PackedStringArray([hud.anger_rates, hud.health_rates]))
 		lift.show_stairs(lc.latest if lc != null else null)   # HU2: the Tenant's lamp row over the doors
 	_deal_frame(s)
+	_terminal_frame(s)
 	if reel != null and bool(s.get("playing", true)):
 		# The picture stays in the car. The subtitle remains legible through the camcorder
 		# at any seat, and eligible crew outside the car still get a vote prompt.
@@ -2984,6 +3057,12 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 				break
 	if prompt.is_empty() and link.plan.place == &"orientation" and not lamp_view.own.is_empty() and not me_down and not ended:
 		prompt = "L  SWITCH LAMP"
+	# K2: while the terminal's panel is up its strip prints the prompt (client/terminal_view.gd), so the two never overlap.
+	if terminal_view != null:
+		terminal_view.prompt = prompt if terminal_view.panel_up() else ""
+		if terminal_view.panel_up():
+			prompt = ""
+			hud.prompt_fill = -1.0
 	hud.prompt = prompt
 	_show_finds(s, now)
 	_show_day_lock(s)
@@ -3782,6 +3861,10 @@ func _show_indicator(now: int) -> void:
 				# Up to the prison: the floors count up to G.
 				var k := 0.0 if ride_started < 0 else clampf((now - ride_started) / (Run.RIDE_UP_TIME * 1000.0), 0.0, 1.0)
 				lift.show_indicator(_floor_label(maxi(0, depth - int(floorf(k * (depth + 1))))), true, 1)
+			elif terminal_view != null and terminal_view.on and terminal_view.contract_offer() != null:
+				# K2: held between floors the counter stops on the floor left; once the car moves it shows the next.
+				var tb: Dictionary = _terminal_block()
+				lift.show_indicator(_floor_label(depth + (0 if bool(tb["halted"]) else 1)), true, 0 if bool(tb["halted"]) else -1)
 			else:
 				var half := ride_started >= 0 and now - ride_started > RIDE_TIME * 1000.0 / 2.0
 				lift.show_indicator(_floor_label(depth + (1 if half else 0)), true, -1)
@@ -4614,6 +4697,33 @@ func _command(c: String) -> String:
 			return JSON.stringify({"reel": reel, "playing": playing,
 				"pending": _reel_skip_at, "elapsed": view.elapsed if playing else -1.0,
 				"shot": view.shot if playing else -1, "status": view.status_text if playing else ""})
+		"terminal":
+			# K2: the terminal's view (terminal), or a key pressed as a player would (terminal key K|J|Z|X|P|LEFT|RIGHT|UP|DOWN|Y|N|1-8),
+			# through the same order as _input: the contract's keys first, then the card's.
+			if terminal_view == null:
+				return JSON.stringify({"error": "no view"})
+			if p.size() > 2 and p[1] == "key":
+				var codes := {"K": KEY_K, "J": KEY_J, "Z": KEY_Z, "X": KEY_X, "P": KEY_P, "LEFT": KEY_LEFT, "RIGHT": KEY_RIGHT, "UP": KEY_UP, "DOWN": KEY_DOWN, "Y": KEY_Y, "N": KEY_N,
+					"1": KEY_1, "2": KEY_2, "3": KEY_3, "4": KEY_4}
+				var ev := InputEventKey.new()
+				ev.physical_keycode = codes.get(p[2].to_upper(), KEY_NONE)
+				ev.pressed = true
+				var used := terminal_view.key(ev) or (deal_view != null and deal_view.key(ev))
+				return JSON.stringify({"used": used})
+			if p.size() > 3 and p[1] == "size" and automated:
+				# The look script's smallest window (tests only).
+				get_window().size = Vector2i(int(p[2]), int(p[3]))
+				return JSON.stringify({"size": [get_window().size.x, get_window().size.y]})
+			var d := terminal_view.describe()
+			d["kiosk"] = _terminal_kiosk != null and is_instance_valid(_terminal_kiosk)
+			if d["kiosk"]:
+				d["kioskRows"] = _terminal_kiosk.get("screen_rows")
+				d["kioskLamp"] = _terminal_kiosk.get("lamp_lit")
+				d["kioskAt"] = _late_plain((_terminal_kiosk as Node3D).global_position)
+				d["screenAt"] = _late_plain((_terminal_kiosk.get_node("TerminalScreen") as Node3D).global_position)
+			d["hudPrompt"] = hud.prompt
+			d["phase"] = str(snap.get("phase", ""))
+			return JSON.stringify(_late_plain(d))
 		"shot":
 			# The whole window as drawn (tape, display, subtitles), to a PNG path.
 			var img := get_viewport().get_texture().get_image()

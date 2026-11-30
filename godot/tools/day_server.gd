@@ -87,6 +87,14 @@ func _command(line: String) -> Dictionary:
 			var r := _room.earn(float(p[1]) if p.size() > 1 else 0.0)
 			say("test: earn %s: %s" % [p[1] if p.size() > 1 else "0", JSON.stringify(r)])
 			return r
+		"tape":
+			return _room.tape(float(p[1]) if p.size() > 1 else 0.0)
+		"tune":
+			return _room.tune(p[1] if p.size() > 1 else "", float(p[2]) if p.size() > 2 else 0.0)
+		"record":
+			return _room.record(int(p[1]) if p.size() > 1 else 0, int(p[2]) if p.size() > 2 else 0)
+		"moveto":
+			return _room.moveto(int(p[1]) if p.size() > 1 else -1)
 		"info":
 			return _room.info()
 		"dayat":

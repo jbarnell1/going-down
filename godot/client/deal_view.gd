@@ -45,6 +45,9 @@ var _dbl := 0
 var _use := -1
 ## Intercom lines to say (client/main.gd drains it into the announcer), and what has been said already.
 var said: Array[String] = []
+## K2: with the lift's terminal on, the card is drawn on the terminal's panel beside the contract
+## (client/terminal_view.gd), not here; its keys and its answer stay here.
+var hide_card := false
 var _said_offer := 0
 var _said_state := ""
 var _said_dbl := ""
@@ -238,6 +241,10 @@ func _card_lines(o: Dictionary) -> PackedStringArray:
 	out.append("ODDS: " + Deal.odds_line(card_of(o), int(o["n"])).to_upper())
 	return out
 
+## K2: how many floor lines are drawn now (the terminal's floor line goes under them).
+func floor_line_count() -> int:
+	return _floor_lines().size()
+
 func _floor_lines() -> PackedStringArray:
 	var out := PackedStringArray()
 	if riding:
@@ -263,7 +270,7 @@ func _process(_d: float) -> void:
 func _draw() -> void:
 	var px := maxf(2.0, floorf(size.y / 320.0))
 	var o: Variant = _offer()
-	if o != null and riding:
+	if o != null and riding and not hide_card:
 		_draw_card(o, px)
 	var fl := _floor_lines()
 	var y := floorf(size.y * 0.30)
