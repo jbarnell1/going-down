@@ -760,6 +760,13 @@ func test_joined_check_refuses_a_cut(t: T) -> void:
 func test_view_follows_the_record(t: T) -> void:
 	var View: GDScript = load("res://client/dangers/trapdoor_view.gd")
 	var root: Node = (Engine.get_main_loop() as SceneTree).root
+	# The test's own camera above the patch: a view left queued for freeing by an earlier test in the same engine (the
+	# runner draws no frame between tests) may still hold the current camera, and one below the floor would turn the
+	# hanging figure's arms down.
+	var above_cam := Camera3D.new()
+	root.add_child(above_cam)
+	above_cam.global_position = Vector3(5.0, 4.8, 9.0)
+	above_cam.make_current()
 	for place: String in ["clinic", "annex", "playroom"]:
 		var v: Node3D = View.new()
 		root.add_child(v)
@@ -842,6 +849,7 @@ func test_view_follows_the_record(t: T) -> void:
 			var hy := (fig.skel.global_transform * fig.skel.get_bone_global_pose(fig.skel.find_bone("LeftHand")).origin).y
 			t.check(hy < 3.2 - 0.3, "%s: from below, arms down (hand %.2f m under the floor)" % [place, 3.2 - hy])
 		below_cam.free()
+		above_cam.make_current()
 		v.call("frame", open, 14.13, 0.016)
 		if fig != null:
 			var hy2 := (fig.skel.global_transform * fig.skel.get_bone_global_pose(fig.skel.find_bone("LeftHand")).origin).y
@@ -865,6 +873,7 @@ func test_view_follows_the_record(t: T) -> void:
 		t.check(cue_far == 24.0 and cue_max == 0.0, "%s: giving way plays in the mix (max_db 0) and carries 24 m (%.0f)" % [place, cue_far])
 		v.queue_free()
 		base.queue_free()
+	above_cam.free()
 	for cue: String in ["creak_soft", "crack", "give", "sag", "pull", "fall"]:
 		for place: String in ["clinic", "playroom"]:
 			var st: AudioStream = View.call("cue_stream", cue, place)
