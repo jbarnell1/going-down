@@ -143,7 +143,11 @@ func test_a_machine_hangs_in_its_bay(t: T) -> void:
 	var far := {"x": Prison.REC_BAY_X_M[0], "z": Prison.REC_BAY_FRONT_Z_M - 1.3, "level": 0}
 	rv.update(lv, pv, _block(["coin", "", ""], [["p0", 40, 10]]), far, "p0", 4.0, 0.016, names)
 	t.eq(rv.bay_here, -1, "1.3 m in front of the line is out of reach (1.2)")
+	t.eq((rv.describe()["views"] as Dictionary).size(), 1, "the test channel describes the machine while the prison stands")
 	lv.free()
+	# SHIP-ON: the car leaves, the prison's level is freed; the views go with it and nothing reads them.
+	t.eq((rv.describe()["views"] as Dictionary).size(), 0, "the prison freed, no machine view is described")
+	t.check(rv.views.is_empty(), "and the views are forgotten")
 
 func test_the_allowance_line_and_the_award(t: T) -> void:
 	var b := _block(["coin", "", ""], [["p0", 40, 10], ["p1", 30, 30]])

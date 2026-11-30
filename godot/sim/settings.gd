@@ -476,7 +476,7 @@ const ROWS: Array = [
 	[&"terminal.pay_hi", &"terminal", "HIGHEST PAY FROM THE RECORD", "N for 1, and the pay of one whose record was never made", "for 1", 9.0, 2.0, 50.0, 1.0, &"next", &"K3", W],
 	# DG0: every danger (sim/dangers.gd). Kinds add their rows only between their own markers below.
 	[&"danger.per_floor", &"danger", "DANGERS PER FLOOR", "how many kinds of danger a floor gets (floors 1 to 7)", "", 1.0, 0.0, 3.0, 1.0, &"floor", &"DG", W],
-	[&"danger.per_floor_deep", &"danger", "DANGERS PER DEEP FLOOR", "how many kinds of danger a floor gets from the deep floor on", "", 2.0, 0.0, 3.0, 1.0, &"floor", &"DG", W],
+	[&"danger.per_floor_deep", &"danger", "DANGERS PER DEEP FLOOR", "how many kinds of danger a floor gets from the deep floor on", "", 1.0, 0.0, 3.0, 1.0, &"floor", &"DG", W],
 	[&"danger.deep_from", &"danger", "DEEP FROM FLOOR", "the first floor that gets the deep count", "", 8.0, 2.0, 30.0, 1.0, &"floor", &"DG", W],
 	[&"danger.door_max", &"danger", "A DOOR STAYS SHUT AT MOST", "the longest a danger may keep a door shut", "s", 30.0, 5.0, 60.0, 1.0, &"now", &"DG", F],
 	[&"danger.hold_max", &"danger", "HELD OR BLINDED AT MOST", "the longest a danger may hold or blind a player", "s", 3.0, 0.5, 6.0, 0.5, &"now", &"DG", F],

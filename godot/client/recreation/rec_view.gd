@@ -65,6 +65,7 @@ var wants_hold := false
 ## G2F: `savings`: the player's credits (-1: not known), so no stake past them is offered; `look`: [eye, forward] of
 ## the camera (empty: not known), so the plate can be read on the HUD when looked at.
 func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: String, ht: float, delta: float, names: Dictionary = {}, savings: int = -1, look: Array = []) -> void:
+	_forget_freed()
 	if level != _level:
 		views = {}
 		_level = level
@@ -187,6 +188,7 @@ static func plate_footer(plate: Dictionary, playing: Array[String]) -> Array[Str
 
 ## G2F, for the tests' state command: the bay here and every bay's view as it stands (card, drums on the line, turning).
 func describe() -> Dictionary:
+	_forget_freed()
 	var out := {"bay": bay_here, "prompt": prompt, "playing": playing, "plateShown": plate_shown.size(), "views": {}}
 	for i: int in views:
 		var v: Node3D = views[i]
@@ -202,6 +204,16 @@ func describe() -> Dictionary:
 			d["line"] = line
 		(out["views"] as Dictionary)[str(i)] = d
 	return out
+
+## SHIP-ON: once the prison's level is freed (the car left for a floor), its machines' views are gone with it; forget
+## them, so nothing reads a freed view (in the exported web build that read crashed the game the next morning).
+func _forget_freed() -> void:
+	if _level != null and not is_instance_valid(_level):
+		views = {}
+		_level = null
+	for i: int in views.keys():
+		if not is_instance_valid(views[i]):
+			views.erase(i)
 
 ## The base's stake prompt, the same at every machine.
 static func stake_prompt(stake: int, more: bool) -> String:

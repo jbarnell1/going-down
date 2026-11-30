@@ -1041,6 +1041,10 @@ static func _deep_both(seed: String, dense: bool) -> Array:
 	var s := HearingTests.garden_run(["a", "b"] as Array[String], {}, far[0], true, plan)
 	s = s.copy()
 	s.depth = Settings.i(s.tuning, &"danger.deep_from", 8)
+	# SHIP-ON: the game's deep count is one kind a floor now; a host may raise it to two, and this checks that case.
+	var given := {} if s.tuning == null else s.tuning.values.duplicate()
+	given[&"danger.per_floor_deep"] = 2.0
+	s = Run.with_tuning(s, given)
 	s = Dangers.with_dangers(s, ["roost", "snare"])
 	s = _tick(s, _inputs(s, {}))[0]
 	return [s, plan]

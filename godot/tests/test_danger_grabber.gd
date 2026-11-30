@@ -138,7 +138,8 @@ func test_off_means_nothing(t: T) -> void:
 	t.check(off.dangers == null, "with no kinds the run has no dangers at all")
 	var other: Run.RunState = _run("dg7-off", ["a", "b"], {}, &"clinic", ["test_tile"])[1]
 	t.check(_lamps(other).is_empty(), "with another kind on and the grabber not enabled, no lamp is placed")
-	t.check(not Dangers.data_enabled().has(&"grabber"), "the data file does not enable it")
+	# SHIP-ON (owner, 30 Nov): the data file now enables it; the runs above and below are still the kind switched off.
+	t.check(Dangers.data_enabled().has(&"grabber"), "the data file enables it for the game's rooms")
 	t.eq(Dangers.info(&"grabber").get("places", []), ["clinic", "annex", "reactor"], "its places: the Clinic, the Annex, the Reactor")
 	t.check(bool(Dangers.info(&"grabber").get("active", false)), "it is an active kind")
 	# A run whose lamp nobody comes near is the run without it, tick for tick (players, resident, events).

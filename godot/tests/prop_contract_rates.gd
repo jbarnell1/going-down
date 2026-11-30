@@ -225,7 +225,9 @@ func test_a_day_of_contracts_never_passes_the_cap(t: T) -> void:
 					t.note("crew 4, pays %d, made %d in 100: none %d, every offer %.0f (x%.2f), low %d, high %d, cap %d" % [pay, roundi(rate * 100), r["none"], r["mean"], float(r["mean"]) / float(r["none"]), r["low"], r["high"], r["cap"]])
 
 func test_flag_off_changes_nothing(t: T) -> void:
-	# The game's rooms today (no terminal=1): the run has no terminal, so no record is kept or written.
+	# The game's rooms started with terminal=0 (SHIP-ON: on by default since 30 Nov): the run has no terminal, so no
+	# record is kept or written.
+	HostRules.test_off = ["terminal"] as Array[String]
 	var made := B.room_run("k3-off", 2, 2)
 	var rules: HostRules = made[0]
 	var s: Run.RunState = made[1]
@@ -250,7 +252,11 @@ func test_flag_off_changes_nothing(t: T) -> void:
 		room.poll(i * 0.05)
 	t.check(not room.rules.terminal, "the solo run has no terminal")
 	t.check(not FileAccess.file_exists(room.record_path()), "no record file written (%s)" % room.record_path())
+	HostRules.test_off = [] as Array[String]
 	room.leave()
+	# SHIP-ON: with no terminal=0 the game's rooms switch it on.
+	var on_made := B.room_run("k3-on", 2, 2)
+	t.check((on_made[0] as HostRules).terminal, "with no terminal=0 a room's run has the terminal")
 	for f: String in ["user://k3-test/off/solo.gds"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 

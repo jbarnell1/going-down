@@ -1,5 +1,5 @@
 {
-  "enabled": ["failing_lights", "roost", "steam"],
+  "enabled": ["failing_lights", "roost", "steam", "badge_doors", "waking_toys", "snare", "grabber", "trapdoor", "gusts"],
   "kinds": {
     "badge_doors": {"places": ["annex"], "active": false, "test_only": false},
     "failing_lights": {"places": ["clinic"], "active": false, "test_only": false},

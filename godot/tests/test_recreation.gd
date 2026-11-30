@@ -381,7 +381,11 @@ func test_off_changes_nothing(t: T) -> void:
 	# K1 added terminal_ after it, so the rooms pass it next to last.
 	t.check(room.contains("and HostRules.recreation_by_arg(),"), "server/room.gd passes it, right before the terminal")
 	t.check(local.contains("and HostRules.recreation_by_arg(),"), "net/local_room.gd passes it, right before the terminal")
-	t.check(not HostRules.recreation_by_arg(), "the rooms leave it off unless started with recreation=1 (the lead's ruling)")
+	# SHIP-ON (owner, 30 Nov): the rooms now switch it on; recreation=0 switches it off (no such argument here).
+	t.check(HostRules.recreation_by_arg(), "the rooms switch it on unless started with recreation=0")
+	var hr := FileAccess.get_file_as_string("res://net/host_rules.gd")
+	t.check(hr.contains("static func recreation_by_arg() -> bool:
+	return not _arg_off(\"recreation\")"), "recreation=0 is the switch that turns it off")
 
 # ---------------------------------------------------------------------------------------------
 # The settings' proof (tests/prop_settings.gd test_recreation_numbers calls it).

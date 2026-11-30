@@ -568,6 +568,13 @@ await wait(700);
 await shot('riding-down');
 s = await until((s) => s.depth === 2 && s.client.built === 2 && s.doorsOpen, 75000, 100);
 check('rode down to floor 2: a new plan, the doors open on it', s.depth === 2 && s.client.built === 2, `indicator ${s.client.indicator}`);
+// SHIP-ON: the lift terminal is on in the game's rooms by default (terminal=0 turns it off): the host's terminal block
+// reaches the screen on this ride (the kiosk itself stands in the car only from the first offer).
+{
+  const term = JSON.parse(await cmd('terminal'));
+  const off = /[?&]terminal=0/.test(opts.query ?? '');
+  check(off ? 'terminal=0: the lift terminal is off' : 'the lift terminal is on in this room', off ? term.on !== true : term.on === true, `on ${term.on}, offered so far: kiosk ${term.kiosk}, played ${JSON.stringify(term.played ?? null)}, phase ${term.phase}, error ${term.error ?? ''}`);
+}
 await wait(800);
 await shot('floor-two');
 

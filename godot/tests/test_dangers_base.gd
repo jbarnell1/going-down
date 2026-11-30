@@ -15,6 +15,7 @@ const HostRules = preload("res://net/host_rules.gd")
 const Protocol = preload("res://net/protocol.gd")
 const Dangers = preload("res://sim/dangers.gd")
 const DangerFx = preload("res://sim/dangers/effects.gd")
+const Settings = preload("res://sim/settings.gd")
 const Api = preload("res://sim/dangers/api.gd")
 const Station = preload("res://sim/station_floor.gd")
 const Instr = preload("res://sim/instrument.gd")
@@ -39,7 +40,8 @@ func test_off_unless_asked(t: T) -> void:
 	t.eq(names[-1], "terminal_", "and K1's terminal_ is the last")
 	t.eq(names[-7], "ward_stairs_", "right after ST1's ward_stairs_")
 	t.check(HostRules.new(true, 1).dangers.is_empty(), "off by default")
-	t.check(_sorted_names(Dangers.data_enabled()) == _sorted_names([&"failing_lights", &"roost", &"steam"]), "data/dangers.json switches on exactly the kinds whose judges passed them: failing_lights,roost,steam")
+	# SHIP-ON (owner, 30 Nov: everything in progress playable in an official build): all nine judged kinds are on.
+	t.check(_sorted_names(Dangers.data_enabled()) == _sorted_names([&"failing_lights", &"roost", &"steam", &"badge_doors", &"waking_toys", &"snare", &"grabber", &"trapdoor", &"gusts"]), "data/dangers.json switches on all nine judged kinds")
 	t.check(_sorted_names(HostRules.dangers_by_arg()) == _sorted_names(Dangers.data_enabled()), "no dangers= on this command line: the rooms switch on exactly what the data file lists")
 	var s := HostRules.new(true, 1, [], false, false, true).prepare(Run.create_run("dg0", ["a"] as Array[String]))
 	t.check(s.dangers == null, "a run prepared without it has no dangers")
@@ -513,6 +515,25 @@ func test_setting_per_floor_deep(t: T) -> void:
 	var s := Run.with_tuning(rules.prepare(Run.create_run("dg0-pfd", ["a"] as Array[String], Places.FULL)), {&"danger.deep_from": 2.0, &"danger.per_floor_deep": 0.0})
 	s = rules.step(s, _still(s), DT).state
 	t.eq((s.dangers as DangerFx.DangerFloor).records.size(), 0, "deep from floor 2 with danger.per_floor_deep 0: none on floor 2")
+
+## SHIP-ON: no two kinds have been proved safe together on one floor, so the game's values give a deep floor one kind,
+## like a shallow one (both the setting's game value and the rules' own fallback). A host may still raise it.
+func test_one_kind_a_floor_at_every_depth(t: T) -> void:
+	t.eq(int(Settings.row(&"danger.per_floor_deep").today), int(Settings.row(&"danger.per_floor").today), "the deep count's game value is the shallow one")
+	t.eq(Dangers.PER_FLOOR_DEEP, Dangers.PER_FLOOR, "and so is the rules' fallback")
+	var most := 0
+	for n in (4 if t.quick else 12):
+		for depth: int in [1, 2, 3]:
+			var rules := HostRules.new(true, depth, Places.FULL, false, false, true)
+			rules.dangers = Dangers.data_enabled()
+			var s := Run.with_tuning(rules.prepare(Run.create_run("ship-on-%d" % n, ["a"] as Array[String], Places.FULL)), {&"danger.deep_from": 1.0})
+			s = rules.step(s, _still(s), DT).state
+			var kinds := {}
+			if s.dangers != null:
+				for r: Dictionary in (s.dangers as DangerFx.DangerFloor).records:
+					kinds[str(r["kind"])] = true
+			most = maxi(most, kinds.size())
+	t.eq(most, 1, "every floor counted as deep carries at most one kind of danger (and some carry one)")
 
 func test_setting_deep_from(t: T) -> void:
 	var rules := HostRules.new(true, 2, Places.FULL, false, false, true)

@@ -755,15 +755,10 @@ static func deal_read_by_arg() -> bool:
 static func minder_instr_by_arg() -> bool:
 	return not _arg_off("minder_instr")
 
-## G1: the Recreation Room stays OFF in the game's rooms (the lead's ruling, 29 Nov: nothing is switched on until three
-## judges pass it and the lead has seen it) unless started with `recreation=1` (or `?recreation=1` on the web page).
+## G1: the Recreation Room in the game's rooms (switched on for the owner's test build, 30 Nov) unless started with
+## `recreation=0` (or `?recreation=0` on the web page).
 static func recreation_by_arg() -> bool:
-	for raw in OS.get_cmdline_user_args():
-		if raw.trim_prefix("--") == "recreation=1":
-			return true
-	if OS.has_feature("web"):
-		return str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('recreation') ?? ''", true)) == "1"
-	return false
+	return not _arg_off("recreation")
 
 ## G1: `rec_bays=<name,name,name>` puts those machines in bays 1, 2, 3 (tests and pictures; `coin` is the template).
 static func rec_bays_by_arg() -> Array:
@@ -773,10 +768,10 @@ static func rec_bays_by_arg() -> Array:
 			return Array(a.trim_prefix("rec_bays=").split(","))
 	return []
 
-## K1: the lift's terminal in the game's rooms only when started with `terminal=1` (or `?terminal=1` on the web page):
-## off until its screen is judged and seen in a window.
+## K1: the lift's terminal in the game's rooms (switched on for the owner's test build, 30 Nov) unless started with
+## `terminal=0` (or `?terminal=0` on the web page).
 static func terminal_by_arg() -> bool:
-	return _arg_on("terminal")
+	return not _arg_off("terminal")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).
@@ -824,7 +819,12 @@ static func _arg_on(name: String) -> bool:
 		return str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('%s') ?? ''" % name, true)) == "1"
 	return false
 
+## Tests only: start-argument names treated as given with =0 (as if the game had been started with name=0).
+static var test_off: Array[String] = []
+
 static func _arg_off(name: String) -> bool:
+	if test_off.has(name):
+		return true
 	for raw in OS.get_cmdline_user_args():
 		if raw.trim_prefix("--") == name + "=0":
 			return true

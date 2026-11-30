@@ -466,10 +466,11 @@ func test_playing_alone(t: T) -> void:
 func test_the_panel_reads_the_registry(t: T) -> void:
 	var lr := _alone("")
 	var p := SettingsPanel.new()
+	p.rec_room = 0
 	p._build()
 	p.rc = lr
 	var d := p.describe()
-	# The Recreation Room's rows show only while the room is on (it is off here), so a host is never offered a row
+	# The Recreation Room's rows show only while the room is on (it is off here, by recreation=0's own answer), so a host is never offered a row
 	# that does nothing; every other wired row shows.
 	var want: Array = []
 	var every: Array = []
@@ -491,6 +492,15 @@ func test_the_panel_reads_the_registry(t: T) -> void:
 		got_on.append(r_on["id"])
 	t.eq(got_on, every, "with the Recreation Room on, the panel shows every wired row")
 	p_on.free()
+	# SHIP-ON: with no start argument the game's rooms switch the room on, so the panel's own default shows every row.
+	var p_def := SettingsPanel.new()
+	p_def._build()
+	p_def.rc = lr
+	var got_def: Array = []
+	for r_def: Dictionary in p_def.describe()["rows"]:
+		got_def.append(r_def["id"])
+	t.eq(got_def, every, "with no recreation=0, the panel shows every wired row")
+	p_def.free()
 	t.check(d["host"] == true and d["top"] == "HOST SETTINGS", "alone, the panel is live")
 	# A pair-breaking arrow is grey: FEWEST FLOORS one under MOST cannot go up.
 	lr.tune_set(&"lift.floors_min", 11)

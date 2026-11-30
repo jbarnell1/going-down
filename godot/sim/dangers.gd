@@ -59,7 +59,8 @@ const DATA_PATH := "res://data/dangers.json"
 
 ## Base live settings' game values (sim/settings.gd rows danger.*).
 const PER_FLOOR := 1
-const PER_FLOOR_DEEP := 2
+## SHIP-ON: one kind a floor at every depth until two kinds are proved safe together (a host may raise it).
+const PER_FLOOR_DEEP := 1
 const DEEP_FROM := 8
 const DOOR_MAX := 30.0
 const HOLD_MAX := 3.0

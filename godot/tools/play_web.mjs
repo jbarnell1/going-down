@@ -44,5 +44,5 @@ await playthrough(
     close: () => browser.close(),
     consoleLines,
   },
-  { shots: resolve(here, '../export/shots'), only, firstFrameMs },
+  { shots: resolve(here, '../export/shots'), only, firstFrameMs, query },
 );

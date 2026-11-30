@@ -1302,7 +1302,11 @@ func test_the_words_never_name_a_rule(t: T) -> void:
 func test_the_tail_and_the_rooms(t: T) -> void:
 	var names := init_names()
 	t.eq(names.slice(names.size() - 3), ["minder_instr_", "recreation_", "terminal_"] as Array[String], "the agreed tail: ..., minder_instr_, recreation_, terminal_")
-	t.check(not HostRules.terminal_by_arg(), "the rooms leave it off unless started with terminal=1")
+	# SHIP-ON (owner, 30 Nov): the rooms now switch it on; terminal=0 switches it off (no such argument here).
+	t.check(HostRules.terminal_by_arg(), "the rooms switch it on unless started with terminal=0")
+	var hr := FileAccess.get_file_as_string("res://net/host_rules.gd")
+	t.check(hr.contains("static func terminal_by_arg() -> bool:
+	return not _arg_off(\"terminal\")"), "terminal=0 is the switch that turns it off")
 	var room := FileAccess.get_file_as_string("res://server/room.gd")
 	var local := FileAccess.get_file_as_string("res://net/local_room.gd")
 	t.check(room.contains("HostRules.terminal_by_arg())"), "server/room.gd passes it last")

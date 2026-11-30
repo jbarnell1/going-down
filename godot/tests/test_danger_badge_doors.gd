@@ -244,7 +244,8 @@ func test_off_or_elsewhere_changes_nothing(t: T) -> void:
 	var off: Array = _annex_run("dg2-off", [])
 	t.check((off[1] as Run.RunState).dangers == null, "an Annex run without the kind has no dangers")
 	t.check(not HostRules.new(true, 1).dangers.has(&"badge_doors"), "not on by default")
-	t.check(not Dangers.data_enabled().has(&"badge_doors"), "not enabled in data/dangers.json")
+	# SHIP-ON (owner, 30 Nov): the data file now enables it; the runs here are still the kind switched off.
+	t.check(Dangers.data_enabled().has(&"badge_doors"), "enabled in data/dangers.json for the game's rooms")
 	t.eq(Dangers.info(&"badge_doors").get("places", []), ["annex"], "its data line names the Annex alone")
 	t.check(not bool(Dangers.info(&"badge_doors").get("active", true)), "and calls it passive")
 	# Not on this floor (the full deck starts in the Clinic): with it on, the run is the run without it, tick for tick.
