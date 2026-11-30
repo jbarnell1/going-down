@@ -75,6 +75,8 @@ const OrderlyFix = preload("res://sim/orderly_fix.gd")
 const PropFix = preload("res://tests/prop_orderly_fix.gd")
 const PropCalm = preload("res://tests/prop_minder_calm.gd")
 const PropInstr = preload("res://tests/prop_minder_instr.gd")
+const TestRec = preload("res://tests/test_recreation.gd")
+const Recreation = preload("res://sim/recreation.gd")
 const PropRing = preload("res://tests/prop_down_ring.gd")
 const LastStand = preload("res://sim/last_stand.gd")
 const Deal = preload("res://sim/deal.gd")
@@ -266,6 +268,17 @@ const PROOFS := {
 	&"minder.stalk": "test_minder_calm_numbers",
 	&"minder.instr_reach": "test_minder_instr_numbers",
 	&"minder.instr_pay": "test_minder_instr_numbers",
+	# G1: the Recreation Room's base (tests/test_recreation.gd settings_proof).
+	&"rec.allowance_min": "test_recreation_numbers",
+	&"rec.allowance_share": "test_recreation_numbers",
+	&"rec.reveal_max": "test_recreation_numbers",
+	&"rec.keep_shown": "test_recreation_numbers",
+	# MACHINE payroll proofs
+	# END payroll proofs
+	# MACHINE twenty_one proofs
+	# END twenty_one proofs
+	# MACHINE wheel proofs
+	# END wheel proofs
 	&"down.ring": "test_down_ring_time",
 	# LS1: the sole survivor's bonus (North Star B7).
 	&"last_stand.bonus": "test_last_stand_bonus",
@@ -355,6 +368,13 @@ const MORE: Array[StringName] = [
 	&"party.free_time", &"party.free_anger", &"party.reach",
 	&"minder.after_hunt", &"minder.anger_hide", &"minder.anger_open", &"minder.stalk", &"down.ring",
 	&"minder.instr_reach", &"minder.instr_pay",
+	&"rec.allowance_min", &"rec.allowance_share", &"rec.reveal_max", &"rec.keep_shown",
+	# MACHINE payroll more
+	# END payroll more
+	# MACHINE twenty_one more
+	# END twenty_one more
+	# MACHINE wheel more
+	# END wheel more
 	&"split.read_rise", &"split.alone_rise", &"split.alone_m", &"split.dark_rise", &"split.lift_fall", &"split.first_at",
 	&"split.calm_at", &"split.every", &"split.chance", &"split.lasts",
 	&"pressure.quota", &"pressure.quota3", &"pressure.heals", &"pressure.heals3", &"pressure.watchers", &"pressure.watchers3", &"pressure.near_light", &"pressure.near_light3", &"pressure.tenant_minutes", &"pressure.tenant_minutes3",
@@ -392,6 +412,17 @@ static func game_values() -> Dictionary:
 		# PT4: the Playroom's instrument (on in the game's rooms).
 		&"minder.instr_reach": Run.MINDER_INSTR_REACH,
 		&"minder.instr_pay": Run.MINDER_INSTR_PAY * 100.0,
+		# G1: the Recreation Room (on in the game's rooms).
+		&"rec.allowance_min": Recreation.ALLOWANCE_MIN,
+		&"rec.allowance_share": Recreation.ALLOWANCE_SHARE,
+		&"rec.reveal_max": Recreation.REVEAL_MAX,
+		&"rec.keep_shown": Recreation.KEEP_SHOWN,
+		# MACHINE payroll values
+		# END payroll values
+		# MACHINE twenty_one values
+		# END twenty_one values
+		# MACHINE wheel values
+		# END wheel values
 		&"down.ring": Run.DOWN_RING_TIME,
 		# ED1: the elevator deal (on in the game's rooms): sim/deal.gd's numbers and its cards' odds.
 		&"deal.ride": Deal.RIDE,
@@ -657,7 +688,7 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 240, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two)")
+	t.eq(rows.size(), 244, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -708,7 +739,7 @@ func test_registry_rows(t: T) -> void:
 	t.eq(by_group.get(&"residents", 0), 125, "residents (WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
 	t.eq(by_group.get(&"lift", 0), 18, "the lift and the dark (and the Ward's lift, PL2, its call and web, WC1, and its layout, WG1)")
 	t.eq(by_group.get(&"players", 0), 44, "players (DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
-	t.eq(by_group.get(&"earning", 0), 14, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows)")
+	t.eq(by_group.get(&"earning", 0), 18, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four)")
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
 	t.eq(by_group.get(&"deeper", 0), 10, "floor 8 and deeper")
 	t.eq(by_group.get(&"deal", 0), 22, "the deal (ED1, and PT4-LIFT's three)")
@@ -1223,6 +1254,10 @@ static func down_and_out(seed: String, given: Dictionary, retune: Variant = null
 			s = Run.with_tuning(s, retune)
 			retune = null
 	return out
+
+## G1's four (sim/recreation.gd): measured in the prison's Recreation Room with the flag on (tests/test_recreation.gd).
+func test_recreation_numbers(t: T) -> void:
+	TestRec.settings_proof(t)
 
 ## PT4's two (sim/run.gd "PT4"): measured on the game's Playroom with the flag on (tests/prop_minder_instr.gd's rig).
 func test_minder_instr_numbers(t: T) -> void:

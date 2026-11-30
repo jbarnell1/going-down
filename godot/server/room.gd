@@ -89,6 +89,7 @@ extends RefCounted
 
 const Upgrades = preload("res://sim/upgrades.gd")
 const Profiles = preload("res://net/profiles.gd")
+const Recreation = preload("res://sim/recreation.gd")
 
 const Run = preload("res://sim/run.gd")
 const Protocol = preload("res://net/protocol.gd")
@@ -319,6 +320,9 @@ func _lobby_text(now: float) -> String:
 	# RN1: the run's deck has the Reactor at floor 7; the client draws its floors with the same deck.
 	if host != null and rules != null and rules.reactor_place:
 		lobby["reactorPlace"] = true
+	# G1: the run's deck lays the prison with the Recreation Room; the client draws its floors with the same deck.
+	if host != null and rules != null and rules.recreation:
+		lobby["recreation"] = true
 	if orientation_review:
 		lobby["orientation"] = true
 	if host != null and host.state.orientation_resume != null:
@@ -457,10 +461,21 @@ func update(now: float) -> void:
 
 func _end_run() -> void:
 	_log.call("run %d over, back to the lobby" % epoch)
+	# G1: the run can end the frame the last convicts leave, before a tick has closed their plays: close every open
+	# Recreation Room play now (each machine's lights-out rule, then paid or refunded) and hand the results to the saves,
+	# before anything is cleared.
+	if host != null and host.state != null and host.state.recreation != null and profiles != null and not playtest_run:
+		var closing: Array[Dictionary] = []
+		var st := host.state.copy()
+		Recreation.lights_out_now(st, st.t, closing)
+		if not closing.is_empty():
+			host.state = st
+			_checkpoint_profiles(closing)
 	host.close()
 	host = null
 	if profiles != null:
 		profiles.applied.clear()
+		profiles.gone.clear()
 	desk.run_ended()
 	rules = null
 	_transport = null
@@ -513,7 +528,9 @@ func _start(now: float) -> void:
 		# PT4-LIFT: time to read the deal's card (deal_read=0 switches it off; only with the deal).
 		HostRules.deal_read_by_arg(),
 		# PT4: the Playroom's instrument, with the tuned Playroom (minder_instr=0 switches it off).
-		playroom_tuned and HostRules.minder_instr_by_arg())
+		playroom_tuned and HostRules.minder_instr_by_arg(),
+		# G1: the Recreation Room in the prison (off unless started with recreation=1; only with the day loop).
+		not (ward_review or reactor_review or orientation_review) and HostRules.recreation_by_arg())
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:
@@ -693,6 +710,8 @@ func _checkpoint_profiles(events: Array) -> void:
 		var line := profiles.checkpoint(host.state, id, str(people[id]), changed.served)
 		if not line.is_empty():
 			_ws.send(id, "m|" + JSON.stringify({"t": "profile", "line": line}))
+	# G1: a Recreation Room play of a player who has left, settled after the leave, still reaches their save.
+	profiles.settle_gone(host.state, events)
 
 func _tune_refuse(id: String, setting: String, why: String) -> void:
 	_ws.send(id, "m|" + JSON.stringify({"t": "tuneNo", "id": setting, "why": why}))

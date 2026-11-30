@@ -55,6 +55,7 @@ const Places = preload("res://sim/places.gd")
 const TuningDesk = preload("res://net/tuning_desk.gd")
 const CrewBot = preload("res://net/local_crew_bot.gd")
 const TestSwitches = preload("res://net/test_switches.gd")
+const Upgrades = preload("res://sim/upgrades.gd")
 
 ## The file playing alone keeps the host's changes in (client/main.gd passes it unless automated).
 const SETTINGS_FILE := "user://settings.json"
@@ -385,7 +386,9 @@ func start_run() -> void:
 		# PT4-LIFT: time to read the deal's card (deal_read=0 switches it off; only with the deal).
 		HostRules.deal_read_by_arg(),
 		# PT4: the Playroom's instrument, with the tuned Playroom (minder_instr=0 switches it off).
-		playroom_tuned_on() and HostRules.minder_instr_by_arg())
+		playroom_tuned_on() and HostRules.minder_instr_by_arg(),
+		# G1: the Recreation Room in the prison, with the full deck (off unless started with recreation=1; only with the day loop).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.recreation_by_arg())
 	if _orientation_playtest:
 		rules.enable_orientation()
 	elif orientation_campaign and _playtest_depth < 0:
@@ -395,7 +398,8 @@ func start_run() -> void:
 	var host_link: Transport.Transport
 	var human_link: Transport.Transport
 	# DG0: a picked floor gets bots only when the room was opened with some (client/main.gd: the test channel only).
-	if _bot_count > 0 and (_playtest_depth < 0 or _playtest_depth > 0):
+	# G1: the prison too (a second convict at a Recreation Room bay, for pictures), only with the room on.
+	if _bot_count > 0 and (_playtest_depth < 0 or _playtest_depth > 0 or (_playtest_depth == 0 and HostRules.recreation_by_arg())):
 		_bot_network = Transport.MemoryNetwork.new(run_seed)
 		_bot_network.now = _vt
 		host_link = _bot_network.connect_peer("host")
@@ -566,6 +570,31 @@ func test_resident_to(body: Move.Body) -> bool:
 	var o := host.state.orderly.copy()
 	o.body = body
 	host.replace_orderly(o)
+	return true
+
+## G1, test hook (client/main.gd `credits`, behind testport= only): the player's savings become `n` credits, so a look
+## run's convict has something to stake in the Recreation Room. Only this room, the player's own, has it. False with no
+## run.
+func test_credits(n: int, who: String = ME) -> bool:
+	if host == null or host.state == null or n < 0:
+		return false
+	var ns := host.state.copy()
+	var wallets := ns.wallets.duplicate()
+	var w: Variant = wallets.get(who)
+	var fresh: Upgrades.UpgradeState = (w as Upgrades.UpgradeState).copy() if w != null else Upgrades.UpgradeState.make()
+	fresh.credits = n
+	wallets[who] = fresh
+	ns.wallets = wallets
+	host.state = ns
+	return true
+
+## G1, test hook (`standin stake <n>`): the stand-in asks the host for a Recreation Room stake of n from where it
+## stands (a second convict at a bay, for pictures). False with no stand-in.
+func test_standin_stake(n: int) -> bool:
+	if _crew_bots.is_empty() or _crew_bots[0].stand_at == null:
+		return false
+	_crew_bots[0].stand_op = "stake"
+	_crew_bots[0].stand_arg = n
 	return true
 
 ## DG0, test hook (`standin use 0|1`): the stand-in holds F (or lets go). False with no stand-in.

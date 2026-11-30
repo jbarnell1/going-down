@@ -11,6 +11,9 @@ var active := {}
 var latest := {}
 var applied := {}
 var sent := {}
+## G1: players who left mid-run {id: [save number, name]}: a Recreation Room play of theirs settled after the leave (a
+## refund, or a win decided before it) still reaches the save a rejoin in this room loads (settle_gone).
+var gone := {}
 
 func _init(stamp_key: PackedByteArray) -> void:
 	key = stamp_key
@@ -36,6 +39,8 @@ func trade_of(id: String) -> String:
 	return Upgrades.trade_of(fields.get("nodes", []))
 
 func leave(id: String) -> void:
+	if active.has(id) and applied.has(id) and latest.has(active[id]):
+		gone[id] = [active[id], str((latest[active[id]] as Dictionary).get("name", ""))]
 	active.erase(id)
 	applied.erase(id)
 	sent.erase(id)
@@ -108,6 +113,21 @@ static func collect(s: Run.RunState, id: String, old: Dictionary, name_: String,
 				fields.training_node = wallet.last_id
 	return fields
 
+## G1: the money a player who has left was settled after leaving (recSettled, recRaised) goes into the save their
+## number keeps in this room, so a dropped connection mid-play loses no stake and no decided win. Returns the ids.
+func settle_gone(s: Run.RunState, events: Array) -> Array[String]:
+	var done: Array[String] = []
+	for event: Dictionary in events:
+		var id := str(event.get("playerId", ""))
+		if not (str(event.get("type", "")) in ["recSettled", "recRaised"]) or not gone.has(id) or done.has(id):
+			continue
+		var number: String = gone[id][0]
+		if not latest.has(number):
+			continue
+		latest[number] = collect(s, id, latest[number], str(gone[id][1]), false)
+		done.append(id)
+	return done
+
 ## Only ordinary Bank and server-accepted transactions change durable state.
 static func changed(events: Array) -> Dictionary:
 	var ids := {}
@@ -115,7 +135,7 @@ static func changed(events: Array) -> Dictionary:
 	var served := false
 	for event: Dictionary in events:
 		match str(event.type):
-			"stashed", "fetched", "bought", "trained", "trainingUndone", "trainingSettled":
+			"stashed", "fetched", "bought", "trained", "trainingUndone", "trainingSettled", "recStaked", "recRaised", "recSettled":
 				ids[str(event.playerId)] = true
 			"orientationPaid":
 				for id: String in event.shares:

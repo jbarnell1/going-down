@@ -122,7 +122,8 @@ func test_wall_stops_a_throw_and_a_disabled_run_cannot_throw(t: T) -> void:
 
 func test_shop_uses_its_slot_and_the_garden_hears_its_toy(t: T) -> void:
 	t.eq(Inventory.ITEMS, ["juice", "badge", "marker", "glow", "flash", "speed", "toy", "salts", "pinecone", "flare"], "existing item wire indexes stay stable and flare is 9")
-	t.eq(Protocol.INV_OPS, ["", "drop", "take", "give", "stash", "fetch", "buy", "use", "throw", "skill", "lamp"], "existing operation wire indexes stay stable and lamp is 10")
+	# G1 appended the Recreation Room's "stake" and "act" after lamp; the indexes up to lamp are what this guards.
+	t.eq(Protocol.INV_OPS.slice(0, 11), ["", "drop", "take", "give", "stash", "fetch", "buy", "use", "throw", "skill", "lamp"], "existing operation wire indexes stay stable and lamp is 10")
 	var home := ShopTests.with_credits(CabinetTests.home_run("garden-shop", ["a"] as Array[String]), {"a": 500})
 	var counter: Move.Body = ShopTests.window(home, 1)
 	var bought := CabinetTests.tick(home, {"a": counter}, {"a": ["buy", Shop.ITEMS.find("toy")]})

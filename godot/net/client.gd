@@ -480,6 +480,13 @@ func inventory() -> Variant:
 		return null
 	return latest.get("inv")
 
+## G1: the Recreation Room as the newest snapshot has it (Protocol "rc"; sim/recreation.gd block: bays, plays, allow,
+## ledger), or null away from home or with the flag off.
+func rec() -> Variant:
+	if latest == null:
+		return null
+	return latest.get("rec")
+
 ## The shop and the cabinet (S2) as the newest snapshot has them (Protocol "shop": credits, cabinets, glows, toys,
 ## timers, wake), or null in a run without them.
 func shop() -> Variant:

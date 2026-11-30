@@ -100,14 +100,32 @@ var _mattress: ShaderMaterial
 var _blanket: ShaderMaterial
 var _pillow: ShaderMaterial
 var _glass: ShaderMaterial
+## G1, the Recreation Room (only on the plan with it, sim/prison.gd prison_plan(true)): the sign over its door, the
+## notice at the hall's end, each bay's origin (on the floor at the middle of the bay's back wall; -Z is into the room)
+## where client/recreation/rec_view.gd hangs that bay's machine, each bay's plate holder and the card in it.
+var rec_sign: MeshInstance3D
+var rec_notice: Array[MeshInstance3D] = []
+var rec_bay_origins: Array[Vector3] = []
+var rec_plate_holders: Array[Vector3] = []
+var rec_empty_cards: Array[MeshInstance3D] = []
+var rec_lights: Array[Light3D] = []
+## G1: each bay's odds plate (the base's one plate: every machine prints through print_plate): a framed cream card
+## hung inside its own bay at eye height, turned to the staking spot; the way it faces (flat, towards the spot); the
+## rows it shows now. It reads OUT OF ORDER until a machine prints on it.
+var rec_plates: Array[MeshInstance3D] = []
+var rec_plate_normals: Array[Vector3] = []
+var rec_plate_rows: Array = []
+var _rec_plate_parts: Array = []
+## G1: the caged orange night lamp inside over the Recreation Room's door, left on at lights out like a cell's.
+var rec_night_lamp: OmniLight3D
 ## LA3: what is in each cell beyond its bunk, cabinet and toilet (client/prison_dress.gd).
 var cell_dressing: RefCounted = preload("res://client/prison_dress.gd").new()
 
 ## The prison plan as the client builds it: the same shape as RulesBridge's plan dump (the plan itself,
 ## its wall edges, the lift's wall and car, the walking distance from the lift), for showing the hub
 ## before the day loop hands it over through the bridge.
-static func plain_plan() -> Dictionary:
-	var p := Prison.prison_plan()
+static func plain_plan(recreation := false) -> Dictionary:
+	var p := Prison.prison_plan(recreation)
 	var edges: Array = []
 	for level in 2:
 		var vertical: Array = []
@@ -156,6 +174,8 @@ func dress(level: Level) -> void:
 						_cell(r, i + 1, bunks[i])
 			"ward":
 				_bank_room(r)
+			"rec":
+				_rec_room(r)
 	_commit_boxes()
 	cell_dressing.call("commit", lv)
 	if lv.shadows:
@@ -191,7 +211,7 @@ func _teller_side_shell() -> void:
 func _framed_here(level: int, a: Vector2i, b: Vector2i) -> bool:
 	for c: Vector2i in [a, b]:
 		var r: int = lv.room_at[level][c.y * lv.W + c.x] if lv.kind(level, c.x, c.y) != "void" else -1
-		if r >= 0 and str(lv.plan.rooms[r].kind) in ["closet", "ward"]:
+		if r >= 0 and str(lv.plan.rooms[r].kind) in ["closet", "ward", "rec"]:
 			return true
 	return false
 
@@ -449,6 +469,9 @@ func _hall() -> void:
 	var lamps: Array[Vector2i] = [Prison.LANDING_CELL]
 	for x in range(Prison.HALL_X0, Prison.HALL_X1 + 1, 2):
 		lamps.append(Vector2i(x, Prison.HALL_ROW))
+	# G1: the hall's one more cell, at the Recreation Room's door, has its own lamp (only on the plan with the room).
+	if lv.plan.width == Prison.REC_WIDTH:
+		lamps.append(Vector2i(Prison.REC_DOOR_X, Prison.HALL_ROW))
 	for c in lamps:
 		var p := lv.cell_center(0, c.x, c.y)
 		var top := Level.LH
@@ -736,6 +759,277 @@ func _bank_room(r: Dictionary) -> void:
 	remission_notice.hide()
 	_strip_light(x0, x1, gz)
 
+# --- the Recreation Room (G1) ----------------------------------------------------------------
+
+## The Recreation Room's cream and green, the bank's brass held back: a steel door like the cells', RECREATION over it
+## on the hall side, the notice on the hall's end wall where everyone walking down it reads it, a painted floor bay
+## and a steel back panel for each of the three machines against the south wall, a plate holder beside each (a card
+## reads OUT OF ORDER until a machine stands there), a caged lamp over each bay and two hall lamps of light.
+func _rec_room(r: Dictionary) -> void:
+	var fr := _frame_of(r)
+	var mid: Vector3 = fr[0]
+	var side: Vector3 = fr[1]
+	var fwd: Vector3 = fr[2]
+	_doorway(mid, side, fwd, 1.0)
+	var words: Dictionary = (preload("res://sim/recreation.gd").data().get("room", {}) as Dictionary)
+	var cream := Color(0.86, 0.84, 0.74)
+	var ink := Color(0.1, 0.12, 0.1)
+	rec_sign = _plate("RecSign", str(words.get("sign", "RECREATION")), _w(mid, side, fwd, 0.0, -T - 0.012, PLATE_Y), -fwd, 0.22, cream, ink, 0.12)
+	# The notice on the hall's east end wall, facing back down the hall, at eye height: two lines.
+	var end_x := (Prison.REC_DOOR_X + 1) * S - T
+	var hz := (Prison.HALL_ROW + 0.5) * S
+	var notice := str(words.get("notice", "PARTICIPATION IS VOLUNTARY AND NOTED."))
+	var cut := notice.find(" AND ")
+	var parts: Array = [notice] if cut < 0 else [notice.substr(0, cut), notice.substr(cut + 1)]
+	for i in parts.size():
+		rec_notice.append(_plate("RecNotice_%d" % i, str(parts[i]), Vector3(end_x - 0.012, 1.72 - 0.13 * i, hz), Vector3(-1, 0, 0), 0.1, cream, ink, 0.1))
+	# The room.
+	var x0 := int(r.x) * S + T
+	var x1 := (int(r.x) + int(r.w)) * S - T
+	var z0 := int(r.y) * S + T
+	var z_back := (int(r.y) + int(r.h)) * S - T
+	var cx := (x0 + x1) * 0.5
+	# A green dado rail round the room at the paint line, so the walls read as the prison's.
+	_box(_steel_dark, Vector3(cx, 1.2, z_back - 0.01), Vector3(x1 - x0, 0.05, 0.02))
+	_box(_steel_dark, Vector3(x0 + 0.01, 1.2, (z0 + z_back) * 0.5), Vector3(0.02, 0.05, z_back - z0))
+	_box(_steel_dark, Vector3(x1 - 0.01, 1.2, (z0 + z_back) * 0.5), Vector3(0.02, 0.05, z_back - z0))
+	var bw := Prison.REC_BAY_W_M
+	var bd := Prison.REC_BAY_D_M
+	var names: Array = preload("res://sim/recreation.gd").data_bays()
+	for i in Prison.REC_BAY_X_M.size():
+		var bx: float = Prison.REC_BAY_X_M[i]
+		rec_bay_origins.append(Vector3(bx, 0.0, z_back))
+		# The painted floor bay: a pale line round the machine's footprint.
+		for e: Array in [[bx, z_back - bd, bw, 0.05], [bx - bw * 0.5, z_back - bd * 0.5, 0.05, bd], [bx + bw * 0.5, z_back - bd * 0.5, 0.05, bd]]:
+			_box(_mattress, Vector3(float(e[0]), 0.004, float(e[1])), Vector3(float(e[2]), 0.006, float(e[3])))
+		# The steel back panel the machine stands against, and the bay's number over it.
+		_box(_steel, Vector3(bx, 1.35, z_back - 0.02), Vector3(bw - 0.2, 2.5, 0.03))
+		_box(_steel_dark, Vector3(bx, 2.62, z_back - 0.03), Vector3(bw - 0.1, 0.06, 0.05))
+		_plate("RecBayNumber_%d" % (i + 1), "BAY %d" % (i + 1), Vector3(bx, 2.82, z_back - 0.012), Vector3(0, 0, -1), 0.16, cream, ink, 0.12)
+		# The odds plate: hung from the ceiling inside the bay, on the player's right as they face it, at eye height,
+		# turned to the staking spot. It reads OUT OF ORDER until the bay's machine prints its plate (print_plate).
+		rec_plate_holders.append(rec_plate_centre(i))
+		rec_plate_normals.append(rec_plate_normal(i))
+		rec_plates.append(null)
+		rec_plate_rows.append(["-"])
+		rec_empty_cards.append(null)
+		_rec_plate_parts.append([])
+		_rec_plate_draw(i, [], str(words.get("empty", "OUT OF ORDER")))
+		# A caged lamp over the bay.
+		var top := Level.LH
+		var lz := z_back - bd * 0.6
+		_box(_steel_dark, Vector3(bx, top - 0.02, lz), Vector3(0.46, 0.04, 0.32))
+		lamp_meshes.append(_lamp("RecLamp_%d" % (i + 1), Vector3(bx, top - 0.065, lz), Vector3(0.36, 0.05, 0.22), HALL_LAMP, 1.15))
+		for k: float in [-0.12, 0.0, 0.12]:
+			_box(_steel_dark, Vector3(bx + k, top - 0.1, lz), Vector3(0.012, 0.012, 0.26))
+		rec_lights.append(_spot("RecLight_%d" % (i + 1), Vector3(bx, top - 0.12, lz), HALL_LAMP, 1.8, 7.0, 80.0))
+	# Two fills, west and east, so the floor between the bays and the door reads cream and green like the hall.
+	for k in 2:
+		var fill := OmniLight3D.new()
+		fill.name = "RecFill" if k == 0 else "RecFillEast"
+		fill.position = Vector3(lerpf(x0, x1, 0.3 + 0.4 * k), 2.5, z0 + 2.2)
+		fill.light_color = HALL_LAMP
+		fill.light_energy = REC_FILL
+		fill.omni_range = 7.0
+		lv.add_child(fill)
+		rec_lights.append(fill)
+	# The night light inside over the door: a small caged orange lamp, as in a cell, left on at lights out.
+	var door_x := (Prison.REC_DOOR_X + 0.5) * S
+	var ny := Level.DOOR_H + 0.3
+	_box(_steel_dark, Vector3(door_x, ny, z0 + 0.015), Vector3(0.34, 0.24, 0.03))
+	_lamp("RecNightLamp", Vector3(door_x, ny, z0 + 0.07), Vector3(0.24, 0.14, 0.1), NIGHT, 3.0)
+	for k: float in [-0.08, 0.0, 0.08]:
+		_box(_steel_dark, Vector3(door_x + k, ny, z0 + 0.13), Vector3(0.012, 0.18, 0.012))
+	rec_night_lamp = OmniLight3D.new()
+	rec_night_lamp.name = "RecNightLight"
+	rec_night_lamp.position = Vector3(door_x, ny - 0.1, z0 + 0.45)
+	rec_night_lamp.light_color = NIGHT
+	rec_night_lamp.light_energy = 1.4
+	rec_night_lamp.omni_range = 3.6
+	rec_night_lamp.omni_attenuation = 1.1
+	lv.add_child(rec_night_lamp)
+	# On the walls only (nothing stands on the floor to be walked through): the company's clock and a second notice,
+	# east of the door on the north wall.
+	_rec_clock(Vector3(door_x + 2.2, 2.3, z0 + 0.012))
+	var inner := str(words.get("inner", "RECREATION CLOSES AT LIGHTS OUT."))
+	_plate("RecInnerNotice", inner, Vector3(door_x + 2.2, 1.62, z0 + 0.012), Vector3(0, 0, 1), 0.09, cream, ink, 0.1)
+
+## A plain wall clock facing into the room (south): a cream face in a dark rim, two hands at ten to four.
+func _rec_clock(at: Vector3) -> void:
+	var rim := MeshInstance3D.new()
+	rim.name = "RecClock"
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.2
+	cm.bottom_radius = 0.2
+	cm.height = 0.04
+	rim.mesh = cm
+	rim.material_override = _steel_dark
+	rim.position = at + Vector3(0, 0, 0.02)
+	rim.rotation = Vector3(PI * 0.5, 0, 0)
+	lv.add_child(rim)
+	var face := MeshInstance3D.new()
+	var fm := CylinderMesh.new()
+	fm.top_radius = 0.17
+	fm.bottom_radius = 0.17
+	fm.height = 0.01
+	face.mesh = fm
+	face.material_override = Level.prop_material(REC_PLATE_CREAM, null, false, 0.0, 0.08)
+	face.position = at + Vector3(0, 0, 0.045)
+	face.rotation = Vector3(PI * 0.5, 0, 0)
+	lv.add_child(face)
+	for hand: Array in [[0.13, 0.012, deg_to_rad(-60.0)], [0.09, 0.016, deg_to_rad(120.0)]]:
+		var h := MeshInstance3D.new()
+		var hb := BoxMesh.new()
+		hb.size = Vector3(float(hand[1]), float(hand[0]), 0.006)
+		h.mesh = hb
+		h.material_override = _steel_dark
+		var ang := float(hand[2])
+		h.position = at + Vector3(sin(ang) * float(hand[0]) * 0.5, cos(ang) * float(hand[0]) * 0.5, 0.053)
+		h.rotation = Vector3(0, 0, -ang)
+		lv.add_child(h)
+
+## The fill of the Recreation Room's two lamps of light (the style judge: as bright as the hall beside it).
+const REC_FILL := 1.3
+## The odds plate's card: its width (m), the characters a row holds, and the font pixels per row.
+const REC_PLATE_W := 0.8
+const REC_PLATE_CHARS := 18
+const REC_PLATE_LINE := 9
+const REC_PLATE_PAD := 4
+const REC_PLATE_CREAM := Color(0.86, 0.84, 0.74)
+const REC_PLATE_INK := Color(0.1, 0.12, 0.1)
+const REC_PLATE_RED := Color(0.55, 0.08, 0.05)
+## Where a player stakes: this far in front of the bay's front middle (the base's reach is 1.2 m from the line).
+const REC_STAKE_SPOT := 1.2
+const REC_EYE := 1.6
+
+## Bay `i`'s staking spot on the floor (x, z): in front of its front middle.
+static func rec_stake_spot(i: int) -> Vector2:
+	return Vector2(Prison.REC_BAY_X_M[i], Prison.REC_BAY_FRONT_Z_M - REC_STAKE_SPOT)
+
+## The plate's centre: inside the bay, 0.85 m to the player's right of its middle (west: the player faces south),
+## 0.35 m behind the front line, at eye height. Machines keep clear of it (the contract).
+static func rec_plate_centre(i: int) -> Vector3:
+	return Vector3(Prison.REC_BAY_X_M[i] - 0.85, 1.55, Prison.REC_BAY_FRONT_Z_M + 0.35)
+
+## The way the plate faces: flat, towards the staking spot.
+static func rec_plate_normal(i: int) -> Vector3:
+	var c := rec_plate_centre(i)
+	var sp := rec_stake_spot(i)
+	return Vector3(sp.x - c.x, 0.0, sp.y - c.z).normalized()
+
+## The plate's rows: the lines wrapped at REC_PLATE_CHARS on word breaks, then (after a gap row "") the footer rows.
+static func rec_plate_wrap(lines: Array, footer: Array = []) -> Array[String]:
+	var out: Array[String] = []
+	for part: Array in [lines, footer]:
+		if part.is_empty():
+			continue
+		if not out.is_empty():
+			out.append("")
+		for l: Variant in part:
+			var row := ""
+			for w: String in str(l).split(" ", false):
+				if row == "":
+					row = w
+				elif (row + " " + w).length() <= REC_PLATE_CHARS:
+					row += " " + w
+				else:
+					out.append(row)
+					row = w
+			if row != "":
+				out.append(row)
+	return out
+
+## The plate's image: `rows` in the camcorder font on cream with a dark edge, the first row underlined; or, with no
+## rows, `empty` large and red in the middle (OUT OF ORDER).
+static func rec_plate_image(rows: Array, empty := "") -> Image:
+	var w := REC_PLATE_CHARS * 6 - 1 + REC_PLATE_PAD * 2
+	var h := maxi(rows.size(), 1) * REC_PLATE_LINE + REC_PLATE_PAD * 2 - 2
+	var words := empty.split(" ", false)
+	if rows.is_empty():
+		h = maxi(48, words.size() * 16 + 14)
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(REC_PLATE_CREAM)
+	var edge := REC_PLATE_CREAM.darkened(0.45)
+	for x in w:
+		img.set_pixel(x, 0, edge)
+		img.set_pixel(x, h - 1, edge)
+	for y in h:
+		img.set_pixel(0, y, edge)
+		img.set_pixel(w - 1, y, edge)
+	if rows.is_empty():
+		var ty := (h - words.size() * 16 + 2) / 2
+		for k in words.size():
+			var tw := PixelFont.width(words[k]) * 2
+			PixelFont.blit(img, words[k], Vector2i((w - tw) / 2, ty + k * 16), REC_PLATE_RED, Vector2i(2, 2))
+		return img
+	for k in rows.size():
+		var y := REC_PLATE_PAD + k * REC_PLATE_LINE
+		PixelFont.blit(img, str(rows[k]), Vector2i(REC_PLATE_PAD, y), REC_PLATE_INK)
+		if k == 0:
+			for x in range(REC_PLATE_PAD, w - REC_PLATE_PAD):
+				img.set_pixel(x, y + 8, edge)
+	return img
+
+## Prints bay `i`'s plate: THE way a machine's odds are shown (client/recreation/rec_view.gd calls it with
+## Recreation.plate_lines and who is playing). `lines` empty: OUT OF ORDER again.
+func print_plate(i: int, lines: Array, footer: Array = []) -> void:
+	if i < 0 or i >= rec_plates.size():
+		return
+	var rows := rec_plate_wrap(lines, footer)
+	if rows == rec_plate_rows[i]:
+		return
+	_rec_plate_draw(i, rows, "OUT OF ORDER")
+
+func _rec_plate_draw(i: int, rows: Array, empty: String) -> void:
+	for n: Node in _rec_plate_parts[i]:
+		if is_instance_valid(n):
+			n.get_parent().remove_child(n)
+			n.queue_free()
+	var parts: Array = []
+	var img := rec_plate_image(rows, empty)
+	img.generate_mipmaps()
+	var size := Vector2(REC_PLATE_W, REC_PLATE_W * float(img.get_height()) / float(img.get_width()))
+	var c := rec_plate_holders[i]
+	# A tall plate hangs lower, never below 0.9 m off the floor.
+	c.y = maxf(0.9 + size.y * 0.5, minf(c.y, 2.5 - size.y * 0.5))
+	var nrm := rec_plate_normals[i]
+	var along := Vector3(-nrm.z, 0, nrm.x)
+	# The steel frame behind the card, and two rods up to the ceiling.
+	var frame := MeshInstance3D.new()
+	frame.name = "RecPlateFrame_%d" % (i + 1)
+	var fb := BoxMesh.new()
+	fb.size = Vector3(size.x + 0.08, size.y + 0.08, 0.03)
+	frame.mesh = fb
+	frame.material_override = _steel_dark
+	_face(frame, c - nrm * 0.02, nrm)
+	lv.add_child(frame)
+	parts.append(frame)
+	var top := c.y + size.y * 0.5 + 0.04
+	for sgn: float in [-1.0, 1.0]:
+		var rod := MeshInstance3D.new()
+		var rb := BoxMesh.new()
+		rb.size = Vector3(0.012, maxf(0.01, Level.LH - top), 0.012)
+		rod.mesh = rb
+		rod.material_override = _steel_dark
+		rod.position = Vector3(c.x, (Level.LH + top) * 0.5, c.z) + along * sgn * (size.x * 0.5 - 0.04) - nrm * 0.02
+		lv.add_child(rod)
+		parts.append(rod)
+	var q := QuadMesh.new()
+	q.size = size
+	var mi := MeshInstance3D.new()
+	mi.name = "RecPlate_%d" % (i + 1)
+	mi.mesh = q
+	mi.material_override = Level.prop_material(Color.WHITE, ImageTexture.create_from_image(img), false, 0.0, 0.12)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_face(mi, c, nrm)
+	lv.add_child(mi)
+	parts.append(mi)
+	_rec_plate_parts[i] = parts
+	rec_plates[i] = mi
+	rec_plate_rows[i] = rows
+	# The OUT OF ORDER card is the plate itself with nothing printed on it.
+	rec_empty_cards[i] = mi if rows.is_empty() else null
+
 # The bank room's white strip light across the room in front of the counter, and the light it throws.
 func _strip_light(x0: float, x1: float, gz: float) -> void:
 	var cx := (x0 + x1) * 0.5
@@ -883,3 +1177,8 @@ func set_lights_out(on: bool) -> void:
 	var teller := lv.get_node_or_null("TellerLamp")
 	if teller != null:
 		(teller as Node3D).visible = not on
+	# The room's fills go dark (its bay spots follow the Level's light level, as the hall's lamps do); the orange
+	# night lamp over its door stays on.
+	for l in rec_lights:
+		if l is OmniLight3D:
+			l.visible = not on

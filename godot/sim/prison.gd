@@ -83,10 +83,24 @@ const SOUTH_ROWS := Vector2i(9, 1)
 ## The longest walk from the lift to any bunk, in metres (the design: quick, bunks close to the lift).
 const MAX_BUNK_WALK_M := 20
 
-static func _carve(cells: Array, x: int, y: int, w: int, h: int, k: StringName) -> void:
+## G1, the Recreation Room (only with the run flag recreation: prison_plan(true); the deck carries Places.RECREATION).
+## The hall runs one cell further east (x = REC_DOOR_X), and the room's door is on the right of that cell, after the
+## bank room and the three cells: the room is x 14..19, rows 9..12 (12 m by 8 m), so the plan is REC_WIDTH wide. Every
+## bunk, window, board and the kiosk are where they always are. Its three bays stand against the room's south wall,
+## numbered 1..3 west to east: REC_BAY_X_M is each bay's middle (metres), REC_BAY_FRONT_Z_M the line of their fronts.
+const REC_WIDTH := 20
+const REC_ROOM := Rect2i(14, 9, 6, 4)
+const REC_DOOR_X := 14
+const REC_BAY_X_M: Array[float] = [30.0, 34.0, 38.0]
+const REC_BAY_FRONT_Z_M := 24.4
+## A bay's footprint (metres): its width along the wall and its depth into the room. Machines build inside it.
+const REC_BAY_W_M := 3.2
+const REC_BAY_D_M := 1.6
+
+static func _carve(cells: Array, x: int, y: int, w: int, h: int, k: StringName, width: int = WIDTH) -> void:
 	for yy in range(y, y + h):
 		for xx in range(x, x + w):
-			cells[yy * WIDTH + xx] = k
+			cells[yy * width + xx] = k
 
 static func _room(rooms: Array[Floor.Room], kind: StringName, x: int, y: int, w: int, h: int) -> Floor.Room:
 	var r := Floor.Room.new()
@@ -134,12 +148,29 @@ static func station_at(cell: Vector2i) -> StringName:
 		return &"skills"
 	return &""
 
-## The hand-laid plan. Same every call.
-static func prison_plan() -> Floor.FloorPlan:
+## G1: whether cell `c` is in the Recreation Room (only meaningful on prison_plan(true)).
+static func in_rec_room(c: Vector2i) -> bool:
+	return REC_ROOM.has_point(c)
+
+## G1: the front middle of bay `i` (0..2) on the floor, in metres (x, z).
+static func rec_bay_front(i: int) -> Vector2:
+	return Vector2(REC_BAY_X_M[i], REC_BAY_FRONT_Z_M)
+
+## G1: how far (m, flat) the point (x, z) is from bay `i`'s front line (the bay's whole width, not its middle), so a
+## crowd can stand along it.
+static func rec_bay_front_dist(i: int, x: float, z: float) -> float:
+	var half := REC_BAY_W_M * 0.5
+	var nx := clampf(x, REC_BAY_X_M[i] - half, REC_BAY_X_M[i] + half)
+	return Vector2(x, z).distance_to(Vector2(nx, REC_BAY_FRONT_Z_M))
+
+## The hand-laid plan. Same every call. `recreation` (G1, the run flag; Places.RECREATION in the deck): the hall one
+## cell longer and the Recreation Room off it. Without it, the plan is exactly the one recorded.
+static func prison_plan(recreation: bool = false) -> Floor.FloorPlan:
+	var width := REC_WIDTH if recreation else WIDTH
 	var cells: Array[Array] = [[], []]
 	for level in 2:
 		var c: Array = []
-		c.resize(WIDTH * HEIGHT)
+		c.resize(width * HEIGHT)
 		c.fill(Floor.VOID)
 		cells[level] = c
 	var rooms: Array[Floor.Room] = []
@@ -147,34 +178,41 @@ static func prison_plan() -> Floor.FloorPlan:
 	var l0: Array = cells[0]
 
 	# The hall.
-	_carve(l0, HALL_X0, HALL_ROW, HALL_X1 - HALL_X0 + 1, 1, Floor.CORRIDOR)
+	_carve(l0, HALL_X0, HALL_ROW, HALL_X1 - HALL_X0 + 1, 1, Floor.CORRIDOR, width)
 
 	# The lift lobby: one cell, the landing. Door east onto the hall.
 	_room(rooms, &"lobby", LANDING_CELL.x, LANDING_CELL.y, 1, 1)
-	_carve(l0, LANDING_CELL.x, LANDING_CELL.y, 1, 1, Floor.ROOM)
-	l0[LANDING_CELL.y * WIDTH + LANDING_CELL.x] = Floor.LANDING
+	_carve(l0, LANDING_CELL.x, LANDING_CELL.y, 1, 1, Floor.ROOM, width)
+	l0[LANDING_CELL.y * width + LANDING_CELL.x] = Floor.LANDING
 	doors.append(Floor.Door.make(0, HALL_X0, HALL_ROW, LANDING_CELL.x, LANDING_CELL.y))
 
 	# The bank room, the first door on the right of the hall.
 	_room(rooms, &"ward", BANK_ROOM.position.x, BANK_ROOM.position.y, BANK_ROOM.size.x, BANK_ROOM.size.y)
-	_carve(l0, BANK_ROOM.position.x, BANK_ROOM.position.y, BANK_ROOM.size.x, BANK_ROOM.size.y, Floor.ROOM)
+	_carve(l0, BANK_ROOM.position.x, BANK_ROOM.position.y, BANK_ROOM.size.x, BANK_ROOM.size.y, Floor.ROOM, width)
 	doors.append(Floor.Door.make(0, BANK_DOOR_X, HALL_ROW, BANK_DOOR_X, BANK_ROOM.position.y))
 
 	# The cell block: five cells on the left of the hall, three on the right beyond the bank room.
 	for x in CELL_DOOR_X_NORTH:
 		_room(rooms, &"closet", x, NORTH_ROWS.x, 2, NORTH_ROWS.y)
-		_carve(l0, x, NORTH_ROWS.x, 2, NORTH_ROWS.y, Floor.ROOM)
+		_carve(l0, x, NORTH_ROWS.x, 2, NORTH_ROWS.y, Floor.ROOM, width)
 		doors.append(Floor.Door.make(0, x, HALL_ROW, x, NORTH_ROWS.x + NORTH_ROWS.y - 1))
 	for x in CELL_DOOR_X_SOUTH:
 		_room(rooms, &"closet", x, SOUTH_ROWS.x, 2, SOUTH_ROWS.y)
-		_carve(l0, x, SOUTH_ROWS.x, 2, SOUTH_ROWS.y, Floor.ROOM)
+		_carve(l0, x, SOUTH_ROWS.x, 2, SOUTH_ROWS.y, Floor.ROOM, width)
 		doors.append(Floor.Door.make(0, x, HALL_ROW, x, SOUTH_ROWS.x))
+
+	# G1: the hall's one more cell, and the Recreation Room on its right (the last room, so every other id is kept).
+	if recreation:
+		_carve(l0, REC_DOOR_X, HALL_ROW, 1, 1, Floor.CORRIDOR, width)
+		_room(rooms, &"rec", REC_ROOM.position.x, REC_ROOM.position.y, REC_ROOM.size.x, REC_ROOM.size.y)
+		_carve(l0, REC_ROOM.position.x, REC_ROOM.position.y, REC_ROOM.size.x, REC_ROOM.size.y, Floor.ROOM, width)
+		doors.append(Floor.Door.make(0, REC_DOOR_X, HALL_ROW, REC_DOOR_X, REC_ROOM.position.y))
 
 	var plan := Floor.FloorPlan.new()
 	plan.place = PLACE
 	plan.seed = "prison"
 	plan.depth = 0
-	plan.width = WIDTH
+	plan.width = width
 	plan.height = HEIGHT
 	plan.cell_size = CELL_SIZE
 	plan.cells = cells

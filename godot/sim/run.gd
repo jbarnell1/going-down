@@ -1377,9 +1377,13 @@ class RunState:
 	## PT4: the counts on this floor in which each player recorded the Minder ({player id: Array of count numbers}),
 	## emptied with every new Playroom. Replaced, never edited.
 	var minder_rec: Dictionary = {}
+	## G1, the Recreation Room (sim/recreation.gd RecState), or null with the flag off: then nothing reads it. Only
+	## sim/recreation.gd writes it, after the run's own step (net/host_rules.gd step). Replaced, never edited.
+	var recreation: RefCounted = null
 
 	func copy() -> RunState:
 		var s := RunState.new()
+		s.recreation = recreation
 		s.deal_read = deal_read
 		s.minder_instr = minder_instr
 		s.minder_rec = minder_rec
@@ -6380,7 +6384,8 @@ static func _step_inventory(s: RunState, players: Array[RunPlayer], input_of: Di
 				events.append({"type": "itemGiven", "t": t, "playerId": p.id, "to": q.id, "item": b.item(k), "count": r.added})
 			_:
 				# The shop's requests (S2) are the shop's step's, after this one.
-				if not (s.shop and Shop.OPS.has(String(i.inv_op))) and i.inv_op not in [&"skill", &"lamp"] and not (s.flare and i.inv_op == &"use"):
+				# G1: the Recreation Room's two requests are its own step's (sim/recreation.gd), after the run's.
+				if not (s.shop and Shop.OPS.has(String(i.inv_op))) and i.inv_op not in [&"skill", &"lamp"] and not (s.flare and i.inv_op == &"use") and not (s.recreation != null and i.inv_op in [&"stake", &"act"]):
 					refuse.call("op")
 	if touched:
 		s.bags = bags

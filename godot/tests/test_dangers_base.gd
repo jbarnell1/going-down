@@ -31,11 +31,12 @@ func test_off_unless_asked(t: T) -> void:
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
 	# RX3 added reactor_seek_ after it, then PT4-LIFT deal_read_, now the last.
-	t.eq(names[-4], "dangers_", "dangers_ is the parameter before RX3's reactor_seek_ in HostRules._init")
-	t.eq(names[-3], "reactor_seek_", "RX3's reactor_seek_ follows it")
-	t.eq(names[-2], "deal_read_", "PT4-LIFT's deal_read_ follows that")
-	t.eq(names[-1], "minder_instr_", "the Playroom instrument flag is the last")
-	t.eq(names[-5], "ward_stairs_", "right after ST1's ward_stairs_")
+	t.eq(names[-5], "dangers_", "dangers_ is the parameter before RX3's reactor_seek_ in HostRules._init")
+	t.eq(names[-4], "reactor_seek_", "RX3's reactor_seek_ follows it")
+	t.eq(names[-3], "deal_read_", "PT4-LIFT's deal_read_ follows that")
+	t.eq(names[-2], "minder_instr_", "then the Playroom instrument flag")
+	t.eq(names[-1], "recreation_", "G1's recreation_ is the last")
+	t.eq(names[-6], "ward_stairs_", "right after ST1's ward_stairs_")
 	t.check(HostRules.new(true, 1).dangers.is_empty(), "off by default")
 	t.check(_sorted_names(Dangers.data_enabled()) == _sorted_names([&"failing_lights", &"roost", &"steam"]), "data/dangers.json switches on exactly the kinds whose judges passed them: failing_lights,roost,steam")
 	t.check(_sorted_names(HostRules.dangers_by_arg()) == _sorted_names(Dangers.data_enabled()), "no dangers= on this command line: the rooms switch on exactly what the data file lists")

@@ -94,6 +94,10 @@ const SECTIONS: Array = [
 	[&"carry", &"players", "CARRYING"],
 	[&"shop", &"players", "THE SHOP AND THE CABINET"],
 	[&"earning", &"earning", "EARNING"],
+	[&"recreation", &"earning", "THE RECREATION ROOM"],
+	[&"rec_payroll", &"earning", "THE PAYROLL (RECREATION)"],
+	[&"rec_twenty_one", &"earning", "TWENTY-ONE (RECREATION)"],
+	[&"rec_wheel", &"earning", "THE WHEEL (RECREATION)"],
 	[&"hiding", &"hiding", "HIDING"],
 	[&"pressure", &"deeper", "FLOOR 8 AND DEEPER"],
 	[&"deal", &"deal", "THE DEAL"],
@@ -387,6 +391,18 @@ const ROWS: Array = [
 	[&"marks.pad", &"earning", "ARROWS ON THE PAD", "the Annex's marks, a floor", "arrows", 3.0, 0.0, 9.0, 1.0, &"floor", &"LS5", W],
 	[&"badge.chance", &"earning", "BADGE CHANCE ON FLOOR 1", "an old crew badge hidden in distant searchable furniture", "%", 75.0, 0.0, 100.0, 1.0, &"floor", &"T30", W],
 	[&"badge.depth_chance", &"earning", "BADGE CHANCE, EACH FLOOR DEEPER", "percentage points added per floor, up to certainty", "%", 8.0, 0.0, 25.0, 1.0, &"floor", &"T30", W],
+	# G1 (sim/recreation.gd): the Recreation Room, on in the game's rooms. The allowance holds from the next day; a
+	# machine's pay table is never a setting (its plate has printed it), only its timings are.
+	[&"rec.allowance_min", &"recreation", "RECREATION ALLOWANCE AT LEAST", "credits each convict may stake a night, however little they banked", "credits", 40.0, 0.0, 400.0, 5.0, &"day", &"G1", W],
+	[&"rec.allowance_share", &"recreation", "RECREATION ALLOWANCE SHARE", "in 100 of what they banked today, when that is more", "in 100", 25.0, 0.0, 100.0, 5.0, &"day", &"G1", W],
+	[&"rec.reveal_max", &"recreation", "A RESULT LANDS WITHIN", "the longest a machine may take to show a result it has decided", "s", 8.0, 2.0, 15.0, 0.5, &"now", &"G1", F],
+	[&"rec.keep_shown", &"recreation", "A RESULT STAYS UP FOR", "seconds a settled play stays on the machine", "s", 6.0, 1.0, 20.0, 0.5, &"now", &"G1", F],
+	# MACHINE payroll rows
+	# END payroll rows
+	# MACHINE twenty_one rows
+	# END twenty_one rows
+	# MACHINE wheel rows
+	# END wheel rows
 	# Hiding.
 	[&"hide.in_slow", &"hiding", "GETTING IN, QUIETLY", "seconds to get into a hide quietly", "s", 1.5, 0.5, 4.0, 0.1, &"next", &"LS6", F],
 	[&"hide.in_fast", &"hiding", "GETTING IN, FAST AND LOUD", "seconds to get into a hide fast", "s", 0.5, 0.2, 2.0, 0.1, &"next", &"LS6", F],
@@ -643,6 +659,14 @@ const WIRED_IDS: Array[StringName] = [
 	# VC1: the microphone.
 	&"groundskeeper.voice", &"minder.voice", &"reactor.voice", &"rigger.voice_reach",
 	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout",
+	# G1: the Recreation Room. Machines list their rows only between their own markers.
+	&"rec.allowance_min", &"rec.allowance_share", &"rec.reveal_max", &"rec.keep_shown",
+	# MACHINE payroll wired
+	# END payroll wired
+	# MACHINE twenty_one wired
+	# END twenty_one wired
+	# MACHINE wheel wired
+	# END wheel wired
 	# DG0: the dangers. Kinds list their rows only between their own markers.
 	&"danger.per_floor", &"danger.per_floor_deep", &"danger.deep_from", &"danger.door_max", &"danger.hold_max", &"danger.dark_max",
 	# DANGER badge_doors wired

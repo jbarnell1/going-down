@@ -48,6 +48,11 @@ func test_other_floors_meet_few_enough_lamps(t: T) -> void:
 	prison.shadows = true
 	prison.build(PrisonView.plain_plan(), "prison")
 	_check_pairs(t, "the Prison", prison)
+	# G1: the prison with the Recreation Room (on in the game's rooms).
+	var rec := Level.new()
+	rec.shadows = true
+	rec.build(PrisonView.plain_plan(true), "prison")
+	_check_pairs(t, "the Prison with the Recreation Room", rec)
 
 func test_upper_lamps_leave_the_storey_below_alone(t: T) -> void:
 	var level := _built(Clinic.generate_clinic("alpha", 3))

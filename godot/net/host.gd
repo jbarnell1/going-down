@@ -130,6 +130,8 @@ const Split = preload("res://sim/split.gd")
 ## DG0: the dangers (sim/dangers.gd) and their questions (sim/dangers/effects.gd).
 const Dangers = preload("res://sim/dangers.gd")
 const DangerFx = preload("res://sim/dangers/effects.gd")
+## G1: the Recreation Room (sim/recreation.gd).
+const Recreation = preload("res://sim/recreation.gd")
 const Entity = preload("res://sim/entity.gd")
 const Floor = preload("res://sim/floor.gd")
 const Instr = preload("res://sim/instrument.gd")
@@ -2015,6 +2017,11 @@ func world(full: bool = false) -> Dictionary:
 	var danger_block: Variant = Dangers.block(s)
 	if danger_block != null:
 		out["dangers"] = danger_block
+	# G1 (sim/recreation.gd block; Protocol "rc"): the Recreation Room, at home with the flag on.
+	if s.recreation != null:
+		var rec_block: Variant = Recreation.block(s)
+		if rec_block != null:
+			out["rec"] = rec_block
 	# ED1 (Protocol "deal"): the ride's card, its answers and roll, and what holds on this floor; absent with it off.
 	if s.deal != null:
 		var deal_block: Variant = Run.Deal.block(s.deal)

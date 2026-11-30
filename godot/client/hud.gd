@@ -134,6 +134,9 @@ var floor_quota_line := ""
 var mark_line := ""
 var floor_quota_met := false
 var day_line := ""
+## G1: the Recreation Room's allowance while standing in the room ("RECREATION ALLOWANCE 40  LEFT 30", or the spent
+## words; "" elsewhere): client/recreation/rec_view.gd hud_line. Drawn steady under the day's lines.
+var rec_line := ""
 var loss_rows := PackedStringArray()
 var day_met := false
 ## The Tenant clock (client/tenant_clock.gd, TT1): its line, last in the corner stack under PLAY ("" for none), and
@@ -228,6 +231,8 @@ func visible_lines(now: int) -> PackedStringArray:
 		if float(_a["day"]) > 0.01:
 			out.append(day_line)
 		out.append_array(loss_rows)
+		if rec_line != "":
+			out.append(rec_line)
 		if float(_a["tenant"]) > 0.01 and down_head == "" and not out_on:
 			out.append(tenant_line)
 		if float(_a["time"]) > 0.01:
@@ -405,6 +410,10 @@ func _draw_quota_corner(px: float, margin: Vector2) -> void:
 	for i in loss_rows.size():
 		var x := size.x - margin.x - PixelFont.width(loss_rows[i]) * px
 		PixelFont.draw_shadowed(self, loss_rows[i], Vector2(x, y), px, Color("#ffd27a") if i == 0 else Color("#f4f4ec"))
+		y += 10.0 * px
+	if rec_line != "" and osd_on:
+		var x := size.x - margin.x - PixelFont.width(rec_line) * px
+		PixelFont.draw_shadowed(self, rec_line, Vector2(x, y), px, Color("#f4f4ec"), Color(0, 0, 0, 0.55))
 		y += 10.0 * px
 	# Not over the down timer (big, at a fifth of the height) or the out screen.
 	var tna := float(_a.get("tenant", 0.0))

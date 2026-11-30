@@ -83,6 +83,13 @@ const Protocol = preload("res://net/protocol.gd")
 const Move = preload("res://sim/move.gd")
 const Prison = preload("res://sim/prison.gd")
 const PrisonView = preload("res://client/prison_view.gd")
+## G1: the Recreation Room on screen (the bays' machine views, the allowance line, the award, a bay's prompt).
+const RecView = preload("res://client/recreation/rec_view.gd")
+var rec_view := RecView.new()
+## G1: F at a bay: pressed at (s, -1 for none) and whether its request has gone. A tap sends &"use" on release, a hold
+## of RecView.HOLD_SECONDS sends &"hold" (blackjack's DOUBLE); E at a bay sends &"alt".
+var _rec_f_at := -1.0
+var _rec_f_sent := false
 const FaceKiosk = preload("res://client/face_kiosk.gd")
 ## Live settings (LS3): the host's panel and the notice line, F8.
 const SettingsPanel = preload("res://client/settings_panel.gd")
@@ -1810,6 +1817,8 @@ func _input(event: InputEvent) -> void:
 				_back_to_title()
 			else:
 				_new_run()
+		elif k.physical_keycode == KEY_E and _rec_send(&"alt"):
+			pass   # G1: E at a bay of the Recreation Room is the machine's
 		elif k.physical_keycode == KEY_E:
 			raise_latch = not raise_latch
 		elif k.physical_keycode == KEY_M and mic != null:
@@ -1986,6 +1995,11 @@ func inv_key(key: String) -> bool:
 			pending_inv_op = "use"
 			pending_inv_arg = 0
 		"f":
+			# G1: at a bay of the Recreation Room, F is the machine's: a tap or a hold, decided as F is let go or held.
+			if rec_view.prompt != "" and hud.prompt == rec_view.prompt:
+				_rec_f_at = Time.get_ticks_msec() / 1000.0
+				_rec_f_sent = false
+				return true
 			if inv_view.prompt == "" or hud.prompt != inv_view.prompt:
 				return false
 			pending_inv_op = inv_view.f_op
@@ -2878,6 +2892,13 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	for e: Dictionary in s.get("events", []):
 		if str(e.get("type", "")) == "bought" and str(e.get("playerId", "")) == link.my_id():
 			sfx.play("shop_bought" if sfx.recorded.has("shop_bought") else "teller_ding")
+		elif str(e.get("type", "")).begins_with("rec"):
+			if str(e.get("type", "")) in ["recDecided", "recSettled", "recCue"]:
+				rec_view.event(e, float(s.get("hostNow", 0.0)))
+			# G1: the player's own stake ends with one line saying what it came to or where it went; a refusal, why.
+			var rec_note := RecView.note_for(e, link.my_id(), link.names(), _lights_out, _wake_left(s) >= 0.0)
+			if rec_note != "":
+				inv_view.say(rec_note, now)
 	var wake_left := _wake_left(s)
 	var skills_open := s.get("skills") != null and s.get("bed") is Dictionary and not _lights_out and wake_left < 0.0
 	if level.has_meta(&"prison"):
@@ -2906,6 +2927,10 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 			hud.prompt_fill = float((bed as Dictionary)["hold"])
 		elif _remission_readable:
 			prompt = "F  READ REMISSION NOTICE"
+		elif home and wake_left < 0.0 and rec_view.prompt != "":
+			prompt = rec_view.prompt   # G1: the bay of the Recreation Room the player stands at (not in the morning wake)
+			if rec_view.wants_hold and _rec_f_at >= 0.0:
+				hud.prompt_fill = clampf((Time.get_ticks_msec() / 1000.0 - _rec_f_at) / RecView.HOLD_SECONDS, 0.0, 1.0)
 		elif station != "":
 			var here := Vector2i(floori(float(me["x"]) / Prison.CELL_SIZE), floori(float(me["z"]) / Prison.CELL_SIZE))
 			if station == "skills" and skills_open:
@@ -4079,6 +4104,7 @@ func _update_remission_notice(s: Dictionary) -> void:
 ## in the bank room (read crisp on the screen while standing in the bank room); the morning's note. Every
 ## number is the host's (the day block), and every time is host time against the host clock.
 func _show_day(s: Dictionary, now: int) -> void:
+	hud.rec_line = ""
 	hud.count_text = ""
 	hud.big_note = ""
 	hud.fade = 0.0
@@ -4114,6 +4140,15 @@ func _show_day(s: Dictionary, now: int) -> void:
 	var practice_paid := result is Dictionary and int(result.get("day", 0)) == 1 and link.rc.orientation_paid > 0
 	if practice_paid:
 		_board.insert(2, "PRACTICE PAID %d TO CREW" % link.rc.orientation_paid)
+	# G1: the Recreation Room (the host's rec block): its machines, the allowance on the HUD in the room, the award.
+	var rc_client := link.client()
+	var rb: Variant = rc_client.rec() if rc_client != null else null
+	var me_row: Dictionary = s["me"]
+	rec_view.update(level, pv, rb, me_row, link.my_id(), hn, get_process_delta_time(), link.names())
+	_rec_f_frame()
+	hud.rec_line = RecView.hud_line(rb, link.my_id(), float(me_row["x"]), float(me_row["z"]), int(me_row["level"]))
+	# The award has its own heading: with no report yet it stands alone, never under NO REPORT YET.
+	_board = RecView.board_with_award(_board, RecView.award_lines(rb, link.names()), result is Dictionary)
 	if pv != null:
 		pv.call("show_report", _board, practice_paid)
 		var lines := PrisonView.day_text(day, count)
@@ -4126,6 +4161,34 @@ func _show_day(s: Dictionary, now: int) -> void:
 	if int(me["level"]) == 0 and Prison.BANK_ROOM.has_point(cell) and cell != Prison.REPORT_BOARD and not _lights_out \
 			and not _remission_readable and note_reader.open_id != REMISSION_NOTE_ID:
 		hud.board_lines = _board
+
+## G1: the bay's request for a key (&"use", &"alt", &"hold"), sent as the inventory's op; false when the player is not
+## at a bay or the machine asks nothing for it.
+func _rec_send(key: StringName) -> bool:
+	if rec_view.prompt == "" or hud.prompt != rec_view.prompt:
+		return false
+	# E before a play steps through the printed stakes (the base's one stake pattern).
+	if key == &"alt" and rec_view.step_stake():
+		return true
+	var rr := rec_view.request(key)
+	if rr.is_empty():
+		return false
+	pending_inv_op = str(rr[0])
+	pending_inv_arg = int(rr[1])
+	return true
+
+## G1: F at a bay: a hold past RecView.HOLD_SECONDS asks &"hold" once; let go sooner, it asks &"use".
+func _rec_f_frame() -> void:
+	if _rec_f_at < 0.0:
+		return
+	var held := Input.is_physical_key_pressed(KEY_F)
+	if held and not _rec_f_sent and Time.get_ticks_msec() / 1000.0 - _rec_f_at >= RecView.HOLD_SECONDS:
+		_rec_f_sent = true
+		_rec_send(&"hold")
+	elif not held:
+		if not _rec_f_sent:
+			_rec_send(&"use")
+		_rec_f_at = -1.0
 
 ## The ride up's headline from the settled day (the host's facts).
 func _headline(r: Dictionary, s: Dictionary) -> String:
@@ -4491,7 +4554,7 @@ func _command(c: String) -> String:
 			if not in_game:
 				return JSON.stringify({"ok": false, "error": "no run"})
 			return JSON.stringify(link.teleport(int(p[1]), int(p[2]), int(p[3])))
-		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto":
+		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto", "credits", "standme":
 			return _danger_test_command(p)
 		"walkto":
 			if not in_game:
@@ -4749,7 +4812,8 @@ func _command(c: String) -> String:
 ##   dangerto <id> [dist]: stands the player dist m (default 3) from danger id, facing it;
 ##   dangerstate <id> <state>: the host forces it into that state at its next tick;
 ##   standin <level> <x> <z> [yaw] | standin off: the first crew bot (start with bots=1) stands still there;
-##   dangerfx: the "dangers" block as this screen has it now.
+##   dangerfx: the "dangers" block as this screen has it now;
+##   credits <n> (G1, alone only): the player's savings become n (a look run's stake in the Recreation Room).
 func _danger_test_command(p: PackedStringArray) -> String:
 	if _test_port <= 0:
 		return "unknown command"
@@ -4776,6 +4840,14 @@ func _danger_test_command(p: PackedStringArray) -> String:
 			var rz := float(p[3])
 			var rb := Move.Body.make(rx, rz, rl, Move.feet_height(link.plan, rl, rx, rz))
 			return JSON.stringify({"ok": (link.rc as LocalRoom).test_resident_to(rb), "at": [rb.x, rb.y, rb.z]})
+		"standme":
+			# G1: `standme <x> <z>` (metres, the ground floor): the player stands exactly there (a staking spot).
+			if p.size() < 3 or link.body == null or link.plan == null:
+				return JSON.stringify({"ok": false, "error": "standme <x> <z>"})
+			var mx := float(p[1])
+			var mz := float(p[2])
+			link.body = Move.Body.make(mx, mz, 0, Move.feet_height(link.plan, 0, mx, mz))
+			return JSON.stringify({"ok": true, "at": [mx, mz]})
 		"dangerto":
 			if p.size() < 2 or link.body == null:
 				return JSON.stringify({"ok": false, "error": "dangerto <id> [dist]"})
@@ -4807,6 +4879,11 @@ func _danger_test_command(p: PackedStringArray) -> String:
 			if p.size() < 3 or not (link.local and link.rc is LocalRoom):
 				return JSON.stringify({"ok": false, "error": "dangerstate <id> <state>, alone only"})
 			return JSON.stringify({"ok": (link.rc as LocalRoom).test_danger_state(int(p[1]), StringName(p[2]))})
+		"credits":
+			# G1: `credits <n>`: alone only, the player's savings become n (a look run's stake in the Recreation Room).
+			if p.size() < 2 or not (link.local and link.rc is LocalRoom):
+				return JSON.stringify({"ok": false, "error": "credits <n>, alone only"})
+			return JSON.stringify({"ok": (link.rc as LocalRoom).test_credits(int(p[1]), p[2] if p.size() > 2 else LocalRoom.ME)})
 		"standin":
 			if not (link.local and link.rc is LocalRoom):
 				return JSON.stringify({"ok": false, "error": "standin is for playing alone (start with bots=1)"})
@@ -4815,6 +4892,8 @@ func _danger_test_command(p: PackedStringArray) -> String:
 				return JSON.stringify({"ok": lr.test_standin(null, 0.0) != ""})
 			if p.size() > 2 and p[1] == "use":
 				return JSON.stringify({"ok": lr.test_standin_use(p[2] == "1")})
+			if p.size() > 2 and p[1] == "stake":
+				return JSON.stringify({"ok": lr.test_standin_stake(int(p[2]))})
 			var walk := p.size() > 1 and p[1] == "walk"
 			var q := p.slice(1) if walk else p
 			if q.size() < 4 or link.plan == null:

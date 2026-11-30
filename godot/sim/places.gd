@@ -88,6 +88,20 @@ static func with_reactor(deck: Array) -> Array[StringName]:
 		out.append(REACTOR)
 	return out
 
+## G1, the Recreation Room (net/host_rules.gd recreation): a deck marker only, never a place. A deck that carries it
+## lays the prison with the room (sim/prison.gd prison_plan(true)) on the host and every screen; every other floor,
+## and every function here for a deck without it, is exactly what it was.
+const RECREATION := &"recreation"
+
+## The deck with the Recreation Room marker (once, at the end; the places keep their order).
+static func with_recreation(deck: Array) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for p: Variant in deck:
+		out.append(StringName(p))
+	if not out.has(RECREATION):
+		out.append(RECREATION)
+	return out
+
 ## Whether the deck repeats its floors in cycles.
 static func cycles_in(deck: Array) -> bool:
 	return deck.has(CYCLES)
@@ -165,7 +179,7 @@ static func _deck_or_clinic(deck: Array) -> Array[StringName]:
 	var out: Array[StringName] = []
 	for p: Variant in deck:
 		var sp := StringName(p)
-		if sp != PRISON and sp != CYCLES and sp != REACTOR and not out.has(sp):
+		if sp != PRISON and sp != CYCLES and sp != REACTOR and sp != RECREATION and not out.has(sp):
 			out.append(sp)
 	if out.is_empty():
 		out.append(CLINIC)
@@ -204,7 +218,7 @@ static func place_at(seed: String, depth: int, deck: Array = FULL) -> StringName
 static func generate(seed: String, depth: int, deck: Array = FULL, garden_dense: bool = false) -> Floor.FloorPlan:
 	match place_at(seed, depth, deck):
 		PRISON:
-			return Prison.prison_plan()
+			return Prison.prison_plan(deck.has(RECREATION))
 		ANNEX:
 			return Annex.generate_annex(seed, depth)
 		PLAYROOM:

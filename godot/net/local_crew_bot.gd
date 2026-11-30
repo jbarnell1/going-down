@@ -39,6 +39,10 @@ var stand_yaw := 0.0
 ## DG0, test only: walk to stand_at instead of being put there; hold F (a heal, a cut down, a pull up).
 var stand_walk := false
 var stand_use := false
+## G1, test only (`standin stake <n>`): one inventory request the stand-in sends on its next frame (a Recreation Room
+## stake from where it stands), then "".
+var stand_op := ""
+var stand_arg := 0
 ## DG0R4, test only: on the Hanging Ward the Ward's own walk model (sim/ward/state.gd, the host's), set by
 ## net/local_room.gd each poll while a stand-in is asked for; null on every other place.
 var stand_ward: RefCounted = null
@@ -77,6 +81,10 @@ func poll(s: Run.RunState, now: float, dt: float, human_id: String) -> void:
 		_walker.walk = null
 		input.use = stand_use
 		input.gait = "walk"
+		if stand_op != "":
+			input.inv_op = stand_op
+			input.inv_arg = stand_arg
+			stand_op = ""
 	elif own.status == &"ok" and s.phase != &"riding":
 		_decide(s, dt, human, input)
 	input.body = _walker.body

@@ -314,7 +314,17 @@ const EMOTES: Array[String] = ["wave", "look_behind", "pray", "dance_spin", "dan
 ##    "dangerPinned", "dangerUnpinned", "dangerOut" (sim/dangers.gd), plain like every event.
 ## Nightly reels (T24). With a reel in progress, the day block can end in [day, started, crew, votes, skipped].
 ## An input with a skip vote extends its 27-element form by a host-clock timestamp (the reel's start).
-const INV_OPS: Array[String] = ["", "drop", "take", "give", "stash", "fetch", "buy", "use", "throw", "skill", "lamp"]
+## G1 (sim/recreation.gd): "stake" (invArg the credits, 1..Recreation.STAKE_MAX) and "act" (invArg 0..Recreation.ACT_MAX)
+## at a bay of the Recreation Room, appended so every older op keeps its number. Nothing a client sends names a result.
+## The world's floor extensions gain "rc" at home with the flag on (enc_rec; decoded "rec", sim/recreation.gd block):
+## [bays [[bay, machine, state, since, n]], plays [[id, player, bay, machine, stake, state, since, n, line, pay, reveal]],
+## allow [[player, cap, staked]], ledger [[play, player, machine, stake, pay, line, how]], given [[player, credits
+## given back tonight]]]; events recStaked, recRaised,
+## recDecided, recSettled, recRefused, recCue, plain like every event.
+const INV_OPS: Array[String] = ["", "drop", "take", "give", "stash", "fetch", "buy", "use", "throw", "skill", "lamp", "stake", "act"]
+## G1: the largest stake and act code a request may carry (sim/recreation.gd STAKE_MAX, ACT_MAX; test_recreation checks).
+const REC_STAKE_MAX := 1000
+const REC_ACT_MAX := 63
 # Skill request args: 0 buys Deep Pockets, 1 undoes the pending training, 2 buys
 # Second Wind, 3 asks to use it, 4 buys Soft Shoes, 5 Quick Fingers, 6 Long Burn and 7 Field Dressing.
 # Named states in the floor envelope show settled or undoable purchases, trade locks and missing prerequisites.
@@ -359,6 +369,74 @@ static func q3(x: float) -> float:
 
 static func q_body(b: Move.Body) -> Move.Body:
 	return Move.Body.make(q2(b.x), q2(b.z), b.level, q2(b.y))
+
+## G1: the "rec" block on the wire (see INV_OPS's note).
+static func enc_rec(b: Dictionary) -> Array:
+	var nums := func(v: Array) -> Array:
+		var out := []
+		for x: Variant in v:
+			out.append(q3(float(x)))
+		return out
+	var bays := []
+	for e: Array in b.get("bays", []):
+		bays.append([int(e[0]), str(e[1]), str(e[2]), q3(float(e[3])), nums.call(e[4])])
+	var plays := []
+	for e: Array in b.get("plays", []):
+		plays.append([int(e[0]), str(e[1]), int(e[2]), str(e[3]), int(e[4]), str(e[5]), q3(float(e[6])), nums.call(e[7]), str(e[8]), int(e[9]), q3(float(e[10]))])
+	var allow := []
+	for e: Array in b.get("allow", []):
+		allow.append([str(e[0]), int(e[1]), int(e[2])])
+	var ledger := []
+	for e: Array in b.get("ledger", []):
+		ledger.append([int(e[0]), str(e[1]), str(e[2]), int(e[3]), int(e[4]), str(e[5]), str(e[6])])
+	var given := []
+	for e: Array in b.get("given", []):
+		given.append([str(e[0]), int(e[1])])
+	return [bays, plays, allow, ledger, given]
+
+static func dec_rec(c: _V, v: Variant) -> Dictionary:
+	var a := _a(c, v, 5, 5)
+	if c.bad:
+		return {}
+	var nums := func(x: Variant) -> Array:
+		var out: Array = []
+		for e: Variant in _a(c, x, 0, 16):
+			out.append(_f(c, e, -MAX_CLOCK, MAX_CLOCK))
+		return out
+	var bays: Array = []
+	for e: Variant in _a(c, a[0], 0, 8):
+		var r := _a(c, e, 5, 5)
+		if c.bad:
+			return {}
+		bays.append([_i(c, r[0], 0, 7), _s(c, r[1]), _s(c, r[2]), _f(c, r[3], -1.0, MAX_CLOCK), nums.call(r[4])])
+	var plays: Array = []
+	for e: Variant in _a(c, a[1], 0, 64):
+		var r := _a(c, e, 11, 11)
+		if c.bad:
+			return {}
+		plays.append([_i(c, r[0], 0, MAX_COUNT), _s(c, r[1]), _i(c, r[2], 0, 7), _s(c, r[3]), _i(c, r[4], 0, 1000000), _s(c, r[5]),
+			_f(c, r[6], -1.0, MAX_CLOCK), nums.call(r[7]), _s(c, r[8]), _i(c, r[9], 0, 100000000), _f(c, r[10], -1.0, MAX_CLOCK)])
+	var allow: Array = []
+	for e: Variant in _a(c, a[2], 0, 16):
+		var r := _a(c, e, 3, 3)
+		if c.bad:
+			return {}
+		allow.append([_s(c, r[0]), _i(c, r[1], 0, 100000000), _i(c, r[2], 0, 100000000)])
+	var ledger: Array = []
+	for e: Variant in _a(c, a[3], 0, 64):
+		var r := _a(c, e, 7, 7)
+		if c.bad:
+			return {}
+		ledger.append([_i(c, r[0], 0, MAX_COUNT), _s(c, r[1]), _s(c, r[2]), _i(c, r[3], 0, 1000000), _i(c, r[4], 0, 100000000), _s(c, r[5]), _s(c, r[6])])
+	var given: Array = []
+	for e: Variant in _a(c, a[4], 0, 16):
+		var r := _a(c, e, 2, 2)
+		if c.bad:
+			return {}
+		given.append([_s(c, r[0]), _i(c, r[1], -100000000, 100000000)])
+	if c.bad:
+		return {}
+	return {"bays": bays, "plays": plays, "allow": allow, "ledger": ledger, "given": given}
 
 ## DG0: the "dangers" block on the wire (see the header).
 static func enc_dangers(b: Dictionary) -> Array:
@@ -620,8 +698,11 @@ static func enc_world(w: Dictionary) -> Array:
 		while out.size() < WORLD_SHOP_INDEX:
 			out.append(null)
 		out.append(enc_shop(w["shop"]))
-	if w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null:
+	if w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null or w.get("rec") != null:
 		var extensions := {}
+		# G1 (sim/recreation.gd block): the Recreation Room, at home with the flag on.
+		if w.get("rec") != null:
+			extensions["rc"] = enc_rec(w["rec"])
 		# DG0 (sim/dangers.gd block): the floor's dangers, only in a run with them.
 		if w.get("dangers") != null:
 			extensions["dg"] = enc_dangers(w["dangers"])
@@ -1179,7 +1260,7 @@ static func encode(m: Dictionary) -> String:
 				inp.append(int(m.get("invSel", -1)))
 				inp.append(int(m.get("invs", 0)))
 				inp.append(INV_OPS.find(op))
-				inp.append(str(m["invArg"]) if op == "give" else (int(m["invArg"]) if op in ["take", "stash", "fetch", "buy", "skill", "lamp"] else 0))
+				inp.append(str(m["invArg"]) if op == "give" else (int(m["invArg"]) if op in ["take", "stash", "fetch", "buy", "skill", "lamp", "stake", "act"] else 0))
 			if skip_at != null or deal_in != null or mic_on:
 				inp.append(q3(float(skip_at)) if skip_at != null else -1.0)
 			if deal_in != null:
@@ -1413,6 +1494,10 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 			out["mic"] = mic_ids
 		if extensions.has("dg"):
 			out["dangers"] = dec_dangers(c, extensions["dg"])
+			if c.bad:
+				return {}
+		if extensions.has("rc"):
+			out["rec"] = dec_rec(c, extensions["rc"])
 			if c.bad:
 				return {}
 		if extensions.has("economy"):
@@ -1662,6 +1747,10 @@ static func decode(text: String) -> Variant:
 					out["invArg"] = _i(c, a[26], 0, 9)
 				elif op == "lamp":
 					out["invArg"] = _i(c, a[26], 0, 1)
+				elif op == "stake":
+					out["invArg"] = _i(c, a[26], 1, REC_STAKE_MAX)
+				elif op == "act":
+					out["invArg"] = _i(c, a[26], 0, REC_ACT_MAX)
 				else:
 					out["invArg"] = _i(c, a[26], 0, 0)
 		"J":

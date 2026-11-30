@@ -172,6 +172,13 @@
 #    the Minder while it searches within minder.instr_reach of them, and its readings step down per player and per count
 #    (sim/run.gd "PT4"). The game's rooms ask for it with the tuned Playroom unless started with `minder_instr=0`
 #    (minder_instr_by_arg). Off: the Minder is recorded as before, nothing changes.
+#  - G1, `recreation`, the parameter after `minder_instr` (K1's `terminal` follows it): off unless asked, and only with
+#    the day loop (`days`, the prison). On: the deck carries Places.RECREATION, so the prison is laid with the
+#    Recreation Room (sim/prison.gd prison_plan(true)) on the host and every screen, prepare() turns the room on
+#    (sim/recreation.gd with_recreation, its bays from data/recreation.json or `rec_bays=`), and step() steps it after
+#    the dangers. The game's rooms ask for it (with the full deck) only when started with `recreation=1`
+#    (recreation_by_arg; the lead's ruling of 29 Nov: off until three judges pass it). Off: the prison, the deck and every
+#    snapshot are exactly as before. The house secret in its seeds is made here per room (rec_secret), never sent.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -183,6 +190,7 @@ const Instr = preload("res://sim/instrument.gd")
 const Settings = preload("res://sim/settings.gd")
 const Split = preload("res://sim/split.gd")
 const Dangers = preload("res://sim/dangers.gd")
+const Recreation = preload("res://sim/recreation.gd")
 
 ## Where a player stands alone in the car at the start: the middle, so the doorway is straight ahead.
 const START_U := Run.CAR_DEPTH / 2.0
@@ -316,8 +324,15 @@ var dangers: Array[StringName] = []
 var reactor_seek: bool
 ## PT4-LIFT, time to read the deal's card (the last parameter, after reactor_seek_; see the header). Only with `deal`.
 var deal_read: bool
-## PT4, the Playroom's instrument (the last parameter, after deal_read_; see the header). Only with minder_hunt.
+## PT4, the Playroom's instrument (the parameter after deal_read_; see the header). Only with minder_hunt.
 var minder_instr: bool
+## G1, the Recreation Room (the parameter after minder_instr_; see the header). Only with days.
+var recreation: bool
+## G1: the bays' machines asked for by `rec_bays=` (tests and pictures); empty: data/recreation.json's.
+var rec_bays: Array = []
+## G1: the house secret in every Recreation Room seed (sim/recreation.gd seed_of). Made in prepare() from the engine's
+## secure random, once per room; never sent, never logged or printed. A test may set it before prepare().
+var rec_secret := ""
 var nightly_reels: bool
 var orientation := false
 var orientation_prelude := false
@@ -349,7 +364,7 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		minder_calm_: bool = false, down_ring_: bool = false, pn_fixes_: bool = false, last_stand_: bool = false,
 		deal_: bool = false, split_: bool = false, economy_fix_: bool = false, voice_: bool = false,
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
-		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false) -> void:
+		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false) -> void:
 	# PT4-LIFT: only with the deal.
 	deal_read = deal_read_ and deal_
 	# DG0: a caller that fills every parameter with false (tests that build the list by name) means none.
@@ -418,6 +433,11 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 	deck = Places.with_cycles(Run.deck_of(deck_)) if cycles else Run.deck_of(deck_)
 	if reactor_place:
 		deck = Places.with_reactor(deck)
+	# G1: only with the day loop (the prison is where the room is).
+	recreation = recreation_ and days_
+	if recreation:
+		deck = Places.with_recreation(deck)
+		rec_bays = rec_bays_by_arg()
 	days = days_
 	quota = quota_
 	_quota_cap = quota_cap_by_arg() if quota_ else 0
@@ -522,6 +542,11 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	# PT4: the Playroom's instrument (sim/run.gd "PT4").
 	if minder_instr and not s.minder_instr:
 		s = Run.with_minder_instr(s)
+	# G1: the Recreation Room (sim/recreation.gd).
+	if recreation and s.recreation == null:
+		if rec_secret.is_empty():
+			rec_secret = Crypto.new().generate_random_bytes(16).hex_encode()
+		s = Recreation.with_recreation(s, rec_bays, rec_secret)
 	# DG0: the dangers (sim/dangers.gd); nothing at all with none enabled.
 	if not dangers.is_empty() and s.dangers == null:
 		s = Dangers.with_dangers(s, dangers)
@@ -712,6 +737,24 @@ static func deal_read_by_arg() -> bool:
 ## web page).
 static func minder_instr_by_arg() -> bool:
 	return not _arg_off("minder_instr")
+
+## G1: the Recreation Room stays OFF in the game's rooms (the lead's ruling, 29 Nov: nothing is switched on until three
+## judges pass it and the lead has seen it) unless started with `recreation=1` (or `?recreation=1` on the web page).
+static func recreation_by_arg() -> bool:
+	for raw in OS.get_cmdline_user_args():
+		if raw.trim_prefix("--") == "recreation=1":
+			return true
+	if OS.has_feature("web"):
+		return str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('recreation') ?? ''", true)) == "1"
+	return false
+
+## G1: `rec_bays=<name,name,name>` puts those machines in bays 1, 2, 3 (tests and pictures; `coin` is the template).
+static func rec_bays_by_arg() -> Array:
+	for raw in OS.get_cmdline_user_args():
+		var a := raw.trim_prefix("--")
+		if a.begins_with("rec_bays="):
+			return Array(a.trim_prefix("rec_bays=").split(","))
+	return []
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).
@@ -960,6 +1003,10 @@ func step(before: Run.RunState, raw: Array[Run.PlayerInput], dt: float) -> Run.R
 	if state.dangers != null:
 		state = state.copy() if state == before else state
 		Dangers.step(state, inputs, dt, events)
+	# G1: the Recreation Room, on the tick's new state (sim/recreation.gd step); it writes state.recreation and wallets.
+	if state.recreation != null:
+		state = state.copy() if state == before else state
+		Recreation.step(state, inputs, dt, events)
 	# SR1: last, on the tick's new state; it reads the run and writes only state.split.
 	if state.split != null:
 		Split.step(state, inputs, dt, events)

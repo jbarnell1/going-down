@@ -674,7 +674,7 @@ static func hash_plan(plan: FloorPlan) -> String:
 		h2 = (M.imul(h2 ^ c, 2246822519) + ((h2 & M.MASK32) >> 13)) & M.MASK32
 	return "%08x%08x" % [h1 & M.MASK32, h2 & M.MASK32]
 
-const ROOM_CHAR := {&"ward": "W", &"exam": "R", &"station": "N", &"closet": "C", &"atrium": "A", &"lobby": "L"}
+const ROOM_CHAR := {&"ward": "W", &"exam": "R", &"station": "N", &"closet": "C", &"atrium": "A", &"lobby": "L", &"rec": "P"}
 
 const ASCII_LEGEND := "# void  . corridor  ^>v< stair (points uphill)  o atrium opening  E elevator landing  X entity start  " \
 	+ "+ door (drawn on the room side)  W ward  R exam  N nurses station  C closet  A atrium  L lobby  " \
