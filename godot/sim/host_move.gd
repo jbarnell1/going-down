@@ -40,6 +40,10 @@ static func refusal(s: Run.RunState, depth: int) -> String:
 static func apply(s0: Run.RunState, depth: int, t: float, events: Array[Dictionary], by := "") -> Run.RunState:
 	var s := s0.copy()
 	var from := s.depth
+	if s.terminal != null:
+		# K1 (the judge's round two, MUST 1): a live contract, and an offer still open or taken, is void (nothing staked
+		# is lost, nothing paid) and the halt ends, so no contract is ever judged on a floor it was not taken for.
+		s.terminal = Run.Contract.moved(s.terminal, t, events)
 	if s.orientation_resume != null:
 		# The campaign's practice stop: it ends as its own car would end it (sim/run.gd _leave_orientation), with
 		# everyone aboard, and the paid run begins on its first floor; from there the move goes on as from any floor.

@@ -2108,7 +2108,11 @@ static func _terminal_ride(s: RunState, players: Array[RunPlayer], t: float, eve
 	var kind := Contract.draw(s.seed, s.day_index, s.depth, place, facts)
 	if kind == &"":
 		return
-	var o := Contract.preview(s.tuning, ts.record, kind, place, pot, up, s.depth + 1)
+	# What is printed is paid: the stakes scaled together so the largest one's win fits the day's room under
+	# terminal.net_cap; no offer when they would be under 1 or not three different numbers (round two, MUST 2).
+	var o := Contract.with_room(Contract.preview(s.tuning, ts.record, kind, place, pot, up, s.depth + 1), Contract.room_of(s.tuning, pot, ts.net))
+	if o == null:
+		return
 	var d: Deal.DealState = s.deal
 	var card_read := Deal.read_time(s.tuning, d.offer.card, s.players.size()) if d != null and d.offer != null else 0.0
 	var times := Contract.halt_times(s.tuning, card_read, Contract.read_time(s.tuning, o))
@@ -5744,9 +5748,10 @@ static func _settle_day(s: RunState, t: float, banked: int, events: Array[Dictio
 		# K1: the contracts' net goes into what is banked, never under 0; the day's verdict is judged on `earned` as
 		# the rules counted it without them, so a lost contract never turns a met day into a missed one. A wipe banks
 		# nothing, as ever, and the net goes with the pot.
-		# A positive net counts at most terminal.net_cap of what the tapes bank (Contract.counted_net).
+		# A positive net counts at most terminal.net_cap of what the tapes bank or the largest pot offered from today
+		# (Contract.bank_counted), which every printed win was already limited to: what is printed is paid.
 		var ts: Contract.TerminalState = s.terminal
-		var counted := 0 if wiped else Contract.counted_net(s.tuning, ts.net, banked)
+		var counted := 0 if wiped else Contract.bank_counted(s.tuning, ts, banked)
 		if not wiped:
 			banked = maxi(0, banked + counted)
 		s.terminal = Contract.banked(ts, t, events, counted)

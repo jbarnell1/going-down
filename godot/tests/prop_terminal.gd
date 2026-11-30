@@ -32,6 +32,7 @@ const TapeLib = preload("res://sim/tape.gd")
 const Move = preload("res://sim/move.gd")
 const Snap = preload("res://tests/snap.gd")
 const PropDeal = preload("res://tests/prop_deal.gd")
+const HostMove = preload("res://sim/host_move.gd")
 
 const DT := 0.05
 const EPS := 1e-6
@@ -381,7 +382,7 @@ func test_a_day_of_contracts_is_no_farm(t: T) -> void:
 					var bank := maxi(0, 500 + Contract.counted_net(null, net, 500))
 					ev += prob * float(bank)
 					best = maxi(best, bank)
-				if not t.check(best <= 750, "pay %d, rate %.2f, share %d: best %d, never above 1.5 times the day" % [p, r, share, best]):
+				if not t.check(best <= 500 + floori(500.0 * Contract.NET_CAP + 1e-9), "pay %d, rate %.2f, share %d: best %d, never above 1 + terminal.net_cap times the day" % [p, r, share, best]):
 					return
 				if r * p <= 1.0 + 1e-9:
 					t.check(ev <= 500.0 + 1e-6, "pay %d, rate %.2f, share %d: expected %.1f, never above the day" % [p, r, share, ev])
@@ -390,11 +391,12 @@ func test_a_day_of_contracts_is_no_farm(t: T) -> void:
 # 3. The same seed, the same offer.
 
 func test_same_seed_same_offer(t: T) -> void:
+	var same_rec := rec_table()
 	var kinds := {}
 	for i in (16 if t.quick else 60):
 		var seed := "k1-same-%d" % i
-		var a := offer_of(PropDeal.ride(at_floor(seed, 1, 3))[0])
-		var b := offer_of(PropDeal.ride(at_floor(seed, 1, 3))[0])
+		var a := offer_of(PropDeal.ride(at_floor(seed, 1, 3, {}, true, 200, same_rec))[0])
+		var b := offer_of(PropDeal.ride(at_floor(seed, 1, 3, {}, true, 200, same_rec))[0])
 		if not t.check(a != null and b != null, "%s: the ride from floor 1 offers a contract" % seed):
 			return
 		t.check(a.kind == b.kind and a.pot == b.pot and a.hold_until == b.hold_until and a.pay == b.pay, "%s: the same offer twice" % seed)
@@ -612,7 +614,8 @@ func test_a_lamp_left_on_at_the_doors(t: T) -> void:
 	t.eq(status_of(after.state), &"lost", "a lamp switched on after the doors: lost")
 
 ## SHOULD 8: a player who drops off (no input) leaves the floor's crew; the named player of ONE STAYS dropping off voids
-## it, the stake untouched.
+## it, the stake untouched. Round two, SHOULD 6: any of the floor's crew dropping off voids EVERYONE HOME too, so a
+## downed friend's quit cannot save it; the stake is returned (a void never costs or pays). Other kinds go on.
 func test_a_dropped_player(t: T) -> void:
 	var s := live_on("k1-drop", &"home", 3)
 	var some: Array[Run.PlayerInput] = []
@@ -620,8 +623,13 @@ func test_a_dropped_player(t: T) -> void:
 		if i.id != "p2":
 			some.append(i)
 	var r: Array = judge_tick(s, s, some)
-	t.check(not term(r[0]).live.crew.has("p2"), "p2 dropped off: out of the floor's crew")
-	t.eq(Contract.leave(term(r[0]), {"p0": true, "p1": true}, 0.0, []).last.status, &"made", "home: the rest aboard: made")
+	t.eq(status_of(r[0]), &"void", "home: p2 dropped off: void")
+	t.eq(term(r[0]).live.why, Contract.DROP_WHY, "with the true reason")
+	var hs := Contract.leave(term(r[0]), {"p0": true, "p1": true}, 0.0, [])
+	t.check(hs.last.status == &"void" and hs.last.paid == 0 and hs.net == 0, "home voided by a drop: the stake returned, nothing paid")
+	var soft := live_on("k1-drop3", &"soft", 3)
+	var rs: Array = judge_tick(soft, soft, some)
+	t.check(not term(rs[0]).live.crew.has("p2") and status_of(rs[0]) == &"holding", "SOFT SHOES: p2 dropped off: out of the floor's crew, still holding")
 	var st := live_on("k1-drop2", &"stays", 3, "p1")
 	var no_p1: Array[Run.PlayerInput] = []
 	for i in still_inputs(st):
@@ -643,6 +651,8 @@ func test_through_a_real_ride(t: T) -> void:
 	var s: Run.RunState = PropDeal.ride(at_floor(seed, 1, 3))[0]
 	var o := offer_of(s)
 	t.eq(o.pot, 200, "the pot is the crew's tapes")
+	# Round two, MUST 2: the stakes are scaled together so the largest one wins at most the day's room (a quarter of 200: 50).
+	t.eq(" ".join(Contract.offer_lines(o)).contains("STAKE 10, 25 OR 50."), true, "the stakes printed fit the day's room: %s" % " ".join(Contract.offer_lines(o)))
 	var take := {}
 	for id: String in ["p0", "p1", "p2"]:
 		take[id] = ans(0, 0, o.seq, Contract.TAKE, 3)
@@ -650,7 +660,7 @@ func test_through_a_real_ride(t: T) -> void:
 	var arrived: Run.RunState = r[0]
 	t.eq(arrived.phase, &"arriving", "the car arrived")
 	var live := term(arrived).live
-	if not t.check(live != null and live.status == &"holding" and live.stake == 100, "live on floor 2 with half the pot staked: %s" % str(Contract.block(term(arrived)))):
+	if not t.check(live != null and live.status == &"holding" and live.stake == 50, "live on floor 2 with the largest printed stake: %s" % str(Contract.block(term(arrived)))):
 		return
 	var ev: Array[Dictionary] = []
 	var leaving := arrived.copy()
@@ -660,7 +670,10 @@ func test_through_a_real_ride(t: T) -> void:
 		aboard[p.id] = true
 	Run._ride_down(leaving, players, aboard, leaving.t, ev)
 	t.eq(term(leaving).last.status, &"made", "everyone aboard as the car leaves: made")
-	t.eq(term(leaving).net, 100, "the net is +100")
+	t.eq(term(leaving).net, 50, "the net is +50")
+	t.eq(" ".join(Contract.settle_lines(term(leaving).last)), "CONTRACT MADE: EVERYONE HOME. 50 ADDED TO THE DAY'S PAY.", "the settle prints it")
+	t.eq(Contract.bank_counted(leaving.tuning, term(leaving), 200), 50, "and the bank pays exactly what was printed")
+	t.eq(Contract.bank_counted(leaving.tuning, term(leaving), 40), 50, "even when fewer tapes reach the bank than were held at the offer")
 	t.eq(Run.terminal_pot(leaving), 200, "the pot staked next is the tapes only: winnings are never staked again")
 	var lost := leaving.copy()
 	var tl := term(lost).copy()
@@ -703,9 +716,9 @@ func test_stake_caps(t: T) -> void:
 				var got: Dictionary = s.day_result
 				var want: Dictionary = base.day_result
 				t.eq(str(got.get("kind")), str(want.get("kind")), "net %d, lock %s: the day's verdict is the rules' own (%s)" % [net, lock, want.get("kind")])
-				# MUST 2: a positive net counts at most terminal.net_cap (half) of what the tapes bank.
-				var counted := net if net <= 0 else mini(net, pre / 2)
-				t.eq(int(got.get("banked")), maxi(0, pre + counted), "net %d: banked %d, never under 0, a gain capped at half" % [net, int(got.get("banked"))])
+				# MUST 2: a positive net counts at most terminal.net_cap (a quarter) of what the tapes bank.
+				var counted := net if net <= 0 else mini(net, pre / 4)
+				t.eq(int(got.get("banked")), maxi(0, pre + counted), "net %d: banked %d, never under 0, a gain capped at a quarter" % [net, int(got.get("banked"))])
 				for id: String in s.wallets:
 					var after := (s.wallets[id] as Run.Upgrades.UpgradeState).credits
 					t.check(after >= int(wallets_before.get(id, 0)) or str(got.get("kind")) != "made", "net %d: %s's savings never go down on a made day" % [net, id])
@@ -735,8 +748,11 @@ func test_nothing_to_stake_no_offer(t: T) -> void:
 			var s: Run.RunState = PropDeal.ride(at_floor("k1-empty-%d" % i, 1, 3, {}, true, pot))[0]
 			var off: Run.RunState = PropDeal.ride(at_floor("k1-empty-%d" % i, 1, 3, {}, false, pot))[0]
 			t.check(offer_of(s) == null and not term(s).halted and s.timer == off.timer, "pot %d (seed %d): no offer, the ride as without the terminal" % [pot, i])
-	var ten := offer_of(PropDeal.ride(at_floor("k1-empty-0", 1, 3, {}, true, 10))[0])
-	t.check(ten != null and ten.stakes[0] == 1, "a pot of 10: offered, the smallest stake 1")
+	# The lead's ruling, 30 Nov: a pot of 10 has room for 2, too little for three different stakes: no offer; a pot of
+	# 100 is offered at any pay the test record sets (2 to 4), its smallest stake at least 1.
+	t.eq(offer_of(PropDeal.ride(at_floor("k1-empty-0", 1, 3, {}, true, 10))[0]), null, "a pot of 10: no offer")
+	var hundred := offer_of(PropDeal.ride(at_floor("k1-empty-0", 1, 3, {}, true, 100))[0])
+	t.check(hundred != null and hundred.stakes[0] >= 1, "a pot of 100: offered, the smallest stake at least 1")
 
 # ---------------------------------------------------------------------------------------------
 # 6. The halt.
@@ -755,9 +771,10 @@ func test_every_offer_is_at_most_25_words(t: T) -> void:
 					var n := Deal.word_count(Contract.offer_lines(o))
 					t.check(n <= Contract.MAX_WORDS, "%s on %s, pot %d: %d words (at most 25): %s" % [k, place, pot, n, " ".join(Contract.offer_lines(o))])
 
-## MUST 6 (the judge's ride-length probe): for every card and contract pair and crews of 1 to 8 the reading time is the
-## longer of the two (side by side on the terminal, never end to end), the answer time after it is the full
-## terminal.answer, and the hold fits under terminal.ceiling (75 s), so every pair is offered.
+## MUST 6 (the judge's ride-length probe) and round two's MUST 5: for every card and contract pair and crews of 1 to 8
+## the reading time is the card's and then the contract's (less one notice, Deal.READ_LEAD), the time left to decide
+## after reading both in turn is at least the full terminal.answer, and the hold fits under terminal.ceiling (75 s), so
+## every pair is offered.
 func test_the_answer_time_is_never_cut(t: T) -> void:
 	var rates := rec_table()
 	var cards: Array = Deal.CARDS.duplicate()
@@ -774,7 +791,9 @@ func test_the_answer_time_is_never_cut(t: T) -> void:
 						var o := Contract.preview(null, rates, k, place, 9999999, n, depth)
 						var cr := Contract.read_time(null, o)
 						var times := Contract.halt_times(null, card_read, cr)
-						t.check(absf(times[0] - maxf(card_read, cr)) < 1e-9, "crew %d, %s + %s: the reading time is the longer one" % [n, card, k])
+						var both := card_read + cr - Deal.READ_LEAD if card_read > 0.0 else cr
+						t.check(times[1] - both >= Contract.ANSWER - 1e-9, "crew %d, %s + %s on %s: %.2f s left to decide after reading both in turn (%.2f + %.2f)" % [n, card, k, place, times[1] - both, card_read, cr])
+						t.check(absf(times[0] - both) < 1e-9, "crew %d, %s + %s: the reading time is both in turn" % [n, card, k])
 						t.check(absf(times[1] - times[0] - Contract.ANSWER) < 1e-9, "crew %d, %s + %s on %s: %.2f s to answer after reading" % [n, card, k, place, times[1] - times[0]])
 						t.check(times[1] <= times[2] + 1e-9 and absf(times[2] - Contract.CEILING) < 1e-9, "crew %d, %s + %s: under the 75 s ceiling (%.1f)" % [n, card, k, times[1]])
 						longest = maxf(longest, times[1])
@@ -792,7 +811,8 @@ func test_the_answer_time_is_never_cut(t: T) -> void:
 			var d := PropDeal.offer_of(s)
 			var card_read := Deal.read_time(s.tuning, d.card, n) if d != null else 0.0
 			var cread := Contract.read_time(s.tuning, o)
-			t.check(absf((o.read_until - o.opened) - maxf(card_read, cread)) < 1e-6, "crew %d: reading %.2f = max(card %.2f, contract %.2f)" % [n, o.read_until - o.opened, card_read, cread])
+			var both := card_read + cread - Deal.READ_LEAD if card_read > 0.0 else cread
+			t.check(absf((o.read_until - o.opened) - both) < 1e-6, "crew %d: reading %.2f = card %.2f then contract %.2f" % [n, o.read_until - o.opened, card_read, cread])
 			t.check(absf((o.hold_until - o.read_until) - Contract.ANSWER) < 1e-6, "crew %d: %.2f s to answer after reading" % [n, o.hold_until - o.read_until])
 			var r0: Array = ride_for(s, 150.0)
 			t.check(absf(float(r0[2]) - (o.hold_until - o.opened + Contract.SETTLE)) < DT + 1e-6, "crew %d: the ride is the halt and the settle (%.2f)" % [n, float(r0[2])])
@@ -804,7 +824,7 @@ func test_the_halt_ends_on_every_answer(t: T) -> void:
 	var o := offer_of(s)
 	var d := PropDeal.offer_of(s)
 	t.check(term(s).halted, "the car halts as the ride starts")
-	var read := maxf(Contract.read_time(null, o), Deal.read_time(null, d.card, 3) if d != null else 0.0)
+	var read := Contract.halt_times(null, Deal.read_time(null, d.card, 3) if d != null else 0.0, Contract.read_time(null, o))[0]
 	t.check(absf((o.hold_until - o.opened) - (read + Contract.ANSWER)) < 1e-6, "the halt is the reading time and the answer time (%.2f)" % (o.hold_until - o.opened))
 	t.check(absf(s.timer - (o.hold_until - o.opened + Contract.SETTLE)) < 1e-6, "the ride is the halt and the settle (%.2f)" % s.timer)
 	var everyone := {}
@@ -855,10 +875,11 @@ func test_the_ceiling(t: T) -> void:
 
 ## MUST 5: ONE STAYS is taken only if the one named takes it too.
 func test_one_stays_needs_the_named_to_take(t: T) -> void:
-	var seed := seed_offering(&"stays", 1, 4, {}, rec_table({}, [&"stays"]))
+	var stays_rec := rec_table({}, [&"stays"])
+	var seed := seed_offering(&"stays", 1, 4, {}, stays_rec)
 	if not t.check(seed != "", "a seed offers ONE STAYS to four"):
 		return
-	var s: Run.RunState = PropDeal.ride(at_floor(seed, 1, 4, {}, true, 200, rec_table({}, [&"stays"])))[0]
+	var s: Run.RunState = PropDeal.ride(at_floor(seed, 1, 4, {}, true, 200, stays_rec))[0]
 	var o := offer_of(s)
 	var bench := {}
 	for id: String in ["p0", "p1", "p2"]:
@@ -886,13 +907,205 @@ func test_a_crew_of_one(t: T) -> void:
 	var offers := 0
 	var bad := 0
 	for i in (60 if t.quick else 300):
-		var o := offer_of(PropDeal.ride(at_floor("k1-solo-%d" % i, 1, 1))[0])
+		var o := offer_of(PropDeal.ride(at_floor("k1-solo-%d" % i, 1 + i % 4, 1))[0])
 		if o != null:
 			offers += 1
-			if o.kind == &"second" or o.kind == &"stays":
+			if o.kind == &"second" or o.kind == &"stays" or o.kind == &"home":
 				bad += 1
 	t.check(offers > 0, "solo rides offered contracts (%d)" % offers)
-	t.eq(bad, 0, "and never SECOND LOOK or ONE STAYS")
+	t.eq(bad, 0, "and never SECOND LOOK, ONE STAYS or EVERYONE HOME")
+	# Round two, MUST 3: alone EVERYONE HOME could not be lost (out or caught alone is a wipe, which voids it).
+	t.check(not Contract.eligible(Places.CLINIC, {"crew": 1, "lights": true, "quota": true}).has(&"home"), "EVERYONE HOME needs two players")
+	t.check(Contract.eligible(Places.CLINIC, {"crew": 2, "lights": true, "quota": true}).has(&"home"), "two may be offered it")
+
+## Round two, MUST 1: a host's move (F6) voids a live contract and an offer still open or taken, and ends the halt: no
+## contract is judged on a floor it was not taken for, nothing staked is lost, nothing paid, the record untouched, and
+## the lamps drain again.
+func test_a_host_move_voids_the_contract(t: T) -> void:
+	for k: StringName in [&"soft", &"dark", &"home", &"second", &"clock"]:
+		var s := live_on("k1-move-" + String(k), k, 3)
+		var rec_before := term(s).record.duplicate()
+		var ev: Array[Dictionary] = []
+		var m := HostMove.apply(s, 4, s.t, ev)
+		var ts := term(m)
+		t.check(ts.live == null and ts.last != null and ts.last.status == &"void" and ts.last.why == Contract.MOVED_WHY and ts.last.paid == 0, "%s: moved from 2 to 4: void, %s" % [k, str(Contract.block(ts))])
+		var said := false
+		for e: Dictionary in ev:
+			said = said or (e["type"] == "contractVoid" and e.get("why") == Contract.MOVED_WHY)
+		t.check(said, "%s: and the contractVoid event says why" % k)
+		var later: Array = to_doors(m, 200)
+		var leave_ev: Array[Dictionary] = []
+		var gone := (later[0] as Run.RunState).copy()
+		var players: Array[Run.RunPlayer] = gone.players.duplicate()
+		var aboard := {}
+		for p in players:
+			aboard[p.id] = true
+		Run._ride_down(gone, players, aboard, gone.t, leave_ev)
+		t.check(term(gone).net == 0 and term(gone).record == rec_before, "%s: at the next departure nothing is paid or taken, the record unchanged (net %d)" % [k, term(gone).net])
+	# During the halt: the open offer is void and the car is no longer held, so lamps drain.
+	var hs: Run.RunState = PropDeal.ride(at_floor(seed_offering(&"home", 1, 3), 1, 3))[0]
+	if not t.check(offer_of(hs) != null and Run.terminal_halted(hs), "a ride with an offer is held"):
+		return
+	var hev: Array[Dictionary] = []
+	var hm := HostMove.apply(hs, 4, hs.t, hev)
+	t.check(not Run.terminal_halted(hm) and offer_of(hm) == null, "moved during the halt: not held, no offer")
+	var void_said := false
+	for e: Dictionary in hev:
+		void_said = void_said or (e["type"] == "contractVoid" and e.get("why") == Contract.MOVED_WHY)
+	t.check(void_said, "the open offer is void with the true reason")
+	# A taken offer, still riding: void, its stake untouched.
+	var o := offer_of(hs)
+	var take := {}
+	for id: String in ["p0", "p1", "p2"]:
+		take[id] = ans(0, 0, o.seq, Contract.TAKE, 1)
+	var taken: Run.RunState = ride_for(hs, 1.0, take)[0]
+	if t.check(offer_of(taken) != null and offer_of(taken).state == &"taken", "taken on the ride"):
+		var tm := HostMove.apply(taken, 4, taken.t, [])
+		t.check(term(tm).last != null and term(tm).last.status == &"void" and term(tm).net == 0 and term(tm).live == null, "moved with a taken offer: void, nothing moved")
+		var after: Array = to_doors(tm, 40)
+		t.eq(term(after[0]).live, null, "and nothing is live on the floor the crew was moved to")
+
+## Round two, MUST 2 (the lead's ruling, 30 Nov): what is printed is paid. The three stakes are scaled together so the
+## largest one's win fits the day's room under terminal.net_cap (from the tapes held at the offer). A day of four
+## offers at pays 2, 4 and 9, every share and every outcome, the tapes at the bank as many as or far fewer than at the
+## offers: the bank is the tapes plus exactly the sum of the printed settles whenever it is not floored at 0. Then real
+## rides whose record pays 2, 4 and 9: offered, taken at the largest stake, made, and the bank pays what was printed.
+func test_what_is_printed_is_paid(t: T) -> void:
+	var tune := Run.create_run("k1-paid", PropDeal.ids_of(2), Places.FULL, true, true, true).tuning
+	var checked := 0
+	var offered := {}
+	for p: int in [2, 4, 9]:
+		for share: int in [1, 2, 3]:
+			for tapes_end: int in [400, 100, 0]:
+				for mask in 16:
+					var st := Contract.make()
+					var printed := 0
+					for k in 4:
+						var pot := 100 * (k + 1) + mini(0, st.net)
+						var o := Contract.preview(tune, {}, &"soft", Places.CLINIC, pot, 3, 2)
+						o.pay = p
+						var room := Contract.room_of(tune, pot, st.net)
+						var lim := Contract.with_room(o, room)
+						if lim == null:
+							continue
+						offered[p] = true
+						for i in 3:
+							t.check(lim.stakes[i] * (p - 1) <= room, "pay %d: every printed stake's win fits the room %d" % [p, room])
+						st = Contract.open(st, lim, 1, k + 1, 0.0, [1.0, 2.0, 3.0] as Array[float])
+						var stake := lim.stakes[share - 1]
+						var paid := stake * (p - 1) if mask & (1 << k) else -stake
+						printed += paid
+						var nst := st.copy()
+						nst.net = st.net + paid
+						st = nst
+					var counted := Contract.bank_counted(tune, st, tapes_end)
+					if tapes_end + printed >= 0:
+						checked += 1
+						if not t.eq(tapes_end + counted, tapes_end + printed, "pay %d share %d tapes %d mask %d: the bank pays every printed settle" % [p, share, tapes_end, mask]):
+							return
+	t.check(checked > 100 and offered.size() == 3, "days checked: %d, pays offered: %s" % [checked, str(offered.keys())])
+	# Real rides: a record that pays 2, 4 or 9 (made 160, 90 or 20 of 400), EVERYONE HOME taken at the largest stake.
+	for rate: float in [0.4, 0.225, 0.05]:
+		var rec := rec_table({&"home": rate}, [&"home"])
+		var seed := seed_offering(&"home", 1, 3, {}, rec)
+		if not t.check(seed != "", "rate %.3f: a seed offers EVERYONE HOME" % rate):
+			continue
+		var s: Run.RunState = PropDeal.ride(at_floor(seed, 1, 3, {}, true, 200, rec))[0]
+		var o := offer_of(s)
+		var want_pay: int = {0.4: 2, 0.225: 4, 0.05: 9}[rate]
+		t.eq(o.pay, want_pay, "rate %.3f: the record's pay" % rate)
+		t.check(o.stakes[0] >= 1 and o.stakes[0] < o.stakes[1] and o.stakes[1] < o.stakes[2] and o.stakes[2] * (o.pay - 1) <= 50, "pay %d: three stakes, the largest win within a quarter of 200: %s" % [o.pay, str(o.stakes)])
+		var take := {}
+		for id: String in ["p0", "p1", "p2"]:
+			take[id] = ans(0, 0, o.seq, Contract.TAKE, 3)
+		var arrived: Run.RunState = ride_for(s, 150.0, take)[0]
+		if not t.check(term(arrived).live != null, "pay %d: live on the floor" % o.pay):
+			continue
+		var leaving := arrived.copy()
+		var players: Array[Run.RunPlayer] = leaving.players.duplicate()
+		var aboard := {}
+		for p in players:
+			aboard[p.id] = true
+		Run._ride_down(leaving, players, aboard, leaving.t, [])
+		var won := o.stakes[2] * (o.pay - 1)
+		t.eq(" ".join(Contract.settle_lines(term(leaving).last)), "CONTRACT MADE: EVERYONE HOME. %d ADDED TO THE DAY'S PAY." % won, "pay %d: the settle prints the win" % o.pay)
+		for tapes: int in [200, 0]:
+			t.eq(Contract.bank_counted(leaving.tuning, term(leaving), tapes), won, "pay %d, %d tapes at the bank: it pays exactly the %d printed" % [o.pay, tapes, won])
+	# Through a real ride: a day already up to its room offers nothing, and the ride is the card's.
+	for i in 6:
+		var s0 := at_floor("k1-room-%d" % i, 1, 3)
+		var full := term(s0).copy()
+		full.net = 50
+		s0.terminal = full
+		var s: Run.RunState = PropDeal.ride(s0)[0]
+		var off: Run.RunState = PropDeal.ride(at_floor("k1-room-%d" % i, 1, 3, {}, false))[0]
+		t.check(offer_of(s) == null and not term(s).halted and s.timer == off.timer, "the day's room used up (50 of a quarter of 200): no offer, the card's ride")
+
+## The lead's ruling, 30 Nov: the three stakes are scaled together, in proportion within rounding, and are always three
+## different numbers of at least 1; when scaling would make them otherwise, no offer. Every pot 1 to 1500, pays 2 to 9,
+## the day's net so far, and stake shares as set by default and close together (10, 11, 12 percent).
+func test_the_stakes_scale_together(t: T) -> void:
+	var base := PropDeal.at_floor("k1-scale", 1, 1)
+	var tunes := [base.tuning, Run.with_tuning(base, {&"terminal.share1": 10.0, &"terminal.share2": 11.0, &"terminal.share3": 12.0}).tuning]
+	var offers := 0
+	var refused := 0
+	for tune: Variant in tunes:
+		for pot in range(1, 1501, 7):
+			for p in range(2, 10):
+				for net: int in [0, 20, -30]:
+					var o := Contract.preview(tune, {}, &"soft", Places.CLINIC, pot, 3, 2)
+					o.pay = p
+					var room := Contract.room_of(tune, pot, net)
+					var lim := Contract.with_room(o, room)
+					var top := o.stakes[2]
+					var f := 1.0 if top * (p - 1) <= room else float(maxi(0, room)) / float(top * (p - 1))
+					var want: Array[int] = [floori(o.stakes[0] * f + 1e-9), floori(o.stakes[1] * f + 1e-9), floori(o.stakes[2] * f + 1e-9)]
+					var ok := want[0] >= 1 and want[0] != want[1] and want[1] != want[2] and want[0] != want[2]
+					if lim == null:
+						refused += 1
+						if not t.check(not ok, "pot %d pay %d net %d: refused only when the scaled stakes %s are under 1 or not three different numbers" % [pot, p, net, str(want)]):
+							return
+						continue
+					offers += 1
+					var sk := lim.stakes
+					if not t.check(sk[0] >= 1 and sk[0] != sk[1] and sk[1] != sk[2] and sk[0] != sk[2], "pot %d pay %d: three different stakes of at least 1: %s" % [pot, p, str(sk)]):
+						return
+					for i in 3:
+						if not t.check(absf(float(sk[i]) - o.stakes[i] * f) < 1.0 + 1e-6 and sk[i] <= o.stakes[i], "pot %d pay %d: stake %d is %d, in proportion (%.2f x %d)" % [pot, p, i + 1, sk[i], f, o.stakes[i]]):
+							return
+					if not t.check(sk[2] * (p - 1) <= maxi(0, room) and (f >= 1.0 or (sk[2] + 1) * (p - 1) > room), "pot %d pay %d: the largest win fits the room %d, as closely as whole credits allow" % [pot, p, room]):
+						return
+	t.check(offers > 1000 and refused > 100, "offers %d, refused %d" % [offers, refused])
+## Round two, MUST 4: the day's cap on contract winnings is a quarter of the tapes, a live setting.
+func test_the_day_cap_is_a_quarter(t: T) -> void:
+	t.eq(Contract.NET_CAP, 0.25, "the default is 0.25")
+	var tune := Run.create_run("k1-cap4", PropDeal.ids_of(2), Places.FULL, true, true, true).tuning
+	t.eq(Contract.net_cap(tune), 0.25, "and the game's value is the default")
+	t.eq(Contract.room_of(tune, 200, 0), 50, "a pot of 200 has room for 50")
+	t.eq(Contract.room_of(Run.with_tuning(PropDeal.at_floor("k1-cap4", 1, 1), {&"terminal.net_cap": 0.5}).tuning, 200, 0), 100, "terminal.net_cap 0.5: room for 100")
+
+## Round two, SHOULD 8: the words match the judge. ONE STAYS lost with the named player downed at the lift says they went
+## down, not that they left; terminal.edge's text claims no edge the clamp removes.
+func test_the_words_match_the_judge(t: T) -> void:
+	var s := live_on("k1-stays-down", &"stays", 3, "p1")
+	var down := s.copy()
+	var players: Array[Run.RunPlayer] = []
+	for p in s.players:
+		var np := p.copy()
+		if p.id == "p1":
+			np.body = Run.car_body(s.car, 1.0, 0.0)
+			np.status = &"down"
+		players.append(np)
+	down.players = players
+	var r: Array = judge_tick(down, down, still_inputs(down))
+	t.eq(status_of(r[0]), &"lost", "the named player downed in the car: lost")
+	t.eq(term(r[0]).live.why, "THEY WENT DOWN", "and it says they went down")
+	t.check(Deal.word_count(PackedStringArray(["THEY WENT DOWN"])) <= Deal.word_count(PackedStringArray(["THEY LEFT THE LIFT"])), "in no more words")
+	var row_text := ""
+	for row: Array in Settings.ROWS:
+		if row[0] == &"terminal.edge":
+			row_text = str(row[3])
+	t.check(row_text != "" and not row_text.contains("edge") and row_text.contains("never under"), "terminal.edge's text claims no edge: %s" % row_text)
 
 # ---------------------------------------------------------------------------------------------
 # 7. 200 ms of delay: two clients see the host's offer, answers and settle.
@@ -973,7 +1186,7 @@ func test_two_clients_with_200ms_agree(t: T) -> void:
 	for b: Dictionary in seen:
 		var o: Variant = b["offer"]
 		var l: Variant = b["live"]
-		t.check((o is Dictionary and int(o["stake"]) == 20) or (l is Dictionary and int(l["stake"]) == 20), "both see a quarter of 80 staked: %s" % str(b))
+		t.check((o is Dictionary and int(o["stake"]) == 10) or (l is Dictionary and int(l["stake"]) == 10), "both see the middle stake of 80 staked, scaled to the day's room (8, 20, 40 to 4, 10, 20): %s" % str(b))
 	step.call(60.0, false)
 	if not t.check(host.state.phase != &"riding" and host.state.depth == 2, "the car arrived on floor 2 (%s, %d)" % [host.state.phase, host.state.depth]):
 		return
@@ -988,7 +1201,7 @@ func test_two_clients_with_200ms_agree(t: T) -> void:
 	for c in clients:
 		var tb: Variant = (c.latest as Dictionary).get("terminal")
 		settled.append(tb["last"] if tb is Dictionary else null)
-	t.check(settled[0] is Dictionary and settled[0] == settled[1] and int(settled[0]["paid"]) == 20, "both clients see the same settle: %s" % str(settled))
+	t.check(settled[0] is Dictionary and settled[0] == settled[1] and int(settled[0]["paid"]) == 10, "both clients see the same settle (10 won at 2 for 1): %s" % str(settled))
 
 # ---------------------------------------------------------------------------------------------
 # 8. Forged.
@@ -1072,7 +1285,7 @@ func test_the_words_never_name_a_rule(t: T) -> void:
 				l.paid = 12 if st == &"made" else -12
 				lines.append(Contract.live_line(l))
 				lines.append_array(Contract.settle_lines(l))
-	for why: String in ["SOMEONE DID NOT COME HOME", "THE CLOCK RAN OUT", "SOMEONE SPRINTED OR SHOUTED", "ONLY ONE LOOK", "THEY LEFT THE LIFT", "A LIGHT WAS USED", "THE FLOOR WAS SKIPPED", "THE ONE NAMED DROPPED OFF"]:
+	for why: String in ["SOMEONE DID NOT COME HOME", "THE CLOCK RAN OUT", "SOMEONE SPRINTED OR SHOUTED", "ONLY ONE LOOK", "THEY LEFT THE LIFT", "A LIGHT WAS USED", "THE FLOOR WAS SKIPPED", "THE ONE NAMED DROPPED OFF", "THEY WENT DOWN", Contract.MOVED_WHY, Contract.DROP_WHY]:
 		lines.append(why)
 	lines.append(Contract.halt_line())
 	for line in lines:
@@ -1143,7 +1356,7 @@ static func settings_proof(t: T) -> void:
 		var rec := {op.rec_key: [1, 20]}
 		t.eq(offer_of(PropDeal.ride(at_floor("k1-set", 1, 3, {}, true, 200, rec))[0]).pay, 2, "20 judged, under terminal.record_min 30: the starting pay")
 		t.eq(offer_of(PropDeal.ride(at_floor("k1-set", 1, 3, {&"terminal.record_min": 20.0}, true, 200, rec))[0]).pay, 9, "terminal.record_min 20: from the record, 18 clamped to 9")
-		t.eq(offer_of(PropDeal.ride(at_floor("k1-set", 1, 3, {&"terminal.record_min": 20.0, &"terminal.pay_hi": 12.0}, true, 200, rec))[0]).pay, 12, "terminal.pay_hi 12")
+		t.eq(offer_of(PropDeal.ride(at_floor("k1-set", 1, 3, {&"terminal.net_cap": 2.0, &"terminal.record_min": 20.0, &"terminal.pay_hi": 12.0}, true, 200, rec))[0]).pay, 12, "terminal.pay_hi 12")
 		var rec2 := {op.rec_key: [19, 20]}
 		t.eq(offer_of(PropDeal.ride(at_floor("k1-set", 1, 3, {&"terminal.record_min": 20.0, &"terminal.pay_lo": 3.0}, true, 200, rec2))[0]).pay, 3, "terminal.pay_lo 3")
 	# terminal.net_cap: what a positive net adds at the bank.
@@ -1154,11 +1367,17 @@ static func settings_proof(t: T) -> void:
 		sc.terminal = tc
 		Run._settle_day(sc, 1.0, 200, [], false)
 		t.eq(int(sc.day_result.get("banked")), 200 + floori(200.0 * v + 1e-9), "terminal.net_cap %.1f: a net of 1000 adds %d to 200" % [v, floori(200.0 * v + 1e-9)])
+	# terminal.net_cap: and the stakes an offer prints win at most that share of the tapes held (round two, MUST 2).
+	for v: float in [0.3, 2.0]:
+		var sn: Run.RunState = PropDeal.ride(at_floor("k1-set", 1, 3, {&"terminal.net_cap": v}, true, 1000, rec_table({}, [&"home", &"second"])))[0]
+		var on := offer_of(sn)
+		if t.check(on != null, "terminal.net_cap %.1f: offered" % v):
+			t.eq(on.stakes[2] * (on.pay - 1), mini(500, floori(1000.0 * v + 1e-9)) / (on.pay - 1) * (on.pay - 1), "terminal.net_cap %.1f: the largest stake printed wins at most %.1f of 1000" % [v, v])
 	# terminal.share1 to 3: the stakes a ride's offer prints.
 	for i in range(1, 4):
 		var key := StringName("terminal.share%d" % i)
 		for v: float in [5.0, 40.0]:
-			var ss: Run.RunState = PropDeal.ride(at_floor("k1-set", 1, 3, {key: v}, true, 1000))[0]
+			var ss: Run.RunState = PropDeal.ride(at_floor("k1-set", 1, 3, {key: v, &"terminal.net_cap": 2.0}, true, 1000))[0]
 			var os := offer_of(ss)
 			t.check(os != null and os.stakes[i - 1] == int(10.0 * v), "%s %.0f: the stake is %d of 1000" % [key, v, int(10.0 * v)])
 	# terminal.clock.<place>: ON THE CLOCK's printed time on that place, through the offer's words.

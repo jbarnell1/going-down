@@ -449,10 +449,10 @@ const ROWS: Array = [
 	[&"deal.settle", &"deal", "THE RESULT STAYS UP", "once nothing is left to choose, the car arrives this long after", "s", 7.0, 3.0, 20.0, 1.0, &"next", &"PT4", F],
 	# K1: the lift's terminal (sim/contract.gd; off unless the room is started with terminal=1). The halt between floors.
 	[&"terminal.ceiling", &"terminal", "THE CAR IS HELD AT MOST", "between floors for the card and the contract, however long anyone takes to answer (a contract that needs longer to read and answer is not offered that ride)", "s", 75.0, 20.0, 150.0, 5.0, &"next", &"K1", F],
-	[&"terminal.answer", &"terminal", "TIME TO ANSWER BOTH", "the halt lasts the longer reading time (the card's or the contract's, side by side) and this much more, unless everyone has answered", "s", 8.0, 0.0, 30.0, 1.0, &"next", &"K1", F],
+	[&"terminal.answer", &"terminal", "TIME TO ANSWER BOTH", "the halt lasts the time to read the card and then the contract, and this much more, unless everyone has answered", "s", 8.0, 0.0, 30.0, 1.0, &"next", &"K1", F],
 	[&"terminal.settle", &"terminal", "THE CAR MOVES ON FOR", "once the halt is over, the car arrives this long after", "s", 7.0, 3.0, 20.0, 1.0, &"next", &"K1", F],
-	[&"terminal.edge", &"terminal", "A CONTRACT PAYS", "of a fair pay: once a contract has a record, its pay is this divided by how often its record says it was made, rounded down (under 1 is the house's edge)", "times", 0.9, 0.5, 1.0, 0.05, &"next", &"K1", F],
-	[&"terminal.net_cap", &"terminal", "CONTRACT WINNINGS AT MOST", "times what the tapes bank that day: a day's contract winnings beyond it are not paid", "times", 0.5, 0.0, 2.0, 0.05, &"day", &"K1", F],
+	[&"terminal.edge", &"terminal", "A CONTRACT PAYS", "of a fair pay: once a contract has a record, its pay is this divided by how often its record says it was made, rounded down, never under the lowest pay from the record", "times", 0.9, 0.5, 1.0, 0.05, &"next", &"K1", F],
+	[&"terminal.net_cap", &"terminal", "CONTRACT WINNINGS AT MOST", "times the tapes held: the stakes offered are scaled down together so a win never passes what is left of it today", "times", 0.25, 0.0, 2.0, 0.05, &"day", &"K1", F],
 	[&"terminal.share1", &"terminal", "SMALL STAKE", "percent of the tapes the crew holds", "%", 10.0, 1.0, 100.0, 1.0, &"next", &"K1", W],
 	[&"terminal.share2", &"terminal", "MIDDLE STAKE", "percent of the tapes the crew holds", "%", 25.0, 1.0, 100.0, 1.0, &"next", &"K1", W],
 	[&"terminal.share3", &"terminal", "LARGE STAKE", "percent of the tapes the crew holds", "%", 50.0, 1.0, 100.0, 1.0, &"next", &"K1", W],

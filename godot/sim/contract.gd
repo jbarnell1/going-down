@@ -15,27 +15,35 @@
 #  - The rides that deal the card (Deal.deals_on) may also offer one contract, for the floor one down: Rng
 #    "contract:<seed>:<day>:<from depth>" picks among the kinds that floor's place may print (data "floors") and the
 #    run allows (ONE STAYS and SECOND LOOK need two or more players, NO LIGHTS lamps or flares in the run, ON THE CLOCK
-#    the quota). A pot whose smallest stake is under 1 credit, or a halt that would not fit: no offer, no halt.
+#    the quota; EVERYONE HOME also needs two or more: alone it could not be lost). A pot whose smallest stake is under
+#    1 credit, stakes that fitted to the day's room left under terminal.net_cap would be under 1 credit or not three
+#    different numbers (with_room), or a halt that would not fit: no offer, no halt.
 #  - The record (TerminalState.record, kept by the host, carried run to run by the room): per kind, place, crew band
 #    (1, 2, 3-4, 5-8) and, for ON THE CLOCK, cycle, how many taken contracts were judged and how many made (a void
 #    one never counts). The pay is fixed at the offer: the kind's starting pay (2 for 1) until the entry has
 #    terminal.record_min (30) judged, then floor(terminal.edge x judged / made) clamped to terminal.pay_lo to pay_hi
 #    (2 to 9; none made: pay_hi). The data's simulated "rates" (K3's tool) are never used for an offer.
 #  - The offer prints its name, what must be done, its pay, its record, and the three stakes (terminal.share1
-#    to 3 percent of the tapes the crew holds; contract winnings are never staked again). At most 25 words.
+#    to 3 percent of the tapes the crew holds; contract winnings are never staked again), scaled down together when
+#    the largest one's win would pass the day's room under terminal.net_cap, so every win printed is paid in full
+#    (with_room). At most 25 words.
 #  - Each living player in the car answers: pass, or take with a share (1 to 3; a take with no share is the first);
 #    ONE STAYS's take also names who stays. TAKEN the moment more than half take (ONE STAYS: and the one named is one
 #    of the takers, their own consent); PASSED the moment half or more pass; no majority before the reading time unless
 #    everyone has answered; nobody answering is a pass. The share is the most chosen among the takers, a tie to the
 #    smaller; who stays is the most named, a tie or none to the first taker. The stake is fixed when it is taken.
 #  - The halt: the car holds between floors (halted) until the card has nothing left to choose and the contract is
-#    decided, or the reading time and terminal.answer run out. The card and the contract are printed side by side on
-#    the terminal, so the reading time is the longer of the two (halt_times), never their sum; the time to answer
-#    always starts after it and is never cut: a contract whose halt would pass terminal.ceiling (75 s) is not offered.
+#    decided, or the reading time and terminal.answer run out. A player reads the card and then the contract, so the
+#    reading time is the two together less one Deal.READ_LEAD (halt_times; the judge's round two, MUST 5); the time to
+#    answer always starts after it and is never cut: a contract whose halt would pass terminal.ceiling (75 s) is not
+#    offered.
 #  - On arrival a taken contract is LIVE on that floor (VOID, the stake untouched, if the car stopped elsewhere: an
 #    Express). The host judges it every tick from the run's own record (observe) and once more as the car leaves
 #    (leave): MADE adds stake x (pay - 1) to the net, LOST takes the stake from it. The bank adds the net to what the
-#    tapes bank, a positive net capped at terminal.net_cap of that, never under 0 (sim/run.gd _settle_day).
+#    tapes bank, never under 0 (sim/run.gd _settle_day); a positive net is capped at terminal.net_cap of the larger of
+#    that and the largest pot offered from today (bank_counted), which every printed win already fits under.
+#  - A host's move (sim/host_move.gd, F6) voids a live contract and an offer still open or taken, and the halt ends
+#    (moved): nothing staked is lost, nothing is paid, and nothing is judged on a floor it was not taken for.
 #
 # The six (see judge rules in observe and leave):
 #   home    EVERYONE HOME   nobody of the floor's crew out, caught or left behind; all aboard, on their feet, at the end
@@ -45,7 +53,8 @@
 #   stays   ONE STAYS       the named taker stays at the lift (in the car, or within the call button's reach of its
 #                           doors: the car must leave and come back, C5) and is aboard on their feet at the end
 #   dark    NO LIGHTS       lamps are switched off as the doors open; no lamp switched on and no flare used after that
-# A player who drops off (sends no input) leaves the floor's crew; if the named player of ONE STAYS drops, it is VOID.
+# A player who drops off (sends no input) leaves the floor's crew; if the named player of ONE STAYS drops, or any of the
+# floor's crew under EVERYONE HOME (so quitting cannot save it), it is VOID: the stake is returned, nothing paid.
 extends RefCounted
 
 const Rng = preload("res://sim/rng.gd")
@@ -89,10 +98,14 @@ const PAY_START := 2
 const CEILING := 75.0
 const ANSWER := 8.0
 const SETTLE := 7.0
-## The share of a fair pay a contract pays (pay = floor(EDGE / rate)): the house edge, printed in the pay.
+## The share of a fair pay a contract with a record pays (pay = floor(EDGE x judged / made)), never under PAY_LO: so
+## a contract made more often than EDGE / PAY_LO of the time has no house edge at all; the day's cap bounds it.
 const EDGE := 0.9
-## A day's positive net from contracts is at most this share of what the tapes bank.
-const NET_CAP := 0.5
+## A day's positive net from contracts is at most this share of the tapes (the judge's round two, MUST 4: 0.25).
+const NET_CAP := 0.25
+## Why a host's move voids a contract, and why a drop voids EVERYONE HOME (printed after "CONTRACT VOID: <name>.").
+const MOVED_WHY := "THE CREW WAS MOVED"
+const DROP_WHY := "SOMEONE DROPPED OFF"
 ## The three stakes, percent of the tapes held (index 1 to 3).
 const SHARES: Array[int] = [0, 10, 25, 50]
 
@@ -217,6 +230,8 @@ class TerminalState extends RefCounted:
 	var moved_at := -1.0
 	## A double or nothing on the card has had its time added to the halt.
 	var dbl_added := false
+	## The largest pot an offer was opened from since the bank: the base of the day's cap (bank_counted).
+	var cap_pot := 0
 	## The record (record_key -> [made, judged]): every contract taken and judged made or lost, kept by the host and
 	## carried from run to run by the room (server/room.gd, net/local_room.gd). Replaced, never edited in place.
 	var record: Dictionary = {}
@@ -231,6 +246,7 @@ class TerminalState extends RefCounted:
 		s.halted = halted
 		s.moved_at = moved_at
 		s.dbl_added = dbl_added
+		s.cap_pot = cap_pot
 		s.record = record
 		return s
 
@@ -520,7 +536,7 @@ static func eligible(place: StringName, facts: Dictionary) -> Array[StringName]:
 	for k in KINDS:
 		if not prints_on(k, place):
 			continue
-		if (k == &"stays" or k == &"second") and crew < 2:
+		if (k == &"stays" or k == &"second" or k == &"home") and crew < 2:
 			continue
 		if k == &"dark" and not bool(facts.get("lights", false)):
 			continue
@@ -540,12 +556,14 @@ static func draw(seed: String, day: int, from_depth: int, place: StringName, fac
 static func read_time(tuning: Settings.Values, o: Offer) -> float:
 	return Deal.read_seconds(tuning, offer_lines(o))
 
-## The halt's times from its start: [reading time, hold, ceiling]. The card and the contract are side by side on the
-## terminal, so the reading time is the longer of their two (`card_read` 0 without a card); the hold is that and
-## terminal.answer, never cut; the ceiling is terminal.ceiling. A hold past the ceiling is never cut to fit: that ride
+## The halt's times from its start: [reading time, hold, ceiling]. A player reads the card and then the contract, so
+## the reading time is the two together less one Deal.READ_LEAD (the notice is spent once; `card_read` 0 without a
+## card: the contract's alone); the hold is that and terminal.answer, never cut; the ceiling is terminal.ceiling. A hold past the ceiling is never cut to fit: that ride
 ## offers no contract (sim/run.gd _terminal_ride), and the car rides as it would with the card alone.
 static func halt_times(tuning: Settings.Values, card_read: float, contract_read: float) -> Array[float]:
 	var read := maxf(card_read, contract_read)
+	if card_read > 0.0 and contract_read > 0.0:
+		read = maxf(read, card_read + contract_read - Deal.READ_LEAD)
 	var hold := read + answer_time(tuning)
 	return [read, hold, ceiling(tuning)] as Array[float]
 
@@ -570,6 +588,29 @@ static func preview(tuning: Settings.Values, record: Dictionary, kind: StringNam
 	o.pay = pay_of(tuning, kind, c[0], c[1])
 	return o
 
+## The day's room for contract winnings with the tapes held `pot` and the net `net` so far today:
+## floor(terminal.net_cap x pot) less what has been won net so far (a loss lowers the pot instead).
+static func room_of(tuning: Settings.Values, pot: int, net: int) -> int:
+	return floori(float(maxi(0, pot)) * net_cap(tuning) + 1e-9) - maxi(0, net)
+
+## Offer `o` (preview) with its stakes fitted to the day's room `room` (the lead's ruling, 30 Nov): when the largest
+## stake's win (stake x (pay - 1)) would pass the room, all three are scaled by the same factor so that win exactly
+## fits, each floored to whole credits, keeping their proportions. Null (no contract that ride) when the smallest is
+## then under 1 credit or the three are not three different numbers. Every printed win then fits the room: what is
+## printed is always what is paid, and a long shot comes back as a small stake at its full pay.
+static func with_room(o: Offer, room: int) -> Offer:
+	var per := maxi(1, o.pay - 1)
+	var top := maxi(o.stakes[0], maxi(o.stakes[1], o.stakes[2]))
+	var out := o.copy()
+	if top * per > room:
+		var den := maxi(1, top * per)
+		var r := maxi(0, room)
+		out.stakes = [o.stakes[0] * r / den, o.stakes[1] * r / den, o.stakes[2] * r / den] as Array[int]
+	var sk := out.stakes
+	if mini(sk[0], mini(sk[1], sk[2])) < 1 or sk[0] == sk[1] or sk[1] == sk[2] or sk[0] == sk[2]:
+		return null
+	return out
+
 ## The state with offer `o` (preview) opened at `t` for the ride from `from_depth` on day `day`. `times`: halt_times.
 static func open(st: TerminalState, o0: Offer, day: int, from_depth: int, t: float, times: Array[float]) -> TerminalState:
 	var out := st.copy()
@@ -586,6 +627,7 @@ static func open(st: TerminalState, o0: Offer, day: int, from_depth: int, t: flo
 	out.halted = true
 	out.moved_at = -1.0
 	out.dbl_added = false
+	out.cap_pot = maxi(st.cap_pot, o.pot)
 	return out
 
 # ---------------------------------------------------------------------------------------------
@@ -787,13 +829,14 @@ static func observe(st: TerminalState, facts: Dictionary, t: float, events: Arra
 	# A player who drops off leaves the floor's crew (the crew pays for its play, never for the network); the named
 	# player of ONE STAYS dropping off makes it void, the stake untouched.
 	for id: Variant in facts.get("dropped", []):
-		if nl.crew.has(str(id)):
+		var was_crew := nl.crew.has(str(id))
+		if was_crew:
 			nl.crew.erase(str(id))
 			changed = true
-		if l.kind == &"stays" and str(id) == nl.named:
+		if (l.kind == &"stays" and str(id) == nl.named) or (l.kind == &"home" and was_crew):
 			nl.status = &"void"
 			nl.at = t
-			nl.why = "THE ONE NAMED DROPPED OFF"
+			nl.why = "THE ONE NAMED DROPPED OFF" if l.kind == &"stays" else DROP_WHY
 			events.append({"type": "contractVoid", "t": t, "seq": nl.seq, "kind": String(nl.kind), "why": nl.why})
 			var vo := st.copy()
 			vo.live = nl
@@ -824,7 +867,9 @@ static func observe(st: TerminalState, facts: Dictionary, t: float, events: Arra
 				made = true
 		&"stays":
 			for r: Dictionary in players:
-				if str(r["id"]) == nl.named and (str(r["status"]) != "ok" or not bool(r.get("at_lift", false))):
+				if str(r["id"]) == nl.named and str(r["status"]) != "ok":
+					lost_why = "THEY WENT DOWN"
+				elif str(r["id"]) == nl.named and not bool(r.get("at_lift", false)):
 					lost_why = "THEY LEFT THE LIFT"
 		&"dark":
 			if bool(facts.get("lights", false)):
@@ -892,12 +937,63 @@ static func counted_net(tuning: Settings.Values, net: int, banked: int) -> int:
 		return maxi(net, -maxi(0, banked))
 	return mini(net, floori(float(maxi(0, banked)) * net_cap(tuning) + 1e-9))
 
+## What the net adds to `banked` at the bank: a loss as counted_net; a gain at most terminal.net_cap of the larger of
+## `banked` and the largest pot offered from today (TerminalState.cap_pot). Every printed win was limited to the room
+## left under that cap at its offer (with_room), so the sum of printed settles is always paid in full.
+static func bank_counted(tuning: Settings.Values, st: TerminalState, banked: int) -> int:
+	if st.net <= 0:
+		return counted_net(tuning, st.net, banked)
+	return counted_net(tuning, st.net, maxi(banked, st.cap_pot))
+
+## A host's move (sim/host_move.gd apply, F6) at `t`: a live contract (whatever it has done so far) and an offer still
+## open or taken are void (the stake untouched, nothing paid, never counted in the record), and the halt ends, so lamps
+## drain again and no contract is ever judged on a floor it was not taken for. `st` itself when there is nothing to do.
+static func moved(st: TerminalState, t: float, events: Array[Dictionary]) -> TerminalState:
+	if st.live == null and st.offer == null and not st.halted:
+		return st
+	var out := st.copy()
+	out.offer = null
+	out.halted = false
+	var o := st.offer
+	if o != null and o.state != &"passed":
+		events.append({"type": "contractVoid", "t": t, "seq": o.seq, "kind": String(o.kind), "why": MOVED_WHY})
+		if o.state == &"taken":
+			var lt := Live.new()
+			lt.seq = o.seq
+			lt.kind = o.kind
+			lt.pay = o.pay
+			lt.stake = o.stake
+			lt.depth = o.depth
+			lt.day = o.day
+			lt.named = o.named
+			lt.clock = o.clock
+			lt.rec_key = o.rec_key
+			lt.status = &"void"
+			lt.why = MOVED_WHY
+			lt.at = t
+			lt.settled = true
+			out.last = lt
+			events.append({"type": "contractSettled", "t": t, "seq": lt.seq, "kind": String(lt.kind), "status": "void", "paid": 0, "net": out.net})
+	if st.live != null:
+		var nl := st.live.copy()
+		nl.status = &"void"
+		nl.why = MOVED_WHY
+		nl.at = t
+		nl.paid = 0
+		nl.settled = true
+		out.live = null
+		out.last = nl
+		events.append({"type": "contractVoid", "t": t, "seq": nl.seq, "kind": String(nl.kind), "why": MOVED_WHY})
+		events.append({"type": "contractSettled", "t": t, "seq": nl.seq, "kind": String(nl.kind), "status": "void", "paid": 0, "net": out.net})
+	return out
+
 ## The day is banked (or wiped): the net is spent, and a contract still live (none should be) is void. `counted`: what
 ## the net added to the bank (counted_net; 0 on a wipe).
 static func banked(st: TerminalState, t: float, events: Array[Dictionary], counted := 0) -> TerminalState:
-	if st.net == 0 and st.live == null and st.offer == null:
+	if st.net == 0 and st.live == null and st.offer == null and st.cap_pot == 0:
 		return st
 	var out := st.copy()
+	out.cap_pot = 0
 	if st.net != 0:
 		events.append({"type": "terminalBanked", "t": t, "net": st.net, "counted": counted})
 	out.net = 0
