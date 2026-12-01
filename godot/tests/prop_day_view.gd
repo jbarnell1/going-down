@@ -234,6 +234,42 @@ func test_the_prison_boards_word_a_wipe_and_the_day(t: T) -> void:
 	day["result"] = made
 	t.eq(PrisonView.day_text(day, ""), ["DAY 3", "TODAY MADE", "TOMORROW OWES 3000", "MISSES 0 OF 3"] as Array[String], "the day board after a made day")
 
+## POL1: the day board's main line (its first) reads from the bank room's door: at least 5 pixels a letter across and
+## 12 tall at the game's 480x270 from the hall cell at that door, looking at the board 2 m along the same wall; every
+## line on the board is day_text's own, in order, and inside the board.
+func test_the_day_boards_main_line_reads_from_the_bank_door(t: T) -> void:
+	var lv := LevelScript.new()
+	lv.build(PrisonView.plain_plan(), "prison")
+	var pv: PrisonView = lv.get_meta(&"prison")
+	var img_w := pv.day_board_image.get_width()
+	var img_h := pv.day_board_image.get_height()
+	var board := pv.day_board
+	var size := (board.mesh as QuadMesh).size
+	var eye := Vector3((PrisonView.Prison.BANK_DOOR_X + 0.5) * 2.0, 1.6, (PrisonView.Prison.HALL_ROW + 0.5) * 2.0)
+	var to := board.position - eye
+	var n := board.basis.z.normalized()
+	var facing := absf(to.normalized().dot(n))
+	var d := to.length()
+	var span_v := 2.0 * d * tan(deg_to_rad(70.0) * 0.5)
+	var px_m := 270.0 / span_v
+	var day := {"day": 12, "quota": 2400, "result": {"kind": "short", "wiped": true, "next_quota": 2400, "misses": 1}}
+	for lines: Array[String] in [PrisonView.day_text({"day": 3, "quota": 1600}, "IN BED 0 OF 4"), PrisonView.day_text(day, "IN BED 0 OF 8"), PrisonView.day_text(day, "")]:
+		var rows := PrisonView.day_rows(lines, img_w, img_h)
+		var got: Array[String] = []
+		for r: Array in rows:
+			got.append(str(r[0]))
+			t.check(int(r[2]) + 7 * int(r[1]) <= img_h and BOARD_FITS(str(r[0]), int(r[1]), img_w), "'%s' inside the board" % r[0])
+		t.eq(got, lines, "the board says what day_text says, in order")
+		var sc := int(rows[0][1])
+		var texel := size.x / float(img_w)
+		var wide := 6.0 * sc * texel * facing * px_m
+		var tall := 7.0 * sc * texel * px_m
+		t.check(wide >= 5.0 and tall >= 12.0, "'%s' from the bank door (%.1f m): %.1f px a letter across, %.1f tall" % [lines[0], d, wide, tall])
+	lv.free()
+
+static func BOARD_FITS(line: String, sc: int, img_w: int) -> bool:
+	return PixelFont.width(line) * sc <= img_w - 2 * PrisonView.BOARD_PAD or sc == 1
+
 func test_the_day_lines_are_recorded_in_both_voices(t: T) -> void:
 	var m: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://assets/voice/manifest.json"))
 	if not t.check(m is Dictionary, "the manifest loads"):

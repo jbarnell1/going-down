@@ -65,7 +65,7 @@ const KEY_LESS := KEY_Z
 const KEY_MORE := KEY_X
 const KEY_STAYS := KEY_P
 const KEYS_LINE := "K TAKE, J PASS, Z/X STAKE"
-const KEYS_STAYS := "P NAME WHO STAYS"
+const KEYS_STAYS := "P CHOOSE WHO STAYS"
 const KEYS_CARD := "Y TAKE, N PASS"
 const KEYS_VOTE := "1-8 TAKE FOR WHO CARRIES IT, N PASS"
 ## K2X: the contract box's eyebrow and heading (what the box is, and that it is the machine's), and the strip's line
@@ -306,6 +306,12 @@ func settle_who(s: Dictionary) -> String:
 	var n := str(s.get("named", ""))
 	return _name(n) if n != "" else ""
 
+## POL1: ONE STAYS's own line under the stakes, read in order: the key, what it does, who is chosen now ("YOU" for
+## yourself). It was "P NAME WHO STAYS: YOU", which a first-time reader took for nonsense. `short` drops "IN THE LIFT"
+## for a column too narrow for the whole on one line (shown_text).
+static func stays_line(who: String, short := false) -> String:
+	return "%s%s. CHOSEN NOW: %s" % [KEYS_STAYS, "" if short else " IN THE LIFT", who]
+
 func _name(id: String) -> String:
 	return str(names.get(id, id)).to_upper()
 
@@ -522,7 +528,10 @@ func contract_rows(mode: int) -> Array:
 		if mode != TIGHT or (int(mine[0]) == 0 and not keys_in_strip()):
 			rows.append(_row(KEYS_LINE, AMBER, 1.0, 0.0, false))
 		if kind == &"stays":
-			rows.append(_row("%s: %s" % [KEYS_STAYS, _name(_cpick) if _cpick != "" and _cpick != my_id else "YOU"], PALE, 1.0, 0.0, false))
+			var who := _name(_cpick) if _cpick != "" and _cpick != my_id else "YOU"
+			var sr := _row(stays_line(who), PALE, 1.0, 0.0, false)
+			sr["alt"] = stays_line(who, true)
+			rows.append(sr)
 		var tm := _contract_mine(o, mine)
 		if tm != "":
 			rows.append(_row(tm, AMBER if int(mine[0]) == 0 else PALE, 1.0, 0.0, false))

@@ -508,3 +508,37 @@ func test_a_body_at_every_camera_and_the_watched_one_hidden(t: T) -> void:
 	for i in root.get_child_count():
 		t.check((root.get_child(i) as Node3D).visible, "back in it: camera %d shown" % (i + 1))
 	parent.free()
+
+## POL1: a camera body reads as a camera, not a black blob: its housing a pale enamel (at least 0.5 in each channel)
+## with a faint glow of its own so no face goes black, a glint on the lens, and every camera on an arm has its bracket
+## and wall plate in a mid steel, lighter than the old near-black. Looks only: the body still hangs at its lens.
+func test_a_camera_body_reads_as_a_camera(t: T) -> void:
+	var rig := Rig.new("cams-feed")
+	var parent := Node3D.new()
+	var feed := CamFeed.new()
+	feed.use_plan(parent, rig.feed.cams, 1)
+	var root := parent.get_node_or_null("SecurityCameras")
+	if not t.check(root != null and root.get_child_count() >= 2, "the bodies are drawn"):
+		parent.free()
+		return
+	var arms := 0
+	for i in root.get_child_count():
+		var body := root.get_child(i) as Node3D
+		var head := body.get_node_or_null("Head") as Node3D
+		t.check(head.position.is_equal_approx(rig.feed.cams[i]["pos"]), "camera %d still hangs at its lens" % (i + 1))
+		var housing := head.get_child(0) as MeshInstance3D
+		var m := housing.material_override as StandardMaterial3D
+		var c := m.albedo_color
+		t.check(minf(c.r, minf(c.g, c.b)) >= 0.5 and m.emission_enabled and m.emission_energy_multiplier > 0.0, "camera %d: a pale housing with a glow of its own (%s)" % [i + 1, c])
+		var ring := head.get_node_or_null("Ring") as MeshInstance3D
+		t.check(ring != null and (ring.material_override as StandardMaterial3D).albedo_color.r >= 0.5, "camera %d: from the front, a pale ring round the lens" % (i + 1))
+		var g := head.get_node_or_null("Glint") as MeshInstance3D
+		t.check(g != null and (g.material_override as StandardMaterial3D).shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED, "camera %d: a glint on the lens" % (i + 1))
+		var rod := body.get_node_or_null("Bracket") as MeshInstance3D
+		if rod != null:
+			arms += 1
+			var plate := body.get_node_or_null("WallPlate") as MeshInstance3D
+			var sc := (rod.material_override as StandardMaterial3D).albedo_color
+			t.check(plate != null and sc.r >= 0.3 and (rod.mesh as CylinderMesh).top_radius >= 0.029, "camera %d: a steel bracket and a wall plate (%s)" % [i + 1, sc])
+	t.check(arms > 0, "some cameras hang on an arm (%d)" % arms)
+	parent.free()

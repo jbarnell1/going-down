@@ -714,13 +714,12 @@ func _show(rec: Dictionary, ht: float) -> void:
 		_loop_db(_grit_loop, Sfx.BASE_DB if st == "cracked" else -80.0)
 	_state = st
 
-## Sets a loop's level as the base's wall check will keep it (the base re-applies each loop's level, muffled or clear,
-## a few times a second from what it was given at the start; this changes what it was given).
+## Sets a loop's level, keeping the wall's part of it (the base's wall check moves only that part; POL1).
 func _loop_db(p: AudioStreamPlayer3D, db: float) -> void:
 	for row: Array in _wall_loops:
 		if row[0] == p:
 			row[1] = db
-	p.volume_db = db + (linear_to_db(MUFFLED_GAIN) if bool(p.get_meta(&"muffled", false)) else 0.0)
+	p.volume_db = db + float(p.get_meta(&"wall_db", 0.0))
 
 ## Which storey the listener is on decides the upper and lower sounds; a hanging player hears their own breath.
 func _ear(_rec: Dictionary, ht: float) -> void:

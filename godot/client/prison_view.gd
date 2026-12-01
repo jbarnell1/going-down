@@ -775,6 +775,7 @@ func _rec_room(r: Dictionary) -> void:
 	var cream := Color(0.86, 0.84, 0.74)
 	var ink := Color(0.1, 0.12, 0.1)
 	rec_sign = _plate("RecSign", str(words.get("sign", "RECREATION")), _w(mid, side, fwd, 0.0, -T - 0.012, PLATE_Y), -fwd, 0.22, cream, ink, 0.12)
+	_rec_hanging_sign(cream, ink)
 	# The notice on the hall's east end wall, facing back down the hall, at eye height: two lines.
 	var end_x := (Prison.REC_DOOR_X + 1) * S - T
 	var hz := (Prison.HALL_ROW + 0.5) * S
@@ -853,6 +854,33 @@ func _rec_room(r: Dictionary) -> void:
 	_rec_clock(Vector3(door_x + 2.2, 2.3, z0 + 0.012))
 	var inner := str(words.get("inner", "RECREATION CLOSES AT LIGHTS OUT."))
 	_plate("RecInnerNotice", inner, Vector3(door_x + 2.2, 1.62, z0 + 0.012), Vector3(0, 0, 1), 0.09, cream, ink, 0.1)
+
+## POL1: the sign hung across the hall just before the Recreation Room's door, so the door is marked from down the
+## hall (the sign over the door lies flat on the wall and is seen edge on from there). A cream enamel plate in the
+## prison's style, lettered both sides, in a dark steel frame on two rods from the ceiling, its foot above the doorways.
+## The words are short so the letters are big enough to read at the game's 480x270 from mid-hall (REC_HANG_READ_M).
+const REC_HANG_TEXT := "REC ROOM"
+const REC_HANG_W := 1.7
+const REC_HANG_Y := 2.5
+const REC_HANG_READ_M := 7.0
+## The plate's own glow (it hangs between the hall lamps, in their shadow).
+const REC_HANG_GLOW := 0.6
+## The plate's front (facing back down the hall, towards the lift) and back.
+var rec_hanging: Array[MeshInstance3D] = []
+
+## Where the hanging sign's middle is: across the hall at the door's west jamb.
+static func rec_hanging_centre() -> Vector3:
+	return Vector3((Prison.REC_DOOR_X + 0.5) * S - 0.95, REC_HANG_Y, (Prison.HALL_ROW + 0.5) * S)
+
+func _rec_hanging_sign(cream: Color, ink: Color) -> void:
+	var c := rec_hanging_centre()
+	var aspect := float(PixelFont.width(REC_HANG_TEXT) * 2 + 6) / 20.0
+	var h := REC_HANG_W / aspect
+	_box(_steel_dark, c, Vector3(0.03, h + 0.06, REC_HANG_W + 0.06))
+	for k: float in [-1.0, 1.0]:
+		_box(_steel_dark, Vector3(c.x, (c.y + h * 0.5 + Level.LH) * 0.5, c.z + k * (REC_HANG_W * 0.5 - 0.1)), Vector3(0.02, Level.LH - c.y - h * 0.5, 0.02))
+	rec_hanging.append(_plate("RecHangingSign", REC_HANG_TEXT, c + Vector3(-0.017, 0, 0), Vector3(-1, 0, 0), h, cream, ink, REC_HANG_GLOW))
+	rec_hanging.append(_plate("RecHangingSignBack", REC_HANG_TEXT, c + Vector3(0.017, 0, 0), Vector3(1, 0, 0), h, cream, ink, REC_HANG_GLOW))
 
 ## A plain wall clock facing into the room (south): a cream face in a dark rim, two hands at ten to four.
 func _rec_clock(at: Vector3) -> void:
@@ -1155,7 +1183,45 @@ func show_day_board(lines: Array[String]) -> void:
 	if lines == day_board_lines or day_board_image == null:
 		return
 	day_board_lines = lines.duplicate()
-	_write(day_board_image, day_board_texture, lines, 2 if lines.size() <= 4 else 1)
+	_write_day(day_board_image, day_board_texture, lines)
+
+## POL1: the day board's main line (its first, in the heading colour: "DAY 3") is drawn at the largest of
+## DAY_MAIN_SCALES that fits the board's width, so it reads from the bank room's door, 2 m along the same wall; the
+## rest below it (twice size for three lines or fewer, else single). The words are day_text's, unchanged.
+const DAY_MAIN_SCALES: Array[int] = [4, 3, 2]
+static func day_main_scale(line: String, img_w: int) -> int:
+	for sc: int in DAY_MAIN_SCALES:
+		if PixelFont.width(line) * sc <= img_w - BOARD_PAD * 2:
+			return sc
+	return 1
+
+## The rows drawn on the day board: [text, scale, y] each (for the tests and _write_day).
+static func day_rows(lines: Array[String], img_w: int, img_h: int) -> Array:
+	var out: Array = []
+	if lines.is_empty():
+		return out
+	var main := day_main_scale(lines[0], img_w)
+	out.append([lines[0], main, BOARD_PAD])
+	var rest := lines.slice(1)
+	var sc := 2 if rest.size() <= 3 else 1
+	for l: String in rest:
+		if PixelFont.width(l) * sc > img_w - BOARD_PAD * 2:
+			sc = 1
+	var y := BOARD_PAD + 7 * main + 3 * sc + 2
+	for l: String in rest:
+		if y + 7 * sc > img_h:
+			break
+		out.append([l, sc, y])
+		y += BOARD_LINE * sc
+	return out
+
+func _write_day(img: Image, tex: ImageTexture, lines: Array[String]) -> void:
+	img.fill(SCREEN)
+	var rows := day_rows(lines, img.get_width(), img.get_height())
+	for i in rows.size():
+		var r: Array = rows[i]
+		PixelFont.blit(img, str(r[0]), Vector2i(BOARD_PAD, int(r[2])), BOARD_HEAD if i == 0 else BOARD_INK, Vector2i(int(r[1]), int(r[1])))
+	tex.update(img)
 
 func _write(img: Image, tex: ImageTexture, lines: Array[String], sc := 1, compact := false) -> void:
 	img.fill(SCREEN)

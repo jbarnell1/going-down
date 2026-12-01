@@ -639,6 +639,85 @@ func test_a_kinds_sound_is_muffled_through_a_wall(t: T) -> void:
 	t.check(loop.attenuation_filter_cutoff_hz == KindView.MUFFLED_CUTOFF_HZ and absf(loop.volume_db - (loud + linear_to_db(KindView.MUFFLED_GAIN))) < 1e-4, "a loop is checked again as it goes behind a wall")
 	root.free()
 
+## POL1: a loop's level is not set again a few times a second (a reviewer heard that as a flutter). Frame by frame at
+## 60 per second: a level a kind sets is kept while the wall state stays; when the line of sight flickers at a wall
+## every check, the level moves at most WALL_FADE's rate a frame and the tone never jumps from clear to dull in one
+## frame; behind the wall for good it settles at the kind's level less the through-a-wall gain, and stays there.
+func test_a_loops_level_moves_smoothly_through_a_wall(t: T) -> void:
+	var s: Run.RunState = _game("dg0r3-wall", 1, ["a"] as Array[String])[1]
+	var plan := s.plan
+	var cs := float(plan.cell_size)
+	var pair: Array = []
+	for y in plan.height:
+		for x in plan.width - 1:
+			if Floor.is_walkable(plan, 0, x, y) and Floor.is_walkable(plan, 0, x + 1, y) and not Floor.has_door(plan, 0, x, y, x + 1, y) 					and Floor.room_id_at(plan, 0, x, y) != Floor.room_id_at(plan, 0, x + 1, y):
+				pair = [Vector3((x + 0.5) * cs, 1.5, (y + 0.5) * cs), Vector3((x + 1.5) * cs, 1.5, (y + 0.5) * cs)]
+				break
+		if not pair.is_empty():
+			break
+	if not t.check(not pair.is_empty(), "a wall between two cells"):
+		return
+	var ear: Vector3 = pair[0]
+	var near: Vector3 = ear + Vector3(0.3, 0, 0.3)
+	var root := Node3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(root)
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.global_position = ear
+	cam.current = true
+	var dv := DangersView.new()
+	root.add_child(dv)
+	dv.setup({"plan": plan})
+	var v: Node3D = KindView.new()
+	v.set("base", dv)
+	dv.add_child(v)
+	var loop: AudioStreamPlayer3D = v.call("play_loop", KindView.tone(400.0, 0.3), near, &"ambience")
+	var full := linear_to_db(KindView.MUFFLED_GAIN)
+	var dt := 1.0 / 60.0
+	var now := 100.0
+	v.call("wall_check", now)
+	# 1. In view, a kind's own fade: kept on every frame for two seconds.
+	var mine := loop.volume_db - 5.0
+	loop.volume_db = mine
+	var moved := 0
+	for i in 120:
+		now += dt
+		v.call("wall_check", now)
+		if loop.volume_db != mine:
+			moved += 1
+	t.eq(moved, 0, "in view, the level a kind set is kept on every frame (frames changed: %d)" % moved)
+	# 2. The line of sight flickers at the wall each check: a small step a frame, never a jump.
+	var most := 0.0
+	var jumps := 0
+	var prev := loop.volume_db
+	var prev_cut := loop.attenuation_filter_cutoff_hz
+	for i in 120:
+		now += dt
+		loop.global_position = pair[1] if (i / 15) % 2 == 0 else near
+		v.call("wall_check", now)
+		most = maxf(most, absf(loop.volume_db - prev))
+		if (prev_cut == KindView.CLEAR_CUTOFF_HZ and loop.attenuation_filter_cutoff_hz == KindView.MUFFLED_CUTOFF_HZ) or (prev_cut == KindView.MUFFLED_CUTOFF_HZ and loop.attenuation_filter_cutoff_hz == KindView.CLEAR_CUTOFF_HZ):
+			jumps += 1
+		prev = loop.volume_db
+		prev_cut = loop.attenuation_filter_cutoff_hz
+	t.check(most <= absf(full) / KindView.WALL_FADE * dt + 1e-3, "flickering at a wall: at most %.2f dB a frame (most %.2f)" % [absf(full) / KindView.WALL_FADE * dt, most])
+	t.eq(jumps, 0, "and the tone never jumps from clear to dull in one frame")
+	# 3. Behind the wall for good: it settles at the kind's level less the wall's gain, then is left alone.
+	loop.global_position = pair[1]
+	for i in 60:
+		now += dt
+		v.call("wall_check", now)
+	t.check(absf(loop.volume_db - (mine + full)) < 1e-3 and loop.attenuation_filter_cutoff_hz == KindView.MUFFLED_CUTOFF_HZ, "behind the wall: %.2f dB, dull (want %.2f)" % [loop.volume_db, mine + full])
+	var held := loop.volume_db
+	moved = 0
+	for i in 60:
+		now += dt
+		v.call("wall_check", now)
+		if loop.volume_db != held:
+			moved += 1
+	t.eq(moved, 0, "and stays there frame after frame")
+	root.free()
+
 # DG0R3: a danger noise's meter-only cause, and the count caption's word for a danger.
 const OwnNoise = preload("res://client/own_noise.gd")
 const Seek = preload("res://sim/seek.gd")

@@ -57,7 +57,8 @@ func test_a_free_save_reads_as_free(t: T) -> void:
 		# The pinned player's own lines.
 		var me := PDV.snap("down", [PDV.row("a", 100.0)], [PDV.fig("b", "ok", 5.0, 0.0)], 102.0)
 		var mine := [["a", style, 0.0, 1.0, 0.0, 3]]
-		var line := "A CREWMATE CAN CUT YOU DOWN" if style == "hang" else "A CREWMATE CAN PULL YOU UP"
+		# POL1: the hung player reads what the crewmate does: stand under them and hold F (was "A CREWMATE CAN CUT YOU DOWN").
+		var line := "A CREWMATE UNDER YOU CAN HOLD F TO CUT YOU DOWN" if style == "hang" else "A CREWMATE CAN PULL YOU UP"
 		t.eq(_words(me, "a", none, mine)[2], line, "%s, no heals left: the pinned player is told a crewmate can still save them" % style)
 		t.eq(_words(me, "a", two, mine)[2], line, "%s, heals left: the same" % style)
 		var saving := PDV.snap("down", [PDV.row("a", 100.0, "b", 101.0)], [PDV.fig("b", "ok", 1.0, 0.0)], 102.0)

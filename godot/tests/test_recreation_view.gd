@@ -213,3 +213,32 @@ func test_the_look_runs_credits_hook(t: T) -> void:
 	t.eq(after.players.size(), before.players.size(), "nobody else changes")
 	t.check(not lr.test_credits(-1), "never below nothing")
 	t.check(not lr.test_standin_stake(5), "no stand-in (bots=1 and standin): no stake")
+
+## POL1: the Recreation Room's door is marked from down the hall: a sign hung across the hall before the door, facing
+## back towards the lift (lettered on its back too), its foot above the doorways and its top under the ceiling, inside
+## the hall's width; its letters at least 5 pixels wide at the game's 480x270 from REC_HANG_READ_M metres (the font is
+## 5 pixels and a gap). Only on the plan with the room.
+func test_the_door_is_marked_from_down_the_hall(t: T) -> void:
+	var off := _prison(false)
+	t.check(off.find_child("RecHangingSign", true, false) == null, "the recorded prison has no hanging sign")
+	off.free()
+	var lv := _prison(true)
+	var pv: PrisonView = lv.get_meta(&"prison")
+	t.eq(pv.rec_hanging.size(), 2, "the sign, lettered both sides")
+	var front: MeshInstance3D = pv.rec_hanging[0]
+	var n := front.basis.z.normalized()
+	t.check(n.x < -0.99, "the front faces back down the hall, towards the lift (%s)" % str(n))
+	t.check((pv.rec_hanging[1] as MeshInstance3D).basis.z.normalized().x > 0.99, "the back faces the other way")
+	var q := front.mesh as QuadMesh
+	var door_x := (Prison.REC_DOOR_X + 0.5) * 2.0
+	var hz := (Prison.HALL_ROW + 0.5) * 2.0
+	t.check(front.position.x < door_x - 0.5 and front.position.x > door_x - 2.0, "just before the door, on the way to it (x %.2f, door %.2f)" % [front.position.x, door_x])
+	t.check(absf(front.position.z - hz) < 0.01 and q.size.x <= 2.0 - 0.14 - 0.1, "across the hall, inside its width (%.2f m)" % q.size.x)
+	t.check(front.position.y - q.size.y * 0.5 > Level.DOOR_H + 0.1 and front.position.y + q.size.y * 0.5 < Level.LH - 0.2, "above the doorways, under the ceiling (%.2f to %.2f)" % [front.position.y - q.size.y * 0.5, front.position.y + q.size.y * 0.5])
+	var chars := PrisonView.REC_HANG_TEXT.length()
+	var char_m := q.size.x * float(6 * 2) / float(PixelFont.width(PrisonView.REC_HANG_TEXT) * 2 + 6)
+	var span := 2.0 * PrisonView.REC_HANG_READ_M * tan(deg_to_rad(70.0) * 0.5) * (480.0 / 270.0)
+	var px := char_m / span * 480.0
+	t.check(px >= 5.0, "%d letters, each %.1f px wide at 480x270 from %.0f m" % [chars, px, PrisonView.REC_HANG_READ_M])
+	t.check(PrisonView.REC_HANG_READ_M >= 7.0, "read from mid-hall (%.0f m)" % PrisonView.REC_HANG_READ_M)
+	lv.free()

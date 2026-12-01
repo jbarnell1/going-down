@@ -160,6 +160,11 @@ static func pin_in(b: Dictionary, id: String) -> Variant:
 			return p
 	return null
 
+## POL1: what a hung player reads a crewmate does: stand under them (the run's heal reach is flat, from the spot under
+## the hung body, sim/run.gd HEAL_REACH) and hold F. It said only that a crewmate can cut them down, and before that
+## "HOLD F BESIDE YOU", which is loose for someone hanging overhead.
+const HANG_LINE := "A CREWMATE UNDER YOU CAN HOLD F TO CUT YOU DOWN"
+
 ## DG0R4: the down screen's words (client/down_view.gd `dv`, already updated this frame from snapshot `s`) for a
 ## danger's pinned player. A cut down or pull up is never counted as a heal (sim/run.gd: free on floors with counted
 ## heals), so for a pinned crewmate the helper reads the plain action and its bar, never "NO HEALS LEFT" nor a heal
@@ -182,7 +187,7 @@ static func down_words(dv: Object, b: Dictionary, my: String, s: Dictionary, hol
 		dv.set("line2", hint_for(b, mine))
 		var line := str(dv.get("line"))
 		if line.begins_with("A CREWMATE CAN HOLD F") or line == DownView.NO_HEALS:
-			dv.set("line", "A CREWMATE CAN CUT YOU DOWN" if hang else "A CREWMATE CAN PULL YOU UP")
+			dv.set("line", HANG_LINE if hang else "A CREWMATE CAN PULL YOU UP")
 		elif line.ends_with(" IS HELPING YOU UP"):
 			dv.set("line", line.trim_suffix(" IS HELPING YOU UP") + (" IS CUTTING YOU DOWN" if hang else " IS PULLING YOU UP"))
 

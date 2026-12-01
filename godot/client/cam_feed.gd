@@ -264,8 +264,14 @@ func describe() -> Dictionary:
 
 # --- the bodies -------------------------------------------------------------------------------------------
 
-const BODY := Color(0.26, 0.26, 0.28)
+## POL1: the housing a pale enamel grey (it read as a floating black blob against the dark: lit from the ceiling, its
+## front and underside were near black), a faint glow of its own so no face of it goes black (BODY_GLOW of its colour;
+## it lights nothing), the bracket and wall plate a mid steel so the mount reads, a glint on the lens.
+const BODY := Color(0.66, 0.66, 0.62)
+const BODY_GLOW := 0.35
 const DARK := Color(0.07, 0.07, 0.08)
+const STEEL := Color(0.36, 0.37, 0.38)
+const GLINT := Color(0.92, 0.95, 1.0)
 const LAMP := Color(1.0, 0.08, 0.05)
 const LAMP_OFF := Color(0.18, 0.03, 0.03)
 ## The red lamp's glow while lit (emission only: it lights nothing in the room).
@@ -284,12 +290,25 @@ func draw(parent: Node3D, list: Array[Dictionary], name: String) -> Node3D:
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = BODY
 	paint.roughness = 0.6
+	paint.emission_enabled = true
+	paint.emission = BODY
+	paint.emission_energy_multiplier = BODY_GLOW
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = STEEL
+	steel.roughness = 0.45
+	steel.metallic = 0.5
+	steel.emission_enabled = true
+	steel.emission = STEEL
+	steel.emission_energy_multiplier = BODY_GLOW
+	var glint := StandardMaterial3D.new()
+	glint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glint.albedo_color = GLINT
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = DARK
 	dark.roughness = 0.35
 	dark.metallic = 0.4
 	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.02, 0.025, 0.03)
+	glass.albedo_color = Color(0.05, 0.06, 0.07)
 	glass.roughness = 0.05
 	glass.metallic_specular = 1.0
 	_lamp_mat = StandardMaterial3D.new()
@@ -300,7 +319,7 @@ func draw(parent: Node3D, list: Array[Dictionary], name: String) -> Node3D:
 	_lamp_mat.emission = LAMP
 	_lamp_mat.emission_energy_multiplier = LAMP_ON
 	for c in list:
-		root.add_child(_body(c, paint, dark, glass, _lamp_mat))
+		root.add_child(_body(c, paint, dark, glass, _lamp_mat, steel, glint))
 	return root
 
 static func _box(size: Vector3, at: Vector3, mat: Material) -> MeshInstance3D:
@@ -313,7 +332,9 @@ static func _box(size: Vector3, at: Vector3, mat: Material) -> MeshInstance3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
-static func _body(c: Dictionary, paint: Material, dark: Material, glass: Material, lamp: Material) -> Node3D:
+static func _body(c: Dictionary, paint: Material, dark: Material, glass: Material, lamp: Material, steel: Material = null, glint: Material = null) -> Node3D:
+	if steel == null:
+		steel = dark
 	var pos: Vector3 = c["pos"]
 	var anchor: Vector3 = c["anchor"]
 	var n := Node3D.new()
@@ -330,19 +351,21 @@ static func _body(c: Dictionary, paint: Material, dark: Material, glass: Materia
 	if arm.length() > 0.02:
 		var rod := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.022
-		cyl.bottom_radius = 0.022
+		cyl.top_radius = 0.03
+		cyl.bottom_radius = 0.03
 		cyl.height = arm.length()
 		cyl.radial_segments = 8
 		rod.mesh = cyl
-		rod.material_override = dark
+		rod.material_override = steel
+		rod.name = "Bracket"
 		rod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rod.position = (anchor + back) * 0.5
 		var up := arm.normalized()
 		var side := up.cross(Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
 		rod.basis = Basis(side, up, side.cross(up)).orthonormalized()
 		n.add_child(rod)
-		var plate := _box(Vector3(0.16, 0.2, 0.025), anchor, dark)
+		var plate := _box(Vector3(0.2, 0.24, 0.03), anchor, steel)
+		plate.name = "WallPlate"
 		var out := Vector3(arm.x, 0, arm.z).normalized() if Vector2(arm.x, arm.z).length() > 0.01 else Vector3.FORWARD
 		plate.rotation.y = atan2(out.x, out.z)
 		n.add_child(plate)
@@ -350,9 +373,12 @@ static func _body(c: Dictionary, paint: Material, dark: Material, glass: Materia
 	var mid := BACK - LONG * 0.5
 	head.add_child(_box(Vector3(0.28, 0.24, LONG), Vector3(0, 0, mid), paint))
 	head.add_child(_box(Vector3(0.34, 0.025, LONG + 0.1), Vector3(0, 0.135, mid - 0.05), paint))
-	head.add_child(_box(Vector3(0.1, 0.08, 0.1), Vector3(0, -0.15, BACK - 0.1), dark))
+	head.add_child(_box(Vector3(0.1, 0.08, 0.1), Vector3(0, -0.15, BACK - 0.1), steel))
 	var front := BACK - LONG
-	var ring := _box(Vector3(0.24, 0.2, 0.03), Vector3(0, 0, front - 0.01), dark)
+	# The ring round the lens in the housing's pale paint, so from the front the camera reads as a pale face with a dark
+	# eye, not as a black square (POL1).
+	var ring := _box(Vector3(0.24, 0.2, 0.03), Vector3(0, 0, front - 0.01), paint)
+	ring.name = "Ring"
 	head.add_child(ring)
 	var lens := MeshInstance3D.new()
 	var lc := CylinderMesh.new()
@@ -377,6 +403,20 @@ static func _body(c: Dictionary, paint: Material, dark: Material, glass: Materia
 	dot.position = Vector3(0.1, 0.075, front - 0.04)
 	dot.name = "Lamp"
 	head.add_child(dot)
+	# The glint: a small pale fleck high on the lens glass, as a lamp catches it.
+	if glint != null:
+		var g := MeshInstance3D.new()
+		var gs := SphereMesh.new()
+		gs.radius = 0.016
+		gs.height = 0.032
+		gs.radial_segments = 8
+		gs.rings = 4
+		g.mesh = gs
+		g.material_override = glint
+		g.position = Vector3(-0.03, 0.03, front - 0.046)
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.name = "Glint"
+		head.add_child(g)
 	return n
 
 ## The one watched through is hidden on this screen (its housing would fill the picture); the rest are shown.

@@ -66,9 +66,15 @@ const MUFFLED_GAIN := 0.45
 const MUFFLED_CUTOFF_HZ := 1300.0
 const CLEAR_CUTOFF_HZ := 20500.0
 const WALL_CHECK := 0.25
+## POL1: a loop going behind a wall or coming out of one moves to its new level and tone over this long (seconds),
+## and is otherwise left alone: the check used to set every loop's level again a few times a second from the level it
+## was started at, which a player heard as a flutter (a step each time the line of sight flickered at a doorway's edge,
+## or a kind's own fade undone). The level a kind sets is kept; only the wall's part of it moves.
+const WALL_FADE := 0.3
 ## [player, its unmuffled volume_db] of every play_loop still playing.
 var _wall_loops: Array = []
 var _wall_next := 0.0
+var _wall_last := 0.0
 
 ## A one-off sound at `at` (world), in `category`'s bus and distances, at Sfx.BASE_DB + trim_db (trim at most 0);
 ## `from`: seconds into the stream (start part way in, so every screen is at the same moment). (`category` may still be
@@ -126,22 +132,49 @@ func _wall_muffle(p: AudioStreamPlayer3D, at: Vector3, clear_db: float) -> void:
 	var plan: Variant = (base.get("_ctx") as Dictionary).get("plan") if base != null and base.get("_ctx") is Dictionary else null
 	var m := through_wall(plan, _wall_ear(), at)
 	p.set_meta(&"muffled", m)
+	p.set_meta(&"wall_db", linear_to_db(MUFFLED_GAIN) if m else 0.0)
 	p.attenuation_filter_cutoff_hz = MUFFLED_CUTOFF_HZ if m else CLEAR_CUTOFF_HZ
-	p.volume_db = clear_db + (linear_to_db(MUFFLED_GAIN) if m else 0.0)
+	p.volume_db = clear_db + float(p.get_meta(&"wall_db"))
 
-## Called by the base every frame: each loop's muffling again, WALL_CHECK s apart (the ear moves).
+## Called by the base every frame: whether each loop is behind a wall, again WALL_CHECK s apart (the ear moves), and
+## every frame the wall's part of its level and its tone a step toward that (the whole change over WALL_FADE s). A
+## loop whose wall state has not changed is not touched.
 func wall_check(now_s: float) -> void:
-	if now_s < _wall_next:
-		return
-	_wall_next = now_s + WALL_CHECK
+	var dt := maxf(0.0, now_s - _wall_last)
+	_wall_last = now_s
+	var look := now_s >= _wall_next
+	if look:
+		_wall_next = now_s + WALL_CHECK
+	var plan: Variant = (base.get("_ctx") as Dictionary).get("plan") if look and base != null and base.get("_ctx") is Dictionary else null
+	var ear := _wall_ear() if look else Vector3.INF
+	var full := linear_to_db(MUFFLED_GAIN)
 	var kept: Array = []
 	for row: Array in _wall_loops:
 		var p: Variant = row[0]
 		if not is_instance_valid(p):
 			continue
-		_wall_muffle(p as AudioStreamPlayer3D, (p as AudioStreamPlayer3D).global_position, float(row[1]))
+		var a := p as AudioStreamPlayer3D
+		if look:
+			a.set_meta(&"muffled", through_wall(plan, ear, a.global_position))
+		var want := full if bool(a.get_meta(&"muffled", false)) else 0.0
+		var cur := float(a.get_meta(&"wall_db", 0.0))
+		if cur != want:
+			var nxt := move_toward(cur, want, absf(full) / WALL_FADE * dt)
+			a.volume_db += nxt - cur
+			a.set_meta(&"wall_db", nxt)
+			a.attenuation_filter_cutoff_hz = wall_cutoff(nxt)
 		kept.append(row)
 	_wall_loops = kept
+
+## The low-pass cutoff for a wall's part `wall_db` of a loop's level: clear at 0, MUFFLED_CUTOFF_HZ at the whole
+## through-a-wall gain, between them on a log scale.
+static func wall_cutoff(wall_db: float) -> float:
+	var f := clampf(wall_db / linear_to_db(MUFFLED_GAIN), 0.0, 1.0)
+	if f <= 0.0:
+		return CLEAR_CUTOFF_HZ
+	if f >= 1.0:
+		return MUFFLED_CUTOFF_HZ
+	return CLEAR_CUTOFF_HZ * pow(MUFFLED_CUTOFF_HZ / CLEAR_CUTOFF_HZ, f)
 
 ## DG0R3 (drawing from host time): the state to draw at host time `ht` for a record whose state `from` always ends in
 ## `next` after `length` seconds by the host's rules (e.g. a build that always ends in its jet). Once ht reaches

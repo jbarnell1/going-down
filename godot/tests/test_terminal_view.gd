@@ -1372,3 +1372,34 @@ func test_the_titles_stand_at_1280(t: T) -> void:
 				free_view(v)
 				hud.free()
 	t.check(tight > 0, "the tight layout (the words that read in time) was among the cases: %d" % tight)
+
+## 23 (POL1). ONE STAYS's line under the stakes reads in order for a first-time reader: the key, what it does (choose
+## who stays in the lift), then who is chosen now: YOU for yourself, else the name. It was "P NAME WHO STAYS: YOU".
+## At 1280x720 with eight long names it is one line inside the contract box, for every name P can choose.
+func test_the_stays_line_reads_key_action_then_who(t: T) -> void:
+	var sz := Vector2(1280, 720)
+	var crew := ids(8)
+	var nm := names_of(8)
+	for pick: String in crew:
+		var hud := busy_hud(sz, true, true, false)
+		var v := view(sz, term_block(&"stays", 123456, crew), card_block(&"express"), 8)
+		v.prompt = PROMPT
+		v.avoid = avoid_of(hud, sz)
+		v._cpick = pick
+		var lay := v.layout(sz, v.avoid)
+		v.dry_draw()
+		var who := "YOU" if pick == "p0" else str(nm[pick])
+		var line := ""
+		var at := Rect2()
+		var n := 0
+		for d: Array in v.drawn:
+			if str(d[0]).begins_with("P CHOOSE WHO STAYS"):
+				line = str(d[0])
+				at = d[1]
+				n += 1
+		t.eq(n, 1, "%s chosen: the line is drawn on one line (%s)" % [who, TerminalView.MODES[int(lay["mode"])]])
+		t.check(line == TerminalView.stays_line(who) or line == TerminalView.stays_line(who, true), "%s chosen: key, action, who: '%s'" % [who, line])
+		t.check(line.ends_with(". CHOSEN NOW: " + who) and not line.contains("NAME WHO"), "it ends with who is chosen now: '%s'" % line)
+		t.check((lay["contract"] as Rect2).grow(-1.0).encloses(at), "%s chosen: inside the contract box (%s in %s)" % [who, at, lay["contract"]])
+		free_view(v)
+		hud.free()
