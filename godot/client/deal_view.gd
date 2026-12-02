@@ -395,7 +395,7 @@ func _h(s: String, width: float, px: float) -> float:
 ## One line, wrapped to the card's width.
 func _text(s: String, x: float, y: float, width: float, px: float, col: Color) -> float:
 	var chars := maxi(8, int(width / (6.0 * px)))
-	var rows := PixelFont.wrap(s, chars)
+	var rows := PixelFont.wrap_even(s, chars)
 	var yy := y
 	for r in rows:
 		PixelFont.draw_shadowed(self, r, Vector2(x, yy), px, col)

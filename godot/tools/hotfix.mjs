@@ -30,6 +30,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildNote } from '../../scripts/build-note.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..');
@@ -48,7 +49,7 @@ const downPort = Number(flag('down-port', 4466));
 const netPort = Number(flag('net-port', 4451));
 const exportedPort = Number(flag('exported-port', 4492));
 const latePort = Number(flag('late-port', 4770));
-const note = argv.filter((a) => !a.startsWith('--')).join(' ').trim();
+const note = buildNote(argv.filter((a) => !a.startsWith('--')).join(' '));
 const node = process.execPath;
 const sshTarget = process.env.GD_LAB_SSH || 'USER@HOST';
 const boxDir = process.env.GD_LAB_DIR || 'going-down';

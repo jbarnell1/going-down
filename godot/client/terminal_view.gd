@@ -951,7 +951,7 @@ func _draw_rows(rows: Array, box: Rect2, pad: float, px: float, lh: float) -> vo
 		else:
 			var s := float(r["s"])
 			var yy := y
-			for line in PixelFont.wrap(shown_text(r, w, px), chars_for(w, px, s)):
+			for line in PixelFont.wrap_even(shown_text(r, w, px), chars_for(w, px, s)):
 				_text(line, Vector2(x, yy), px * s, r["c"])
 				yy += lh * px * s
 		y += h

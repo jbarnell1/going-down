@@ -92,3 +92,14 @@ static func wrap(text: String, max_chars: int) -> PackedStringArray:
 	if line != "":
 		out.append(line)
 	return out
+
+## Like wrap, in the same number of lines, but a last line that would hold one word alone ("...SQUEAK ALL" /
+## "FLOOR") takes words from the lines above: the narrowest width that still needs no more lines is used.
+static func wrap_even(text: String, max_chars: int) -> PackedStringArray:
+	var out := PixelFont.wrap(text, max_chars)
+	if out.size() < 2 or out[out.size() - 1].contains(" "):
+		return out
+	var w := max_chars
+	while w > 1 and PixelFont.wrap(text, w - 1).size() == out.size():
+		w -= 1
+	return PixelFont.wrap(text, w)

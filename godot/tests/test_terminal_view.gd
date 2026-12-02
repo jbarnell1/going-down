@@ -225,6 +225,49 @@ func test_the_reading_rule_holds_for_the_longest_texts(t: T) -> void:
 		free_view(x[0])
 		(x[1] as Node).free()
 
+## POL5: no line of the card's side ends its wrap with one word alone on the last line ("...THE CARRIER'S SHOES SQUEAK
+## ALL" / "FLOOR"), for every card and contract, crews of 1, 4 and 8, at every size. A one-word line is fine only when
+## the row itself is one word (a card's name).
+func test_no_card_line_leaves_one_word_alone(t: T) -> void:
+	var seen := 0
+	for sz: Vector2 in SIZES:
+		for card: StringName in [&"express", &"torch", &"second", &"squeak", &"dark"]:
+			for kind: StringName in Contract.KINDS:
+				for n: int in [1, 4, 8]:
+					var v := view(sz, term_block(kind, 123456, ids(n)), card_block(card), n)
+					var hud := busy_hud(sz, true, true, false)
+					v.avoid = avoid_of(hud, sz)
+					var lay := v.layout(sz, v.avoid)
+					v.dry_draw()
+					var whole := {}
+					for r: Dictionary in v.card_rows(int(lay["mode"])):
+						if r.has("t"):
+							whole[str(r["t"])] = true
+							if r.has("alt"):
+								whole[str(r["alt"])] = true
+					var box: Rect2 = lay["card"]
+					for d: Array in v.drawn:
+						var s := str(d[0])
+						if not box.grow(-1.0).encloses(d[1]):
+							continue
+						seen += 1
+						if not s.contains(" ") and not whole.has(s):
+							t.check(false, "%dx%d %s+%s crew %d: the card's side leaves '%s' alone on its last line" % [int(sz.x), int(sz.y), card, kind, n, s])
+					free_view(v)
+					hud.free()
+	t.check(seen > 100, "the card's lines were drawn and read (%d)" % seen)
+	# The line the owner saw, at the width it had (1280 wide, the card's column): greedy leaves FLOOR alone; the even
+	# wrap uses the same number of lines and none is longer than the column.
+	var line := "IF IT LOSES: THE CARRIER'S SHOES SQUEAK ALL FLOOR"
+	var greedy := PixelFont.wrap(line, 44)
+	var even := PixelFont.wrap_even(line, 44)
+	t.eq(greedy[greedy.size() - 1], "FLOOR", "the greedy wrap leaves FLOOR alone (the bug this guards)")
+	t.eq(even.size(), greedy.size(), "the even wrap takes no more lines")
+	t.check(even[even.size() - 1].contains(" "), "the even wrap's last line holds more than one word: %s" % [even])
+	for l in even:
+		t.check(l.length() <= 44, "no even line is longer than the column: %s" % l)
+	t.eq(" ".join(even), line, "the same words in the same order")
+
 # ---------------------------------------------------------------------------------------------
 # 2. Nothing overlaps the HUD.
 

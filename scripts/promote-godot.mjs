@@ -8,11 +8,12 @@ import { execSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildNote, buildNoteLine } from './build-note.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const from = path.join(root, 'godot', 'export');
 const play = path.join(root, 'play');
-const note = process.argv.slice(2).join(' ').trim();
+const note = buildNote(process.argv.slice(2).join(' '));
 const exe = path.join(from, 'windows', 'GoingDown.exe');
 const web = path.join(from, 'web');
 if (!existsSync(exe) || !existsSync(path.join(web, 'index.html'))) {
@@ -54,7 +55,7 @@ writeFileSync(path.join(play, 'BUILD.txt'), [
   'Going Down, Windows build',
   `Built: ${builtAt.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}`,
   `From commit: ${commit}${dirty ? ' plus changes not yet committed' : ''}`,
-  note ? `New in this build: ${note}` : '',
+  buildNoteLine(note),
   '',
   'Run GoingDown.exe. Esc shows the controls.',
   '',
