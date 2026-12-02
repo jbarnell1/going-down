@@ -410,8 +410,18 @@ const NAME_BOTTOM := 2.51
 const NAME_HEIGHT := 0.46
 const NAME_FRONT := -House.WALL_THICKNESS * 0.5
 
+## POL4: a house's style as words, the possessive ones with their apostrophe ("lampkeepers_cottage" is
+## "LAMPKEEPER'S COTTAGE"), so the board and the HUD line never read as a typo beside "THE LIFT'S".
+const POSSESSIVE := {"lampkeepers": "LAMPKEEPER'S", "weavers": "WEAVERS'", "boarders": "BOARDERS'"}
+
+static func house_words(style: String) -> String:
+	var words := style.split("_", false)
+	for i in words.size():
+		words[i] = str(POSSESSIVE.get(words[i], words[i].to_upper()))
+	return " ".join(words)
+
 static func name_board(node: Node3D, fixture: House, style: String, colors: Dictionary) -> Label3D:
-	var words := style.replace("_", " ").to_upper()
+	var words := house_words(style)
 	var width := fixture.floor_bounds.size.x
 	var board_w := minf(width - 0.6, float(words.length()) * NAME_LETTER * 0.62 + 0.36)
 	var centre := Vector3(clampf(fixture.door.get_center().x, -(width - board_w) * 0.5 + 0.3, (width - board_w) * 0.5 - 0.3),

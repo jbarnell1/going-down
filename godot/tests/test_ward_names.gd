@@ -85,3 +85,15 @@ func test_the_name_reads_from_across_the_gap_and_faces_out(t: T) -> void:
 			var outward := (fixture.to_world(Vector3(0, 0, -1)) - fixture.to_world(Vector3.ZERO)).normalized()
 			t.check(reads_toward.dot(outward) > 0.99, "seed %d house %d: the words face out of the house (%.2f)" % [seed_value, h, reads_toward.dot(outward)])
 		view.free()
+
+# POL4: the names a player reads on the HUD and on the boards: the possessive styles keep their apostrophe (they read as
+# a typo beside "THE LIFT'S"), every style reads as plain words, and the board's words are the HUD's.
+func test_house_names_read_as_words(t: T) -> void:
+	var want := {"lampkeepers_cottage": "LAMPKEEPER'S COTTAGE", "weavers_terrace": "WEAVERS' TERRACE", "boarders_flat": "BOARDERS' FLAT",
+		"attic_workshop": "ATTIC WORKSHOP", "underbridge_bedsits": "UNDERBRIDGE BEDSITS"}
+	for style: String in want:
+		t.eq(View.house_words(style), want[style], "%s reads as %s" % [style, want[style]])
+	for row: Array in Layout.STYLES:
+		var words := View.house_words(str(row[0]))
+		t.check(not words.contains("_") and words == words.to_upper(), "%s: plain capital words (%s)" % [row[0], words])
+		t.eq(WardSkin.house_words(str(row[0])), words, "%s: the board says what the HUD says" % row[0])

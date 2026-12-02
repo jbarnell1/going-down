@@ -67,14 +67,15 @@ func test_without_the_watch_view_the_screen_holds_upside_down(t: T) -> void:
 
 func test_called_lift_words(t: T) -> void:
 	t.eq(WardView.called_line({"phase": "unloading"}, "unloading", {}, "a", "X"), "STEP OUT OF THE LIFT", "arrival")
-	t.eq(WardView.called_line({"phase": "away"}, "away", {}, "a", "LAMPKEEPERS COTTAGE"), "THE LIFT'S CALL BUTTON IS IN THE LAMPKEEPERS COTTAGE", "away: where to call it")
+	t.eq(WardView.called_line({"phase": "away"}, "away", {}, "a", "LAMPKEEPER'S COTTAGE"), "THE LIFT'S CALL BUTTON IS IN THE LAMPKEEPER'S COTTAGE", "away: where to call it")
 	t.eq(WardView.called_line({"phase": "coming", "floorsAway": 3}, "away", {}, "a", ""), "LIFT COMING: 3 FLOORS AWAY", "coming")
 	t.eq(WardView.called_line({"phase": "boarding", "bellLeft": 12.2}, "boarding", {}, "a", ""), "DOORS CLOSE IN 13   LEFT: BANK   RIGHT: DOWN", "boarding")
 	t.eq(WardView.called_line({"phase": "riding"}, "departed", {"boarded": ["a"]}, "a", ""), "ABOARD", "aboard")
 	var called := {"phase": "away", "extras": {"called": true}, "lift": {"phase": "away"}, "collectionAt": 600.0}
 	t.check(not WardFloor.lift_line(called, 0.0, "a").contains("RETURNS"), "no clock when called: %s" % WardFloor.lift_line(called, 0.0, "a"))
 	t.eq(WardFloor.lift_line({"phase": "away", "collectionAt": 600.0}, 0.0, "a"), "LIFT RETURNS IN 10:00", "the clock as before without the call")
-	t.eq(WardView.house_words("lampkeepers_cottage"), "LAMPKEEPERS COTTAGE", "a house's name")
+	# POL4: the possessive house names keep their apostrophe (the old expectation held the typo).
+	t.eq(WardView.house_words("lampkeepers_cottage"), "LAMPKEEPER'S COTTAGE", "a house's name")
 
 func test_cocoon_is_a_solid_shape(t: T) -> void:
 	var c := WardView.make_cocoon({})

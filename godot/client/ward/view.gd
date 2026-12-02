@@ -300,9 +300,11 @@ static func called_line(lift: Dictionary, ward_phase: String, ward: Dictionary, 
 		return "LEFT BEHIND"
 	return "LIFT DEPARTED"
 
-## A house's style as words: "lampkeepers_cottage" is "LAMPKEEPERS COTTAGE".
+## A house's style as words: "lampkeepers_cottage" is "LAMPKEEPER'S COTTAGE" (POL4: the possessive styles keep their
+## apostrophe, so the HUD line and the house's board do not read as a typo beside "THE LIFT'S").
+## The words are the skin's (client/ward/skin.gd house_words), so the board over the door says the same.
 static func house_words(style: String) -> String:
-	return style.replace("_", " ").to_upper()
+	return WardSkin.house_words(style)
 
 ## WC1: the call button at the station: the landing's own (client/lift.gd: a dark plate and its orange button, lit
 ## while the car comes) on an iron post; and BANK and DOWN painted on the car's floor, as every car has.
