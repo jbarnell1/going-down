@@ -36,7 +36,7 @@ const FILES: Array[String] = [
 	"test_temp_v2",
 	"prop_furniture_layout",
 	"prop_resident_navigation", "test_floor_materials", "test_action_sfx", "test_sfx_ear", "prop_host_playtest", "test_host_tools",
-	"prop_resident_navigation", "test_floor_materials", "test_playroom_look", "test_action_sfx", "prop_host_playtest", "test_host_tools",
+	"test_playroom_look",
 	"prop_cabinet", "prop_shop", "prop_shop_net", "prop_deep_pockets", "prop_second_wind", "prop_soft_shoes", "prop_quick_fingers", "prop_long_burn", "prop_field_dressing", "prop_steady_gaze", "prop_throwing_arm", "test_reactor",
 	"prop_late_floors",
 	"test_floor_entry",
@@ -193,6 +193,8 @@ const FILES: Array[String] = [
 	"test_terminal_view",
 	# POL2: the real game screen for real frames on every sandbox floor.
 	"test_main_frames",
+	# POL3: the runner itself (no double in this list; no camera left current from one test to the next).
+	"test_runner_hygiene",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).
@@ -218,6 +220,15 @@ class ErrorCounter extends Logger:
 		first = ""
 		mutex.unlock()
 		return out
+
+## POL3: makes no camera current in the root viewport (one a test left current, still in the tree); how many it cleared.
+static func clear_cameras(tree: SceneTree) -> int:
+	var n := 0
+	var vp := tree.root as Viewport
+	while vp.get_camera_3d() != null and n < 64:
+		vp.get_camera_3d().clear_current(false)
+		n += 1
+	return n
 
 func _init() -> void:
 	# Animation and skeleton tests attach real scenes to this tree.
@@ -283,6 +294,9 @@ func _run() -> void:
 				var t0 := Time.get_ticks_msec()
 				suite.call(mname, t)
 				var ms := Time.get_ticks_msec() - t0
+				# POL3: a camera a test left current would be the next test's ear and eye (twice it muffled a later
+				# test's sounds as if behind a wall): none is carried over.
+				clear_cameras(self)
 				var errs := errors.take()
 				if not errs.is_empty():
 					t.failures.append(errs)

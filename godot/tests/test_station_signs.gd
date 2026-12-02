@@ -145,3 +145,47 @@ func test_the_door_plates_read_from_down_the_hall(t: T) -> void:
 	t.check(big >= 3, "%d plates drawn with the larger letters" % big)
 	t.check((dress.get(&"door_plates") as Array).size() >= 3, "the plates are placed")
 	level.free()
+
+## POL3: each plate reads at 6 m in the hall's gloom: no growth's lobes, strands or drips drawn on the plate (one hung half over
+## a plate), and the plate has a small lamp of its own that lights its words and nothing else (the lamp's only mask is
+## the layer the plates' words alone are on, so it can never show a resident sooner), dimmed in the power cut, never out.
+## Break: the lamp's light_cull_mask set to every layer (or the growth check in _door_plate removed).
+func test_each_plate_is_lit_and_clear_of_growth(t: T) -> void:
+	for seed_name: String in seeds(t):
+		var level := Look._level(Station.generate_station(seed_name, 7))
+		var dress: Node3D = Look._dress(level)
+		var plates: Array = dress.get(&"door_plates")
+		var lamps: Array = dress.get(&"plate_lamps")
+		t.check(plates.size() >= 3, "%s: the plates are placed" % seed_name)
+		for p: Dictionary in plates:
+			var pr := Dress.plate_rect(float(p["s"]), float(p["y"]), float(p["width"]))
+			var over := 0
+			for d: Array in dress.get(&"soft_drawn"):
+				over += 1 if int(d[0]) == int(p["side"]) and (d[1] as Rect2).intersects(pr) else 0
+			t.eq(over, 0, "%s %s: no growth's lobe, strand or drip drawn on the plate" % [seed_name, p["text"]])
+			var lamp: OmniLight3D = null
+			for l: OmniLight3D in lamps:
+				if l.position.distance_to(p["at"]) < 0.6:
+					lamp = l
+			t.check(lamp != null, "%s %s: the plate has its own lamp" % [seed_name, p["text"]])
+			if lamp != null:
+				t.eq(lamp.light_cull_mask, Dress.PLATE_LAYER, "%s %s: the lamp lights the plates' layer alone" % [seed_name, p["text"]])
+				t.check(lamp.omni_range <= 1.0 and not lamp.shadow_enabled, "%s %s: a small lamp" % [seed_name, p["text"]])
+		# Only the plates' words are on that layer.
+		var on_layer: Array[String] = []
+		_on_layer(level, Dress.PLATE_LAYER, on_layer)
+		var words := 0
+		for n: String in on_layer:
+			words += 1 if n.begins_with("Label3D:") else 0
+		t.eq(words, on_layer.size(), "%s: nothing but the plates' words on the lamps' layer (%s)" % [seed_name, ", ".join(on_layer.slice(0, 4))])
+		t.eq(words, plates.size(), "%s: every plate's words on it" % seed_name)
+		dress.call(&"set_lit", false)
+		t.check(lamps.all(func(l: OmniLight3D) -> bool: return l.light_energy > 0.0 and l.light_energy < Dress.PLATE_LAMP_LIT), "%s: in the cut the lamps are dim, not out" % seed_name)
+		dress.call(&"set_lit", true)
+		level.free()
+
+static func _on_layer(n: Node, layer: int, out: Array[String]) -> void:
+	for c in n.get_children():
+		if c is VisualInstance3D and ((c as VisualInstance3D).layers & layer) != 0:
+			out.append("%s:%s" % [c.get_class(), c.name])
+		_on_layer(c, layer, out)

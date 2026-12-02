@@ -328,6 +328,11 @@ func _log(d: Dictionary) -> void:
 func _ms() -> int:
 	return clock_ms if clock_ms >= 0 else Time.get_ticks_msec()
 
+## POL3: no new line starts for `ms` (a line already being said goes on): the lift terminal's chime or settle sound is
+## heard on its own, and the line after it in the clear (client/terminal_view.gd SOUND_SECS).
+func hold_lines(ms: int) -> void:
+	_gap_until = maxi(_gap_until, _ms() + maxi(ms, 0))
+
 ## A run begins (a new night), or a new day's morning (new_night false): the boarding line.
 func start_run(new_night := true, night_key := "") -> void:
 	queue.clear()

@@ -25,7 +25,9 @@ const BODY_OFF := 0.28
 const HEAD := 2.05
 const SEEDS := 20
 ## The floor's budget (before AR1: 253 to 282 nodes, 58,292 to 60,816 triangles on the ar1-budget seeds).
-const NODE_BUDGET := 330
+## POL3: +6 for the door plates' own lamps (one OmniLight3D a plate, three to six a floor, lighting the plates' words
+## alone); the triangle budget is unchanged.
+const NODE_BUDGET := 336
 const TRI_BUDGET := 230000
 
 static func _level(plan: RefCounted) -> Level:

@@ -89,6 +89,12 @@ const SFX_DIR := "res://assets/sfx/terminal/"
 ## Every sound plays at the voice's own level (client/sfx.gd BASE_DB); the hum a little under it as a bed.
 const BASE_DB := -5.0
 const HUM_DB := -2.0
+## POL3: each one-off sound's length (seconds, the files' own: tests/test_terminal_view.gd checks them). While one plays
+## the voice starts no new line (`voice`, the announcer: hold_lines), so a chime or the coins are never under the first
+## words of the card's reading (the owner, 27 Nov: the lift "has two voices playing over it").
+const SOUND_SECS := {"terminal_chime": 1.1, "terminal_coins": 1.7, "terminal_debit": 1.4}
+## The announcer (client/main.gd sets it), or null: told to hold its next line while a terminal sound plays.
+var voice: Object = null
 
 ## The host's terminal block (decoded, net/protocol.gd "term") and the deal's, or null; whether this run has the
 ## terminal (a terminal block has been seen); who I am; the living players in the car in seat order; every player's
@@ -1107,6 +1113,8 @@ func _sound(name: String, chime := false) -> void:
 	if not chime:
 		_settle_age = 0.0
 	sound_log.append([name, "chime" if chime else "settle", _clock])
+	if voice != null and voice.has_method(&"hold_lines"):
+		voice.call(&"hold_lines", int(float(SOUND_SECS.get(name, 0.0)) * 1000.0))
 	if not is_inside_tree():
 		return
 	var p := _chime_fx if chime else _fx

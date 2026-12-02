@@ -54,6 +54,7 @@ const Transport = preload("res://net/transport.gd")
 const Move = preload("res://sim/move.gd")
 const HostRules = preload("res://net/host_rules.gd")
 const DayRoom = preload("res://tools/day_room.gd")
+const StaleLines = preload("res://tests/test_stale_lines.gd")
 
 const SMALLEST := Vector2(960, 540)
 const SIZES: Array[Vector2] = [Vector2(960, 540), Vector2(1280, 720), Vector2(1920, 1080)]
@@ -1238,6 +1239,28 @@ func test_the_settle_is_heard_before_the_chime(t: T) -> void:
 	w.update(term_block(&"soft", 400, crew), null, "p0", crew, ["SAM", "JO", "AL", "MO"], names_of(4, false), null, 101.0, 1, 1, true, false)
 	t.eq(w.played, ["terminal_chime"] as Array[String], "no settle: the chime at once")
 	free_view(w)
+
+## 20b. POL3: a terminal sound is heard on its own: while the chime (or the settle's coins or debit) plays, the voice
+## starts no new line, so a sound is never under the first words of the card's reading; the line follows it.
+func test_no_line_starts_under_a_terminal_sound(t: T) -> void:
+	for n: String in TerminalView.SOUND_SECS:
+		var st: AudioStream = load(TerminalView.SFX_DIR + n + ".ogg")
+		t.check(st != null and absf(st.get_length() - float(TerminalView.SOUND_SECS[n])) < 0.06, "%s: the held time is the file's length (%.2f s)" % [n, st.get_length() if st != null else -1.0])
+	var crew := ids(4)
+	var a: Node = StaleLines._ann("pol3-chime")
+	var w := view(Vector2(1280, 720), null, null, 4)
+	w.voice = a
+	w.update(term_block(&"soft", 400, crew), null, "p0", crew, ["SAM", "JO", "AL", "MO"], names_of(4, false), null, 101.0, 1, 1, true, false)
+	t.eq(w.played, ["terminal_chime"] as Array[String], "the offer's chime")
+	a.request("wipe", 9000)
+	a.update()
+	t.check(a.current.is_empty(), "a line asked for with the chime does not start under it (%s)" % str(a.current.get("moment", "")))
+	StaleLines._run(a, 1000)
+	t.check(a.current.is_empty(), "still held 1.0 s in (the chime is 1.1 s)")
+	StaleLines._run(a, 200)
+	t.eq(str(a.current.get("moment", "")), "wipe", "then the line is said, in the clear")
+	free_view(w)
+	a.free()
 
 ## 21. While the contract is open the strip shows the crew's lead: the rules' own share and the one most named.
 func test_the_strip_shows_the_crews_lead(t: T) -> void:

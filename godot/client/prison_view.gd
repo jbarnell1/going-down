@@ -1195,25 +1195,65 @@ static func day_main_scale(line: String, img_w: int) -> int:
 			return sc
 	return 1
 
-## The rows drawn on the day board: [text, scale, y] each (for the tests and _write_day).
+## The rows drawn on the day board: [text, scale, y, line] each, `line` the index in `lines` it comes from (for the
+## tests and _write_day). POL3: the lines under the main one are drawn at DAY_REST_BIG when they all fit the board so
+## (a line too wide is split once between words, where its two halves are most even: "IN BED" over "0 OF 4"), so
+## what is owed and who is in bed read from the bank door too; otherwise as before (twice size for three lines or
+## fewer, else single). The words are day_text's, unchanged and in order.
+const DAY_REST_BIG := 3
 static func day_rows(lines: Array[String], img_w: int, img_h: int) -> Array:
 	var out: Array = []
 	if lines.is_empty():
 		return out
 	var main := day_main_scale(lines[0], img_w)
-	out.append([lines[0], main, BOARD_PAD])
+	out.append([lines[0], main, BOARD_PAD, 0])
+	var big := _day_rest_big(lines, main, img_w, img_h)
+	if not big.is_empty():
+		out.append_array(big)
+		return out
 	var rest := lines.slice(1)
 	var sc := 2 if rest.size() <= 3 else 1
 	for l: String in rest:
 		if PixelFont.width(l) * sc > img_w - BOARD_PAD * 2:
 			sc = 1
 	var y := BOARD_PAD + 7 * main + 3 * sc + 2
-	for l: String in rest:
+	for i in rest.size():
 		if y + 7 * sc > img_h:
 			break
-		out.append([l, sc, y])
+		out.append([rest[i], sc, y, i + 1])
 		y += BOARD_LINE * sc
 	return out
+
+## POL3: the rows under the main line at DAY_REST_BIG, or [] when they do not all fit the board at that size.
+static func _day_rest_big(lines: Array[String], main: int, img_w: int, img_h: int) -> Array:
+	var sc := DAY_REST_BIG
+	var room := img_w - BOARD_PAD * 2
+	var out: Array = []
+	var y := BOARD_PAD + 7 * main + 3 * sc + 2
+	for i in range(1, lines.size()):
+		var parts: Array[String] = [lines[i]]
+		if PixelFont.width(lines[i]) * sc > room:
+			parts = _day_split(lines[i])
+		for p: String in parts:
+			if PixelFont.width(p) * sc > room or y + 7 * sc > img_h:
+				return []
+			out.append([p, sc, y, i])
+			y += BOARD_LINE * sc
+	return out
+
+## A line in two between words, the halves as even as they can be (the longer half shortest); itself if one word.
+static func _day_split(line: String) -> Array[String]:
+	var words := line.split(" ", false)
+	var best: Array[String] = [line]
+	var best_w := 1 << 30
+	for k in range(1, words.size()):
+		var a := " ".join(words.slice(0, k))
+		var b := " ".join(words.slice(k))
+		var w := maxi(PixelFont.width(a), PixelFont.width(b))
+		if w < best_w:
+			best_w = w
+			best = [a, b]
+	return best
 
 func _write_day(img: Image, tex: ImageTexture, lines: Array[String]) -> void:
 	img.fill(SCREEN)

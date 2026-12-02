@@ -1026,6 +1026,8 @@ func _build_view() -> void:
 	others.sfx = sfx
 	announcer = Announcer.new()
 	add_child(announcer)
+	if terminal_view != null:
+		terminal_view.voice = announcer
 
 func _now() -> float:
 	return (Time.get_ticks_usec() - _t0_us) / 1000000.0

@@ -255,9 +255,16 @@ func test_the_day_boards_main_line_reads_from_the_bank_door(t: T) -> void:
 	var day := {"day": 12, "quota": 2400, "result": {"kind": "short", "wiped": true, "next_quota": 2400, "misses": 1}}
 	for lines: Array[String] in [PrisonView.day_text({"day": 3, "quota": 1600}, "IN BED 0 OF 4"), PrisonView.day_text(day, "IN BED 0 OF 8"), PrisonView.day_text(day, "")]:
 		var rows := PrisonView.day_rows(lines, img_w, img_h)
+		# POL3: a line may be drawn as two rows (split between words); its rows joined again are the line.
 		var got: Array[String] = []
+		var last := -1
 		for r: Array in rows:
-			got.append(str(r[0]))
+			if int(r[3]) == last:
+				got[got.size() - 1] += " " + str(r[0])
+			else:
+				got.append(str(r[0]))
+			t.check(int(r[3]) >= last, "'%s': rows in the lines' order" % r[0])
+			last = int(r[3])
 			t.check(int(r[2]) + 7 * int(r[1]) <= img_h and BOARD_FITS(str(r[0]), int(r[1]), img_w), "'%s' inside the board" % r[0])
 		t.eq(got, lines, "the board says what day_text says, in order")
 		var sc := int(rows[0][1])
@@ -265,6 +272,36 @@ func test_the_day_boards_main_line_reads_from_the_bank_door(t: T) -> void:
 		var wide := 6.0 * sc * texel * facing * px_m
 		var tall := 7.0 * sc * texel * px_m
 		t.check(wide >= 5.0 and tall >= 12.0, "'%s' from the bank door (%.1f m): %.1f px a letter across, %.1f tall" % [lines[0], d, wide, tall])
+	lv.free()
+
+## POL3: before the day is settled, the lines under DAY (what is owed, who is in bed) read from the bank door too: at
+## least 3.5 pixels a letter across and 9 tall at the game's 480x270 (they were 2.6 and 6, a blur), in the board, the
+## words day_text's; after a settled day (four lines under it) the board is as before.
+func test_the_owed_and_bed_lines_read_from_the_bank_door(t: T) -> void:
+	var lv := LevelScript.new()
+	lv.build(PrisonView.plain_plan(), "prison")
+	var pv: PrisonView = lv.get_meta(&"prison")
+	var img_w := pv.day_board_image.get_width()
+	var img_h := pv.day_board_image.get_height()
+	var board := pv.day_board
+	var size := (board.mesh as QuadMesh).size
+	var eye := Vector3((PrisonView.Prison.BANK_DOOR_X + 0.5) * 2.0, 1.6, (PrisonView.Prison.HALL_ROW + 0.5) * 2.0)
+	var to := board.position - eye
+	var facing := absf(to.normalized().dot(board.basis.z.normalized()))
+	var px_m := 270.0 / (2.0 * to.length() * tan(deg_to_rad(70.0) * 0.5))
+	var texel := size.x / float(img_w)
+	for lines: Array[String] in [PrisonView.day_text({"day": 3, "quota": 1600}, "IN BED 0 OF 4"), PrisonView.day_text({"day": 12, "quota": 24000}, "IN BED 0 OF 8"),
+			PrisonView.day_text({"day": 3, "quota": 1600}, "")]:
+		var rows := PrisonView.day_rows(lines, img_w, img_h)
+		for r: Array in rows.slice(1):
+			var sc := int(r[1])
+			var wide := 6.0 * sc * texel * facing * px_m
+			var tall := 7.0 * sc * texel * px_m
+			t.check(wide >= 3.5 and tall >= 9.0, "'%s' from the bank door: %.1f px a letter across, %.1f tall" % [r[0], wide, tall])
+	var settled := PrisonView.day_text({"day": 12, "quota": 2400, "result": {"kind": "short", "wiped": true, "next_quota": 2400, "misses": 1}}, "IN BED 0 OF 8")
+	var srows := PrisonView.day_rows(settled, img_w, img_h)
+	t.eq(srows.size(), settled.size(), "a settled day: one row a line, as before")
+	t.check(srows.size() > 1 and int(srows[1][1]) == 1, "a settled day: the four lines single size, as before")
 	lv.free()
 
 static func BOARD_FITS(line: String, sc: int, img_w: int) -> bool:

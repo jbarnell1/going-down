@@ -30,6 +30,7 @@ const Playroom = preload("res://sim/playroom.gd")
 const Arboretum = preload("res://sim/arboretum.gd")
 const Orientation = preload("res://sim/orientation.gd")
 const PrisonView = preload("res://client/prison_view.gd")
+const Dress = preload("res://client/station_dress.gd")
 
 const SIDE: Array[String] = ["stores", "lockers", "office", "pumps", "closet"]
 ## What is held with the power on, in every side room: [measure, least, most]. Linear brightness as tests/station_light.gd
@@ -247,7 +248,12 @@ func test_no_light_is_added_and_the_pairs_hold(t: T) -> void:
 			stack.append_array(n.get_children())
 			lights += int(n is Light3D)
 		var lamps: Array = view.get(&"lamps")
-		t.eq(lights, level.main_lights.size() + lamps.size() + 1, "%s: the lights are the battens, the amber lamps and the cassette's (%d)" % [sd, lights])
+		# POL3: and each door plate's own lamp, which lights the plates' words alone (their layer is its only mask), so
+		# no light of the floor is added.
+		var plate_lamps: Array = (view.get(&"dresser") as Node).get(&"plate_lamps")
+		for pl: OmniLight3D in plate_lamps:
+			t.eq(pl.light_cull_mask, Dress.PLATE_LAYER, "%s: a plate's lamp lights the plates' words alone" % sd)
+		t.eq(lights, level.main_lights.size() + lamps.size() + 1 + plate_lamps.size(), "%s: the lights are the battens, the amber lamps, the cassette's and the plates' own (%d)" % [sd, lights])
 		var r := Pairs.pair_counts(level)
 		var cap := int(ProjectSettings.get_setting("rendering/limits/opengl/max_lights_per_object")) - Pairs.HEADROOM
 		t.check(r.worst_spot <= cap and r.worst_omni <= cap, "%s: every mesh meets at most %d lamps of a kind (%d spots, %d omnis)" % [sd, cap, r.worst_spot, r.worst_omni])

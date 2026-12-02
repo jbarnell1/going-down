@@ -119,6 +119,7 @@ func build() -> void:
 	_beams()
 	_floor_marks()
 	_signs()
+	_draw_soft()
 	_commit()
 
 ## The growths' own glow for the power: with the mains they never read as black cut-outs; in the cut they dim to
@@ -129,6 +130,8 @@ const RIM_LIT := 0.6
 const RIM_CUT := 0.25
 
 func set_lit(on: bool) -> void:
+	for l in plate_lamps:
+		l.light_energy = PLATE_LAMP_LIT if on else PLATE_LAMP_CUT
 	for m in growth_mats:
 		m.set_shader_parameter("self_glow", GLOW_LIT if on else GLOW_CUT)
 		m.set_shader_parameter("rim_glow", RIM_LIT if on else RIM_CUT)
@@ -864,18 +867,27 @@ func _cluster(root: Dictionary, kind: String, scale: float, rng: RandomNumberGen
 		var r := rng.randf_range(0.06, 0.13) * scale
 		var c := Vector3(s0 + clampf(rng.randfn(0.0, 0.3 * scale), -half, half), minf(h + ro + rng.randf_range(0.08, 0.35), LH - 0.06), WALL_HALF + r * 0.3)
 		lobes.append([c, Vector3(r * 1.3, r * 1.1, r * 0.6), rng.randf(), 0.2])
+	# POL3: the soft parts (lobes, strands, drips) are drawn after the door plates are placed (_draw_soft), each from the
+	# very numbers it had (the generator is read here, in the same order as before), and a piece that would lie on a plate
+	# is left out: this screen's dressing keeps off the plate. The cluster's root and its hero spools stay where they are.
 	for l: Array in lobes:
-		_lobe(si, l, rng)
+		_soft.append(["lobe", si, l, Vector3(rng.randf() * 50.0, rng.randf() * 50.0, rng.randf() * 50.0)])
 	# Strands between lobes, sagging, and drips hanging from the mass.
 	for i in int(round(rng.randi_range(2, 4) * scale)):
 		var a: Array = lobes[rng.randi_range(0, lobes.size() - 1)]
 		var b: Array = lobes[rng.randi_range(0, lobes.size() - 1)]
 		if a == b:
 			continue
-		_strand(si, a[0], b[0], rng.randf_range(0.05, 0.25), rng.randf_range(0.008, 0.016))
+		var sag := rng.randf_range(0.05, 0.25)
+		_soft.append(["strand", si, a[0], b[0], sag, rng.randf_range(0.008, 0.016)])
 	for i in int(round(rng.randi_range(3, 6) * scale)) if spill_ok else 0:
 		var top := Vector3(s0 + clampf(rng.randfn(0.0, 0.25 * scale), -half, half), h - ro * 0.6, dp + rng.randf_range(-0.04, 0.04))
-		_drip(si, top, rng.randf_range(0.25, 0.85) * scale, rng.randf_range(0.012, 0.03), rng)
+		var drip_len := rng.randf_range(0.25, 0.85) * scale
+		var drip_r := rng.randf_range(0.012, 0.03)
+		var jit := PackedFloat32Array()
+		for k in DRIP_STEPS + 1:
+			jit.append(rng.randf_range(-0.03, 0.03))
+		_soft.append(["drip", si, top, drip_len, drip_r, jit])
 	# What the lobes burst from: a split collar on the steam line, a torn ring of lagging.
 	var root_w := at_side(side, s0, h, dp)
 	var axis: Vector3 = side["dir"]
@@ -886,13 +898,63 @@ func _cluster(root: Dictionary, kind: String, scale: float, rng: RandomNumberGen
 	counts["growth"] = int(counts.get("growth", 0)) + 1
 
 ## A drip: a thin tapered strand hanging from the mass, wavering, kept against the wall.
-func _drip(si: int, top: Vector3, length: float, r: float, rng: RandomNumberGenerator) -> void:
+const DRIP_STEPS := 5
+
+## POL3: the growths' soft parts waiting to be drawn: ["lobe", side, lobe, noise offset] | ["strand", side, a, b, sag,
+## radius] | ["drip", side, top, length, radius, jitters]; and each drawn, as [side, its wall rect (s, y)] (tests).
+var _soft: Array = []
+var soft_drawn: Array = []
+
+## The wall a soft part covers on its side (s across, y up).
+static func soft_rect(item: Array) -> Rect2:
+	match str(item[0]):
+		"lobe":
+			var c: Vector3 = (item[2] as Array)[0]
+			var r: Vector3 = (item[2] as Array)[1]
+			# The lumps reach a third past the radii (lobe bump).
+			return Rect2(c.x - r.x * 1.45, c.y - r.y * 1.45, r.x * 2.9, r.y * 2.9)
+		"strand":
+			var a: Vector3 = item[2]
+			var b: Vector3 = item[3]
+			var lo := minf(a.y, b.y) - float(item[4])
+			return Rect2(minf(a.x, b.x), lo, absf(a.x - b.x), maxf(a.y, b.y) - lo).grow(float(item[5]))
+		"drip":
+			var top: Vector3 = item[2]
+			return Rect2(top.x - 0.07, top.y - float(item[3]) - 0.03, 0.14, float(item[3]) + 0.06)
+	return Rect2()
+
+## Draws the soft parts, leaving out each that would lie on a door plate (its enamel and PLATE_CLEAR round it).
+func _draw_soft() -> void:
+	for item: Array in _soft:
+		var si: int = item[1]
+		var rect := soft_rect(item)
+		var on_plate := false
+		for p: Dictionary in door_plates:
+			on_plate = on_plate or (int(p["side"]) == si and plate_rect(float(p["s"]), float(p["y"]), float(p["width"])).intersects(rect))
+		if on_plate:
+			continue
+		soft_drawn.append([si, rect])
+		match str(item[0]):
+			"lobe":
+				_lobe(si, item[2], item[3])
+			"strand":
+				_strand(si, item[2], item[3], float(item[4]), float(item[5]))
+			"drip":
+				_drip(si, item[2], float(item[3]), float(item[4]), item[5])
+	_soft.clear()
+
+## A door plate's enamel with PLATE_CLEAR round it, on its side's wall (s across, y up).
+static func plate_rect(s: float, y: float, width: float) -> Rect2:
+	var hw := width * 0.5 + DOOR_PLATE_MARGIN + PLATE_CLEAR
+	return Rect2(s - hw, y - DOOR_PLATE_HALF_H - PLATE_CLEAR, hw * 2.0, (DOOR_PLATE_HALF_H + PLATE_CLEAR) * 2.0)
+
+func _drip(si: int, top: Vector3, length: float, r: float, jit: PackedFloat32Array) -> void:
 	var side := sides[si]
-	var steps := 5
+	var steps := DRIP_STEPS
 	var prev := Vector3.INF
 	for i in steps + 1:
 		var t := float(i) / steps
-		var q := top + Vector3(rng.randf_range(-0.03, 0.03), -length * t, -t * 0.06)
+		var q := top + Vector3(jit[i], -length * t, -t * 0.06)
 		q.z = maxf(q.z, WALL_HALF + 0.03)
 		var w := keep_clear(side, q, top.x)
 		var p := at_side(side, w.x, w.y, w.z)
@@ -1026,7 +1088,7 @@ static func keep_clear(side: Dictionary, p: Vector3, pref: float) -> Vector3:
 	return Vector3(s, y, d)
 
 ## One lobe: a displaced ellipsoid in the side's frame, flattened where it meets the wall.
-func _lobe(si: int, l: Array, rng: RandomNumberGenerator) -> void:
+func _lobe(si: int, l: Array, off: Vector3) -> void:
 	var side := sides[si]
 	var c: Vector3 = l[0]
 	var rad: Vector3 = l[1]
@@ -1039,7 +1101,6 @@ func _lobe(si: int, l: Array, rng: RandomNumberGenerator) -> void:
 	var col: Array = []
 	var dirv: Vector3 = side["dir"]
 	var nv: Vector3 = side["n"]
-	var off := Vector3(rng.randf() * 50.0, rng.randf() * 50.0, rng.randf() * 50.0)
 	for i in rings + 1:
 		var lat := PI * i / rings - PI * 0.5
 		for j in segs:
@@ -1242,6 +1303,16 @@ const DOOR_PLATE_GAP := 0.14
 ## How far past the jamb (beyond the gap) a plate may move to find plain wall, in steps of DOOR_PLATE_STEP.
 const DOOR_PLATE_REACH := 2.1
 const DOOR_PLATE_STEP := 0.3
+## POL3: the hand of clear wall kept between a plate's enamel and a growth (m).
+const PLATE_CLEAR := 0.1
+## POL3: each plate's own lamp (_plate_lamp): the visual layer its words alone are on, its colour, reach and energy with
+## the mains and in the cut (the cut leaves it dim, never dark: the crew must still find the switch room).
+const PLATE_LAYER := 1 << 12
+const PLATE_LAMP_COLOR := Color(1.0, 0.9, 0.72)
+const PLATE_LAMP_RANGE := 0.9
+const PLATE_LAMP_LIT := 1.6
+const PLATE_LAMP_CUT := 0.5
+var plate_lamps: Array[OmniLight3D] = []
 ## An opening lower than this is a mouth: its plate goes over it, its middle this far over the mouth's top.
 const MOUTH_TOP := 1.5
 const MOUTH_ABOVE := 0.3
@@ -1290,22 +1361,23 @@ func _door_plate(si: int, side: Dictionary, o: Vector4, text: String) -> void:
 			why.append("%.2f@%.2f: growth, lamp or pipe" % [s - mid, y])
 			continue
 		var before := int(counts.get("sign", 0))
-		_sign(side, s, y, "\n".join(words), C_SIGN, DOOR_PLATE_PX)
+		var words_label := _sign(side, s, y, "\n".join(words), C_SIGN, DOOR_PLATE_PX)
 		if int(counts.get("sign", 0)) > before:
 			var nv: Vector3 = side["n"]
 			var back := Transform3D(Basis((side["dir"] as Vector3), Vector3.UP, nv), at_side(side, s, y, WALL_HALF + 0.0015))
 			_box("steel", back, Vector3(width + DOOR_PLATE_MARGIN * 2.0, DOOR_PLATE_HALF_H * 2.0, 0.003), C_PLATE)
+			_plate_lamp(side, s, y, words_label)
 			door_plates.append({"side": si, "s": s, "y": y, "text": text, "at": p, "width": width, "door": mid, "mouth": o.w < MOUTH_TOP, "top": o.w,
 				"backing": {"front": WALL_HALF + 0.003, "w": width + DOOR_PLATE_MARGIN * 2.0, "h": DOOR_PLATE_HALF_H * 2.0, "color": C_PLATE}})
 			return
 	door_plate_misses.append({"text": text, "why": "; ".join(why)})
 	_sign(side, mid, 2.68, text, C_SIGN, 0.0024)
 
-func _sign(side: Dictionary, s: float, y: float, text: String, col: Color, px: float) -> void:
+func _sign(side: Dictionary, s: float, y: float, text: String, col: Color, px: float) -> Label3D:
 	var p := at_side(side, s, y, WALL_HALF + 0.006)
 	for l: Vector3 in _lamps:
 		if absf(l.y - y) < 0.4 and l.distance_to(p) < 0.9:
-			return
+			return null
 	var label := Label3D.new()
 	label.text = text
 	label.font_size = 64
@@ -1319,6 +1391,26 @@ func _sign(side: Dictionary, s: float, y: float, text: String, col: Color, px: f
 	label.transform = Transform3D(Basis(Vector3.UP.cross(nv).normalized(), Vector3.UP, nv), p)
 	add_child(label)
 	counts["sign"] = int(counts.get("sign", 0)) + 1
+	return label
+
+## POL3: the plate's own small lamp, so it reads at 6 m in the hall's gloom: a light that lights the plate's words and
+## nothing else (they alone are on PLATE_LAYER, the light's only mask: it can never show a resident or anything else
+## sooner), in front of the plate and over it, dimmed with the mains (set_lit) like the growths' glow.
+func _plate_lamp(side: Dictionary, s: float, y: float, words: Label3D) -> void:
+	if words == null:
+		return
+	words.layers = 1 | PLATE_LAYER
+	var lamp := OmniLight3D.new()
+	lamp.name = "PlateLamp"
+	lamp.light_color = PLATE_LAMP_COLOR
+	lamp.light_energy = PLATE_LAMP_LIT
+	lamp.omni_range = PLATE_LAMP_RANGE
+	lamp.light_cull_mask = PLATE_LAYER
+	lamp.shadow_enabled = false
+	lamp.light_specular = 0.0
+	add_child(lamp)
+	lamp.position = at_side(side, s, y + DOOR_PLATE_HALF_H, WALL_HALF + 0.35)
+	plate_lamps.append(lamp)
 
 # --- the rotor ---------------------------------------------------------------------------------------------
 
