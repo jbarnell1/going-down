@@ -280,8 +280,12 @@ func test_a_bring_is_heard_at_the_players_house(t: T) -> void:
 	var room: LocalRoom = parts[0]
 	main._test_port = 4870
 	var ward: Ward = room.host._ward_review
-	var placed: Dictionary = JSON.parse_string(main._command("wardhouse 3 corner"))
-	t.check(placed.ok and placed.house == 3.0 and placed.clear, "wardhouse 3: in house 3's corner (%s)" % [placed])
+	# WARD1: with the homes on (the rooms' default since 2 Dec) the old plans' "corner" may stand in a home's furniture;
+	# there the player stands in the home's first ground-floor room instead (wardroom places only where the walk is clear).
+	var house3: Variant = ward.houses[3]
+	var spot := "wardroom 3 0 %s" % str(house3.rooms_by_level[0][0].name) if house3.homes() else "wardhouse 3 corner"
+	var placed: Dictionary = JSON.parse_string(main._command(spot))
+	t.check(placed.ok and placed.house == 3.0 and placed.get("clear", true), "%s: in house 3, clear (%s)" % [spot, placed])
 	var now := 0.3
 	var local := Move.Body.make(main.link.body.x, main.link.body.z, main.link.body.level, main.link.body.y)
 	# The lift leaves once the player is out of it; nothing is heard on the way (standing still).

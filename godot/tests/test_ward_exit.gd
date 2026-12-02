@@ -182,6 +182,9 @@ func test_the_ward_walks_with_the_main_games_keys_and_pace(t: T) -> void:
 	var seconds := FRAMES / 60.0
 	var clamped: int = w.room.host.stats.clamped_inputs
 	var walk := _hold(w, [KEY_S], FRAMES) / seconds
+	# WARD1: with the homes on (the rooms' default since 2 Dec) the parlour's room ends a step past where the walk out
+	# stops, so the sprint forward starts a further step back, on floor the walk out just crossed.
+	_hold(w, [KEY_S], FRAMES)
 	var sprint := _hold(w, [KEY_W, KEY_SHIFT], FRAMES) / seconds
 	# Sprinting drains the same tank the host keeps (sim/stamina.gd); the screen sends it with the frame.
 	var after_sprint: float = (w.scene.get("tank") as Stamina.Stamina).level

@@ -966,14 +966,62 @@ func _set_house_load(house: Dictionary, pull: float) -> void:
 	for joint: Node3D in house.ties:
 		joint.rotation.z = pull * 1.6
 
-func _lamp(parent: Node3D, at: Vector3) -> void:
-	_box(parent, at, Vector3(0.16, 0.18, 0.11), "light")
+## WARD1 (owner, 2 Dec: "Floating lights in ward"): a room's lamp is a small iron lantern (a base, four corner bars, a
+## hood and a glowing glass) hung on a chain from the lowest of `above` (the house's slabs and roof, in the parent's
+## frame) over it, with an iron rose where the chain meets it. With nothing over it, the chain is short and ends in a
+## hook. The light itself is where it always was, as bright and as far-reaching.
+func _lamp(parent: Node3D, at: Vector3, above: Array[AABB] = []) -> void:
+	var top := at.y + LANTERN_TOP + 0.3
+	var hung := false
+	for box: AABB in above:
+		if box.position.y > at.y + LANTERN_TOP and box.position.y < top + 6.0 \
+				and at.x > box.position.x and at.x < box.end.x and at.z > box.position.z and at.z < box.end.z:
+			if not hung or box.position.y < top:
+				top = box.position.y
+				hung = true
+	var lantern := WardSkin.Batch.new()
+	var o := Transform3D(Basis.IDENTITY, at)
+	lantern.box("bulb", o, Vector3(0.1, 0.13, 0.1))
+	lantern.box("iron", o.translated(Vector3(0, -0.075, 0)), Vector3(0.15, 0.025, 0.15))
+	lantern.box("iron", o.translated(Vector3(0, 0.08, 0)), Vector3(0.17, 0.03, 0.17))
+	lantern.box("iron", o.translated(Vector3(0, 0.11, 0)), Vector3(0.08, 0.04, 0.08))
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			lantern.box("iron", o.translated(Vector3(sx * 0.058, 0, sz * 0.058)), Vector3(0.016, 0.15, 0.016))
+	# The chain: links turned a quarter each, from the lantern's cap to what holds it.
+	var y := at.y + LANTERN_TOP
+	var turn := false
+	while y < top - 0.005:
+		var link := minf(LINK, top - y + 0.01)
+		lantern.box("iron", Transform3D(Basis(Vector3.UP, PI * 0.5) if turn else Basis.IDENTITY, Vector3(at.x, y + link * 0.5, at.z)), Vector3(0.035, link, 0.008))
+		y += LINK - 0.012
+		turn = not turn
+	lantern.box("iron", Transform3D(Basis.IDENTITY, Vector3(at.x, top - 0.012, at.z)), Vector3(0.12, 0.024, 0.12) if hung else Vector3(0.05, 0.03, 0.05))
+	var node := lantern.commit(parent, "RoomLantern", colors)
+	node.set_meta(&"lamp_at", at)
+	node.set_meta(&"hung_from", top if hung else NAN)
 	var lamp := OmniLight3D.new()
+	lamp.name = "RoomLamp"
 	lamp.position = at
 	lamp.light_color = Color("#ffc381")
 	lamp.light_energy = 0.84
 	lamp.omni_range = 4.5
-	parent.add_child(lamp)
+	parent.add_child(lamp, true)
+
+## WARD1: what a house's lamps may hang from, in its own frame: every storey's slab, its walls and the roof's iron
+## sheet (drawn at House.HEIGHT * floors, 0.18 thick, over the whole floor and a little beyond).
+func _over_lamps(fixture: House, floors: int) -> Array[AABB]:
+	var out: Array[AABB] = fixture.walls.duplicate()
+	for storey: House.Storey in fixture.storeys:
+		out.append_array(storey.slab)
+	var b := fixture.floor_bounds
+	var roof_y := House.HEIGHT * float(floors)
+	out.append(AABB(Vector3(-(b.size.x + 0.4) * 0.5, roof_y - 0.09, b.position.y - 0.24), Vector3(b.size.x + 0.4, 0.18, b.size.y + 0.48)))
+	return out
+
+## WARD1: the lantern's cap above its middle, and one link of its chain.
+const LANTERN_TOP := 0.13
+const LINK := 0.07
 
 func _build_house(site: Dictionary) -> void:
 	var fixture := House.new(site, seed_value)
@@ -1026,7 +1074,7 @@ func _build_house(site: Dictionary) -> void:
 	if not fixture.homes():
 		for room: StringName in fixture.areas:
 			var at: Vector3 = fixture.areas[room]
-			_lamp(root, Vector3(at.x, 2.45, at.z))
+			_lamp(root, Vector3(at.x, 2.45, at.z), _over_lamps(fixture, int(site.floors)))
 	var lines: Array[Node3D] = []
 	for x: float in [-1.0, 1.0]:
 		for z: float in [-1.0, 1.0]:
@@ -1149,11 +1197,13 @@ func _build_home(root: Node3D, site: Dictionary, fixture: House) -> void:
 			_hide_piece(root, fixture, hide_index, "panel" if piece.kind == &"wardrobe" else color, dressing[i])
 			hide_index += 1
 	HomesDress.build(root, dressing, colors, seed_value, int(site.id))
+	var over := boxes.duplicate()
+	over.append_array(_over_lamps(fixture, fixture.rooms_by_level.size()))
 	for level in fixture.rooms_by_level.size():
 		var probes: Dictionary = fixture.areas if level == 0 else fixture.upper_areas(level)
 		for room: StringName in probes:
 			var at: Vector3 = probes[room]
-			_lamp(root, Vector3(at.x, float(level) * House.HEIGHT + 2.45, at.z))
+			_lamp(root, Vector3(at.x, float(level) * House.HEIGHT + 2.45, at.z), over)
 	var roof_y := House.HEIGHT * float(fixture.rooms_by_level.size())
 	_box(root, Vector3(0, roof_y, bounds.get_center().y), Vector3(bounds.size.x + 0.4, 0.18, bounds.size.y + 0.48), "iron")
 
@@ -1304,8 +1354,8 @@ func _dress_house(root: Node3D, site: Dictionary, fixture: House) -> void:
 		if storey.incoming != null:
 			_dress_stairs(root, storey.incoming)
 		if storey.height > 0 and storey.height < House.HEIGHT * floors:
-			_lamp(root, Vector3(-width * 0.30, storey.height + 2.37, depth * 0.28))
-			_lamp(root, Vector3(width * 0.30, storey.height + 2.37, depth * 0.75))
+			_lamp(root, Vector3(-width * 0.30, storey.height + 2.37, depth * 0.28), _over_lamps(fixture, floors))
+			_lamp(root, Vector3(width * 0.30, storey.height + 2.37, depth * 0.75), _over_lamps(fixture, floors))
 	var roof_y := House.HEIGHT * floors
 	_box(root, Vector3(0, roof_y, center.y), Vector3(width + 0.4, 0.18, depth + 0.48), "iron")
 	for side: float in [-1.0, 1.0]:

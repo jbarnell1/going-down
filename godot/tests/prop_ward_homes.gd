@@ -434,7 +434,16 @@ func test_the_flag_reaches_the_rules(t: T) -> void:
 	args[49] = true
 	args[names.find("ward_homes_")] = false
 	t.check(not (HostRules.new.callv(args) as HostRules).ward_homes, "off when not asked")
-	t.check(not HostRules.ward_homes_on_by_arg(), "the game's rooms ask for it only with ward_homes=1")
+	# WARD1 (owner, 2 Dec: "I am still seeing the old style hallway homes"): the rooms now ask for it; ward_homes=0
+	# switches it off (no such argument here). The flag itself stays off when not asked (above).
+	t.check(HostRules.ward_homes_by_arg(), "the game's rooms ask for the homes unless started with ward_homes=0")
+	var room := FileAccess.get_file_as_string("res://server/room.gd")
+	var local := FileAccess.get_file_as_string("res://net/local_room.gd")
+	t.check(room.contains("orientation_review) and HostRules.ward_homes_by_arg(),"), "server/room.gd passes the rooms' switch")
+	t.check(local.contains("ward_layout and (HostRules.ward_homes_by_arg() or TestSwitches.ward_homes),"), "net/local_room.gd passes the rooms' switch")
+	var hr := FileAccess.get_file_as_string("res://net/host_rules.gd")
+	t.check(hr.contains("static func ward_homes_by_arg() -> bool:
+	return not _arg_off(\"ward_homes\")"), "ward_homes=0 is the switch that turns it off")
 
 ## The screen's way-to-the-lift helper (client/ward/route.gd) and the Ward's bots (sim/ward/bots.gd) know the homes:
 ## from every home's farthest room a way leads to the lift, along the graph and by the walk model.

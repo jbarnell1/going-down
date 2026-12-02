@@ -146,7 +146,7 @@
 #    are the same Ward. net/host.gd puts it in the layout's options, so the block carries it and every screen builds
 #    the same Ward. The agreed tail: ..., voice_, ward_lift_clear_, ward_homes_ (WH1).
 #  - WH1, `ward_homes`, the last parameter, after `ward_lift_clear` (off unless asked, and only with `ward_layout`; the game's rooms
-#    ask for it only when started with `ward_homes=1`): the Hanging Ward's houses are built from six house types
+#    ask for it unless started with `ward_homes=0`, WARD1 2 Dec): the Hanging Ward's houses are built from six house types
 #    (data/ward_homes.json, sim/ward/homes.gd) with rooms, furniture, inner doors and hiding places, and the Rigger's
 #    arm bends round their walls and furniture by itself (sim/ward/house.gd, sim/ward/arm.gd). Run.with_ward_homes marks
 #    the run; net/host.gd puts it in the Ward's layout options so every screen builds the same.
@@ -778,12 +778,10 @@ static func terminal_by_arg() -> bool:
 static func ward_lift_clear_by_arg() -> bool:
 	return not _arg_off("ward_lift_clear")
 
-## WH1: the Ward's homes only when the game was started with `ward_homes=1` (off by default for now).
-static func ward_homes_on_by_arg() -> bool:
-	for raw in OS.get_cmdline_user_args():
-		if raw.trim_prefix("--") == "ward_homes=1":
-			return true
-	return false
+## WH1: the Ward's homes in the game's rooms (switched on for the owner, WARD1, 2 Dec) unless started with `ward_homes=0`
+## (or `?ward_homes=0` on the web page).
+static func ward_homes_by_arg() -> bool:
+	return not _arg_off("ward_homes")
 
 ## DG0: the enabled danger kinds for the game's rooms: the start argument `dangers=<kind,kind|all|0>` (after `--`, or the
 ## web page's ?dangers=) when given, else data/dangers.json "enabled" (shipped empty). Kept to kinds with a file.

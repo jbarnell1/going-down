@@ -55,6 +55,8 @@ const ROLL_DEG := 2.0
 const LANTERN_TOP := 3.4
 const HANGER := 0.75
 const GLASS_DROP := HANGER + 0.2
+## WARD1: one link of a lantern's chain (m).
+const CHAIN_LINK := 0.1
 ## The sign over the first walkway: the middle of its plate, metres above the deck (its foot about 2.1 m up).
 const SIGN_HEIGHT := 2.5
 const SIGN_SIZE := Vector2(1.3, 0.74)
@@ -300,13 +302,22 @@ func _dress(layout: Dictionary, colors: Dictionary) -> void:
 
 func _lantern(group: Node3D, mid: Vector3, heading: Vector3, side: Vector3, iron: Material, glass: StandardMaterial3D, b: int) -> void:
 	var top := mid + Vector3.UP * LANTERN_TOP
-	# Two poles up from the hand-rope posts, a bar across.
+	# Two poles standing on the deck's edges, a bar across. WARD1 (owner, 2 Dec: "Floating lights in ward"): the poles
+	# used to start at hand-rope height and the lantern hung on a 2 cm rod, so at the game's low resolution the glass
+	# hung in the air; now the poles stand on the deck with an iron foot each, and the lantern hangs on a chain thick
+	# enough to see from an eye on the bar.
 	for flip: float in [-1.0, 1.0]:
 		var pole := MeshInstance3D.new()
-		pole.mesh = _box(Vector3(0.06, LANTERN_TOP - 0.9, 0.06))
+		pole.name = "LanternPole"
+		pole.mesh = _box(Vector3(0.07, LANTERN_TOP, 0.07))
 		pole.material_override = iron
-		group.add_child(pole)
-		pole.global_position = mid + side * flip * 0.73 + Vector3.UP * (0.9 + (LANTERN_TOP - 0.9) * 0.5)
+		group.add_child(pole, true)
+		pole.global_position = mid + side * flip * 0.73 + Vector3.UP * (LANTERN_TOP * 0.5)
+		var foot := MeshInstance3D.new()
+		foot.mesh = _box(Vector3(0.16, 0.04, 0.16))
+		foot.material_override = iron
+		group.add_child(foot)
+		foot.global_position = mid + side * flip * 0.73 + Vector3.UP * 0.02
 	var bar := MeshInstance3D.new()
 	bar.mesh = _box(Vector3(1.54, 0.06, 0.06))
 	bar.material_override = iron
@@ -318,7 +329,7 @@ func _lantern(group: Node3D, mid: Vector3, heading: Vector3, side: Vector3, iron
 	pivot.global_transform = Transform3D(Basis.looking_at(heading, Vector3.UP), top)
 	var parts: Array = [
 		# [mesh, y]
-		[_box(Vector3(0.02, HANGER, 0.02)), -HANGER * 0.5],
+		[_box(Vector3(0.07, 0.07, 0.07)), -0.01],
 		[_cyl(0.035, 0.15, 0.09), -HANGER - 0.04],
 		[_cyl(0.1, 0.1, 0.24), -GLASS_DROP],
 		[_cyl(0.13, 0.13, 0.04), -GLASS_DROP - 0.14],
@@ -334,6 +345,19 @@ func _lantern(group: Node3D, mid: Vector3, heading: Vector3, side: Vector3, iron
 			_lanterns.append({"pivot": pivot, "glow": g, "phase": float(b) * 0.9, "at": top - Vector3.UP * GLASS_DROP, "deck": mid})
 		else:
 			mi.material_override = iron
+	# The chain: links a quarter turn apart, from the eye on the bar down to the hood.
+	var y := -0.04
+	var turn := false
+	while y > -HANGER - 0.01:
+		var link := MeshInstance3D.new()
+		link.name = "ChainLink"
+		link.mesh = _box(Vector3(0.045, CHAIN_LINK, 0.014))
+		link.material_override = iron
+		link.position = Vector3(0, y - CHAIN_LINK * 0.5, 0)
+		link.rotation.y = PI * 0.5 if turn else 0.0
+		pivot.add_child(link)
+		y -= CHAIN_LINK - 0.015
+		turn = not turn
 	for corner in 4:
 		var wire := MeshInstance3D.new()
 		wire.mesh = _box(Vector3(0.022, 0.27, 0.022))

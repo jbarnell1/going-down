@@ -524,7 +524,7 @@ func _start(now: float) -> void:
 		not (ward_review or reactor_review or orientation_review) and HostRules.economy_fix_by_arg(),
 		not (ward_review or reactor_review or orientation_review) and HostRules.voice_by_arg(),
 		ward_layout and late_floors and not (ward_review or reactor_review or orientation_review) and HostRules.ward_lift_clear_by_arg(),
-		ward_layout and late_floors and not (ward_review or reactor_review or orientation_review) and HostRules.ward_homes_on_by_arg(),
+		ward_layout and late_floors and not (ward_review or reactor_review or orientation_review) and HostRules.ward_homes_by_arg(),
 		ward_layout and late_floors and not (ward_review or reactor_review or orientation_review) and HostRules.ward_stairs_by_arg(),
 		# DG0: the danger kinds (data/dangers.json "enabled", shipped empty, or the start argument dangers=).
 		HostRules.dangers_by_arg() if not (ward_review or reactor_review or orientation_review) else [],

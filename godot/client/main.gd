@@ -5166,7 +5166,7 @@ func _ward_test_command(p: PackedStringArray) -> String:
 ##     little down, for a picture of its furniture; with a fifth word look=<kind> (a corner first), at that piece.
 func _ward_homes_test_command(p: PackedStringArray, model: Variant, room: LocalRoom) -> String:
 	if not model.houses[0].homes():
-		return JSON.stringify({"ok": false, "error": "this Ward has no homes (start with ward_homes=1)"})
+		return JSON.stringify({"ok": false, "error": "this Ward has no homes (started with ward_homes=0)"})
 	if p[0] == "wardroom":
 		return _ward_room_command(p, model, room)
 	var n := int(p[2]) if p.size() > 2 and p[0] == "wardhide" else (int(p[1]) if p.size() > 1 and p[0] == "warddoor" else 0)
