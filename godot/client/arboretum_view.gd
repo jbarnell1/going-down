@@ -82,7 +82,16 @@ const STRIDE := {"creep": 0.55, "walk": 0.8, "sprint": 1.15}
 
 const C_MOSS := Color(0.27, 0.33, 0.13)
 const C_LITTER := Color(0.54, 0.28, 0.13)
-const C_GRAVEL := Color(0.74, 0.70, 0.63)
+const C_GRAVEL := Color(0.63, 0.60, 0.54)
+## Gravel's own look (POL2): stones per texture tile, their radius in texels, their colours, the crack between them,
+## metres of ground per tile repeat (1 / uv scale), and the patchy tone across a walk.
+const GRAVEL_STONES := 520
+const GRAVEL_R := Vector2(2.6, 5.2)
+const GRAVEL_TONES: Array[Color] = [Color(0.86, 0.85, 0.82), Color(0.98, 0.90, 0.76), Color(0.66, 0.64, 0.60),
+	Color(0.80, 0.70, 0.58), Color(1.0, 0.98, 0.93)]
+const GRAVEL_GAP := Color(0.22, 0.20, 0.18)
+const GRAVEL_UV := 0.8
+const GRAVEL_TONE := Vector2(0.82, 1.12)
 const C_BRICK := Color(0.5, 0.27, 0.2)
 const C_THICKET := Color(0.18, 0.22, 0.10)
 const C_BARK := Color(0.46, 0.30, 0.16)
@@ -265,6 +274,42 @@ static func _soil_tex(key: String) -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_tex[key] = tex
 	return tex
+
+## Gravel: packed, rounded stones a few centimetres across, each its own grey or tan, lit from above with a dark
+## crack between them (POL2: the old fine grain blurred into a flat pale slab at the game's low resolution).
+static func gravel_tex() -> Texture2D:
+	if _tex.has("gravel_stones"):
+		return _tex["gravel_stones"]
+	var n := 96
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("gravel_stones")
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	img.fill(GRAVEL_GAP)
+	for k in GRAVEL_STONES:
+		var c := Vector2(rng.randf_range(0, n), rng.randf_range(0, n))
+		var r := rng.randf_range(GRAVEL_R.x, GRAVEL_R.y)
+		var squash := rng.randf_range(0.6, 1.0)
+		var turn := rng.randf() * TAU
+		var tone: Color = GRAVEL_TONES[rng.randi() % GRAVEL_TONES.size()] * rng.randf_range(0.8, 1.1)
+		for dy in range(-ceili(r) - 1, ceili(r) + 2):
+			for dx in range(-ceili(r) - 1, ceili(r) + 2):
+				var p := Vector2(dx, dy).rotated(turn)
+				p.y /= squash
+				var e := p.length() / r
+				if e > 1.0:
+					continue
+				# Lit from up-screen; a dark rim where it meets the next stone.
+				var lit := 1.0 + 0.22 * (-float(dy) / r) - (0.35 if e > 0.8 else 0.0)
+				img.set_pixel(posmod(int(c.x) + dx, n), posmod(int(c.y) + dy, n), tone * lit)
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_tex["gravel_stones"] = tex
+	return tex
+
+## The tone a gravel vertex takes from where it is in the world, so neighbouring cells meet without a joint.
+static func gravel_tone(at: Vector3) -> float:
+	var k := Vector2i(roundi(at.x * 4.0), roundi(at.z * 4.0))
+	return GRAVEL_TONE.x + (GRAVEL_TONE.y - GRAVEL_TONE.x) * _hash01(k.x, k.y, 41)
 
 static func _brick_tex() -> Texture2D:
 	if _tex.has("pavilion"):
@@ -491,7 +536,7 @@ static func _hash01(a: int, b: int, c: int = 0) -> float:
 func _ground() -> void:
 	_lit("moss", _soil_tex("moss"), 1.0, 0.85)
 	_photo("litter", LITTER_MAP, 1.0)
-	_lit("gravel", _soil_tex("gravel"))
+	_lit("gravel", gravel_tex())
 	_lit("brick", _noise_tex("brick", 0.8, 0.35, 4, 14), 2.0, 1.0, Color(0.012, 0.008, 0.006))
 	_lit("stick", null, 1.0, 0.9)
 	var W := Arboretum.W
@@ -512,8 +557,10 @@ func _ground() -> void:
 			elif s == Noises.GRAVEL:
 				mat = "gravel"
 				col = C_GRAVEL
-			# Let the hue carry the surface cue. A single stretch of gravel reads as a trail.
-			col *= 0.94 + 0.12 * _hash01(x, y, 3)
+			# Let the hue carry the surface cue. A single stretch of gravel reads as a trail: its tone varies by vertex
+			# (gravel_tone), not by cell, so no slab joint shows between two gravel cells.
+			if mat != "gravel":
+				col *= 0.94 + 0.12 * _hash01(x, y, 3)
 			col.a = 1.0
 			var x0 := x * S
 			var z0 := y * S
@@ -551,7 +598,9 @@ func _gravel_tile(x: int, z: int, col: Color) -> void:
 		var dz := w if p.y == 0.0 and open_n else (-w if p.y == 1.0 and open_s else 0.0)
 		edge.append(at + Vector3(p.x, 0, p.y) * S)
 		inside.append(edge[i] + Vector3(dx, 0, dz))
-		tones.append(col * (0.40 + 0.20 * _hash01(x, z, 110 + i)) if dx != 0.0 or dz != 0.0 else col)
+		# The thinning edge's shade is the world's (as gravel_tone), so two cells' shared corner matches.
+		var wk := Vector2i(roundi(edge[i].x * 4.0), roundi(edge[i].z * 4.0))
+		tones.append(col * (0.40 + 0.20 * _hash01(wk.x, wk.y, 110)) if dx != 0.0 or dz != 0.0 else col)
 	var center := at + Vector3(1, 0, 1) * S * 0.5
 	for i in edge.size():
 		var j := (i + 1) % edge.size()
@@ -569,8 +618,10 @@ func _gravel_tile(x: int, z: int, col: Color) -> void:
 
 static func _gravel_vertex(st: SurfaceTool, at: Vector3, tone: Color) -> void:
 	st.set_normal(Vector3.UP)
-	st.set_color(tone)
-	st.set_uv(Vector2(at.x, at.z) * 1.4)
+	var c := tone * gravel_tone(at)
+	c.a = 1.0
+	st.set_color(c)
+	st.set_uv(Vector2(at.x, at.z) * GRAVEL_UV)
 	st.add_vertex(at)
 
 # --- thicket, and the hall's wall behind its hedge -----------------------------------------------------

@@ -12,6 +12,10 @@ const WardDress = preload("res://client/ward/dress.gd")
 ## the Ward's narrow car: recorded from the car as it was, so nothing the player already saw has moved.
 const BEFORE_GAME := "36:1fa2743373920e6d8c22e10bb2601b90"
 const BEFORE_WARD := "36:d970a2ba47abeee529c4c97ec0315d24"
+## POL2: the same record with the landing's call panel (its two meshes) left out, computed from the unchanged car of
+## 7ec7951 (the old lift.gd with this skip gave exactly these); the panel was made larger on purpose and prop_lift holds it.
+const BEFORE_GAME_NO_PANEL := "34:1ce36c8a8acd282c6421b960ce154b3b"
+const BEFORE_WARD_NO_PANEL := "34:7501e47e61d8423e87a23ba8e47d9864"
 
 static func _game_car() -> Lift:
 	var lift := Lift.new()
@@ -56,6 +60,11 @@ static func fingerprint(lift: Lift) -> String:
 		# the doors (tests/test_settings_tabs.gd places it); every mesh the old car had is still counted here.
 		if (m[0] as Node).get_parent() != null and String((m[0] as Node).get_parent().name) == "StairsLamps":
 			continue
+		# POL2: the call panel on the landing wall was made larger on purpose (its letters twice as tall) and moved out
+		# from the doorway by its extra half width; tests/prop_lift.gd test_the_call_panel_reads_from_the_lobby holds
+		# it. Every other mesh the old car had is still counted here.
+		if (m[0] as Node).get_parent() != null and String((m[0] as Node).get_parent().name) == "QuotaPanel":
+			continue
 		var b: AABB = m[1]
 		rows.append("%d,%d,%d/%d,%d,%d" % [roundi(b.position.x * 1000), roundi(b.position.y * 1000), roundi(b.position.z * 1000),
 			roundi(b.size.x * 1000), roundi(b.size.y * 1000), roundi(b.size.z * 1000)])
@@ -63,7 +72,7 @@ static func fingerprint(lift: Lift) -> String:
 	return "%d:%s" % [rows.size(), ";".join(rows).md5_text()]
 
 func test_the_old_car_is_untouched(t: T) -> void:
-	for c: Array in [["the game's car", _game_car(), BEFORE_GAME], ["the Ward's car", _ward_car(), BEFORE_WARD]]:
+	for c: Array in [["the game's car", _game_car(), BEFORE_GAME_NO_PANEL], ["the Ward's car", _ward_car(), BEFORE_WARD_NO_PANEL]]:
 		var lift: Lift = c[1]
 		t.note("%s: %s" % [c[0], fingerprint(lift)])
 		t.eq(fingerprint(lift), c[2], "%s: every mesh it had is where it was" % c[0])

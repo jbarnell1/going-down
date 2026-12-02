@@ -1143,6 +1143,47 @@ func test_no_trunk_stains(t: T) -> void:
 	t.check(v.get_node_or_null("Spatter") != null, "the ground spatter is still drawn")
 	(made[0] as Node).free()
 
+## POL2: the droppings read as droppings, not sheets of blue paper: off-white to grey (never bluer than red, never
+## paper-bright), flat on the ground, and small splats (under 0.006 m2 a dropping, flecks and heart included).
+## Break: SPLAT_SCALE 1.0 (the old size).
+func test_the_droppings_are_small_grey_splats(t: T) -> void:
+	if _child():
+		return
+	var made := view_on(1)
+	var v: Node3D = made[1]
+	var mi := v.get_node_or_null("Spatter") as MeshInstance3D
+	t.check(mi != null and mi.mesh != null, "the spatter is drawn")
+	if mi != null and mi.mesh != null:
+		var arr: Array = mi.mesh.surface_get_arrays(0)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		var blue := 0
+		var bright := 0
+		var lifted := 0
+		var area := 0.0
+		var greys := 0
+		for k in vs.size():
+			var c: Color = cs[k]
+			if c.b > c.r + 1e-4:
+				blue += 1
+			if maxf(c.r, maxf(c.g, c.b)) > 0.75:
+				bright += 1
+			if c.r < 0.5:
+				greys += 1
+			if vs[k].y < 0.005 or vs[k].y > 0.02:
+				lifted += 1
+		for k in range(0, vs.size() - 2, 3):
+			area += absf((vs[k + 1] - vs[k]).cross(vs[k + 2] - vs[k]).y) * 0.5
+		var blobs := int((v.get("drawn") as Dictionary).get("spatter", 0))
+		var each := area / maxf(1.0, blobs)
+		t.eq(blue, 0, "no dropping is bluer than it is red")
+		t.eq(bright, 0, "no dropping is paper-bright (over 0.75)")
+		t.check(greys > vs.size() / 10, "grey in the droppings (%d of %d)" % [greys, vs.size()])
+		t.eq(lifted, 0, "every dropping lies flat on the ground")
+		t.check(each < 0.006, "a dropping covers %.4f m2 (under 0.006)" % each)
+		t.note("%d droppings, %.4f m2 each" % [blobs, each])
+	(made[0] as Node).free()
+
 ## Every bird's burst route on every roost keeps clear of every trunk (0.3 m from its axis at the bird's height) and
 ## stays on the floor, over many floors.
 ## Breaks: TRUNK_CLEAR 0.0 (the first direction is always taken); the old sharp start of the burst (too fast).

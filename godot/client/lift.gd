@@ -40,8 +40,14 @@ const MON_BG := Color("#0b0f0e")
 const LAMP_ENERGY := 0.8
 ## The call panel (show_quota): its picture in pixels (two rows of the pixel font), its size on the wall,
 ## how far above the call button its middle is, and its dark glass.
-const QUOTA_PX := Vector2i(88, 21)
-const QUOTA_SIZE := Vector2(0.84, 0.84 * 21.0 / 88.0)
+## POL2: the words drawn twice as tall (QUOTA_TALL; twice as wide too where a row fits) on a slightly larger panel,
+## so "RECORDED 0 OF 3" reads from the lobby as a player steps out (it was 7 cm letters, a smear from 3 m).
+const QUOTA_PX := Vector2i(100, 36)
+const QUOTA_SIZE := Vector2(0.96, 0.96 * 36.0 / 100.0)
+const QUOTA_TALL := 2
+## The wider panel moves out from the doorway by its extra half width, so its near edge stays where it was (clear
+## of the door frame).
+const QUOTA_OUT := 0.06
 const QUOTA_RISE := 0.38
 const QUOTA_BG := Color("#0b0605")
 ## The day monitor (show_day, FD3): a wide strip on the back wall under the faces monitor, big enough to read from
@@ -825,10 +831,10 @@ func _build_quota_panel(left_wall: bool, dark: ShaderMaterial) -> void:
 	add_child(_quota_node)
 	if left_wall:
 		var wx := -(Level.S * 0.5 - Level.WALL_T * 0.5)
-		_quota_node.position = Vector3(wx, CALL_SIDE.y + QUOTA_RISE, CALL_SIDE.x + 0.25)
+		_quota_node.position = Vector3(wx, CALL_SIDE.y + QUOTA_RISE, CALL_SIDE.x + 0.25 + QUOTA_OUT)
 		_quota_node.rotation = Vector3(0, PI / 2.0, 0)
 	else:
-		_quota_node.position = Vector3(CALL_BUTTON.x - 0.2, CALL_BUTTON.y + QUOTA_RISE, LAND)
+		_quota_node.position = Vector3(CALL_BUTTON.x - 0.2 - QUOTA_OUT, CALL_BUTTON.y + QUOTA_RISE, LAND)
 	_box(Vector3(0, 0, 0.015), Vector3(QUOTA_SIZE.x + 0.05, QUOTA_SIZE.y + 0.05, 0.03), dark, _quota_node)
 	var q := QuadMesh.new()
 	q.size = QUOTA_SIZE
@@ -860,11 +866,40 @@ func show_quota(text: String, tone: String, lit := true) -> void:
 		ink = Color("#ff4a34")
 	if not lit:
 		ink = ink.darkened(0.75)
-	var rows := quota_rows(text)
-	for i in rows.size():
-		var w := PixelFont.width(rows[i])
-		PixelFont.blit(_quota_img, rows[i], Vector2i((QUOTA_PX.x - w) / 2, 3 + i * 10), ink)
+	for line: Array in quota_layout(text):
+		PixelFont.blit(_quota_img, str(line[0]), line[1], ink, line[2])
 	_quota_tex.update(_quota_img)
+
+## Where the call panel's words go: [row, top-left pixel, scale] each. Two rows drawn QUOTA_TALL high (and as wide
+## where the row fits); a longer message wrapped by word at the plain size, so nothing runs off the panel.
+static func quota_layout(text: String) -> Array:
+	var rows := quota_rows(text)
+	var fits := rows.size() <= 2
+	for r in rows:
+		fits = fits and PixelFont.width(r) <= QUOTA_PX.x - 4
+	if not fits:
+		var wrapped := PackedStringArray()
+		for r in rows:
+			var cur := ""
+			for word in r.split(" ", false):
+				var next := word if cur == "" else cur + " " + word
+				if PixelFont.width(next) > QUOTA_PX.x - 4 and cur != "":
+					wrapped.append(cur)
+					cur = word
+				else:
+					cur = next
+			if cur != "":
+				wrapped.append(cur)
+		rows = wrapped
+	var sy := QUOTA_TALL if fits else 1
+	var pitch := 7 * sy + (4 if fits else 1)
+	var top := maxi(0, (QUOTA_PX.y - (rows.size() * pitch - (pitch - 7 * sy))) / 2)
+	var out: Array = []
+	for i in rows.size():
+		var sx := QUOTA_TALL if fits and PixelFont.width(rows[i]) * QUOTA_TALL <= QUOTA_PX.x - 4 else 1
+		var w := PixelFont.width(rows[i]) * sx
+		out.append([rows[i], Vector2i((QUOTA_PX.x - w) / 2, top + i * pitch), Vector2i(sx, sy)])
+	return out
 
 ## The party table's warning panel (T15h), right of the doors, facing the landing.
 func _build_party_panel(left_wall: bool, dark: ShaderMaterial) -> void:

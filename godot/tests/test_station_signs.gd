@@ -100,3 +100,48 @@ func test_every_door_out_of_the_hall_names_its_room_at_eye_height(t: T) -> void:
 					t.check(not crosses, "%s %s: the %s run does not pass across the plate" % [seed_name, want, str(g["run"])])
 		t.check(doors >= 3, "%s: the hall has its doors to named rooms (%d)" % [seed_name, doors])
 		level.free()
+
+## POL2: the service cabinet's SERVICE FUSE words are lettered like the door plates (the same type, their cream, lit by
+## the room, on the plates' dark enamel), not a glowing label in another size, the brightest thing in the dark.
+## Break: the label's shaded = false (it glows again).
+func test_the_fuse_label_matches_the_door_plates(t: T) -> void:
+	for seed_name: String in ["polb-a", "polb-b"]:
+		var level := Look._level(Station.generate_station(seed_name, 7))
+		var view: Node3D = level.get_meta(&"station")
+		var label := view.find_child("FuseLabel", false, false) as Label3D
+		if not t.check(label != null, "%s: the cabinet's words are drawn" % seed_name):
+			level.free()
+			continue
+		var plate_label: Label3D = null
+		var dress: Node3D = Look._dress(level)
+		for n: Node in dress.get_children():
+			if n is Label3D and plate_label == null and is_equal_approx((n as Label3D).pixel_size, Dress.DOOR_PLATE_PX):
+				plate_label = n
+		t.check(plate_label != null, "%s: a door plate to compare with" % seed_name)
+		t.check(label.shaded, "%s: the fuse label is lit by the room, not glowing" % seed_name)
+		t.check(label.modulate.get_luminance() <= Dress.C_SIGN.get_luminance() + 1e-4, "%s: no brighter than the plates' cream" % seed_name)
+		if plate_label != null:
+			t.eq(label.font_size, plate_label.font_size, "%s: the plates' size of type" % seed_name)
+			t.eq(label.font, plate_label.font, "%s: the plates' font" % seed_name)
+			t.eq(label.shaded, plate_label.shaded, "%s: shaded as the plates are" % seed_name)
+			t.eq(label.outline_size, plate_label.outline_size, "%s: no outline, as the plates" % seed_name)
+		var enamel := view.find_child("FuseLabelPlate", false, false) as MeshInstance3D
+		t.check(enamel != null, "%s: on the plates' dark enamel" % seed_name)
+		var w := 7.0 * label.pixel_size * float(label.font_size) * 0.62
+		t.check(w < 0.8, "%s: SERVICE fits the cabinet's front (%.2f m)" % [seed_name, w])
+		level.free()
+
+## POL2: the door plates read from down the hall: letters at least 19 cm a line (they were 15 cm), still inside the
+## band between the mains (the eye-height test above holds the plate's height).
+## Break: DOOR_PLATE_PX 0.0024 (the old size).
+func test_the_door_plates_read_from_down_the_hall(t: T) -> void:
+	t.check(Dress.DOOR_PLATE_PX * 64.0 >= 0.19, "door plate letters %.3f m a line" % (Dress.DOOR_PLATE_PX * 64.0))
+	var level := Look._level(Station.generate_station("polb-a", 7))
+	var dress: Node3D = Look._dress(level)
+	var big := 0
+	for n: Node in dress.get_children():
+		if n is Label3D and (n as Label3D).pixel_size * float((n as Label3D).font_size) >= 0.19:
+			big += 1
+	t.check(big >= 3, "%d plates drawn with the larger letters" % big)
+	t.check((dress.get(&"door_plates") as Array).size() >= 3, "the plates are placed")
+	level.free()

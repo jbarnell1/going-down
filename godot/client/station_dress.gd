@@ -1231,8 +1231,9 @@ func _signs() -> void:
 ## cable crawl's mouth) has its plate just over the mouth instead. Over the door as before only when neither fits.
 ## Its middle's height, between the lagged main's top (1.75 m) and the steam main's underside (2.25 m).
 const DOOR_PLATE_Y := 2.0
-## Letter height (the old over-door sign's) and the gap from the door's jamb to the plate's near edge.
-const DOOR_PLATE_PX := 0.0024
+## Letter height and the gap from the door's jamb to the plate's near edge. POL2: the letters a quarter larger (they
+## were the old over-door sign's 0.0024, still a smear from down the hall), as tall as the plate's band allows.
+const DOOR_PLATE_PX := 0.003
 ## Half the plate's height: two lines of words and a margin. The plate is dark enamel under cream words: cream
 ## words straight on the cream upper wall did not read even at eye height (exported game, seeds polb-a and polb-c).
 const DOOR_PLATE_HALF_H := 0.21

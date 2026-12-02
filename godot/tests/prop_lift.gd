@@ -158,6 +158,56 @@ func test_the_car_space_is_clear_on_every_plan(t: T) -> void:
 					t.check(false, "%s: walkable cell L%d %d,%d is inside the car" % [tag, c.level, x, y])
 	t.note("%d floors (Clinic, Annex, Prison): %d cells under or over the car, all void" % [checked, cells])
 
+## POL2: the call panel beside the lift (the Annex lobby's "RECORDED 0 OF 3") reads from the lobby: its letters are
+## at least 12 cm tall on the wall, and every message the panel can show stays whole on it (no row cut at an edge).
+## Break: QUOTA_TALL 1 (the old 7 cm letters).
+func test_the_call_panel_reads_from_the_lobby(t: T) -> void:
+	var p := Annex.generate_annex("seed-1", 3)
+	var c := Run.car_geometry(p)
+	var lv: Node3D = LevelScript.new()
+	lv.set("props_on", false)
+	lv.call("build", PlanDump.dump(p, c), "lift-check")
+	var lift: Node3D = LiftScript.new()
+	lift.call("build", PlanDump.car_plain(c), lv.call("lift_left_wall"))
+	var px: Vector2i = LiftScript.QUOTA_PX
+	var size: Vector2 = LiftScript.QUOTA_SIZE
+	for text: String in ["RECORDED 0 OF 3", "RECORDED 640 OF 1200", "QUOTA MET. CALL THE CAR.", "NOT YET: 2 OF 3",
+			Run.POWER_REFUSED_LINE]:
+		lift.call("show_quota", text, "count", true)
+		var img: Image = lift.get("_quota_img")
+		var bg: Color = LiftScript.QUOTA_BG
+		var top := px.y
+		var bottom := -1
+		var edge := 0
+		var lit := 0
+		for y in px.y:
+			for x in px.x:
+				if not img.get_pixel(x, y).is_equal_approx(bg):
+					lit += 1
+					top = mini(top, y)
+					bottom = maxi(bottom, y)
+					if x == 0 or x == px.x - 1:
+						edge += 1
+		t.check(lit > 0 and edge == 0, "%s: drawn whole on the panel (%d lit, %d at an edge)" % [text, lit, edge])
+		var rows: Array = LiftScript.quota_layout(text)
+		var joined := ""
+		for line: Array in rows:
+			joined += str(line[0]) + " "
+		t.eq(joined.replace(" ", ""), text.replace(" ", ""), "%s: every word is on the panel" % text)
+		if text.begins_with("RECORDED 0"):
+			var first: Array = rows[0]
+			var cap := 7.0 * float((first[2] as Vector2i).y) * size.y / px.y
+			t.check(cap >= 0.12, "%s: letters %.3f m tall on the wall (at least 0.12)" % [text, cap])
+			t.check(int(first[1].y) + 7 * (first[2] as Vector2i).y <= px.y and top >= 0 and bottom < px.y, "%s: fits the panel's height" % text)
+	# Its near edge stays where the old panel's was (0.84 m wide, centred 0.2 m beyond the call button): clear of the
+	# door frame, whose face it would fight (tests/prop_prison.gd no_two_faces_share_a_plane).
+	var qn := lift.get_node("QuotaPanel") as Node3D
+	var half := (size.x + 0.05) * 0.5
+	var near_old: float = absf(LiftScript.CALL_BUTTON.x - 0.2) - (0.84 + 0.05) * 0.5
+	t.check(absf(qn.position.x) - half >= near_old - 1e-3 or absf(qn.rotation.y) > 0.1, "the panel's near edge %.3f m from the door's middle (the old %.3f)" % [absf(qn.position.x) - half, near_old])
+	lift.free()
+	lv.free()
+
 ## The lift as drawn is the rules' car: measured from its meshes, not from its settings.
 func test_the_drawn_lift_is_the_rules_car(t: T) -> void:
 	var plans: Array[Floor.FloorPlan] = [Clinic.generate_clinic("seed-2", 1), Annex.generate_annex("seed-1", 3), Prison.prison_plan()]

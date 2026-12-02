@@ -257,8 +257,8 @@ func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> vo
 			prompt.text = cut
 		elif not winch.is_empty():
 			prompt.text = "F   RAISE BRIDGE" if bridge_is_open else "F   LOWER BRIDGE"
-		elif door >= 0:
-			prompt.text = "F   CLOSE DOOR" if ward.doors[door] else "F   OPEN DOOR"
+		elif int(door[0]) >= 0:
+			prompt.text = "F   CLOSE DOOR" if door_open(ward, door) else "F   OPEN DOOR"
 	_show_rigger(ward, host_now)
 	_show_crew(crew, id)
 
@@ -1567,13 +1567,37 @@ func _at_winch() -> Dictionary:
 			return winch
 	return {}
 
-func _by_door() -> int:
-	for i in houses.size():
-		var fixture: House = houses[i].fixture
-		var at := fixture.to_local(player.position)
-		if Vector2(at.x, at.z).length() < 1.12 and absf(at.y) < 0.6:
-			return i
-	return -1
+## The front door's reach, the rules' own (sim/ward/state.gd _use_near); polish never changes it.
+const DOOR_REACH := 1.12
+
+## POL2: the door F works for a player standing at `at` (feet), chosen as the host's rules choose it (sim/ward/state.gd
+## _use_near, after the winch): a home's inner door in reach and nearer than its front door first, then a front door
+## measured from its own middle (a home's need not be in the middle of its wall; the old check measured from the
+## wall's middle and missed it), so every door a player can work shows its prompt. [house, inner door or -1], or
+## [-1, -1].
+func door_in_reach(at: Vector3) -> Array:
+	if walk_model == null:
+		return [-1, -1]
+	var inner: Array = walk_model._inner_door_near(at)
+	if int(inner[0]) >= 0:
+		return inner
+	for i in walk_model.houses.size():
+		var h: House = walk_model.houses[i]
+		var near := h.to_local(at)
+		if h.homes():
+			near.x -= h.door.get_center().x
+		if Vector2(near.x, near.z).length() < DOOR_REACH and absf(near.y) < 0.6:
+			return [i, -1]
+	return [-1, -1]
+
+## Whether that door is open now: a front door as the host's block has it, an inner door as the walk model has it.
+func door_open(ward: Dictionary, door: Array) -> bool:
+	if int(door[1]) < 0:
+		return bool((ward.get("doors", []) as Array)[int(door[0])])
+	return walk_model.houses[int(door[0])].inner_open[int(door[1])] == 1
+
+func _by_door() -> Array:
+	return door_in_reach(player.position)
 
 ## Correct a predicted step when a newer door or deck state disagrees with the host. WN4: with the input numbers
 ## (`sent_seq` the newest sent, `ack_seq` the newest the host had taken, client/ward/net_walk.gd), also when the

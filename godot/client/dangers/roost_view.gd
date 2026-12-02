@@ -53,7 +53,12 @@ const C_TIP := Color(0.06, 0.06, 0.055)
 const C_FEATHER := Color(0.47, 0.48, 0.44)
 ## A dry leaf's pale underside (near the litter's colour), so falling leaves flicker as they turn.
 const C_LEAF_BACK := Color(0.42, 0.34, 0.22)
-const C_SPATTER := Color(0.80, 0.78, 0.71)
+## Droppings: chalky off-white to grey with a grey heart, warm enough that the moonlight never turns them blue, small
+## irregular splats flat on the ground (POL2: they read as sheets of blue paper at 0.80 and twice the size).
+const C_SPATTER := Color(0.66, 0.62, 0.54)
+const C_SPATTER_GREY := Color(0.36, 0.35, 0.32)
+const SPLAT_SCALE := 0.6
+const SPLAT_SIDES := 9
 const C_BARK := Color(0.46, 0.30, 0.16)
 ## The eyes' glow while the room is lit, and in the dark (they still catch the crew's own light).
 const EYE_LIT := 0.9
@@ -535,22 +540,27 @@ func _spatter(plan: Variant, trunks: Array, rng: RandomNumberGenerator) -> void:
 		var under := g.surface(int(floor(w.x / 2.0)), int(floor(w.z / 2.0))) if g != null else Noises.LITTER
 		if under == Noises.NONE or under == Noises.GRAVEL:
 			continue
-		var size := rng.randf_range(0.03, 0.12) * (1.25 - 0.5 * d / _trigger)
-		var col := C_SPATTER * rng.randf_range(0.82, 1.08)
-		col.a = 1.0
-		var y := 0.011 + 0.0004 * (i % 7)
-		var sides := 6
+		# The same draws from the shared stream as before (the birds after it keep their places); the splat's own
+		# shape comes from its own stream.
+		var size := rng.randf_range(0.03, 0.12) * (1.25 - 0.5 * d / _trigger) * SPLAT_SCALE
+		var shade := rng.randf_range(0.82, 1.08)
 		var radii: Array[float] = []
-		for k in sides:
-			radii.append(size * rng.randf_range(0.5, 1.15))
-		for k in sides:
-			var a0 := k * TAU / sides
-			var a1 := (k + 1) * TAU / sides
-			for q: Vector3 in [c + Vector3(0, y, 0), c + Vector3(cos(a1) * radii[(k + 1) % sides], y, sin(a1) * radii[(k + 1) % sides]),
-					c + Vector3(cos(a0) * radii[k], y, sin(a0) * radii[k])]:
-				st.set_normal(Vector3.UP)
-				st.set_color(col)
-				st.add_vertex(q)
+		for k in 6:
+			radii.append(rng.randf_range(0.5, 1.15))
+		var own := RandomNumberGenerator.new()
+		own.seed = hash(Vector3i(i, int(c.x * 1000.0), int(c.z * 1000.0)))
+		var y := 0.011 + 0.0004 * (i % 7)
+		var col := C_SPATTER.lerp(C_SPATTER_GREY, own.randf_range(0.0, 0.55)) * shade
+		col.a = 1.0
+		_splat(st, c, y, size, radii, col, own)
+		# A grey heart, off centre, and a few flecks thrown off to one side.
+		var heart := c + Vector3(own.randf_range(-0.3, 0.3) * size, 0.0, own.randf_range(-0.3, 0.3) * size)
+		_splat(st, heart, y + 0.0003, size * own.randf_range(0.3, 0.45), [], C_SPATTER_GREY * shade * 0.8, own)
+		var throw := own.randf() * TAU
+		for f in own.randi_range(1, 4):
+			var fa := throw + own.randf_range(-0.6, 0.6)
+			var fd := size * own.randf_range(1.3, 2.4)
+			_splat(st, c + Vector3(cos(fa) * fd, 0.0, sin(fa) * fd), y, size * own.randf_range(0.12, 0.28), [], col, own)
 		blobs += 1
 	var mi := MeshInstance3D.new()
 	mi.name = "Spatter"
@@ -564,6 +574,23 @@ func _spatter(plan: Variant, trunks: Array, rng: RandomNumberGenerator) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	drawn["spatter"] = blobs
+
+## One flat, irregular blob on the ground at `c` (height `y`): `scales` (one per side) or its own ragged edge.
+static func _splat(st: SurfaceTool, c: Vector3, y: float, size: float, scales: Array, col: Color,
+		own: RandomNumberGenerator) -> void:
+	var sides := SPLAT_SIDES
+	var radii: Array[float] = []
+	for k in sides:
+		var s: float = scales[k * scales.size() / sides] if not scales.is_empty() else own.randf_range(0.6, 1.1)
+		radii.append(size * s * own.randf_range(0.8, 1.2))
+	for k in sides:
+		var a0 := k * TAU / sides
+		var a1 := (k + 1) * TAU / sides
+		for q: Vector3 in [c + Vector3(0, y, 0), c + Vector3(cos(a1) * radii[(k + 1) % sides], y, sin(a1) * radii[(k + 1) % sides]),
+				c + Vector3(cos(a0) * radii[k], y, sin(a0) * radii[k])]:
+			st.set_normal(Vector3.UP)
+			st.set_color(col)
+			st.add_vertex(q)
 
 ## The company's notice beside the pavilion's doorway (first roost of a floor only).
 func _notice(plan: Variant) -> void:

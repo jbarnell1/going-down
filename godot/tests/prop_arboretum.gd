@@ -887,6 +887,80 @@ func test_the_view_draws_the_hosts_garden(t: T) -> void:
 		level.free()
 	_cache = {}
 
+## POL2: the gravel reads as gravel, not concrete slabs. Its map is stones with dark cracks, coarse enough to keep its
+## contrast at a distance (a quarter-size mip still varies), and two gravel cells side by side meet with the same
+## colour on their shared edge (no slab joint).
+## Break: the gravel's material back on _soil_tex("gravel") (the fine grain).
+func test_gravel_reads_as_stones(t: T) -> void:
+	var plan := floor_of(0)
+	var level: Node3D = LevelScript.new()
+	level.call(&"build", PlanDump.dump(plan, Run.car_geometry(plan)), plan.seed, plan)
+	var view: Node3D = level.get_meta(&"arboretum") if level.has_meta(&"arboretum") else null
+	if not t.check(view != null, "the level is the Arboretum"):
+		level.free()
+		return
+	var by_pos := {}
+	var joints := 0
+	var shared := 0
+	var tex: Texture2D = null
+	for child: Node in view.get_children():
+		var mi := child as MeshInstance3D
+		if mi == null or String(mi.name).get_slice("_", 0) != "gravel":
+			continue
+		tex = (mi.material_override as StandardMaterial3D).albedo_texture
+		var arrays := mi.mesh.surface_get_arrays(0)
+		var vs: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var cs: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		for k in vs.size():
+			var on_line := is_zero_approx(fposmod(vs[k].x, 2.0)) or is_zero_approx(fposmod(vs[k].z, 2.0))
+			if not on_line:
+				continue
+			# Which cell this triangle belongs to (by its corner's triangle middle).
+			var base := k - k % 3
+			var mid := (vs[base] + vs[base + 1] + vs[base + 2]) / 3.0
+			var cell := Vector2i(floori(mid.x / 2.0), floori(mid.z / 2.0))
+			var key := Vector2i(roundi(vs[k].x * 100.0), roundi(vs[k].z * 100.0))
+			if not by_pos.has(key):
+				by_pos[key] = {}
+			(by_pos[key] as Dictionary)[cell] = cs[k]
+	for key: Vector2i in by_pos:
+		var cells: Dictionary = by_pos[key]
+		if cells.size() < 2:
+			continue
+		var first: Color = cells.values()[0]
+		var dark := false
+		for c: Color in cells.values():
+			dark = dark or c.r < first.r * 0.7 or first.r < c.r * 0.7
+		if dark:
+			continue  # an exposed edge's thinning tone, not a joint between two gravel cells
+		shared += 1
+		for c: Color in cells.values():
+			if not c.is_equal_approx(first):
+				joints += 1
+				break
+	t.check(shared > 20, "gravel cells share %d edge points" % shared)
+	t.eq(joints, 0, "two gravel cells meet with one colour (%d joints)" % joints)
+	if t.check(tex != null, "gravel has a map"):
+		var img := tex.get_image()
+		var spread := func(im: Image) -> float:
+			var sum := 0.0
+			var sq := 0.0
+			var n := im.get_width() * im.get_height()
+			for y in im.get_height():
+				for x in im.get_width():
+					var l := im.get_pixel(x, y).get_luminance()
+					sum += l
+					sq += l * l
+			return sqrt(maxf(0.0, sq / n - (sum / n) * (sum / n)))
+		var near: float = spread.call(img)
+		var far_img := img.duplicate() as Image
+		far_img.clear_mipmaps()
+		far_img.resize(img.get_width() / 4, img.get_height() / 4, Image.INTERPOLATE_BILINEAR)
+		var far: float = spread.call(far_img)
+		t.check(near > 0.18, "stones and cracks up close: spread %.3f" % near)
+		t.check(far > 0.07, "still stones at a distance: spread %.3f at a quarter size" % far)
+	level.free()
+
 ## JS1 (owner, 21 Nov: "there seemed to be a wall in the elevator you could walk through"): nothing the garden's
 ## view draws stands inside the lift car, where nothing in the rules stops a body. Lights do not count.
 func test_nothing_drawn_inside_the_car(t: T) -> void:

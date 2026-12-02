@@ -191,6 +191,8 @@ const FILES: Array[String] = [
 	"prop_terminal",
 	"prop_contract_rates",
 	"test_terminal_view",
+	# POL2: the real game screen for real frames on every sandbox floor.
+	"test_main_frames",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).

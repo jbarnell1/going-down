@@ -923,6 +923,8 @@ func _growths() -> void:
 			continue
 		placed.append({"kind": "growth", "at": c["at"], "growth": c["kind"], "anchor": c["anchor"]})
 		drawn["growth"] = int(drawn.get("growth", 0)) + 1
+## The service cabinet's words: the door plates' type, as large as fits the cabinet's 0.8 m front.
+const FUSE_LABEL_PX := 0.0026
 ## The marked service cabinet against its wall: grey steel, hazard stripes, a stencilled label, the fuse socket
 ## and its lamp (red while the socket is empty and the power is cut, green once restored).
 func _cabinet() -> void:
@@ -945,13 +947,27 @@ func _cabinet() -> void:
 	var b := Basis(Vector3.UP, yaw)
 	stripe.transform = Transform3D(b, base + b * Vector3(0, 0.12, 0.365))
 	add_child(stripe)
+	# POL2: lettered like the floor's door plates (client/station_dress.gd _door_plate: the same type, its cream,
+	# lit by the room rather than glowing, on the plates' dark enamel), not the brightest thing in the dark.
+	var enamel := MeshInstance3D.new()
+	enamel.name = "FuseLabelPlate"
+	var em := BoxMesh.new()
+	em.size = Vector3(0.76, 0.4, 0.006)
+	enamel.mesh = em
+	enamel.material_override = Level.prop_material(Dress.C_PLATE)
+	enamel.transform = Transform3D(b, base + b * Vector3(0, 1.34, 0.363))
+	add_child(enamel)
 	var label := Label3D.new()
+	label.name = "FuseLabel"
 	label.text = "SERVICE\nFUSE"
-	label.font_size = 48
-	label.pixel_size = 0.004
-	label.modulate = Color(0.95, 0.9, 0.8)
+	label.font_size = 64
+	label.pixel_size = FUSE_LABEL_PX
+	label.modulate = Dress.C_SIGN
 	label.outline_size = 0
-	label.transform = Transform3D(b, base + b * Vector3(0, 1.34, 0.37))
+	label.shaded = true
+	label.double_sided = false
+	label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+	label.transform = Transform3D(b, base + b * Vector3(0, 1.34, 0.368))
 	add_child(label)
 	var lamp := SphereMesh.new()
 	lamp.radius = 0.03

@@ -499,3 +499,63 @@ static func _frames(game: Node, n: int) -> void:
 	for i in n:
 		game._process(1.0 / 60.0)
 		OS.delay_usec(16667)
+
+## POL2: every door a player can work shows its prompt, and only there. Around every front door (off-centre in its
+## wall or not) and every inner door, at many spots, the door the view would prompt (door_in_reach) is the door the
+## host's own rules toggle for a player standing there (Ward._use_near): the same door, the same kind, or none. The
+## reach is the rules' (1.12 m to a front door's middle), unchanged.
+## Break: door_in_reach without its front door's offset (measured from the wall's middle, as before).
+func test_every_door_prompt_is_the_door_the_rules_work(t: T) -> void:
+	var seed_value := 8143
+	var view := _view(seed_value, Layout.to_wire(_homes()))
+	var w := Ward.new(seed_value, _homes())
+	var spots := 0
+	var wrong: Array[String] = []
+	var inner_prompts := 0
+	var off_centre_prompts := 0
+	var now := 1.0
+	for i in w.houses.size():
+		var h: House = w.houses[i]
+		var centres: Array = [Vector3(h.door.get_center().x if h.homes() else 0.0, 0.0, 0.0)]
+		for d: Dictionary in h.inner_doors:
+			centres.append(d.at)
+		for c: Vector3 in centres:
+			for gx in range(-7, 8):
+				for gz in range(-7, 8):
+					var local := c + Vector3(gx * 0.2, 0.0, gz * 0.2)
+					var at := h.to_world(local)
+					var by_switch := false
+					for b: Dictionary in w.switches:
+						by_switch = by_switch or at.distance_to(b.position) <= Ward.WINCH_REACH + 0.05
+					if by_switch:
+						continue
+					spots += 1
+					var before := w.requested_doors.duplicate()
+					var events: Array[Dictionary] = []
+					w._use_near(at, now, {}, events)
+					var rules := [-1, -1]
+					for e: Dictionary in events:
+						if e.get("kind") == &"inner_door":
+							rules = [int(e.house), int(e.door)]
+					if rules[0] < 0:
+						for k in w.houses.size():
+							if bool(w.requested_doors.get(k, true)) != bool(before.get(k, true)):
+								rules = [k, -1]
+					# Put it back as it was.
+					if rules[0] >= 0:
+						var undo: Array[Dictionary] = []
+						w._use_near(at, now, {}, undo)
+					now += 0.01
+					var shown: Array = view.door_in_reach(at)
+					if shown != rules:
+						wrong.append("house %d at %s: prompt %s, rules %s" % [i, str(local), str(shown), str(rules)])
+					if int(shown[1]) >= 0:
+						inner_prompts += 1
+					elif int(shown[0]) >= 0 and h.homes() and absf(h.door.get_center().x) > 0.2:
+						off_centre_prompts += 1
+	t.check(spots > 500, "%d spots tried" % spots)
+	t.check(wrong.is_empty(), "%d spots where the prompt is not the rules' door: %s" % [wrong.size(), str(wrong.slice(0, 5))])
+	t.check(inner_prompts > 0, "inner doors show their prompt (%d spots)" % inner_prompts)
+	t.check(off_centre_prompts > 0, "an off-centre front door shows its prompt (%d spots)" % off_centre_prompts)
+	t.eq(View.DOOR_REACH, 1.12, "the reach is the rules' own")
+	view.queue_free()
