@@ -112,6 +112,7 @@ const FILES: Array[String] = [
 	"test_hush",
 	"test_light_pairs",
 	"test_lamp_beam",
+	"test_lamp_steady",
 	"test_arboretum_light",
 	"test_menu_over_hud",
 	"test_hud_quiet",

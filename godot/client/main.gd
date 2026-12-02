@@ -373,6 +373,10 @@ var _client_seen: Object = null
 
 # Test overrides (empty / null = from the keyboard and mouse).
 var t_move: Array = []     # [f, r, sprint, creep]
+## LAMP1 (test channel): a steady turn in radians a second (`spin`), and the per-frame lamp trace (`lamptrace`).
+var t_spin := 0.0
+var _lamp_trace: Array = []
+var _lamp_trace_on := false
 var t_raise: Variant = null
 ## Tests: show the menu although the mouse is never captured under automation.
 var t_menu := false
@@ -2442,6 +2446,8 @@ func _process(delta: float) -> void:
 		var pk := _bus_peaks()
 		_peaklog.append([now, snap.get("hostNow", 0.0), pk.get("Voice", -200.0), pk.get("Master", -200.0)])
 	var dt := minf(delta, 0.1)
+	if t_spin != 0.0:
+		yaw = wrapf(yaw + t_spin * dt, -PI, PI)
 	var s := link.step(now, _game_input(dt))
 	if link == null:
 		return
@@ -2500,6 +2506,8 @@ func _process(delta: float) -> void:
 		hud.center_note = "JOINING THE RUN..."
 		return
 	_game_frame(s, dt)
+	if _lamp_trace_on and _lamp_trace.size() < 20000:
+		_lamp_trace.append(_lamp_trace_row(delta))
 	if _solo_diagnostics != null and frames % 6 == 0:
 		var host_ms := (link.rc as LocalRoom).host_us / 1000.0 / maxi(game_frames, 1)
 		_solo_diagnostics.present(link.plan, s, yaw, Engine.get_frames_per_second(), 1000.0 * _ft_sum / maxi(_ft_n, 1), host_ms)
@@ -2963,7 +2971,13 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var lights_in: Node3D = _ward_floor if _ward_floor != null and is_instance_valid(_ward_floor) else level
 	flare_view.update(lights_in, s.get("flares"), link.my_id(), float(s.get("hostNow", 0.0)))
 	shop_view.flare_blind = flare_view.blind
-	lamp_view.update(lights_in, s.get("lamps"), link.my_id())
+	# LAMP1: this player's own beam is posed every drawn frame from this screen's eye and aim (the rules' own formula,
+	# sim/lamp.gd: the body's eye point, the view's yaw and pitch), not from the host's row 20 times a second, a round
+	# trip late. Watching a crewmate or not on their feet, the row poses it.
+	var own_eye := {}
+	if str(me.get("status", "")) == "ok" and not crew_watch.watching:
+		own_eye = {"at": PlayLink.camera_point(me), "yaw": yaw, "pitch": pitch}
+	lamp_view.update(lights_in, s.get("lamps"), link.my_id(), own_eye, dt)
 	# ED1: the Novelty Torch's carrier's carried lamp too, as everyone sees it.
 	var torch_by := DealViewScript.carrier_here(_deal_block(), &"torch", _deal_depth(), _deal_day()) if str(s["phase"]) != "riding" else ""
 	for lamp_id: String in lamp_view.beams:
@@ -4349,6 +4363,18 @@ func _reset_stats() -> void:
 
 # --- the test hook ------------------------------------------------------------------------------
 
+## LAMP1: one drawn frame of the lamp trace: the frame's time, whether this player's beam is shown, and how far its
+## aim (degrees) and its origin (metres) are from the camera's; the beam's pose packed so a tool can count new poses.
+func _lamp_trace_row(delta: float) -> Array:
+	var beam: Variant = lamp_view.beams.get(link.my_id()) if link != null else null
+	if not (beam is SpotLight3D and is_instance_valid(beam) and (beam as Node3D).is_visible_in_tree()):
+		return [snappedf(delta * 1000.0, 0.01), 0]
+	var bt: Transform3D = (beam as Node3D).global_transform
+	var ct := cam.global_transform
+	var ang := rad_to_deg((-bt.basis.z).normalized().angle_to((-ct.basis.z).normalized()))
+	var pose := "%.4f,%.4f,%.4f,%.4f,%.4f" % [bt.origin.x, bt.origin.y, bt.origin.z, bt.basis.z.x, bt.basis.z.z]
+	return [snappedf(delta * 1000.0, 0.01), 1, snappedf(ang, 0.001), snappedf(bt.origin.distance_to(ct.origin), 0.0001), pose.hash()]
+
 func _on_js(args: Array) -> void:
 	var res := _command(str(args[0]))
 	var window: JavaScriptObject = JavaScriptBridge.get_interface("window")
@@ -4531,6 +4557,17 @@ func _command(c: String) -> String:
 				"stairs": lift.stairs_state() if lift != null and is_instance_valid(lift) else {}})
 		"stopmove":
 			t_move = []
+		"spin":
+			# LAMP1: turn steadily, degrees a second (spin 0 stops), applied every drawn frame as a mouse would.
+			t_spin = deg_to_rad(float(p[1])) if p.size() > 1 else 0.0
+		"lamptrace":
+			# LAMP1: lamptrace start | stop (returns every frame since start: [ms, shown, aim error deg, origin error m, pose hash]).
+			if p.size() > 1 and p[1] == "start":
+				_lamp_trace = []
+				_lamp_trace_on = true
+				return "ok"
+			_lamp_trace_on = false
+			return JSON.stringify(_lamp_trace)
 		"look":
 			yaw = deg_to_rad(float(p[1]))
 			pitch = deg_to_rad(float(p[2])) if p.size() > 2 else 0.0
