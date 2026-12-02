@@ -396,7 +396,9 @@ func start_run() -> void:
 		# G1: the Recreation Room in the prison, with the full deck (recreation=0 switches it off; only with the day loop).
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.recreation_by_arg(),
 		# K1: the lift's terminal, only with the deal (terminal=0 switches it off).
-		HostRules.terminal_by_arg())
+		HostRules.terminal_by_arg(),
+		# DOOR1: the bell soon after everyone is aboard (allaboard=0 switches it off).
+		HostRules.all_aboard_by_arg())
 	if _orientation_playtest:
 		rules.enable_orientation()
 	elif orientation_campaign and _playtest_depth < 0:

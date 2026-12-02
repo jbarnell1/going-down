@@ -185,6 +185,10 @@
 #    contract on the next floor from the run's own record, and the bank adds what the contracts moved
 #    (sim/contract.gd, sim/run.gd "The terminal"). The game's rooms pass it only when started with `terminal=1`
 #    (terminal_by_arg): it stays off until its screen (K2) is judged. Off: nothing changes.
+#  - DOOR1, `all_aboard`, the last parameter, after `terminal_`: off unless asked. Once everyone still in the run on
+#    the floor is aboard the boarding car, the bell comes after lift.all_aboard seconds instead of the rest of the
+#    boarding time; stepping out puts it back (sim/run.gd "All aboard"). The game's rooms ask for it unless started
+#    with `allaboard=0` (all_aboard_by_arg). Off: nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -341,6 +345,8 @@ var rec_bays: Array = []
 var rec_secret := ""
 ## K1, the lift's terminal (the last parameter, after recreation_; see the header). Only with `deal`.
 var terminal: bool
+## DOOR1, all aboard (the last parameter, after terminal_; see the header).
+var all_aboard: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
 var terminal_record: Dictionary = {}
@@ -376,7 +382,9 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		deal_: bool = false, split_: bool = false, economy_fix_: bool = false, voice_: bool = false,
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
 		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false,
-		terminal_: bool = false) -> void:
+		terminal_: bool = false, all_aboard_: bool = false) -> void:
+	# DOOR1: the short count once everyone is aboard.
+	all_aboard = all_aboard_
 	# K1: the terminal only with the deal (its halt and its card share one ride).
 	terminal = terminal_ and deal_
 	# PT4-LIFT: only with the deal.
@@ -599,6 +607,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	# PT4-LIFT: the card stays up long enough to read and answer.
 	if deal_read and s.deal != null and not s.deal_read:
 		s = Run.with_deal_read(s)
+	# DOOR1: the short count once everyone is aboard.
+	if all_aboard and not s.all_aboard:
+		s = Run.with_all_aboard(s)
 	# K1: the lift's terminal, beside the card.
 	if terminal and s.deal != null and s.terminal == null:
 		s = Run.with_terminal(s, terminal_record)
@@ -772,6 +783,10 @@ static func rec_bays_by_arg() -> Array:
 ## `terminal=0` (or `?terminal=0` on the web page).
 static func terminal_by_arg() -> bool:
 	return not _arg_off("terminal")
+
+## DOOR1: all aboard in the game's rooms unless started with `allaboard=0` (or `?allaboard=0` on the web page).
+static func all_aboard_by_arg() -> bool:
+	return not _arg_off("allaboard")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

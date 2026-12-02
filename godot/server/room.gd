@@ -537,7 +537,9 @@ func _start(now: float) -> void:
 		# G1: the Recreation Room in the prison (recreation=0 switches it off; only with the day loop).
 		not (ward_review or reactor_review or orientation_review) and HostRules.recreation_by_arg(),
 		# K1: the lift's terminal, only with the deal (terminal=0 switches it off).
-		HostRules.terminal_by_arg())
+		HostRules.terminal_by_arg(),
+		# DOOR1: the bell soon after everyone is aboard (allaboard=0 switches it off).
+		HostRules.all_aboard_by_arg())
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:

@@ -323,6 +323,14 @@
 #    next floor (they stand on its landing, out of the run), no share of the day's bank (the summary and
 #    Day.end_day leave them out), and they wake on their bunk in the prison when the crew gets home (or after
 #    a wipe), as everyone does.
+#  - All aboard (DOOR1, `all_aboard`, with_all_aboard; net/host_rules.gd turns it on for the game's rooms unless
+#    started with allaboard=0): while the car is boarding (not the orientation car), once everyone still in the run on
+#    this floor is aboard (everyone_aboard: on their feet with an input and in the car; a player down, held, hidden or
+#    without a connection keeps it from counting; only those already out for the day, "out" or "leftBehind", do not),
+#    the bell comes after all_aboard_count seconds (live setting lift.all_aboard; 0 is off) instead of the rest of the
+#    boarding time (`rush`). The normal time left goes on behind it (`board_left`); a hold pauses both. Anyone stepping
+#    out drops the count and puts the bell back to the normal time left, never later. Nobody who could still have made
+#    the car under the normal time is ever left sooner. Never with less normal time left than the count.
 #
 # The Playroom tuned from the owner's first play (T15m, `playroom_tuned`, with_playroom_tuned: net/host_rules.gd
 # turns it on for the game's rooms; tests and every stored result leave it off, and then nothing below happens).
@@ -568,6 +576,9 @@ const PACED_HUNT_SPEED := 3.8
 const PACED_BLACKOUT_HUNT_SPEED := PACED_HUNT_SPEED
 ## Total seconds the doors can be held per stop.
 const HOLD_LIMIT := 15.0
+## DOOR1 (all aboard; see the header): the bell this many seconds after everyone still in the run is aboard. The owner,
+## 2 Dec: "We also need a way to close the elevator doors quicker when everyone is on the elevator".
+const ALL_ABOARD_COUNT := 5.0
 ## Seconds the ride down takes, doors shut.
 const RIDE_TIME := 6.0
 ## Pay multiplier per floor of depth: readings closed at depth d are worth DEPTH_PAY_STEP^(d-1).
@@ -1139,6 +1150,12 @@ class RunState:
 	var bell_left: float = 0.0  # TypeScript: bellLeft
 	var hold_left: float = 0.0  # TypeScript: holdLeft
 	var held: bool = false
+	## DOOR1, all aboard (see the header). Off: never set, never read.
+	var all_aboard: bool = false
+	## DOOR1: the short count is running (everyone still in the run is aboard), and the normal boarding time left
+	## behind it, where stepping out puts the bell back.
+	var rush: bool = false
+	var board_left: float = 0.0
 	## Set when the run ends (banked or wiped). With days on: the last bank or wipe, until the next morning.
 	var summary: RunSummary = null
 	## The day loop (see the header). Off: everything below stays as it is made and is never read.
@@ -1486,6 +1503,9 @@ class RunState:
 		s.bell_left = bell_left
 		s.hold_left = hold_left
 		s.held = held
+		s.all_aboard = all_aboard
+		s.rush = rush
+		s.board_left = board_left
 		s.summary = summary
 		s.days = days
 		s.base_seed = base_seed
@@ -1786,6 +1806,14 @@ static func with_car_waits(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.car_waits = true
 	s.left_out = {}
+	return s
+
+## Turns all aboard on (DOOR1, see the header): no short count running.
+static func with_all_aboard(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.all_aboard = true
+	s.rush = false
+	s.board_left = 0.0
 	return s
 
 ## Turns the day quota's lock on (FD2, see the header) for a run with days: nothing earned yet today.
@@ -2565,6 +2593,38 @@ static func board_time(s: RunState) -> float:
 ## The most a crew may hold the doors at one stop (live settings: lift.hold), stamped as the doors open.
 static func hold_limit(s: RunState) -> float:
 	return Settings.f(s.tuning, &"lift.hold", HOLD_LIMIT)
+
+## DOOR1: the short count once everyone is aboard (live settings: lift.all_aboard; 0 is off).
+static func all_aboard_count(s: RunState) -> float:
+	return Settings.f(s.tuning, &"lift.all_aboard", ALL_ABOARD_COUNT)
+
+## DOOR1: whether everyone still in the run on this floor is aboard: on their feet, with an input, in the car. Anyone
+## on their feet outside, down, held (caught) or without a connection keeps it false; only those already out for the
+## day ("out", "leftBehind") do not count. False with nobody aboard.
+static func everyone_aboard(players: Array[RunPlayer], input_of: Dictionary) -> bool:
+	var any := false
+	for p in players:
+		if p.status == &"out" or p.status == &"leftBehind":
+			continue
+		if not (_is_active(p, input_of) and p.aboard):
+			return false
+		any = true
+	return any
+
+## DOOR1: one boarding tick of all aboard (see the header), after the bell and the hold have been stepped.
+static func _step_all_aboard(s: RunState, players: Array[RunPlayer], input_of: Dictionary) -> void:
+	var all := everyone_aboard(players, input_of)
+	if s.rush:
+		if not all:
+			# Someone stepped out: the bell goes back to the normal time left (never later).
+			s.rush = false
+			s.bell_left = s.board_left
+		return
+	var count := all_aboard_count(s)
+	if all and count > EPS and s.bell_left > count + EPS:
+		s.rush = true
+		s.board_left = s.bell_left
+		s.bell_left = count
 
 ## The car waits: everyone on their feet who is not in `aboard` as the car leaves is left out for the day.
 static func _leave_out(s: RunState, players: Array[RunPlayer], aboard: Dictionary) -> void:
@@ -4754,6 +4814,10 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 						events.append({"type": "holdChanged", "t": t, "held": false, "holdLeft": s.hold_left})
 				else:
 					s.bell_left -= dt
+					if s.rush:
+						s.board_left -= dt
+				if s.all_aboard:
+					_step_all_aboard(s, players, input_of)
 		&"riding":
 			s.timer -= dt
 	_step_blink(s, t, events)
@@ -4799,6 +4863,7 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 			ids.append(p.id)
 		events.append({"type": "doorsClosed", "t": t, "aboard": ids, "pushedOut": {}})
 		s.held = false
+		s.rush = false
 		if outcome == "empty":
 			s.phase = &"away"
 			events.append({"type": "carLeft", "t": t, "reason": "empty"})

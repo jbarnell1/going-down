@@ -26,6 +26,7 @@ extends RefCounted
 const T = preload("res://tests/t.gd")
 const Settings = preload("res://sim/settings.gd")
 const Run = preload("res://sim/run.gd")
+const AllAboard = preload("res://tests/prop_all_aboard.gd")
 const Entity = preload("res://sim/entity.gd")
 const Seek = preload("res://sim/seek.gd")
 const Stamina = preload("res://sim/stamina.gd")
@@ -140,6 +141,7 @@ const PROOFS := {
 	&"lift.board": "test_boarding_hold_and_ride",
 	&"lift.hold": "test_boarding_hold_and_ride",
 	&"lift.ride": "test_boarding_hold_and_ride",
+	&"lift.all_aboard": "test_all_aboard_setting",
 	&"dark.min": "test_blackout_lengths_and_warning",
 	&"dark.max": "test_blackout_lengths_and_warning",
 	&"dark.first_min": "test_blackout_lengths_and_warning",
@@ -377,7 +379,7 @@ const MORE: Array[StringName] = [
 	&"noise.sprint", &"noise.crawl", &"noise.hide", &"noise.drop", &"noise.emote",
 	&"orderly.catch_dance", &"noise.cone", &"noise.search_open", &"noise.search_rush", &"minder.stroll", &"minder.hide_time", &"minder.hide_more", &"minder.last_hide", &"minder.search",
 	&"minder.anger_sprint", &"minder.anger_noise", &"minder.anger_cool",
-	&"lift.false_stop", &"lift.board", &"lift.hold", &"lift.ride", &"dark.min", &"dark.max", &"dark.first_min", &"dark.first_max", &"dark.warning",
+	&"lift.false_stop", &"lift.board", &"lift.hold", &"lift.ride", &"lift.all_aboard", &"dark.min", &"dark.max", &"dark.first_min", &"dark.first_max", &"dark.warning",
 	&"stamina.tank", &"heal.time", &"heal.quiet", &"heal.health", &"health.walk", &"health.sprint", &"health.rest", &"inv.stack", &"inv.hand_reach", &"cabinet.slots",
 	&"shop.price.marker", &"shop.price.glow", &"shop.price.flash", &"shop.price.speed", &"shop.price.toy", &"shop.price.salts", &"shop.glow", &"badge.chance", &"badge.depth_chance",
 	&"tenant.minutes",
@@ -608,6 +610,7 @@ static func game_values() -> Dictionary:
 		&"lift.board": Run.BOARD_TIME_WAITS,
 		&"lift.hold": Run.HOLD_LIMIT,
 		&"lift.ride": Run.RIDE_TIME,
+		&"lift.all_aboard": Run.ALL_ABOARD_COUNT,
 		&"dark.min": Run.LONG_BLACKOUT_MIN,
 		&"dark.max": Run.LONG_BLACKOUT_MAX,
 		&"dark.first_min": Run.LONG_BLACKOUT_FIRST_MIN,
@@ -734,7 +737,7 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 267, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two)")
+	t.eq(rows.size(), 268, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -783,7 +786,7 @@ func test_registry_rows(t: T) -> void:
 			want.append(s.id)
 	t.check(wired == want and want.size() == TEN.size() + MORE.size() + KEEPER_SIX.size(), "the wired rows are exactly those of LS1 and the groups wired since, in order: %s" % str(wired))
 	t.eq(by_group.get(&"residents", 0), 125, "residents (WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
-	t.eq(by_group.get(&"lift", 0), 18, "the lift and the dark (and the Ward's lift, PL2, its call and web, WC1, and its layout, WG1)")
+	t.eq(by_group.get(&"lift", 0), 19, "the lift and the dark (and the Ward's lift, PL2, its call and web, WC1, its layout, WG1, and all aboard, DOOR1)")
 	t.eq(by_group.get(&"players", 0), 44, "players (DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
 	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
@@ -1640,6 +1643,22 @@ func test_boarding_hold_and_ride(t: T) -> void:
 	var changed := board_and_ride("ls4-board-0", {&"lift.board": 30.0}, {&"lift.board": 10.0, &"lift.hold": 0.0, &"lift.floors_min": 2, &"lift.floors_max": 3, &"lift.floor_time": 7.0})
 	t.check(before[2] > 0.0 and changed[2] == before[2], "changed while the doors are open: the bell at %.2f s, as before (%.2f)" % [changed[2], before[2]])
 	t.note(", ".join(lines))
+
+## DOOR1: lift.all_aboard at least (0, off), today's and most: with the crew of one aboard from the doors opening, the
+## bell comes that many seconds after (the full boarding time at 0), and today's value is the untuned run.
+func test_all_aboard_setting(t: T) -> void:
+	var row := Settings.row(&"lift.all_aboard")
+	var lines: Array[String] = []
+	var untuned := AllAboard.bell_after(AllAboard.rig("ls4-aboard-0", 1, true), func(_tt: float) -> Dictionary: return {})
+	for v: float in [row.lo, row.today, row.hi]:
+		var s := AllAboard.rig("ls4-aboard-0", 1, true, {&"lift.all_aboard": v})
+		var got := AllAboard.bell_after(s, func(_tt: float) -> Dictionary: return {})
+		var want := Run.board_time(s) if v <= 0.0 else v
+		t.check(absf(got - want) <= DT + 1e-6, "lift.all_aboard = %.0f: the bell %.2f s after the doors opened (want %.2f)" % [v, got, want])
+		if v == row.today:
+			t.check(got == untuned, "lift.all_aboard = %.0f: today's value is the untuned run (%.2f / %.2f)" % [v, got, untuned])
+		lines.append("%.0f: %.2f s" % [v, got])
+	t.note("all aboard, the bell after the doors opened: %s" % ", ".join(lines))
 
 # ---------------------------------------------------------------------------------------------
 # 4c. LS4: the Playroom (the Minder's stroll; with the tuned Playroom, T15m, on as in the game: the time to hide,

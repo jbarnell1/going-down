@@ -97,6 +97,7 @@ const Run = preload("res://sim/run.gd")
 const Day = preload("res://sim/day.gd")
 const HideView = preload("res://client/hide_view.gd")
 const QuotaView = preload("res://client/quota_view.gd")
+const AllAboardView = preload("res://client/all_aboard_view.gd")
 const DownView = preload("res://client/down_view.gd")
 const CrewWatch = preload("res://client/crew_watch.gd")
 ## CAM1 (North Star F3): out, the building's security cameras (sim/cameras.gd where they hang, client/cam_feed.gd).
@@ -3463,6 +3464,13 @@ func _show_quota(s: Dictionary, now: int) -> void:
 	if car_waiting != "":
 		lift.show_quota(car_waiting, "count", true)
 		hud.quota_line = car_waiting
+		hud.quota_tone = "count"
+	# DOOR1 (client/all_aboard_view.gd): everyone still in the run aboard the boarding car, the panel and the HUD say
+	# how soon the doors close, from the host's own time to the bell. Not on the Ward (its own line counts them).
+	var aboard_text := AllAboardView.text(c.latest if c != null else null, _resident_kind == "orientation") if _ward_floor == null else ""
+	if aboard_text != "":
+		lift.show_quota(aboard_text, "count", true)
+		hud.quota_line = aboard_text
 		hud.quota_tone = "count"
 	# Home for the night (FD3): the shut car's panel says so, with no voice.
 	if day_view.closed != "":

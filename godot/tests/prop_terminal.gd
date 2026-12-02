@@ -1301,7 +1301,7 @@ func test_the_words_never_name_a_rule(t: T) -> void:
 
 func test_the_tail_and_the_rooms(t: T) -> void:
 	var names := init_names()
-	t.eq(names.slice(names.size() - 3), ["minder_instr_", "recreation_", "terminal_"] as Array[String], "the agreed tail: ..., minder_instr_, recreation_, terminal_")
+	t.eq(names.slice(names.size() - 4), ["minder_instr_", "recreation_", "terminal_", "all_aboard_"] as Array[String], "the agreed tail: ..., minder_instr_, recreation_, terminal_, then DOOR1's all_aboard_")
 	# SHIP-ON (owner, 30 Nov): the rooms now switch it on; terminal=0 switches it off (no such argument here).
 	t.check(HostRules.terminal_by_arg(), "the rooms switch it on unless started with terminal=0")
 	var hr := FileAccess.get_file_as_string("res://net/host_rules.gd")
@@ -1309,8 +1309,9 @@ func test_the_tail_and_the_rooms(t: T) -> void:
 	return not _arg_off(\"terminal\")"), "terminal=0 is the switch that turns it off")
 	var room := FileAccess.get_file_as_string("res://server/room.gd")
 	var local := FileAccess.get_file_as_string("res://net/local_room.gd")
-	t.check(room.contains("HostRules.terminal_by_arg())"), "server/room.gd passes it last")
-	t.check(local.contains("HostRules.terminal_by_arg())"), "net/local_room.gd passes it last")
+	# DOOR1 added all_aboard_ after it: the terminal's switch is passed just before all aboard's.
+	t.check(room.contains("HostRules.terminal_by_arg(),") and room.find("HostRules.terminal_by_arg(),") < room.find("HostRules.all_aboard_by_arg())"), "server/room.gd passes it, then all aboard's last")
+	t.check(local.contains("HostRules.terminal_by_arg(),") and local.find("HostRules.terminal_by_arg(),") < local.find("HostRules.all_aboard_by_arg())"), "net/local_room.gd passes it, then all aboard's last")
 	# SHOULD 13: the checks that run with the terminal off keep their own waits.
 	var leave_net := FileAccess.get_file_as_string("res://tests/prop_leave_net.gd")
 	t.check(leave_net.contains("const RIDE_WAIT := 60.0"), "tests/prop_leave_net.gd keeps its 60 s ride wait")

@@ -32,13 +32,14 @@ func test_off_unless_asked(t: T) -> void:
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
 	# RX3 added reactor_seek_ after it, then PT4-LIFT deal_read_, now the last.
-	t.eq(names[-6], "dangers_", "dangers_ is the parameter before RX3's reactor_seek_ in HostRules._init")
-	t.eq(names[-5], "reactor_seek_", "RX3's reactor_seek_ follows it")
-	t.eq(names[-4], "deal_read_", "PT4-LIFT's deal_read_ follows that")
-	t.eq(names[-3], "minder_instr_", "then the Playroom instrument flag")
-	t.eq(names[-2], "recreation_", "then G1's recreation_")
-	t.eq(names[-1], "terminal_", "and K1's terminal_ is the last")
-	t.eq(names[-7], "ward_stairs_", "right after ST1's ward_stairs_")
+	t.eq(names[-7], "dangers_", "dangers_ is the parameter before RX3's reactor_seek_ in HostRules._init")
+	t.eq(names[-6], "reactor_seek_", "RX3's reactor_seek_ follows it")
+	t.eq(names[-5], "deal_read_", "PT4-LIFT's deal_read_ follows that")
+	t.eq(names[-4], "minder_instr_", "then the Playroom instrument flag")
+	t.eq(names[-3], "recreation_", "then G1's recreation_")
+	t.eq(names[-2], "terminal_", "then K1's terminal_")
+	t.eq(names[-1], "all_aboard_", "and DOOR1's all_aboard_ is the last")
+	t.eq(names[-8], "ward_stairs_", "right after ST1's ward_stairs_")
 	t.check(HostRules.new(true, 1).dangers.is_empty(), "off by default")
 	# SHIP-ON (owner, 30 Nov: everything in progress playable in an official build): all nine judged kinds are on.
 	t.check(_sorted_names(Dangers.data_enabled()) == _sorted_names([&"failing_lights", &"roost", &"steam", &"badge_doors", &"waking_toys", &"snare", &"grabber", &"trapdoor", &"gusts"]), "data/dangers.json switches on all nine judged kinds")
