@@ -153,6 +153,11 @@ var _cells := {}
 var _spent_us := 0
 ## LOAD2: the build's steps done so far.
 var units := 0
+## FIX41: the build's work so far, counted the same on every machine: one for each solid a point is measured against
+## (a pose's spheres against the solids near it, a sweep's midpoint, the solids near a point found). The host asks for
+## at least ROAM_BUILD_MIN_WORK of it a call (net/host.gd) as well as its few milliseconds, so a slow machine still
+## finishes the graph in a bounded number of calls.
+var work := 0
 ## LOAD2: the costly operations done so far, counted where they are done whatever step does them: the solids near a
 ## point found (every pose tried, every reach turn tried), an edge tried, a pose of the lair search. A step does at most
 ## two (tests/test_rigger_graph_steps.gd), so no call runs much past its budget on any machine.
@@ -162,15 +167,17 @@ var ops := 0
 func done() -> bool:
 	return _stage == 6
 
-## Builds steps for about `budget_usec` microseconds (a negative budget: to the end), at least one step a call; with
+## Builds steps for about `budget_usec` microseconds (a negative budget: to the end), at least one step a call, and
+## (FIX41) at least `min_work` of work (counted the same on every machine) before the time may stop it; with
 ## `max_steps` above 0, also stops after that many steps (tests: a bound that does not depend on the machine). True
 ## when it is finished.
-func advance(budget_usec: int, max_steps := 0) -> bool:
+func advance(budget_usec: int, max_steps := 0, min_work := 0) -> bool:
 	var started := Time.get_ticks_usec()
 	var first := units
+	var first_work := work
 	while _stage < 6:
 		_step()
-		if budget_usec >= 0 and Time.get_ticks_usec() - started >= budget_usec:
+		if budget_usec >= 0 and Time.get_ticks_usec() - started >= budget_usec and work - first_work >= min_work:
 			break
 		if max_steps > 0 and units - first >= max_steps:
 			break
@@ -354,6 +361,7 @@ func box_distance(k: int, p: Vector3) -> float:
 ## overstates a clearance).
 func near_solids(c: Vector3, extra := 0.0) -> PackedInt32Array:
 	ops += 1
+	work += ob_o.size()
 	var out := PackedInt32Array()
 	var reach := BODY_REACH + CLEAR_CAP + extra
 	for k in ob_o.size():
@@ -364,6 +372,7 @@ func near_solids(c: Vector3, extra := 0.0) -> PackedInt32Array:
 ## Each sphere's clearance (distance to the nearest solid less its radius and MARGIN, at most CLEAR_CAP) for a body
 ## at `c` turned by `q`. `among` are the solids to consider (near_solids).
 func clearances(c: Vector3, q: Quaternion, among: PackedInt32Array) -> PackedFloat32Array:
+	work += BODY.size() * among.size()
 	var out := PackedFloat32Array()
 	out.resize(BODY.size())
 	var b := Basis(q)
@@ -377,6 +386,7 @@ func clearances(c: Vector3, q: Quaternion, among: PackedInt32Array) -> PackedFlo
 
 ## Whether no sphere of a body at `c` turned by `q` touches any of `among` (stops at the first that does).
 func quick_clear(c: Vector3, q: Quaternion, among: PackedInt32Array) -> bool:
+	work += BODY.size() * among.size()
 	var b := Basis(q)
 	for s in BODY.size():
 		var p: Vector3 = c + b * (BODY[s][0] as Vector3)
@@ -390,6 +400,7 @@ func quick_clear(c: Vector3, q: Quaternion, among: PackedInt32Array) -> bool:
 func segment_clear(a: Vector3, b: Vector3, r: float) -> bool:
 	var among := near_solids(a, a.distance_to(b))
 	var steps := maxi(1, ceili(a.distance_to(b) / 0.05))
+	work += (steps + 1) * among.size()
 	for i in steps + 1:
 		var p := a.lerp(b, float(i) / steps)
 		for k in among:
@@ -429,6 +440,8 @@ func sweep_clear(a: Vector3, qa: Quaternion, ca: PackedFloat32Array, b: Vector3,
 ## The sweep for the spheres `which` only (a sphere whose bound holds over a piece holds over every part of it, so the
 ## halves need only those that did not).
 func _sweep(a: Vector3, qa: Quaternion, ca: PackedFloat32Array, b: Vector3, qb: Quaternion, cb: PackedFloat32Array, among: PackedInt32Array, which: PackedInt32Array, depth: int) -> bool:
+	# FIX41: each piece's own reckoning, as work too (a sweep of many short pieces costs more than its solids measured).
+	work += 2 * BODY.size()
 	var move := a.distance_to(b)
 	var turn := qa.angle_to(qb)
 	var failing := PackedInt32Array()
@@ -445,6 +458,7 @@ func _sweep(a: Vector3, qa: Quaternion, ca: PackedFloat32Array, b: Vector3, qb: 
 	var cm := PackedFloat32Array()
 	cm.resize(BODY.size())
 	var basis := Basis(qm)
+	work += failing.size() * among.size()
 	for s in failing:
 		var p: Vector3 = m + basis * (BODY[s][0] as Vector3)
 		var best := CLEAR_CAP
@@ -827,6 +841,7 @@ func _along(among: PackedInt32Array, a: Vector3, b: Vector3) -> PackedInt32Array
 	var len2 := ab.length_squared()
 	var pieces := maxi(1, ceili(sqrt(len2) / 2.0))
 	var half := sqrt(len2) / pieces * 0.5
+	work += among.size() * (pieces + 1)
 	for k in among:
 		var u := clampf((ob_o[k] - a).dot(ab) / len2, 0.0, 1.0) if len2 > 0.0 else 0.0
 		if ob_o[k].distance_to(a + ab * u) - ob_r[k] > reach:

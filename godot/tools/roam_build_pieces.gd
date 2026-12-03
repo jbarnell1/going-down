@@ -2,7 +2,7 @@
 # tick (net/host.gd _advance_roam_build), for a Ward made as the host makes it for a run. Prints one line per seed:
 # the Ward's own make, the number of calls, the longest call and the calls over 2x and 5x the budget.
 #   "$GODOT" --headless --path godot --script res://tools/roam_build_pieces.gd -- [seeds=1,2,3] [budget=3000]
-#        [homes=1] [stairs=1] [lift_clear=1] [all=1 (print every call)]
+#        [homes=1] [stairs=1] [lift_clear=1] [min_work=0 (FIX41: the floor of work a call)] [all=1 (print every call)]
 extends SceneTree
 
 const Ward = preload("res://sim/ward/state.gd")
@@ -39,7 +39,7 @@ func _initialize() -> void:
 		var line := PackedStringArray()
 		while true:
 			t0 = Time.get_ticks_usec()
-			var finished: bool = g.call("advance", budget)
+			var finished: bool = g.call("advance", budget, 0, int(args.get("min_work", "0")))
 			var us := Time.get_ticks_usec() - t0
 			calls += 1
 			total += us
@@ -52,8 +52,8 @@ func _initialize() -> void:
 				line.append("%d:%.1f(s%d)" % [calls, us / 1000.0, int(g.get("_stage"))])
 			if finished:
 				break
-		print("PIECES seed %d: ward make %.1f ms, begin %.1f ms, %d calls, total %.0f ms, longest %.1f ms, over 2x %d, over 5x %d, %d poses, digest %d" % [
-			seed_value, ward_us / 1000.0, begin_us / 1000.0, calls, total / 1000.0, worst / 1000.0, over2, over5, g.get("pos").size(), g.call("digest")])
+		print("PIECES seed %d: ward make %.1f ms, begin %.1f ms, %d calls, total %.0f ms, longest %.1f ms, over 2x %d, over 5x %d, %d poses, work %d, steps %d, digest %d" % [
+			seed_value, ward_us / 1000.0, begin_us / 1000.0, calls, total / 1000.0, worst / 1000.0, over2, over5, g.get("pos").size(), g.get("work"), g.get("units"), g.call("digest")])
 		if not line.is_empty():
 			print("  long calls (call:ms): ", " ".join(line))
 	quit()

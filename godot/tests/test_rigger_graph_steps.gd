@@ -9,8 +9,9 @@
 #   2. Small steps on any machine: the costly operations (the solids near a point found for a pose or a reach turn, an
 #      edge tried, a pose of the lair search) are counted where they are done, and no call of one step does more than
 #      two, whatever stage it is in; a call with the host's budget stops at the first step past it.
-#   3. Ready in time: built with the host's budget a call, from the start of a run, the graph is done long before the
-#      earliest moment the crew could reach the Ward on the lift.
+#   3. Ready in time on any machine (FIX41): the host asks each call for at least a fixed amount of the build's work,
+#      counted the same everywhere, so the calls the build can take are bounded, and that many host updates come long
+#      before the earliest moment the crew could reach the Ward on the lift.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -108,19 +109,25 @@ func test_a_call_stops_at_the_first_step_past_its_budget(t: T) -> void:
 	t.check(worst == 1, "a call with no budget left does one step (the most: %d over %d calls)" % [worst, calls])
 
 func test_ready_long_before_the_crew_can_reach_the_ward(t: T) -> void:
-	# The host's budget a call (net/host.gd ROAM_BUILD_US), one call per host update: every frame solo, every server
-	# loop (server/server.gd: up to 250 a second). Counted here at 30 calls a second, a slow frame rate.
-	var w := ward(8143, "homes_stairs")
-	var g := G.new()
-	g.begin(w.layout, w.houses, w.lift_door())
-	var calls := 1
-	var started := Time.get_ticks_msec()
-	while not g.advance(Host.ROAM_BUILD_US):
-		calls += 1
-	var spent_s := (Time.get_ticks_msec() - started) / 1000.0
-	# The earliest the Ward can start on the lift: the run's first floor is reached without a ride, then each floor down
-	# to HostRules.WARD_DEPTH takes at least the doors' all-aboard count and the ride (sim/run.gd). A run begun on the
-	# Ward, or moved there by the host, finishes the build at once (net/host.gd _finish_roam_build) as before.
+	# FIX41: counted in the build's own work (the same on every machine), not wall time. The host asks each call for its
+	# few milliseconds AND at least ROAM_BUILD_MIN_WORK (net/host.gd). On the slowest machine the milliseconds do almost
+	# nothing, so only the floor counts: a call with no time at all (budget 0) does exactly that much, and the calls it
+	# takes are the most the build can ever take. One call per host update: every frame solo, every server loop (at least
+	# 20 a second, one per tick). Counted here at 20 a second (the tick rate; a solo game below 20 frames a second is
+	# not playable anyway).
 	var earliest_s := float(HostRules.WARD_DEPTH - 1) * (Run.ALL_ABOARD_COUNT + Run.RIDE_TIME)
-	t.check(calls / 30.0 < earliest_s and spent_s < earliest_s, "built in %d calls (%.1f s of work): at 30 calls a second done in %.1f s, before the Ward could start (%.0f s)" % [
-		calls, spent_s, calls / 30.0, earliest_s])
+	for layout: String in ["homes_stairs", "generated"]:
+		for seed_value: int in ([8143] if t.quick else [8143, 1, 2]):
+			var w := ward(seed_value, layout)
+			var g := G.new()
+			g.begin(w.layout, w.houses, w.lift_door())
+			var calls := 1
+			while not g.advance(0, 0, Host.ROAM_BUILD_MIN_WORK):
+				calls += 1
+			# The earliest the Ward can start on the lift: the run's first floor is reached without a ride, then each floor
+			# down to HostRules.WARD_DEPTH takes at least the doors' all-aboard count and the ride (sim/run.gd). A run begun
+			# on the Ward, or moved there by the host, finishes the build at once (net/host.gd _finish_roam_build) as before,
+			# on its arrival behind the car's shut doors.
+			t.check(calls <= Host.ROAM_BUILD_MAX_CALLS and Host.ROAM_BUILD_MAX_CALLS / 20.0 < earliest_s,
+				"%s seed %d: at most %d calls on any machine (work %d, %d a call); at 20 a second done in %.0f s, before the Ward could start (%.0f s)" % [
+				layout, seed_value, calls, g.work, Host.ROAM_BUILD_MIN_WORK, calls / 20.0, earliest_s])

@@ -2052,6 +2052,13 @@ static func pressure_block(s: Run.RunState) -> Variant:
 ## known from the start (late_seed), so it is built in pieces of ROAM_BUILD_US a tick (update) from when the late floors
 ## are turned on, long before the crew reaches floor 6; only a run begun on floor 6 builds it at once. No thread.
 const ROAM_BUILD_US := 3000
+## FIX41: and at least this much of its work a call (sim/ward/rigger_graph.gd `work`, counted the same on every machine),
+## so a slow machine, where 3 ms does less, still finishes it within ROAM_BUILD_MAX_CALLS host updates: long before the
+## crew can reach the Ward (tests/test_rigger_graph_steps.gd). If a run still reaches the Ward first, the rest is built
+## at once when the Ward starts (_finish_roam_build), on its arrival behind the car's shut doors.
+const ROAM_BUILD_MIN_WORK := 20000
+## The most calls the build takes with that floor (tests/test_rigger_graph_steps.gd holds every tested Ward to it).
+const ROAM_BUILD_MAX_CALLS := 1000
 var _roam_ward: Ward = null
 var _roam_build: RefCounted = null
 
@@ -2071,7 +2078,7 @@ func _prebuild_roam() -> void:
 func _advance_roam_build(all := false) -> void:
 	if _roam_build == null or _roam_build.call("done"):
 		return
-	if _roam_build.call("advance", -1 if all else ROAM_BUILD_US):
+	if _roam_build.call("advance", -1 if all else ROAM_BUILD_US, 0, ROAM_BUILD_MIN_WORK):
 		RiggerRoam.keep(_roam_ward, _roam_build)
 
 func _finish_roam_build() -> void:
