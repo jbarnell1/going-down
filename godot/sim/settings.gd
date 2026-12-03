@@ -616,6 +616,11 @@ const ROWS: Array = [
 	[&"player.sprint", &"moving", "SPRINT", "a player's sprinting speed", "m/s", 5.0, 3.5, 7.0, 0.1, &"floor", &"LS6", F],
 	[&"player.creep", &"moving", "CREEP", "a player's creeping speed", "m/s", 1.2, 0.6, 2.0, 0.1, &"floor", &"LS6", F],
 	[&"player.raised", &"moving", "WALK WITH THE INSTRUMENT UP", "the cap while recording", "m/s", 2.2, 1.0, 4.0, 0.1, &"floor", &"LS6", F],
+	# MOVE1: jumping and falling (sim/leap.gd). The whole update is off unless move.leaps is 1 (and the run flag leaps).
+	[&"move.leaps", &"moving", "JUMPING AND FALLING", "Space hops (the whole movement update); 0 is off", "on/off", 0.0, 0.0, 1.0, 1.0, &"now", &"MOVE1", W],
+	[&"move.hop_height", &"moving", "A HOP RISES", "how high the eyes go in a hop (the feet never leave the walk)", "m", 0.45, 0.2, 0.8, 0.05, &"now", &"MOVE1", F],
+	[&"move.hop_time", &"moving", "A HOP LASTS", "from leaving the ground to the landing (as loud as a sprint step)", "s", 0.5, 0.3, 1.0, 0.05, &"now", &"MOVE1", F],
+	[&"move.hop_cost", &"moving", "A HOP COSTS", "of a full tank; a winded player cannot hop", "in 100", 15.0, 0.0, 50.0, 5.0, &"now", &"MOVE1", W],
 ]
 
 ## The pieces whose rows the rules read today (`wired`). LS4, LS5 and LS6 add theirs as they wire them.
@@ -698,6 +703,8 @@ const WIRED_IDS: Array[StringName] = [
 	# VC1: the microphone.
 	&"groundskeeper.voice", &"minder.voice", &"reactor.voice", &"rigger.voice_reach",
 	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout",
+	# MOVE1: jumping and falling.
+	&"move.leaps", &"move.hop_height", &"move.hop_time", &"move.hop_cost",
 	# G1: the Recreation Room. Machines list their rows only between their own markers.
 	&"rec.allowance_min", &"rec.allowance_share", &"rec.reveal_max", &"rec.keep_shown",
 	# MACHINE payroll wired

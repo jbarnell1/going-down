@@ -1152,6 +1152,8 @@ class RunState:
 	var held: bool = false
 	## DOOR1, all aboard (see the header). Off: never set, never read.
 	var all_aboard: bool = false
+	## MOVE1, the hop (sim/leap.gd; see "MOVE1" in the header). Off: never set, never read.
+	var leaps: bool = false
 	## DOOR1: the short count is running (everyone still in the run is aboard), and the normal boarding time left
 	## behind it, where stepping out puts the bell back.
 	var rush: bool = false
@@ -1504,6 +1506,7 @@ class RunState:
 		s.hold_left = hold_left
 		s.held = held
 		s.all_aboard = all_aboard
+		s.leaps = leaps
 		s.rush = rush
 		s.board_left = board_left
 		s.summary = summary
@@ -1613,6 +1616,9 @@ class PlayerInput:
 	var inv_select: int = -1
 	var inv_op: StringName = &""
 	var inv_arg: Variant = null
+	## MOVE1: a hop lands this tick (the host sets it, only with the run's leaps and move.leaps on): a noise as loud
+	## as a sprint step, heard by every listener by the rules a sprint step uses.
+	var landing: bool = false
 
 	static func make(id_: String, body_: Move.Body, eye_: float, yaw_: float, pitch_: float, h_fov: float, v_fov: float) -> PlayerInput:
 		var p := PlayerInput.new()
@@ -1806,6 +1812,12 @@ static func with_car_waits(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.car_waits = true
 	s.left_out = {}
+	return s
+
+## MOVE1: turns the hop on (see the header); it still does nothing until the live setting move.leaps is 1.
+static func with_leaps(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.leaps = true
 	return s
 
 ## Turns all aboard on (DOOR1, see the header): no short count running.
@@ -3119,7 +3131,7 @@ static func step_doorway_shadow(s: RunState, inputs: Array[PlayerInput], dt: flo
 		s.shadow_quiet = 0.0
 		return
 	for i in inputs:
-		if i.gait == &"sprint" or i.raised == true or i.body.level == s.orderly.body.level and Vector2(i.body.x, i.body.z).distance_to(Vector2(s.orderly.body.x, s.orderly.body.z)) < Entity.WAKE_DISTANCE:
+		if i.gait == &"sprint" or i.landing or i.raised == true or i.body.level == s.orderly.body.level and Vector2(i.body.x, i.body.z).distance_to(Vector2(s.orderly.body.x, s.orderly.body.z)) < Entity.WAKE_DISTANCE:
 			s.shadow_quiet = 0.0
 			return
 	var before := floori(s.shadow_quiet)
@@ -3226,6 +3238,8 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 			continue
 		var i: PlayerInput = input_of[p.id]
 		var si := Seek.SeekInput.make(p.id, i.body, i.gait)
+		# MOVE1: a hop's landing is a sprint step to the Minder (sim/seek.gd).
+		si.landing = i.landing
 		si.use = i.hide_use
 		si.fast = i.hide_fast
 		si.peek = i.peek
@@ -3498,6 +3512,11 @@ static func _step_garden(s: RunState, players: Array[RunPlayer], input_of: Dicti
 		people.append(hp)
 	var heard_things := g.drops
 	heard_things.append_array(voices)
+	# MOVE1: a hop's landing, as loud as a sprint step where it lands (sim/noise.gd landing).
+	for p in players:
+		var li: PlayerInput = input_of.get(p.id)
+		if li != null and li.landing and p.status == &"ok" and _is_active(p, input_of) and not in_car(s.car, p.body):
+			heard_things.append(Noises.landing(p.id, p.body, s.tuning))
 	# DG0: a danger's noises of last tick, heard as any other noise of their reach.
 	if s.dangers != null:
 		for dn: Array in (s.dangers as DangerFx.DangerFloor).heard:
@@ -3659,6 +3678,8 @@ static func _step_station(s: RunState, players: Array[RunPlayer], input_of: Dict
 		# RX3: the four see a lit lamp further and hear a sound emote.
 		sc.lit = bool((s.lamps.get(str(s.flare_profiles.get(p.id, p.id)), {}) as Dictionary).get("on", false))
 		sc.shout = inp != null and inp.emote_sound
+		# MOVE1: a hop's landing is a sprint step to the four (sim/station_floor.gd senses_player).
+		sc.landing = inp != null and inp.landing
 		# PY1: Soft Shoes against the four as against the Groundskeeper.
 		sc.soft = s.economy_fix and owns_soft_shoes(s, p.id)
 		# VC1: their voice's reach for the four (sim/station_floor.gd senses_player).

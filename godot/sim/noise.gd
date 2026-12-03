@@ -293,6 +293,10 @@ static func search_radius(fast: bool, tuning: Settings.Values = null) -> float:
 static func drop(by: String, at: Move.Body, tuning: Settings.Values = null) -> Sound:
 	return Sound.make(by, at.x, at.z, at.level, Settings.f(tuning, &"noise.drop", DROP), &"drop")
 
+## MOVE1: a hop's landing (sim/leap.gd) is as loud as a sprint step, where it lands.
+static func landing(by: String, at: Move.Body, tuning: Settings.Values = null) -> Sound:
+	return Sound.make(by, at.x, at.z, at.level, Settings.f(tuning, &"noise.sprint", SPRINT), &"landing")
+
 ## A pinecone impact is a noise at the landing, without a player as its source.
 static func cone(x: float, z: float, level: int, tuning: Settings.Values = null) -> Sound:
 	return Sound.make("", x, z, level, Settings.f(tuning, &"noise.cone", CONE), &"cone")

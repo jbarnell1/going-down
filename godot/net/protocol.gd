@@ -198,6 +198,11 @@ const EMOTES: Array[String] = ["wave", "look_behind", "pray", "dance_spin", "dan
 ##    "reloc2" and "watch2" (absent when 0);
 ##  - an input's flags gain 512, "seeing2": the player can see the second Orderly now (as 4, "seeing", is for the
 ##    first);
+## MOVE1, the hop (sim/leap.gd; only ever set with the run's leaps and the live setting move.leaps on, so a run without
+## it sends exactly what it did before): an input's flags gain 1024, "hop" (decoded only when set): the player is in
+## the air in a hop on their own screen (the host takes the rising edge as a hop asked for); a player row's flags gain
+## 1024, "air" (decoded only when set): in the air in a hop the host took; events "hopped" {playerId} and "landed" {playerId,
+## x, y, z, level, loud (metres, a sprint step's)}.
 ##  - a seen report of the second has a 7th element, 2, decoded as "n": 2 (a report without one is of the first);
 ##  - events about the second (the run's and the host's) carry "n": 2; the first's never carry "n".
 ## Relocation (sim/run.gd relocation, sim/relocate.gd; T19e). New in the Godot game, and only ever sent once the
@@ -630,7 +635,7 @@ static func enc_world(w: Dictionary) -> Array:
 		var side: Variant = p["side"]
 		var sc := STATUSES.find(String(p["status"]))
 		var flags := (1 if p["active"] else 0) | (2 if p["aboard"] else 0) | (4 if p["connected"] else 0) \
-			| (8 if side == "bank" else (16 if side == "down" else 0)) | ((sc & 3) << 5) | (GAITS.find(String(p["gait"])) << 7) | ((sc >> 2) << 9)
+			| (8 if side == "bank" else (16 if side == "down" else 0)) | ((sc & 3) << 5) | (GAITS.find(String(p["gait"])) << 7) | ((sc >> 2) << 9) 			| (1024 if p.get("air", false) == true else 0)
 		var row: Array = [p["id"]]
 		row.append_array(_enc_body(p["body"]))
 		row.append(q3(p["yaw"]))
@@ -1242,7 +1247,7 @@ static func encode(m: Dictionary) -> String:
 			var flags := (1 if m["raised"] else 0) | (2 if m["holdDoors"] else 0) | (4 if m["seeing"] else 0) | (GAITS.find(String(m.get("gait", "walk"))) << 3) \
 				| (32 if m.get("use", false) == true else 0) | (64 if m.get("peek", false) == true else 0) \
 				| (128 if m.get("search", false) == true else 0) | (256 if m.get("searchFast", false) == true else 0) \
-				| (512 if m.get("seeing2", false) == true else 0)
+				| (512 if m.get("seeing2", false) == true else 0) | (1024 if m.get("hop", false) == true else 0)
 			var inp: Array = [PROTOCOL_VERSION, "I", m["seq"], floor3(m["ct"]), _enc_body(m["body"]), q2(m["eye"]), q3(m["yaw"]), q3(m["pitch"]),
 				q2(m["hFovDeg"]), q2(m["vFovDeg"]), flags, m["calls"], m["pickUps"], m["ackEvent"], m["ackHt"], floor3(m["renderTime"]), m["placeAck"], seen]
 			var marks := int(m.get("marks", 0))
@@ -1405,13 +1410,15 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 		var p := _a(c, pw, 8, 8)
 		if c.bad:
 			return {}
-		var f := _i(c, p[7], 0, 1023)
+		var f := _i(c, p[7], 0, 2047)
 		players.append({
 			"id": _s(c, p[0]), "body": _dec_body(c, p.slice(1, 5)), "yaw": _f(c, p[5]), "pitch": _f(c, p[6]),
 			"active": (f & 1) != 0, "aboard": (f & 2) != 0, "connected": (f & 4) != 0,
 			"side": "bank" if f & 8 else ("down" if f & 16 else null),
 			"status": _code(c, STATUSES, ((f >> 5) & 3) | (((f >> 9) & 1) << 2)), "gait": _code(c, GAITS, (f >> 7) & 3),
 		})
+		if f & 1024:
+			(players[-1] as Dictionary)["air"] = true
 	var crew: Array = []
 	for mw: Variant in _a(c, a[12], 0, 64):
 		var m := _a(c, mw, 8, 8)
@@ -1689,7 +1696,7 @@ static func decode(text: String) -> Variant:
 		"I":
 			if a.size() != 18 and a.size() != 20 and a.size() != 23 and a.size() != 27 and a.size() != 28 and a.size() != 29 and a.size() != 30:
 				return null
-			var f := _i(c, a[10], 0, 1023)
+			var f := _i(c, a[10], 0, 2047)
 			var gait := (f >> 3) & 3
 			if gait > 2:
 				return null
@@ -1714,6 +1721,8 @@ static func decode(text: String) -> Variant:
 				out["searchFast"] = true
 			if f & 512:
 				out["seeing2"] = true
+			if f & 1024:
+				out["hop"] = true
 			if a.size() == 20 or (a.size() >= 23 and not (_is_num(a[18]) and float(a[18]) == 0.0)):
 				out["hides"] = _i(c, a[18], 1, MAX_COUNT)
 				out["fastHides"] = _i(c, a[19], 0, out["hides"])

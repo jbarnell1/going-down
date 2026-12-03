@@ -13,6 +13,7 @@
 #   open    this player's own search events, as the rules make them: a slow open (F) at its end (searchDone),
 #           a fast one (Shift+F) at its start (searchStart); never one marked silent. Held PULSE_MS on the meter.
 #   hide    getting into or out of a hide (hideStart, hideLeave): the rules' hide noise, held PULSE_MS.
+#   land    MOVE1, a hop's landing ("landed"): the loudness the rules gave it (a sprint step's), held PULSE_MS.
 # Nothing here says who hears or how far; the meter never shows or hides by which resident is on the floor.
 extends RefCounted
 
@@ -99,6 +100,9 @@ func on_events(events: Array, my: String, now_ms: int, tuning: Settings.Values =
 			lv = open_level(false, tuning)
 		elif ty == "hideStart" or ty == "hideLeave":
 			lv = hide_level(tuning)
+		elif ty == "landed":
+			# MOVE1: a hop's landing, the rules' own loudness for it (a sprint step's, sent in the event).
+			lv = metres_to_level(float(e.get("loud", 0.0)))
 		if lv > 0:
 			pulse = lv if now_ms >= pulse_until else maxi(pulse, lv)
 			pulse_until = now_ms + PULSE_MS

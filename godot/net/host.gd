@@ -148,6 +148,7 @@ const Transport = preload("res://net/transport.gd")
 const Day = preload("res://sim/day.gd")
 const Seek = preload("res://sim/seek.gd")
 const Hiding = preload("res://sim/hiding.gd")
+const Leap = preload("res://sim/leap.gd")
 const Findables = preload("res://sim/findables.gd")
 const Inventory = preload("res://sim/inventory.gd")
 const Shop = preload("res://sim/shop.gd")
@@ -222,6 +223,12 @@ class HostPlayer:
 	## given to the run, and whether it was the quick way; a sound emote not yet given to the run.
 	var hides := 0
 	var fast_hides := 0
+	## MOVE1, the hop (sim/leap.gd): the newest input's "hop" (the client is in the air on its own screen), a new
+	## hop asked for (its rising edge) and not yet given to the run, and the host time this player's hop lands
+	## (-INF on the ground).
+	var hop_flag := false
+	var hop_ask := false
+	var hop_until := -INF
 	var hide_pending := false
 	var hide_fast := false
 	var emote_pending := false
@@ -759,6 +766,11 @@ func _on_input(p: HostPlayer, m: Dictionary, ht: float) -> void:
 	if int(m["pickUps"]) > p.pick_ups:
 		p.pick_ups = m["pickUps"]
 		p.pick_pending = true
+	# MOVE1: a new hop is the rising edge of the input's "hop" (sent all the while the client's own hop is in the air).
+	var hop_now: bool = m.get("hop", false) == true
+	if hop_now and not p.hop_flag:
+		p.hop_ask = true
+	p.hop_flag = hop_now
 	if int(m.get("hides", 0)) > p.hides:
 		p.hide_pending = true
 		p.hide_fast = int(m.get("fastHides", 0)) > p.fast_hides
@@ -911,6 +923,38 @@ func _step_gait(p: HostPlayer, m: Dictionary) -> void:
 	p.last_ct = ct
 	p.claim = mb
 
+## MOVE1: whether the rules hold player `id` where they are at host time `t` (a hide on any floor, the Ward's web, a
+## danger's hold, stumble or pin): no hop starts then.
+func _hop_blocked(s: Run.RunState, id: String, t: float) -> bool:
+	if Run._in_hide(s, id):
+		return true
+	if s.seek != null:
+		var sp := Seek.player_of(s.seek as Seek.SeekState, id)
+		if sp != null and (sp.phase != &"out" or sp.status != &"ok"):
+			return true
+	if _ward_review != null and (_ward_review.hidden.has(id) or _ward_review.webbed.has(id)):
+		return true
+	if s.dangers != null and DangerFx.held_body(s.dangers as DangerFx.DangerFloor, id, t) != null:
+		return true
+	return false
+
+## MOVE1: one tick of player `p`'s hop. A hop in the air lands once its time is up: the run hears it this tick
+## (PlayerInput.landing) and every screen gets "landed" (the noise meter, the sound). A new hop asked for starts when
+## Leap.can_hop allows it, and costs its share of the tank at once.
+func _step_hop(s: Run.RunState, p: HostPlayer, inp: Run.PlayerInput, body: Move.Body, t: float, extra: Array[Dictionary]) -> void:
+	if p.hop_until > -INF and t >= p.hop_until - 1e-9:
+		p.hop_until = -INF
+		inp.landing = true
+		extra.append({"type": "landed", "t": t, "playerId": p.id, "x": body.x, "y": body.y, "z": body.z, "level": body.level,
+			"loud": Run.Settings.f(s.tuning, &"noise.sprint", Run.Noises.SPRINT)})
+	if not p.hop_ask:
+		return
+	p.hop_ask = false
+	if Leap.can_hop(p.stamina, p.gait == "creep", _hop_blocked(s, p.id, t), p.hop_until > -INF, s.tuning):
+		p.stamina = Leap.spend(p.stamina, s.tuning)
+		p.hop_until = t + Leap.time(s.tuning)
+		extra.append({"type": "hopped", "t": t, "playerId": p.id})
+
 # -------------------------------------------------------------------------------------------
 # The tick.
 
@@ -972,6 +1016,9 @@ func _step_ward_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> Run.R
 		# WC1: F held (a cut down from the web).
 		row.hold = i.use
 		row.sprint = i.gait == &"sprint"
+		# MOVE1: a hop lands this tick (only with the hop on): heard as a sprint step (sim/ward/state.gd).
+		if i.landing:
+			row.land = true
 		# WD1: a creeping walker is never heard; an instrument recording (ticking) may be (sim/ward/state.gd).
 		row.creep = i.gait == &"creep"
 		# WH1c: the hide key in a Ward home (the press every floor's hides take; sprint held is the fast way).
@@ -1237,6 +1284,8 @@ func _step(now: float) -> void:
 			if s.dangers != null and (s.dangers as DangerFx.DangerFloor).pins.has(p.id):
 				di.use = dm.get("use", false) == true
 			inputs.append(di)
+			p.hop_ask = false
+			p.hop_until = -INF
 			p.call_pending = false
 			p.pick_pending = false
 			p.hide_pending = false
@@ -1253,6 +1302,8 @@ func _step(now: float) -> void:
 		if p == null or not _playing(p) or p.input == null:
 			if p != null:
 				# Out of the run this tick: a press or an emote made meanwhile is not saved up for later.
+				p.hop_ask = false
+				p.hop_until = -INF
 				p.hide_pending = false
 				p.emote_pending = false
 				p.voice_level = 0
@@ -1311,6 +1362,12 @@ func _step(now: float) -> void:
 				inp.wind_gasp = true
 				extra.append({"type": "secondWind", "t": t_next, "playerId": p.id, "depth": s.depth,
 					"day": s.day_index, "x": body.x, "y": body.y, "z": body.z})
+		# MOVE1: the hop (sim/leap.gd), only with the run's leaps and the live setting move.leaps 1.
+		if Leap.on(s.leaps, s.tuning):
+			_step_hop(s, p, inp, body, t_next, extra)
+		else:
+			p.hop_ask = false
+			p.hop_until = -INF
 		inputs.append(inp)
 		p.call_pending = false
 		p.pick_pending = false
@@ -1827,6 +1884,9 @@ func world(full: bool = false) -> Dictionary:
 			"side": String(rp.side) if rp.side != null else null,
 			"connected": p != null and p.connected, "gait": p.gait if playing else "walk",
 		})
+		# MOVE1: in the air in a hop the host took (Protocol "air"; only ever set with the hop on).
+		if playing and p.hop_until > s.t:
+			(players[-1] as Dictionary)["air"] = true
 	var crew: Array = []
 	for m in s.crew.members:
 		var carrying: Array = []
@@ -1879,7 +1939,11 @@ func world(full: bool = false) -> Dictionary:
 	# Live settings (LS2): the revision in force, with the whole list in the welcome, for a second after a change
 	# and once a second after that (Protocol "tune"). Absent while never tuned.
 	if tune_rev > 0:
-		out["tune"] = [tune_rev, _tune_list.duplicate()] if full or _tune_list_due else [tune_rev]
+		var tl := _tune_list.duplicate()
+		# MOVE1: without the run's leaps flag the hop's rows are not sent, so no screen predicts a hop the host ignores.
+		if not s.leaps:
+			tl = tl.filter(func(e: Array) -> bool: return not String(e[0]).begins_with("move."))
+		out["tune"] = [tune_rev, tl] if full or _tune_list_due else [tune_rev]
 	# Findables (FD9): what is open, who is searching, who carries what (Protocol "find").
 	var fb: Variant = find_block(s)
 	if fb != null:

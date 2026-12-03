@@ -242,6 +242,8 @@ class Crew:
 	## RX3: their lamp is on (seen further); they made a sound emote this tick (heard as a point noise).
 	var lit: bool = false
 	var shout: bool = false
+	## MOVE1: a hop lands this tick (sim/leap.gd): heard as a sprint step.
+	var landing: bool = false
 	## PY1 (the run's economy_fix): they own Soft Shoes, so a walk is heard Noises.SOFT_SHOES as far.
 	var soft: bool = false
 	## VC1 (sim/run.gd "VC1"): how far their real voice carries to the four this tick (0: silent). Heard like a walk,
@@ -548,7 +550,7 @@ static func senses_player(st: StationFloor, b: Body4, crawl: bool, c: Crew, movi
 	if Station.creep_only(st.plan, cc.x, cc.y):
 		return false
 	var d := M.hypot2(c.body.x - b.body.x, c.body.z - b.body.z)
-	if moving and c.gait == &"sprint" and d <= Settings.f(tuning, &"reactor.hear_sprint", HEAR_SPRINT):
+	if (moving and c.gait == &"sprint" or c.landing) and d <= Settings.f(tuning, &"reactor.hear_sprint", HEAR_SPRINT):
 		return true
 	# PY1: Soft Shoes (c.soft) shortens both a walk's reaches, round the open and through walls, by Noises.SOFT_SHOES.
 	var walk_reach := Settings.f(tuning, &"reactor.hear_walk", HEAR_WALK)

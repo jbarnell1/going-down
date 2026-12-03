@@ -38,6 +38,8 @@
 extends Node
 
 const PlayLink = preload("res://client/play_link.gd")
+## MOVE1: a hop's landing, as loud as a sprint step (client/others_view.gd STEP_DB sprint -3) and a touch heavier.
+const HOP_LAND_DB := -1.0
 const ReelView = preload("res://client/night_reel_view.gd")
 const AirSound = preload("res://client/air_sound.gd")
 const Session = preload("res://net/session.gd")
@@ -419,6 +421,8 @@ var pending_pick := false
 ## F pressed for a hide (the Playroom); tests: W held in a hide (peek), or null for the keyboard.
 var pending_hide := false
 var pending_hide_fast := false
+## MOVE1: Space pressed this frame (a hop, when the host's move.leaps is on: client/play_link.gd, sim/leap.gd).
+var pending_hop := false
 ## WH1d: F was pressed for a Ward home's hide and is still held (it then works no door: _game_input).
 var _hide_f_held := false
 var _reel_skip_at: Variant
@@ -1884,6 +1888,9 @@ func _input(event: InputEvent) -> void:
 		if k.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER] and _vote_reel():
 			get_viewport().set_input_as_handled()
 			return
+		# MOVE1: Space hops (only when the host's move.leaps is on; play_link.gd decides, by the host's rule).
+		if k.physical_keycode == KEY_SPACE and not _esc_menu and not wheel_open:
+			pending_hop = true
 		# K2: the terminal's contract keys while one is open (K, J, the arrows); never the card's.
 		if terminal_view != null and not _esc_menu and not wheel_open and terminal_view.key(k):
 			get_viewport().set_input_as_handled()
@@ -2532,6 +2539,10 @@ func _frame(delta: float) -> void:
 		yaw = wrapf(yaw + t_spin * dt, -PI, PI)
 	_mark("pre")
 	var s := link.step(now, _game_input(dt))
+	# MOVE1: this player's own hop landed this frame: a footstep as loud as a sprint's, at their feet.
+	if link != null and link.hop_landed and s.get("me") is Dictionary:
+		var hm: Dictionary = s["me"]
+		sfx.step_at(Vector3(float(hm["x"]), float(hm["y"]) + 0.05, float(hm["z"])), HOP_LAND_DB)
 	if link != null and link.poll_ms > 12.0:
 		_frame_tag("poll:%d" % int(link.poll_ms))
 		if link.rc is LocalRoom:
@@ -2686,6 +2697,8 @@ func _game_input(dt: float) -> Dictionary:
 	pending_pick = false
 	pending_hide = false
 	pending_hide_fast = false
+	var hop := pending_hop and not still
+	pending_hop = false
 	var peek: bool = t_peek if t_peek != null else (in_hide and f > 0.0)
 	# The four-slot inventory (S1): the slot asked for (a quick scroll counts on from the last one asked) and a request.
 	var inv_sel := -1
@@ -2713,7 +2726,7 @@ func _game_input(dt: float) -> Dictionary:
 	var hfov := rad_to_deg(2.0 * atan(tan(deg_to_rad(VFOV) * 0.5) * aspect))
 	return {"dt": dt, "f": f, "r": r, "sprint": sprint, "creep": creep, "yaw": yaw, "pitch": pitch,
 		"hfov": hfov, "vfov": VFOV, "raised": raised and not still, "call": call, "hold": hold, "pickUp": pick, "still": still, "use": use, "mark": mark, "peel": peel,
-		"hide": hide, "hideFast": hide_fast, "peek": peek,
+		"hide": hide, "hideFast": hide_fast, "peek": peek, "hop": hop,
 		# Findables (FD10): F held for the search client/search_view.gd offered on the last frame.
 		"search": search_view.want_search and not hide and not call, "searchFast": search_view.want_fast,
 		"invSel": inv_sel, "invOp": inv_op, "invArg": inv_arg, "skipReelAt": _reel_skip_at,
@@ -4073,6 +4086,10 @@ func _present(events: Array, now: int) -> void:
 				# The Tenant clock at zero (TT1): a door slams somewhere above, for everyone; the line follows.
 				if client != null and TenantClock.arrived_here(e, client.latest):
 					sfx.tenant_slam()
+			"landed":
+				# MOVE1: another player's hop lands where they are (this player's own played as it landed on this screen).
+				if not mine:
+					sfx.step_at(Vector3(float(e.x), float(e.y) + 0.05, float(e.z)), HOP_LAND_DB)
 			"secondWind":
 				if client != null and int(e.depth) == client.local_depth and int(e.day) == client.day_index:
 					sfx.play_at("second_wind", Vector3(float(e.x), float(e.y) + 1.45, float(e.z)))
@@ -4763,6 +4780,10 @@ func _command(c: String) -> String:
 			t_hold = null if p[1] == "-" else p[1] == "1"
 		"use":
 			t_use = null if p[1] == "-" else p[1] == "1"
+		"hop":
+			# MOVE1: Space (a hop, when the host's move.leaps is on); answers this player's hop as this screen has it.
+			pending_hop = true
+			return JSON.stringify({"t": link.hop_t if link != null and link.hop_t < 1e6 else -1.0, "rise": link.hop_rise if link != null else 0.0})
 		"hide":
 			# F for a hide (into the one in reach, or out); `hide fast`: with sprint held.
 			pending_hide = true

@@ -153,12 +153,15 @@ static func near(a: float, b: float, slack: float = DT + EPS) -> bool:
 	return absf(a - b) <= slack
 
 ## The number of HostRules._init's parameters, and the name of its last.
+## [the parameter count up to and including all_aboard_, its name]: MOVE1 added leaps_ after it.
 static func init_args() -> Array:
 	for m: Dictionary in (HostRules as Script).get_script_method_list():
 		if m["name"] == "_init":
 			var args: Array = m["args"]
-			return [args.size(), str((args[args.size() - 1] as Dictionary)["name"])]
-	return [0, ""]
+			for k in args.size():
+				if str((args[k] as Dictionary)["name"]) == "all_aboard_":
+					return [k + 1, "all_aboard_", str((args[args.size() - 1] as Dictionary)["name"])]
+	return [0, "", ""]
 
 # ---------------------------------------------------------------------------------------------
 # 1. The flag.
@@ -167,7 +170,8 @@ func test_off_by_default_and_on_in_the_rooms(t: T) -> void:
 	t.check(not HostRules.new(true, 1).all_aboard, "HostRules: off unless asked")
 	t.check(not Run.create_run("door1", ids(2)).all_aboard, "a run made as before: off")
 	var a := init_args()
-	t.eq(a[1], "all_aboard_", "all_aboard_ is HostRules._init's last parameter")
+	t.eq(a[1], "all_aboard_", "all_aboard_ is a parameter of HostRules._init")
+	t.eq(a[2], "leaps_", "followed only by MOVE1's leaps_, the last")
 	var args: Array = [true, 1, Places.FULL]
 	while args.size() < int(a[0]) - 1:
 		args.append(false)
@@ -191,7 +195,7 @@ func test_off_by_default_and_on_in_the_rooms(t: T) -> void:
 	for f: String in ["res://server/room.gd", "res://net/local_room.gd"]:
 		var src := FileAccess.get_file_as_string(f)
 		var at := src.find("HostRules.all_aboard_by_arg()")
-		t.check(at > 0 and at > src.find("HostRules.terminal_by_arg()"), "%s passes it, after the terminal" % f)
+		t.check(at > 0 and at > src.find("HostRules.terminal_by_arg()") and at < src.find("HostRules.leaps_by_arg()"), "%s passes it, after the terminal, before the hop" % f)
 
 # ---------------------------------------------------------------------------------------------
 # 2. Off, nothing changes.

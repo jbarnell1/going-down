@@ -421,7 +421,7 @@ func test_the_flag_reaches_the_rules(t: T) -> void:
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
 	# The agreed tail (RL1 merged first): ..., voice_, ward_lift_clear_, ward_homes_, then ST1's ward_stairs_.
-	t.eq(names.slice(names.size() - 11, names.size() - 4), ["voice_", "ward_lift_clear_", "ward_homes_", "ward_stairs_", "dangers_", "reactor_seek_", "deal_read_"] as Array[String], "ward_homes_ comes after RL1's ward_lift_clear_, followed only by ST1's ward_stairs_, DG0's dangers_, RX3's reactor_seek_ and PT4-LIFT's deal_read_")
+	t.eq(names.slice(names.size() - 12, names.size() - 5), ["voice_", "ward_lift_clear_", "ward_homes_", "ward_stairs_", "dangers_", "reactor_seek_", "deal_read_"] as Array[String], "ward_homes_ comes after RL1's ward_lift_clear_, followed only by ST1's ward_stairs_, DG0's dangers_, RX3's reactor_seek_ and PT4-LIFT's deal_read_")
 	var args: Array = [true, 1, []]
 	while args.size() < count:
 		args.append(false)

@@ -539,7 +539,9 @@ func _start(now: float) -> void:
 		# K1: the lift's terminal, only with the deal (terminal=0 switches it off).
 		HostRules.terminal_by_arg(),
 		# DOOR1: the bell soon after everyone is aboard (allaboard=0 switches it off).
-		HostRules.all_aboard_by_arg())
+		HostRules.all_aboard_by_arg(),
+		# MOVE1: the hop's flag (leaps=0 switches it off); the live setting move.leaps (default 0) gates it again.
+		HostRules.leaps_by_arg())
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:

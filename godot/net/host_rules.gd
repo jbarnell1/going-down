@@ -189,6 +189,10 @@
 #    the floor is aboard the boarding car, the bell comes after lift.all_aboard seconds instead of the rest of the
 #    boarding time; stepping out puts it back (sim/run.gd "All aboard"). The game's rooms ask for it unless started
 #    with `allaboard=0` (all_aboard_by_arg). Off: nothing changes.
+#  - MOVE1, `leaps`, the last parameter, after `all_aboard_`: off unless asked. The hop on Space (sim/leap.gd): it
+#    still does nothing until the host's live setting move.leaps is 1 (default 0), so the game is unchanged unless the
+#    host switches it on at the desk. The game's rooms ask for the flag unless started with `leaps=0` (leaps_by_arg).
+#    Off: nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -347,6 +351,7 @@ var rec_secret := ""
 var terminal: bool
 ## DOOR1, all aboard (the last parameter, after terminal_; see the header).
 var all_aboard: bool
+var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
 var terminal_record: Dictionary = {}
@@ -382,7 +387,9 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		deal_: bool = false, split_: bool = false, economy_fix_: bool = false, voice_: bool = false,
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
 		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false,
-		terminal_: bool = false, all_aboard_: bool = false) -> void:
+		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false) -> void:
+	# MOVE1: the hop, gated again by the live setting move.leaps.
+	leaps = leaps_
 	# DOOR1: the short count once everyone is aboard.
 	all_aboard = all_aboard_
 	# K1: the terminal only with the deal (its halt and its card share one ride).
@@ -610,6 +617,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	# DOOR1: the short count once everyone is aboard.
 	if all_aboard and not s.all_aboard:
 		s = Run.with_all_aboard(s)
+	# MOVE1: the hop (it waits for move.leaps 1 as well).
+	if leaps and not s.leaps:
+		s = Run.with_leaps(s)
 	# K1: the lift's terminal, beside the card.
 	if terminal and s.deal != null and s.terminal == null:
 		s = Run.with_terminal(s, terminal_record)
@@ -787,6 +797,11 @@ static func terminal_by_arg() -> bool:
 ## DOOR1: all aboard in the game's rooms unless started with `allaboard=0` (or `?allaboard=0` on the web page).
 static func all_aboard_by_arg() -> bool:
 	return not _arg_off("allaboard")
+
+## MOVE1: the hop's run flag in the game's rooms unless started with `leaps=0` (or `?leaps=0` on the web page). The
+## live setting move.leaps (default 0) still keeps it off until the host turns it on.
+static func leaps_by_arg() -> bool:
+	return not _arg_off("leaps")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

@@ -219,6 +219,8 @@ class SeekInput:
 	var peek: bool = false
 	## An emote that plays a sound (BUTTON and the like) was sent this tick.
 	var emote_sound: bool = false
+	## MOVE1: a hop lands this tick (sim/leap.gd): heard as a sprint step.
+	var landing: bool = false
 	## A tape of theirs hit the floor this tick (including the drop when they go down).
 	var dropped_tape: bool = false
 	## The party horn was blown. Harmless: never a provocation (owner).
@@ -845,7 +847,7 @@ static func step_seek(prev: SeekState, inputs: Array[SeekInput], dt: float, fl: 
 				_reason(s, p.hide, &"flap", p.id, t, events)
 		if p.phase == &"out":
 			var fast_gait := moved and inp.gait != &"creep"
-			if inp.gait == &"sprint":
+			if inp.gait == &"sprint" or inp.landing:
 				_note(noisy, p.id, WHY_SPRINT)
 			if fast_gait and s.floor.squeak.has(Floor.pos_index(plan, Move.cell_of(plan, inp.body))):
 				_note(noisy, p.id, WHY_SQUEAKER)

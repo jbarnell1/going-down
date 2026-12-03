@@ -494,7 +494,8 @@ func step(now: float, delta: float, boarding_seconds: float, crew: Dictionary) -
 		var moving := delta > 0.0 and Vector2(at.x - was.x, at.z - was.z).length() / delta >= MOVING_SPEED
 		if roam != null and delta > 0.0:
 			_speeds[id] = Vector2(at.x - was.x, at.z - was.z).length() / delta
-		if member.get("sprint", false) and now >= float(_sprint_at.get(id, -INF)):
+		# MOVE1: a hop's landing ("land", set by the host only with the hop on) is heard as a sprint step is.
+		if member.get("land", false) or member.get("sprint", false) and now >= float(_sprint_at.get(id, -INF)):
 			_sprint_at[id] = now + 0.65
 			_hear_point(at, now, events, true, id)
 			_heard_from_hide(id)

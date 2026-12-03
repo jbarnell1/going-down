@@ -46,6 +46,8 @@ const Sight = preload("res://sim/sight.gd")
 const Stamina = preload("res://sim/stamina.gd")
 const M = preload("res://sim/jsmath.gd")
 const EyeHeight = preload("res://client/eye_height.gd")
+const Leap = preload("res://sim/leap.gd")
+const Settings = preload("res://sim/settings.gd")
 const Day = preload("res://sim/day.gd")
 const Prison = preload("res://sim/prison.gd")
 const Places = preload("res://sim/places.gd")
@@ -114,6 +116,14 @@ var speed := 0.0
 ## number to the rules, so what counts as looking is what the screen shows.
 var eye := EyeHeight.STAND
 var _eye := EyeHeight.new()
+## MOVE1, the hop (sim/leap.gd): seconds since this player's own hop began (INF on the ground), how far it lifts the
+## eyes this frame (inside `eye`, so what counts as looking is still what the screen shows), and whether it landed
+## this frame (main.gd plays the landing).
+var hop_t := INF
+var hop_rise := 0.0
+var hop_landed := false
+## MOVE1: the clock (ms) each crewmate's hop began on this screen, from the snapshot that first had them "air".
+var _air_from := {}
 ## The floor the player is on, and its dump (built once per floor).
 var plan: Floor.FloorPlan = null
 var car: Run.CarGeometry = null
@@ -320,6 +330,19 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 		for jr: Dictionary in (latest["shop"] as Dictionary)["timers"]:
 			if str(jr["playerId"]) == str(c.id) and float(jr["juice"]) > c.clock.host_time(rc._now):
 				tank = Stamina.Stamina.make(1.0, false, tank.tank)
+	# MOVE1: the hop (sim/leap.gd), predicted by the host's own rule; the host has the hop's rows only with its flag on.
+	var leaps_on := Leap.on(true, c.tuning)
+	var was_air := hop_t < Leap.time(c.tuning)
+	hop_t += dt
+	hop_landed = leaps_on and was_air and hop_t >= Leap.time(c.tuning)
+	if not leaps_on or body == null:
+		hop_t = INF
+	elif inp.get("hop") == true and playing:
+		var blocked := held_here or danger_held or in_bed or not ward_in.is_empty()
+		if Leap.can_hop(tank, gait == &"creep" or inp.get("creep") == true, blocked, hop_t < Leap.time(c.tuning), c.tuning):
+			tank = Leap.spend(tank, c.tuning)
+			hop_t = 0.0
+	hop_rise = Leap.eyes(hop_t, c.tuning) if leaps_on else 0.0
 	# The eyes: standing, creeping or down (a spectator stands), eased; this frame's camera height.
 	var want_eye := EyeHeight.target(status, String(gait)) if body != null else EyeHeight.STAND
 	# The Playroom: found players stand rooted; at the party table they sit; in a hide the hide decides.
@@ -348,6 +371,9 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 			in_pitch = float(hide_cam["pitch"])
 	_ward_was_in = not hide_cam.is_empty() and hide_cam.get("ward", false) == true
 	eye = _eye.update(BED_EYE if in_bed else want_eye, dt)
+	# MOVE1: the hop lifts the eyes, to the centimetre the input carries (what counts as looking is what is drawn).
+	if hop_rise != 0.0:
+		eye = Pose.q2(eye + hop_rise)
 	# F held (the bunk; beside a downed crewmate, the heal): only sent when the run has days or downs.
 	var use: bool = (day != null or downs_on) and (playing or danger_held) and inp.get("use") == true  # DG0R3: a pinned player's F (a kick) goes to the host
 	var at_bunk := day != null and int(latest["depth"]) == 0 and body != null and Run.at_bunk(plan, body)
@@ -397,6 +423,8 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 	lf.voice = clampi(int(inp.get("voice", 0)), 0, 15)
 	lf.mic = inp.get("mic") == true
 	lf.stamina = tank if body != null else null
+	# MOVE1: in the air in this player's own hop (the host takes its rising edge as the hop).
+	lf.hop = leaps_on and hop_t < Leap.time(c.tuning)
 	# The Playroom: F for a hide (into the one in reach, or out of the one you are in), quick and loud
 	# with sprint held; W held inside is a peek. The body waits for the host's answer before it moves.
 	# Off the Playroom (the Clinic and the Annex, sim/hiding.gd) the floor's hides are there before anyone
@@ -792,6 +820,22 @@ func _snapshot(c: Client, f: Client.Frame, latest: Dictionary, me_row: Variant, 
 		"auto": auto_status,
 	}
 
+## MOVE1: how far crewmate `id` is drawn above their feet now (0 on the ground). `air`: the host has them in a hop.
+func _air_rise(id: String, air: bool) -> float:
+	var tuning: Settings.Values = _client.tuning if _client != null else null
+	var now := Time.get_ticks_msec()
+	if not _air_from.has(id):
+		if not air:
+			return 0.0
+		_air_from[id] = now
+	var since := float(now - int(_air_from[id])) / 1000.0
+	if since >= Leap.time(tuning):
+		# Landed on this screen; a new hop starts from the next "air" after the host's landing.
+		if not air:
+			_air_from.erase(id)
+		return 0.0
+	return Leap.rise(since, tuning)
+
 ## Two-watcher Stillness: the eye point of the one watcher it walks at ([x, y, z]), or null.
 func _watcher_at(f: Client.Frame, vb: Move.Body) -> Variant:
 	if f.watched_by == "":
@@ -829,6 +873,12 @@ func _others(f: Client.Frame, latest: Dictionary) -> Array:
 		var o := {"id": id, "name": nm.get(id, id), "index": int(order.get(id, 0)), "x": b.x, "y": b.y, "z": b.z, "level": b.level,
 			"yaw": p["yaw"], "pitch": p["pitch"], "gait": p["gait"], "status": p["status"], "active": p["active"],
 			"raised": bool(raised.get(id, false)), "face": str(faces.get(id, ""))}
+		# MOVE1: a crewmate in the air in a hop the host took is drawn rising and falling on the hop's own arc, from the
+		# first snapshot that says so (sim/leap.gd rise), so the figure moves smoothly whatever the snapshot rate.
+		var air_rise := _air_rise(id, p.get("air", false) == true)
+		if air_rise > 0.0:
+			o["y"] = b.y + air_rise
+			o["air"] = air_rise
 		_seek_figure(o, latest)
 		# WH1d: a crewmate in a Ward home's hide is drawn in it.
 		if ward_model != null:

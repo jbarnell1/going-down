@@ -30,6 +30,7 @@ const AllAboard = preload("res://tests/prop_all_aboard.gd")
 const Entity = preload("res://sim/entity.gd")
 const Seek = preload("res://sim/seek.gd")
 const Stamina = preload("res://sim/stamina.gd")
+const Leap = preload("res://sim/leap.gd")
 const Instr = preload("res://sim/instrument.gd")
 const Relocate = preload("res://sim/relocate.gd")
 const Day = preload("res://sim/day.gd")
@@ -370,6 +371,11 @@ const PROOFS := {
 	&"noise.voice_whisper": "test_voice_settings",
 	&"noise.voice_talk": "test_voice_settings",
 	&"noise.voice_shout": "test_voice_settings",
+	# MOVE1: the hop.
+	&"move.leaps": "test_move_hop_settings",
+	&"move.hop_height": "test_move_hop_settings",
+	&"move.hop_time": "test_move_hop_settings",
+	&"move.hop_cost": "test_move_hop_settings",
 }
 
 ## The rows of later pieces wired so far (sim/settings.gd WIRED_IDS), in the registry's order.
@@ -416,7 +422,8 @@ const MORE: Array[StringName] = [
 	&"terminal.record_min", &"terminal.pay_lo", &"terminal.pay_hi",
 	&"pay.cycle1", &"pay.cycle2", &"pay.cycle3",
 	&"groundskeeper.voice", &"minder.voice", &"reactor.voice", &"rigger.voice_reach",
-	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout"]
+	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout",
+	&"move.leaps", &"move.hop_height", &"move.hop_time", &"move.hop_cost"]
 
 ## The game's value of every setting: the constant the game uses, with the rooms' switches on (paced, the long
 ## dark, the car waits: net/host_rules.gd). This table, not the registry, is the test's oracle.
@@ -620,6 +627,11 @@ static func game_values() -> Dictionary:
 		&"player.sprint": Stamina.SPRINT_SPEED,
 		&"player.creep": Stamina.CREEP_SPEED,
 		&"player.raised": Instr.RAISED_SPEED_CAP,
+		# MOVE1: the hop (sim/leap.gd); off by default.
+		&"move.leaps": 0.0,
+		&"move.hop_height": Leap.HOP_HEIGHT,
+		&"move.hop_time": Leap.HOP_TIME,
+		&"move.hop_cost": float(Leap.HOP_COST),
 		&"stamina.tank": Stamina.PACED_SPRINT_SECONDS,
 		&"stamina.refill_walk": Stamina.RECOVER_WALKING,
 		&"stamina.refill_rest": Stamina.RECOVER_RESTING,
@@ -737,7 +749,7 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 268, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard)")
+	t.eq(rows.size(), 272, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -792,7 +804,7 @@ func test_registry_rows(t: T) -> void:
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
 	t.eq(by_group.get(&"deeper", 0), 10, "floor 8 and deeper")
 	t.eq(by_group.get(&"deal", 0), 43, "the deal (ED1, PT4-LIFT's three, K1's terminal twelve and K3's record nine)")
-	t.eq(by_group.get(&"speeds", 0), 4, "player speeds, the last group")
+	t.eq(by_group.get(&"speeds", 0), 8, "player speeds, the last group (MOVE1 added the hop's four)")
 	t.eq(group_order[group_order.size() - 1], &"speeds", "player speeds come last")
 	t.eq(Settings.LIFT_DELAY_MIN, Run.CALL_START_DELAY_MIN, "the pair rule's start delay is the run's")
 	t.check(Settings.pair_broken({}).is_empty(), "today's values keep every pair rule: %s" % Settings.pair_broken({}))
@@ -3098,3 +3110,21 @@ func test_rigger_numbers(t: T) -> void:
 ## RR1: the Rigger's crawl and chase (tests/prop_rigger_roam.gd settings_proof).
 func test_rigger_roam_numbers(t: T) -> void:
 	(load("res://tests/prop_rigger_roam.gd") as GDScript).call("settings_proof", t)
+
+## MOVE1: the hop's four rows, read by sim/leap.gd: off by default; each number moves what the rules use.
+func test_move_hop_settings(t: T) -> void:
+	t.check(not Leap.on(true, null), "no tuning: no hops (move.leaps is 0 by default)")
+	var on := Settings.Values.new()
+	on.values[&"move.leaps"] = 1.0
+	t.check(Leap.on(true, on) and not Leap.on(false, on), "move.leaps 1 turns hops on only with the run flag")
+	t.eq(Leap.rise(0.25, null), 0.45, "a default hop peaks at 0.45 m half way")
+	var tuned := Settings.Values.new()
+	tuned.values[&"move.hop_height"] = 0.6
+	tuned.values[&"move.hop_time"] = 0.8
+	tuned.values[&"move.hop_cost"] = 30.0
+	t.check(absf(Leap.rise(0.4, tuned) - 0.6) < 1e-6, "move.hop_height and move.hop_time set the peak and its time")
+	t.eq(Leap.rise(0.6, null), 0.0, "a default hop has landed by 0.6 s")
+	t.check(Leap.rise(0.6, tuned) > 0.0, "a 0.8 s hop is still in the air at 0.6 s")
+	var full := Stamina.fresh_stamina()
+	t.check(absf(Leap.spend(full, null).level - 0.85) < 1e-6, "a default hop costs 15 in 100")
+	t.check(absf(Leap.spend(full, tuned).level - 0.7) < 1e-6, "move.hop_cost 30 costs 30 in 100")

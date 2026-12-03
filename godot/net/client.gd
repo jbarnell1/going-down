@@ -153,6 +153,8 @@ class LocalFrame:
 	## How the player is moving ("walk", "creep", "sprint"), and the game's own copy of their tank (or null).
 	var gait := "walk"
 	var stamina: Stamina.Stamina = null
+	## MOVE1: in the air in this player's own hop (sim/leap.gd); sent as "hop" only while true.
+	var hop := false
 	## F is held this frame (the day loop: held on a prison bunk it lies the player down; a new press
 	## gets them up). Only ever sent when true.
 	var use := false
@@ -1377,6 +1379,8 @@ func _send(now: float, cam: Pose.Camera, local: LocalFrame, rt: float) -> void:
 		m["mic"] = true
 	if local.peek:
 		m["peek"] = true
+	if local.hop:
+		m["hop"] = true
 	if local.search:
 		m["search"] = true
 		if local.search_fast:
