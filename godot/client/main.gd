@@ -169,7 +169,11 @@ const EMERGENCY_RISE := 0.8
 const LEAVE_FLOORS := 5
 const LEAVE_FLOOR_MS := 1300
 ## RN3: the Reactor's crawl stops a standing player at its mouth (the creep key, CTRL or C: client/hud.gd).
-const CRAWL_PROMPT := "CTRL  CREEP TO CRAWL UNDER"
+const CRAWL_PROMPT := "CTRL  CRAWL UNDER"
+## TEXT2: the Annex's marks corner shows this long after it changes (ms).
+const MARK_SHOW_MS := 6000
+var _mark_text := ""
+var _mark_at := -100000
 const RIDE_TIME := 6.0
 const BOARD_TIME := 20.0
 ## The car waits (FD4): "CAR WAITING FOR: ..." shows once the arrival doors have stood open this long (ms),
@@ -2756,7 +2760,13 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	hud.mark_line = ""
 	var pad: Variant = s.get("annexPad")
 	if marks_view != null and pad is Dictionary:
-		hud.mark_line = "SHARED MARKS %d/%d%s" % [int(pad["pad"]), int(pad["size"]), "   Q PLACE" if int(pad["pad"]) > 0 else ""]
+		# TEXT2: short, and shown only when it changes (and on arrival) for MARK_SHOW_MS, or while Tab is held.
+		var ml := "MARKS %d/%d%s" % [int(pad["pad"]), int(pad["size"]), "   Q" if int(pad["pad"]) > 0 else ""]
+		if ml != _mark_text:
+			_mark_text = ml
+			_mark_at = now
+		if now - _mark_at < MARK_SHOW_MS or hud.display:
+			hud.mark_line = ml
 		marks_view.show_marks(s["annexMarks"], link.plan, link.names())
 		annex_notes_view.show_notes(s.get("annexNotes", []))
 	_present(s.get("events", []), now)
@@ -3144,7 +3154,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 				prompt = PrisonView.prompt_for(here) if station == "shop" and s.get("shop") != null and wake_left < 0.0 else PrisonView.tonight_prompt_for(here)
 		elif wake_left >= 0.0:
 			# The morning in the cells (S2): what is in your cabinet goes down with you only if you take it out.
-			prompt = "THE LIFT LEAVES IN %d. TAKE WHAT YOU NEED FROM YOUR CABINET" % ceili(wake_left)
+			prompt = "LIFT LEAVES IN %d. CHECK YOUR CABINET" % ceili(wake_left)
 		elif phase == "night":
 			pass   # home for the night: the car cannot be called
 		elif bool(me.get("canCall", false)):
@@ -3759,7 +3769,18 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 func _danger_down_words(s: Dictionary, holding: bool) -> void:
 	DangersView.down_words(down_view, dangers_view.block, link.my_id(), s, holding)
 
+## TEXT2 (rule B): the voice's caption is not drawn while the card or the down ring already says the same (the voice
+## still plays): the deal's lines while the card is up, the downed player's hint while the ring shows.
+const DOWN_CAPTIONS: Array[String] = ["You are down. A friend must hold F beside you.", "Down already? Shout for someone who likes you. They hold F."]
+
+func _strip_said_captions() -> void:
+	if deal_view != null and deal_view.card_up():
+		hud.subtitle = Hud.strip_caption(hud.subtitle, deal_view.card_said)
+	if down_view.seconds >= 0.0:
+		hud.subtitle = Hud.strip_caption(hud.subtitle, DOWN_CAPTIONS)
+
 func _show_down(s: Dictionary, now: int, dt: float, noise: bool) -> void:
+	_strip_said_captions()
 	var shown := not noise and hud.end_lines.is_empty()
 	hud.down_head = down_view.head if shown else ""
 	hud.down_left = down_view.left
@@ -3885,7 +3906,6 @@ func _show_split(s: Dictionary, dt: float) -> void:
 
 func _name_tags(s: Dictionary, dark: bool) -> void:
 	var tags: Array = []
-	var mics: Variant = _mic_list()
 	var win := get_viewport().get_visible_rect().size
 	var vb := link.view_body()
 	var open: bool = s["doorsOpen"]
@@ -3902,9 +3922,7 @@ func _name_tags(s: Dictionary, dark: bool) -> void:
 			continue
 		var tag := name_tag(o, cam, win, dark, sees)
 		if not tag.is_empty():
-			# VC1: a crewmate whose microphone is not listening, in a run with the voice.
-			if mics is Array and not (mics as Array).has(str(o.get("id", ""))):
-				tag["text"] = str(tag["text"]) + " - NO MIC"
+			# TEXT2: the floating tag no longer says NO MIC (VC1's lobby crew list still does).
 			tags.append(tag)
 	# CAM1: a camera's feed names nobody (North Star F3: "too grainy to read a sign or a face").
 	hud.tags = [] if crew_watch.watching and crew_watch.cam >= 0 else tags

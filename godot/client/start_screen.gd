@@ -63,6 +63,8 @@ const CARD_ROWS: Array[Array] = [
 	["G", "DROP WHAT YOU HOLD"],
 	["LEFT MOUSE", "USE WHAT YOU HOLD"],
 	["HOLD R", "EMOTES"],
+	# TEXT2: what the lift's card is and how the crew answers it (no longer printed on the card).
+	["LIFT DEAL", "A BET ON THE NEXT FLOOR. MAJORITY DECIDES. NO ANSWER IS A PASS"],
 	["ESC", "THIS CARD AGAIN"],
 ]
 ## The three lines under the card: the job, and nothing about how recording works (North Star C2).
@@ -767,7 +769,7 @@ func _draw_ready(_screen_px: float) -> void:
 		var sl := start_on_button(start_on)
 		var sw := maxf(PixelFont.width(sl) + 16, 96) * px
 		_button("starton", sl, Vector2(cx + sw * 0.5, by), px, 96)
-		var place := "THE NORMAL START" if start_on < 0 else start_on_place(start_on, start_on_choices)
+		var place := "" if start_on < 0 else start_on_place(start_on, start_on_choices)
 		_text(place, Vector2(cx + 4 * px, by + 10 * px), px, PALE)
 		by += 30 * px
 	if "without" in _order():

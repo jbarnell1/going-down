@@ -40,6 +40,8 @@ func test_the_controls_card(t: T) -> void:
 	want.insert(f_at, ["LEFT MOUSE", "USE WHAT YOU HOLD"])
 	want.insert(f_at, ["G", "DROP WHAT YOU HOLD"])
 	want.insert(f_at, ["1 2 3 4, WHEEL", "PICK WHAT YOU HOLD"])
+	# TEXT2: what the lift deal is and how the crew answers it, moved here from the card itself, before ESC.
+	want.insert(want.size() - 1, ["LIFT DEAL", "A BET ON THE NEXT FLOOR. MAJORITY DECIDES. NO ANSWER IS A PASS"])
 	t.eq(StartScreenScript.CARD_ROWS.size(), want.size(), "the card has the design's rows but Q and DRINK, the inventory's two and the shop's use")
 	for i in mini(want.size(), StartScreenScript.CARD_ROWS.size()):
 		t.eq(StartScreenScript.CARD_ROWS[i], want[i], "card row %d" % i)

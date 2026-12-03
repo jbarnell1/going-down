@@ -28,7 +28,7 @@ const SCALE := 0.5
 const RATE_MS := 83
 ## Tests and pictures only: the feed without its grain.
 var raw := false
-const KEYS := "LEFT CLICK OR E: NEXT   Q: BACK"
+const KEYS := "E NEXT   Q BACK"
 
 ## The cameras in use (the floor's, or the Ward's while it is played here), the floor's number for the captions.
 var cams: Array[Dictionary] = []
@@ -205,7 +205,7 @@ func update(out: bool, s: Dictionary, my_id: String, lock: String, now: int, sho
 		eye = c["pos"]
 		yaw = float(c["yaw"])
 		pitch = float(c["pitch"])
-		caption = Cameras.caption(c, depth) + ("   THE LAST ONE UP" if locked else "   " + KEYS)
+		caption = Cameras.caption(c, depth) + ("" if locked else "   " + KEYS)
 		_show_body(index)
 	else:
 		caption = ""

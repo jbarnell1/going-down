@@ -5,9 +5,9 @@
     {"id": "badge", "short": "BADGE", "name": "AN OLD CREW BADGE", "usable": false},
     {"id": "marker", "short": "MARK", "name": "A MARKER", "usable": true, "shop": "ONE MARK IN YOUR COLOUR. THE ANNEX ONLY"},
     {"id": "glow", "short": "GLOW", "name": "A GLOW STICK", "usable": true, "shop": "DROP IT: LIGHT FOR EVERYONE, 3 MINUTES"},
-    {"id": "flash", "short": "FLASH", "name": "A FLASHBULB", "usable": true, "shop": "ONE SECOND OF LIGHT THAT COUNTS AS LOOKING"},
+    {"id": "flash", "short": "FLASH", "name": "A FLASHBULB", "usable": true, "shop": "1 S OF LIGHT. COUNTS AS LOOKING"},
     {"id": "speed", "short": "SPEED", "name": "SPEED JUICE", "usable": true, "shop": "8 SECONDS OF FREE SPRINT, THEN WINDED"},
-    {"id": "toy", "short": "TOY", "name": "A WIND-UP TOY", "usable": true, "shop": "SET IT DOWN: IT RATTLES IN 3 SECONDS, FOR 6"},
+    {"id": "toy", "short": "TOY", "name": "A WIND-UP TOY", "usable": true, "shop": "SET DOWN: RATTLES 6 S, AFTER 3"},
     {"id": "salts", "short": "SALTS", "name": "SMELLING SALTS", "usable": true, "shop": "A DOWNED CREWMATE UP AT ONCE"},
     {"id": "pinecone", "short": "CONE", "name": "A PINECONE", "usable": true},
     {"id": "flare", "short": "FLARE", "name": "A FLARE", "usable": true}

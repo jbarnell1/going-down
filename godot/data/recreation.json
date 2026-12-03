@@ -1,6 +1,6 @@
 {
   "bays": ["payroll", "twenty_one", "wheel"],
-  "room": {"sign": "RECREATION", "notice": "PARTICIPATION IS VOLUNTARY AND NOTED.", "empty": "OUT OF ORDER", "inner": "RECREATION CLOSES AT LIGHTS OUT."},
+  "room": {"sign": "RECREATION", "notice": "PARTICIPATION IS VOLUNTARY AND NOTED.", "empty": "OUT OF ORDER"},
   "award": {"id": "most_generous", "title": "Most Generous to the Company", "line": "{name} gave {n} credits back to the Company tonight. It was noticed."},
   "machines": {
     "coin": {"title": "THE COIN", "stakes": [5, 10], "heads_in": 47, "reveal": 1.5, "max_pay": 20},

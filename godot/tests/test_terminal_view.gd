@@ -152,7 +152,7 @@ static func busy_hud(sz: Vector2, prompt := true, caption := true, vote := true)
 	hud.tape_text = "#x3 0340"
 	hud.day_line = "DAY 1 EARNED 900 OF 2400"
 	# No Tenant clock: it is never on the glass while the car rides (client/tenant_clock.gd left_of).
-	hud.mark_line = "SHARED MARKS 2/3   Q PLACE"
+	hud.mark_line = "MARKS 2/3   Q"
 	if caption:
 		hud.subtitle = Deal.read_line(&"express")
 	hud.set_meta(&"prompt", PROMPT if prompt else "")
@@ -341,15 +341,24 @@ func test_every_printed_word_was_timed(t: T) -> void:
 			var v := view(Vector2(1920, 1080), tb, cb, 8)
 			var timed := words_of(v.card_printed(cb["offer"]))
 			timed.merge(words_of(v.contract_printed(tb["offer"])))
+			var timed_n := Deal.word_count(v.card_printed(cb["offer"])) + Deal.word_count(v.contract_printed(tb["offer"]))
+			# TEXT2: the card is drawn short (DealView.short_rows): its words are the timed ones or the few short forms
+			# DealView.SHORT_WORDS names, and there are fewer of them than the host timed the reading by.
+			var allowed := timed.duplicate()
+			for w: String in DealView.SHORT_WORDS:
+				allowed[w] = true
+			var timed_text := " ".join(v.card_printed(cb["offer"]))
 			for sz: Vector2 in [Vector2(1920, 1080), SMALLEST]:
 				var hud := busy_hud(sz, sz == SMALLEST, sz == SMALLEST, sz == SMALLEST)
 				v.size = sz
 				var lay := v.layout(sz, avoid_of(hud, sz))
 				var extra: Array[String] = []
 				for w in v.printed_words(lay):
-					if not timed.has(bare(w)):
+					# A number the timed card prints inside a word ("10-SECOND") may stand alone ("A 10 S LOOK").
+					if not allowed.has(bare(w)) and not (bare(w).is_valid_int() and timed_text.contains(bare(w) + "-")):
 						extra.append(w)
 				t.check(extra.is_empty(), "%s+%s at %dx%d (%s): every printed word was timed (not: %s)" % [card, kind, int(sz.x), int(sz.y), TerminalView.MODES[int(lay["mode"])], extra])
+				t.check(v.printed_words(lay).size() < timed_n, "%s+%s at %dx%d: fewer words printed (%d) than timed (%d)" % [card, kind, int(sz.x), int(sz.y), v.printed_words(lay).size(), timed_n])
 				hud.free()
 			free_view(v)
 	# The words the host timed are the words the panel reads from: the same lines the host's reading time counts.
@@ -1160,20 +1169,33 @@ func test_the_contract_says_what_it_is_and_that_there_are_two_answers(t: T) -> v
 					in_box += str(d[0]) + " "
 				if (lay["foot"] as Rect2).encloses(d[1]):
 					in_strip += str(d[0]) + " "
-			t.check(in_box.contains(TerminalView.EYEBROW) and in_box.contains(TerminalView.HEADING), "%s: the contract box is headed %s, %s (%s)" % [tag, TerminalView.EYEBROW, TerminalView.HEADING, in_box.substr(0, 60)])
-			t.check(in_strip.contains(TerminalView.TWO_ANSWERS), "%s: the strip says there are two answers: %s" % [tag, in_strip.substr(0, 200)])
+			t.check(in_box.contains(TerminalView.HEADING), "%s: the contract box is headed %s (%s)" % [tag, TerminalView.HEADING, in_box.substr(0, 60)])
+			# TEXT2: no two-answers line; each box prints its own keys instead, at every size, until this player answers.
+			t.check(in_box.contains(TerminalView.KEYS_LINE), "%s: the contract box prints its keys: %s" % [tag, in_box.substr(0, 200)])
+			var in_card := ""
+			for d: Array in v.drawn:
+				if (lay["card"] as Rect2).encloses(d[1]):
+					in_card += str(d[0]) + " "
+			t.check(in_card.contains(TerminalView.KEYS_CARD) or in_card.contains(TerminalView.KEYS_VOTE), "%s: the card box prints its keys: %s" % [tag, in_card.substr(0, 200)])
+			t.check(not in_strip.contains("TWO ANSWERS"), "%s: the strip no longer explains the two answers: %s" % [tag, in_strip.substr(0, 200)])
 			if with_settle:
 				# The settle is on it too: whole, or (only at the smallest window with everything up) its short form.
 				t.check(in_strip.contains("CONTRACT LOST: ONE STAYS.") and in_strip.contains("20 TAKEN FROM THE DAY'S PAY."), "%s: and the settle is on it too: %s" % [tag, in_strip.substr(0, 120)])
 				t.check(bool(lay["short_settle"]) or in_strip.contains("THANK YOU FOR YOUR CONFIDENCE."), "%s: with the company's word unless short" % tag)
 				t.check(not bool(lay["short_settle"]) or sz == SMALLEST, "%s: the short form only at the smallest window" % tag)
 				# The cost row whole where the column holds it on one line, its short form only where it does not.
+				# TEXT2: one short form at every size.
 				var cost := TerminalView.cost_line(tb["offer"], 1)
-				var short := TerminalView.cost_line(tb["offer"], 1, true)
-				t.check(in_box.contains(cost) if sz != SMALLEST else (in_box.contains(short) and not in_box.contains(cost)), "%s: the cost row as it fits (%s)" % [tag, in_box])
+				t.eq(cost, TerminalView.cost_line(tb["offer"], 1, true), "%s: one cost form" % tag)
+				t.check(in_box.contains(cost), "%s: the cost row (%s)" % [tag, in_box])
 			free_view(v)
 			hud.free()
-	t.check(TerminalView.TWO_ANSWERS.contains("Y/N") and TerminalView.TWO_ANSWERS.contains("K/J") and TerminalView.TWO_ANSWERS.contains("NO ANSWER IS A PASS"), "the line names both answers' keys and that no answer is a pass")
+	# TEXT2: how the crew decides moved to the controls card (start screen and Esc).
+	var card_text := ""
+	for row: Array in HudView.MENU_ROWS:
+		card_text += " " + str(row[1])
+	var on_card := card_text.contains("MAJORITY DECIDES") and card_text.contains("NO ANSWER IS A PASS")
+	t.check(on_card, "the controls card says the crew decides by most and no answer is a pass")
 
 ## 17. The cost row: what the picked stake costs and wins is what the settle then pays, at pays 2, 4 and 9.
 func test_the_cost_row_is_what_the_settle_pays(t: T) -> void:
@@ -1200,12 +1222,12 @@ func test_the_cost_row_is_what_the_settle_pays(t: T) -> void:
 		if not t.check(PropTerminal.term(arrived).live != null, "pay %d: live on the floor" % o.pay):
 			continue
 		var stake := o.stakes[2]
-		t.eq(rows[2], "STAKE %d FROM THE DAY'S PAY. MADE: +%d. LOST: -%d." % [stake, stake * (o.pay - 1), stake], "pay %d: the row in the lead's words" % o.pay)
+		t.eq(rows[2], "DAY'S PAY: +%d OR -%d" % [stake * (o.pay - 1), stake], "pay %d: the row, short (TEXT2)" % o.pay)
 		var ev: Array[Dictionary] = []
 		var made := Contract.leave(PropTerminal.term(arrived), {"p0": true, "p1": true, "p2": true}, arrived.t, ev)
-		t.check(made.last.status == &"made" and rows[2].contains("MADE: %+d." % made.last.paid), "pay %d: made, the settle pays %+d, as the row printed (%s)" % [o.pay, made.last.paid, rows[2]])
+		t.check(made.last.status == &"made" and rows[2].contains(": %+d OR" % made.last.paid), "pay %d: made, the settle pays %+d, as the row printed (%s)" % [o.pay, made.last.paid, rows[2]])
 		var lost := Contract.leave(PropTerminal.term(arrived), {"p0": true, "p1": true}, arrived.t, ev)
-		t.check(lost.last.status == &"lost" and rows[2].contains("LOST: %d." % lost.last.paid), "pay %d: lost, the settle takes %d, as the row printed" % [o.pay, lost.last.paid])
+		t.check(lost.last.status == &"lost" and rows[2].ends_with(" OR %d" % lost.last.paid), "pay %d: lost, the settle takes %d, as the row printed" % [o.pay, lost.last.paid])
 		t.check(" ".join(Contract.settle_lines(made.last)).contains("%d ADDED" % made.last.paid), "pay %d: the settle's words carry the same number" % o.pay)
 
 ## 18. The lamps are told apart by a glyph as well as a colour: a tick took, a cross passed, empty has not answered.
@@ -1319,7 +1341,7 @@ func test_the_strip_shows_the_crews_lead(t: T) -> void:
 	var share := Contract.share_of(st.offer)
 	t.eq(share, 2, "the rules lead with the second stake")
 	var who := Contract.named_of(st.offer, crew)
-	t.eq(v.crew_line(), "CREW SO FAR: STAKE %d, %s STAYS." % [int(b["offer"]["stakes"][share - 1]), str(nm[who]).to_upper()], "the line is the rules' lead")
+	t.eq(v.crew_line(), "CREW: STAKE %d, %s STAYS." % [int(b["offer"]["stakes"][share - 1]), str(nm[who]).to_upper()], "the line is the rules' lead")
 	var me := view(Vector2(1280, 720), b, null, 4, "p2", false)
 	t.check(me.crew_line().ends_with(", YOU STAY."), "the one most named reads YOU: %s" % me.crew_line())
 	v.dry_draw()
@@ -1437,7 +1459,8 @@ func test_the_titles_stand_at_1280(t: T) -> void:
 					tight += 1
 				free_view(v)
 				hud.free()
-	t.check(tight > 0, "the tight layout (the words that read in time) was among the cases: %d" % tight)
+	# TEXT2: with the card drawn short, no case at 1280 needs the tight layout any more (it was among them before).
+	t.eq(tight, 0, "at 1280 every case reads in the roomy or compact layout, titles and all (tight in %d)" % tight)
 
 ## 23 (POL1). ONE STAYS's line under the stakes reads in order for a first-time reader: the key, what it does (choose
 ## who stays in the lift), then who is chosen now: YOU for yourself, else the name. It was "P NAME WHO STAYS: YOU".
@@ -1459,13 +1482,60 @@ func test_the_stays_line_reads_key_action_then_who(t: T) -> void:
 		var at := Rect2()
 		var n := 0
 		for d: Array in v.drawn:
-			if str(d[0]).begins_with("P CHOOSE WHO STAYS"):
+			if str(d[0]).begins_with("P WHO STAYS"):
 				line = str(d[0])
 				at = d[1]
 				n += 1
 		t.eq(n, 1, "%s chosen: the line is drawn on one line (%s)" % [who, TerminalView.MODES[int(lay["mode"])]])
 		t.check(line == TerminalView.stays_line(who) or line == TerminalView.stays_line(who, true), "%s chosen: key, action, who: '%s'" % [who, line])
-		t.check(line.ends_with(". CHOSEN NOW: " + who) and not line.contains("NAME WHO"), "it ends with who is chosen now: '%s'" % line)
+		t.check(line == "P WHO STAYS: " + who and not line.contains("NAME WHO"), "it ends with who is chosen now: '%s'" % line)
 		t.check((lay["contract"] as Rect2).grow(-1.0).encloses(at), "%s chosen: inside the contract box (%s in %s)" % [who, at, lay["contract"]])
 		free_view(v)
 		hud.free()
+
+# ---------------------------------------------------------------------------------------------
+# TEXT2: the panel as drawn keeps every odds figure and is short.
+
+## The ride with the card and the terminal at 1280: the judge counted 133 words on screen before and about 70 after
+## from a picture. Counted here as drawn (every word, the strip's names and clock included) the cut panel is 81 to 89
+## words at the quick size and up to 93 at the default size over every card and contract; the bound is that plus two.
+const PANEL_WORDS := 95
+
+static func odds_in(text: String) -> Array[String]:
+	var out: Array[String] = []
+	var rx := RegEx.create_from_string("\\b(\\d+) IN (\\d+)\\b")
+	for m in rx.search_all(text.to_upper()):
+		out.append(m.get_string(0))
+	return out
+
+func test_the_panel_prints_every_odds_figure_and_is_short(t: T) -> void:
+	var crew := ids(4)
+	var most := 0
+	for card: StringName in Deal.CARDS:
+		for kind: StringName in Contract.KINDS:
+			var tb := term_block(kind, 400, crew, {}, true, card)
+			var cb := card_block(card)
+			for sz: Vector2 in [Vector2(1280, 720), SMALLEST]:
+				var v := view(sz, tb, cb, 4, "p0", false)
+				var hud := busy_hud(sz, false, false, false)
+				v.avoid = avoid_of(hud, sz)
+				var lay := v.layout(sz, v.avoid)
+				v.dry_draw()
+				var all := ""
+				var in_card := ""
+				for d: Array in v.drawn:
+					all += str(d[0]) + " "
+					if (lay["card"] as Rect2).encloses(d[1]):
+						in_card += str(d[0]) + " "
+				var tag := "%s+%s at %dx%d (%s)" % [card, kind, int(sz.x), int(sz.y), TerminalView.MODES[int(lay["mode"])]]
+				for f in odds_in(" ".join(v.card_printed(cb["offer"]))):
+					t.check(in_card.contains(f), "%s: the card's odds %s are drawn on it (%s)" % [tag, f, in_card])
+				var pays := "PAYS %d FOR 1" % int(tb["offer"]["pay"])
+				t.check(all.contains(pays), "%s: the contract's %s is drawn" % [tag, pays])
+				var words := all.split(" ", false).size()
+				if sz.x == 1280:
+					most = maxi(most, words)
+					t.check(words <= PANEL_WORDS, "%s: at most %d words on the panel (%d: %s)" % [tag, PANEL_WORDS, words, all])
+				free_view(v)
+				hud.free()
+	t.note("the most words on the panel at 1280x720: %d" % most)

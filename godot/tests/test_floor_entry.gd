@@ -165,7 +165,7 @@ func test_watch_targets_lines_and_reasons(t: T) -> void:
 	var ward := {"caught": ["me", "held"]}
 	t.eq(View.watch_targets(crew, ward, "me"), ["p2", "p3"] as Array[String], "only connected, uncaught crewmates, in a fixed order")
 	t.eq(View.watch_targets([_row("me", 0, 0, 0)], {"caught": ["me"]}, "me"), [] as Array[String], "alone: no one to watch")
-	t.check(View.watch_line("Bob").contains("BOB") and View.watch_line("Bob").contains("LEFT CLICK OR E"), "the line says whose eyes and how to switch")
+	t.check(View.watch_line("Bob").contains("BOB") and View.watch_line("Bob").contains("E NEXT"), "the line says whose eyes and how to switch")
 	t.eq(View.watch_line(""), "NO ONE LEFT TO WATCH", "the line with no one to watch")
 	t.eq(Review.names_of([["p2", "Bob", true], ["p3"]]), {"p2": "Bob"}, "names from the room's people rows")
 	t.eq(Review.close_reason(1001), "THE SERVER STOPPED.", "a stopped server reads as one")

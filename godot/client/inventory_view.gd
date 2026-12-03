@@ -35,7 +35,7 @@ const REFUSED := {
 	"nobody": "NOBODY DOWN IN REACH. FACE THEM.",
 	"noHeals": "NO HEALS LEFT ON THIS FLOOR.",
 	"annexOnly": "MARKS ONLY STICK IN THE ANNEX.",
-	"unusable": "THAT IS NOT SOMETHING YOU USE.",
+	"unusable": "NOT USABLE.",
 }
 
 ## The host's block this frame (null: the run has no inventory, nothing is drawn).

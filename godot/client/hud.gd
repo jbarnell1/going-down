@@ -59,6 +59,9 @@ const MENU_ROWS: Array[Array] = [
 	["TAP R", "CLOSE THE WHEEL"],
 	# HUD1: the camcorder's DISPLAY button: every count, rate and the nerve while held.
 	["HOLD TAB", "DISPLAY: EVERY COUNT"],
+	# TEXT2: the lift's card, no longer explained on the card itself.
+	["Y / N", "LIFT DEAL: MAJORITY DECIDES"],
+	["", "NO ANSWER IS A PASS"],
 	["ESC", "THIS MENU"],
 ]
 ## The host's tools on the card (PT6), only where each works (client/main.gd _host_tools_hud): F6 in a game played
@@ -348,7 +351,8 @@ func _draw() -> void:
 		var at := Vector2(maxf(size.x * 0.06, 16.0), maxf(size.y * 0.06, 12.0))
 		draw_rect(Rect2(at - Vector2(4, 3) * px, Vector2(PixelFont.width(mark_line) + 8, 13) * px), Color(0, 0, 0, 0.58))
 		PixelFont.draw_shadowed(self, mark_line, at, px, Color("#ffd27a"))
-	if count_text != "" and not black:
+	# TEXT2: the bed count is not drawn while the odds plate is read crisp (its lights-out countdown always is).
+	if count_text != "" and not black and not (plate_shown_now() and not count_text.contains("LIGHTS OUT")):
 		var cw := PixelFont.width(count_text) * px
 		var cp := Vector2(floorf((size.x - cw) * 0.5), maxf(size.y * 0.06, 12.0))
 		draw_rect(Rect2(cp - Vector2(4, 3) * px, Vector2(cw + 8 * px, 13 * px)), Color(0, 0, 0, 0.45))
@@ -423,7 +427,8 @@ func _draw_quota_corner(px: float, margin: Vector2) -> void:
 		var x := size.x - margin.x - PixelFont.width(loss_rows[i]) * px
 		PixelFont.draw_shadowed(self, loss_rows[i], Vector2(x, y), px, Color("#ffd27a") if i == 0 else Color("#f4f4ec"))
 		y += 10.0 * px
-	if rec_line != "" and osd_on:
+	# TEXT2: the allowance is not drawn while the odds plate is read crisp; it comes back as the player looks away.
+	if rec_line != "" and osd_on and not plate_shown_now():
 		PixelFont.draw_shadowed(self, rec_line, rec_line_at(px), px, Color("#f4f4ec"), Color(0, 0, 0, 0.55))
 	# Not over the down timer (big, at a fifth of the height) or the out screen.
 	var tna := float(_a.get("tenant", 0.0))
@@ -930,6 +935,20 @@ func _draw_menu() -> void:
 			PixelFont.draw_shadowed(self, act, origin + Vector2(cx + key_w + gap, y) * sc, sc, pale)
 	if (Time.get_ticks_msec() / 600) % 2 == 0:
 		PixelFont.draw_shadowed(self, foot, origin + Vector2(floorf((w - PixelFont.width(foot)) / 2.0), 6 + (int(card["per"]) + 3 + note_rows) * line) * sc, sc, amber)
+
+## TEXT2 (rule B): the caption without the lines in `said` (compared without case), each caption line on its own
+## row as main.gd joins them with a line break. The voice still plays; only its words are not drawn twice.
+static func strip_caption(text: String, said: Array) -> String:
+	if text == "" or said.is_empty():
+		return text
+	var drop := {}
+	for l: Variant in said:
+		drop[str(l).to_upper().strip_edges()] = true
+	var keep: Array[String] = []
+	for part: String in text.split("\n"):
+		if not drop.has(part.to_upper().strip_edges()):
+			keep.append(part)
+	return "\n".join(keep)
 
 ## The subtitle's rows as drawn (upper case, only the font's characters, wrapped).
 func _subtitle_rows() -> PackedStringArray:

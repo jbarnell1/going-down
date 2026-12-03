@@ -164,7 +164,7 @@ func update(s: Dictionary, my: String, names: Dictionary, holding: bool, place :
 		return
 	prompt = "HOLD F TO HELP"
 	if pressure is Dictionary and int(pressure["heals"]) > 0:
-		prompt = "HOLD F TO HELP  (%d %s LEFT ON THIS FLOOR)" % [int(pressure["heals"]), "HEAL" if int(pressure["heals"]) == 1 else "HEALS"]
+		prompt = "HOLD F TO HELP  (%d LEFT)" % int(pressure["heals"])
 	fill = 0.0
 	if holding and healer == my and rd["healFrom"] != null:
 		fill = clampf((hn - float(rd["healFrom"])) / float(rd.get("healFor", Run.HEAL_TIME)), 0.0, 1.0)

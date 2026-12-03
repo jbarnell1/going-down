@@ -44,6 +44,7 @@ extends Control
 const Contract = preload("res://sim/contract.gd")
 const Deal = preload("res://sim/deal.gd")
 const Settings = preload("res://sim/settings.gd")
+const DealView = preload("res://client/deal_view.gd")
 
 const AMBER := Color("#ffd27a")
 const PALE := Color("#f4f4ec")
@@ -65,14 +66,12 @@ const KEY_LESS := KEY_Z
 const KEY_MORE := KEY_X
 const KEY_STAYS := KEY_P
 const KEYS_LINE := "K TAKE, J PASS, Z/X STAKE"
-const KEYS_STAYS := "P CHOOSE WHO STAYS"
+const KEYS_STAYS := "P WHO STAYS"
 const KEYS_CARD := "Y TAKE, N PASS"
-const KEYS_VOTE := "1-8 TAKE FOR WHO CARRIES IT, N PASS"
-## K2X: the contract box's eyebrow and heading (what the box is, and that it is the machine's), and the strip's line
-## saying there are two answers and how each is decided (sim/contract.gd: most of the takers' crew; none is a pass).
-const EYEBROW := "THE TERMINAL"
-const HEADING := "COMPANY CONTRACT"
-const TWO_ANSWERS := "TWO ANSWERS: CARD Y/N, CONTRACT K/J. MAJORITY DECIDES. NO ANSWER IS A PASS."
+const KEYS_VOTE := "1-8 PICK CARRIER, N PASS"
+## K2X, TEXT2: the contract box's heading, one word (the teal frame beside the card's amber one says which is which).
+## How the crew decides is on the controls card (client/hud.gd MENU_ROWS), and each box prints its own keys.
+const HEADING := "CONTRACT"
 ## K2X: the settle's sound and the next offer's chime on their own players; the chime waits this long after a settle.
 const CHIME_AFTER := 1.5
 ## K2X: the lamps' glyphs (7 x 7 font pixels; '#' drawn dark on the lamp): took, passed. Not answered is an empty lamp.
@@ -315,8 +314,9 @@ func settle_who(s: Dictionary) -> String:
 ## POL1: ONE STAYS's own line under the stakes, read in order: the key, what it does, who is chosen now ("YOU" for
 ## yourself). It was "P NAME WHO STAYS: YOU", which a first-time reader took for nonsense. `short` drops "IN THE LIFT"
 ## for a column too narrow for the whole on one line (shown_text).
-static func stays_line(who: String, short := false) -> String:
-	return "%s%s. CHOSEN NOW: %s" % [KEYS_STAYS, "" if short else " IN THE LIFT", who]
+## TEXT2: "P WHO STAYS: YOU", both forms.
+static func stays_line(who: String, _short := false) -> String:
+	return "%s: %s" % [KEYS_STAYS, who]
 
 func _name(id: String) -> String:
 	return str(names.get(id, id)).to_upper()
@@ -405,6 +405,14 @@ func waiting_for() -> Array[String]:
 # ---------------------------------------------------------------------------------------------
 # The words.
 
+## TEXT2: the card as drawn (client/deal_view.gd short_rows: fewer words than card_printed, the same odds).
+func card_drawn(o: Dictionary) -> PackedStringArray:
+	var carrier := str(o["carrier"])
+	var seat: Array[String] = []
+	for i in mini(8, crew.size()):
+		seat.append(_name(crew[i]))
+	return DealView.short_rows(tuning, Deal.CARDS[int(o["card"])], int(o["n"]), seat, _name(carrier) if carrier != "" else "")
+
 ## The card's printed lines (sim/deal.gd card_lines, the words the host times the reading by).
 func card_printed(o: Dictionary) -> PackedStringArray:
 	var carrier := str(o["carrier"])
@@ -428,50 +436,41 @@ func card_rows(mode: int) -> Array:
 	var o: Variant = card_offer()
 	if o == null:
 		return []
-	var p := card_printed(o)
+	var p := card_drawn(o)
 	var card: StringName = Deal.CARDS[int(o["card"])]
 	var c: Dictionary = Deal.CARD[card]
 	var st := int(o["state"])
 	var rows: Array = []
-	# The card's own title (p[0], THE ELEVATOR DEAL) only when there is room to spare: its amber frame beside the
-	# contract's teal one already says which is which, and every word left out is reading time given back.
-	if mode == TIGHT and _titles:
-		rows.append(_row(p[1], AMBER, 2.0, 1.0))   # the same words as TIGHT, the title at the title size
-	elif mode == TIGHT:
-		rows.append(_row(p[1], AMBER, 1.0, 1.0))
+	# TEXT2: the drawn card (DealView.short_rows): its name, WIN, LOSE, the carrier, the back's label (ROOMY) and the
+	# odds, then the keys. No title and no explanation (the amber frame and the voice say what it is).
+	if mode == TIGHT and not _titles:
+		rows.append(_row(p[0], AMBER, 1.0, 1.0))
 	else:
-		if mode == ROOMY:
-			rows.append(_row(p[0], DIM))
-		rows.append(_row(p[1], AMBER, 2.0, 2.0))
+		rows.append(_row(p[0], AMBER, 2.0, 1.0 if mode == TIGHT else 2.0))
 	if st == 0:
+		rows.append(_row(p[1], GREEN))
+		rows.append(_row(p[2], RED, 1.0, 1.0))
+		rows.append(_row(p[3], PALE, 1.0, 1.0))
 		if mode == ROOMY:
-			rows.append(_row(p[2], PALE, 1.0, 2.0))
-		rows.append(_row(p[3], GREEN))
-		rows.append(_row(p[4], RED, 1.0, 1.0))
-		rows.append(_row(p[5], PALE, 1.0, 1.0))
-		if mode == ROOMY:
-			rows.append(_row(p[6], DIM))
-		rows.append(_row(p[7], PALE, 1.0, 2.0))
+			rows.append(_row(p[4], DIM))
+		rows.append(_row(p[5], PALE, 1.0, 2.0))
 		var vote_card: bool = c["who"] == Deal.WHO_VOTE
 		var mine := card_vote(o, my_id)
 		if not answering():
 			rows.append(_row(not_answering_line(), DIM, 1.0, 0.0, false))
-		elif mode != TIGHT or (mine == 0 and (vote_card or not keys_in_strip())):
+		elif mode != TIGHT or mine == 0:
 			# One prompt form for the card and the contract (K2X): the keys line, never the card's own wording of them.
-			# TIGHT leaves Y and N to the strip's two-answers line while it is up (a card the crew picks for keeps its own).
 			rows.append(_row(KEYS_VOTE if vote_card else KEYS_CARD, AMBER, 1.0, 0.0, false))
 		var cm := _card_mine(o, mine) if answering() else ""
 		if cm != "":
 			rows.append(_row(cm, AMBER if mine == 0 else PALE, 1.0, 0.0, false))
-		if mode == ROOMY:
-			rows.append(_row(p[9], DIM, 1.0, 0.0))
 		return rows
 	# Decided: the deal's own rows (client/deal_view.gd), without its arrival line (the strip has it).
 	if deal_view != null and deal_view.has_method(&"_answer_rows"):
 		var carrier := str(o["carrier"])
 		var arows: Array = deal_view.call(&"_answer_rows", o, p, st, c, carrier, _name(carrier) if carrier != "" else "", false)
 		for r: Array in arows:
-			if str(r[0]).begins_with("THE CAR ARRIVES"):
+			if str(r[0]).begins_with("CAR IN "):
 				continue
 			rows.append(_row(str(r[0]), r[1], 1.0, minf(float(r[3]), 2.0), false))
 	return rows
@@ -502,17 +501,16 @@ func contract_rows(mode: int) -> Array:
 	# K2X: what the box is, at every size: the machine's eyebrow and the heading (the panel's words, not the offer's).
 	# TIGHT puts them before the name and what must be done on its one row (a row of the panel's own words).
 	if mode == ROOMY:
-		rows.append(_row(EYEBROW, DIM, 1.0, 0.0, false))
 		rows.append(_row(HEADING, TEAL, 1.0, 1.0, false))
 	elif mode == COMPACT:
-		rows.append(_row("%s: %s" % [EYEBROW, HEADING], TEAL, 1.0, 0.0, false))
+		rows.append(_row(HEADING, TEAL, 1.0, 0.0, false))
 	if mode == TIGHT and _titles:
-		# The same words as TIGHT's one row, laid out: the eyebrow small, the name at the title size, what must be done.
-		rows.append(_row("%s: %s" % [EYEBROW, HEADING], TEAL, 1.0, 0.0, false))
+		# The same words as TIGHT's one row, laid out: the heading small, the name at the title size, what must be done.
+		rows.append(_row(HEADING, TEAL, 1.0, 0.0, false))
 		rows.append(_row(p[0], AMBER, 2.0, 0.0))
 		rows.append(_row(p[1], PALE, 1.0, 1.0))
 	elif mode == TIGHT:
-		rows.append(_row("%s: %s. %s: %s" % [EYEBROW, HEADING, p[0], p[1]], AMBER, 1.0, 1.0, false))
+		rows.append(_row("%s: %s: %s" % [HEADING, p[0], p[1]], AMBER, 1.0, 1.0, false))
 	else:
 		rows.append(_row(p[0], AMBER, 2.0, 1.0))
 		rows.append(_row(p[1], PALE, 1.0, 2.0))
@@ -530,8 +528,8 @@ func contract_rows(mode: int) -> Array:
 		if not answering():
 			rows.append(_row(not_answering_line(), DIM, 1.0, 0.0, false))
 			return rows
-		# TIGHT leaves K and J to the strip's two-answers line, and Z and X are drawn either side of the stakes.
-		if mode != TIGHT or (int(mine[0]) == 0 and not keys_in_strip()):
+		# TEXT2: the keys are in the box at every size until this player answers (TIGHT then drops them for room).
+		if mode != TIGHT or int(mine[0]) == 0:
 			rows.append(_row(KEYS_LINE, AMBER, 1.0, 0.0, false))
 		if kind == &"stays":
 			var who := _name(_cpick) if _cpick != "" and _cpick != my_id else "YOU"
@@ -550,7 +548,7 @@ func contract_rows(mode: int) -> Array:
 		rows.append(_row("PASSED. NOTHING IS STAKED.", PALE, 1.0, 0.0, false))
 	return rows
 
-## Whether the strip prints the two answers' keys (TWO_ANSWERS): while the contract is open.
+## Whether the contract is open (the strip then carries the crew's lead).
 func keys_in_strip() -> bool:
 	var o: Variant = contract_offer()
 	return o is Dictionary and int(o["state"]) == 0
@@ -558,14 +556,13 @@ func keys_in_strip() -> bool:
 ## The cost row for share `share` (1 to 3) of offer block `o`: "STAKE 20 FROM THE DAY'S PAY. MADE: +20. LOST: -20.",
 ## both numbers the rules' (Contract.paid_for, what leave() then pays).
 ## `short` (TIGHT, under the boxed stake): "DAY'S PAY: MADE +20, LOST -20." on one row of the narrow column.
-static func cost_line(o: Dictionary, share: int, short := false) -> String:
+static func cost_line(o: Dictionary, share: int, _short := false) -> String:
 	var stake: int = stakes_of(o)[clampi(share, 1, 3) - 1]
 	var pay := int(o["pay"])
 	var made := Contract.paid_for(&"made", stake, pay)
 	var lost := Contract.paid_for(&"lost", stake, pay)
-	if short:
-		return "DAY'S PAY: MADE %+d, LOST %d." % [made, lost]
-	return "STAKE %d FROM THE DAY'S PAY. MADE: %+d. LOST: %d." % [stake, made, lost]
+	# TEXT2: one short form for both (the boxed stake above shows the stake itself).
+	return "DAY'S PAY: %+d OR %d" % [made, lost]
 
 ## K2X: the crew's answers so far, while the contract is open and someone has taken it: the stake the takers lead with
 ## (Contract.share_of, the rules' own count) and, for ONE STAYS, the one most named when one leads alone (a tie goes to
@@ -584,7 +581,7 @@ func crew_line() -> String:
 				counts[str(v[3])] = int(counts.get(str(v[3]), 0)) + 1
 	if x.votes.is_empty():
 		return ""
-	var out := "CREW SO FAR: STAKE %d" % stakes_of(o)[Contract.share_of(x) - 1]
+	var out := "CREW: STAKE %d" % stakes_of(o)[Contract.share_of(x) - 1]
 	if Contract.KINDS[int(o["kind"])] == &"stays":
 		var best := ""
 		var best_n := 0
@@ -644,7 +641,6 @@ func strip_rows(mode: int) -> Array:
 	# K2X: at every size while the contract is open, that there are two answers, their keys and how each is decided (the
 	# lamps beside each name are the two answers in that order, a tick took and a cross passed); then the crew's lead.
 	if keys_in_strip():
-		rows.append(_row(TWO_ANSWERS, PALE, 1.0, 0.0, false))
 		var cl := crew_line()
 		if cl != "":
 			rows.append(_row(cl, AMBER, 1.0, 0.0, false))

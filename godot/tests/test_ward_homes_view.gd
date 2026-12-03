@@ -220,13 +220,13 @@ func test_each_hide_kind_puts_the_camera_inside_looking_out(t: T) -> void:
 
 func test_the_prompt_in_and_out(t: T) -> void:
 	var near := {"me": {"status": "ok"}, "wardHide": {"in": false, "kind": ""}, "nearHide": 70, "nearHideKind": "bed"}
-	t.eq(HideViewScript.ward_note(near), "F  HIDE: UNDER THE BED    SHIFT+F  QUICK BUT LOUD", "by a bed: every floor's words")
+	t.eq(HideViewScript.ward_note(near), HideViewScript.HIDE_PROMPT, "by a bed: every floor's words")
 	near["nearHideKind"] = "wardrobe"
-	t.eq(HideViewScript.ward_note(near), "F  HIDE: IN THE WARDROBE    SHIFT+F  QUICK BUT LOUD", "by a wardrobe")
+	t.eq(HideViewScript.ward_note(near), HideViewScript.HIDE_PROMPT, "by a wardrobe")
 	near["nearHideKind"] = "bath"
-	t.eq(HideViewScript.ward_note(near), "F  HIDE: IN THE BATH    SHIFT+F  QUICK BUT LOUD", "by a bath")
+	t.eq(HideViewScript.ward_note(near), HideViewScript.HIDE_PROMPT, "by a bath")
 	near["nearHideKind"] = "table"
-	t.eq(HideViewScript.ward_note(near), "F  HIDE: UNDER THE TABLE    SHIFT+F  QUICK BUT LOUD", "by a table")
+	t.eq(HideViewScript.ward_note(near), HideViewScript.HIDE_PROMPT, "by a table")
 	t.eq(HideViewScript.ward_note({"me": {"status": "ok"}, "wardHide": {"in": true, "kind": "bed"}, "nearHide": -1}), "F  GET OUT", "in one: how to get out")
 	t.eq(HideViewScript.ward_note({"me": {"status": "ok"}, "wardHide": {"in": false, "kind": ""}, "nearHide": -1}), "", "by none: nothing")
 	t.eq(HideViewScript.ward_note({"me": {"status": "caught"}, "wardHide": {"in": false, "kind": ""}, "nearHide": 3, "nearHideKind": "bed"}), "", "caught: nothing")
@@ -446,7 +446,7 @@ func test_in_the_game_f_hides_and_the_camera_is_the_hides(t: T) -> void:
 		lr.host._place(LocalRoom.ME, Move.Body.make(spot.x, spot.z, 0, spot.y), lr.host.state.depth, lr.host.state)
 		_frames(game, 12)
 		t.eq(int(game.snap.get("nearHide", -1)), house * 64 + hide, "%s: the hide in reach" % kind)
-		var prompt := "F  HIDE: %s    SHIFT+F  QUICK BUT LOUD" % str(HideViewScript.KIND_NAMES[String(kind)])
+		var prompt := HideViewScript.HIDE_PROMPT
 		t.eq(game.hud.seek_note, prompt, "%s: the prompt" % kind)
 		_key(KEY_F, true)
 		_frames(game, 4)

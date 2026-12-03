@@ -56,8 +56,8 @@ func test_no_instrument_warning_with_the_hunt(t: T) -> void:
 			for near: bool in [false, true]:
 				t.eq(HideView.ticking_note(raised, counting, near, true), "", "on: raised %s, counting %s, near %s: no warning" % [raised, counting, near])
 	# Off: the two lines as before.
-	t.eq(HideView.ticking_note(true, true, true, false), "IT HEARS THE TICKING IN HERE. LOWER IT. (E)", "off: near it, LOWER IT")
-	t.eq(HideView.ticking_note(true, true, false, false), "TICKING IN A HIDE WITHIN 5 M OF IT MAKES IT LOOK IN", "off: further off, the reminder")
+	t.eq(HideView.ticking_note(true, true, true, false), "LOWER IT. (E)", "off: near it, LOWER IT")
+	t.eq(HideView.ticking_note(true, true, false, false), "", "off: further off, the reminder")
 	t.eq(HideView.ticking_note(false, true, true, false), "", "off: lowered, nothing")
 	t.eq(HideView.ticking_note(true, false, true, false), "", "off: outside a count, nothing")
 

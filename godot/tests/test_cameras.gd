@@ -428,7 +428,7 @@ func test_the_feeds_cycle_and_step(t: T) -> void:
 	var w := CrewWatch.new()
 	w.choose(feed.eyes_id)
 	w.update(s, "me", {"a": "Ann", "b": "Bob"}, true)
-	t.check(w.watching and w.watch_id == "a" and w.cam == -1 and w.caption.begins_with("WATCHING THROUGH ANN'S EYES"), "the crewmate's eyes as before: %s" % w.caption)
+	t.check(w.watching and w.watch_id == "a" and w.cam == -1 and w.caption.begins_with("ANN'S EYES"), "the crewmate's eyes as before: %s" % w.caption)
 	feed.update(true, s, "me", "", 40100 + CamFeed.HOLD_MS + CamFeed.CYCLE_MS, rig.shows)
 	t.eq(feed.eyes_id, "a", "a crewmate's eyes stay until a key")
 	feed.step(1)
@@ -455,7 +455,7 @@ func test_the_feeds_lock_on_the_sole_survivor(t: T) -> void:
 	var s := _snap("out", rig.seen_by(0), [_row("a", 1, "out", rig.seen_by(1)), _row("b", 2, "ok", bob_at)])
 	feed.update(true, s, "me", "b", 0, rig.shows)
 	t.check(feed.on_cam and feed.locked and rig.shows.call(feed.cams[feed.index], bob_at, 0), "one up: the feed is a camera that shows Bob (CAM %d)" % (feed.index + 1))
-	t.check(feed.caption.ends_with("THE LAST ONE UP"), "its caption says so: %s" % feed.caption)
+	t.check(feed.caption == Cameras.caption(feed.cams[feed.index], 1) or (feed.caption.begins_with("CAM %d  FLOOR " % (feed.index + 1)) and not feed.caption.contains("NEXT")), "locked: the camera's own label, no keys (TEXT2: the banner says whom): %s" % feed.caption)
 	var seeing: Array[int] = []
 	for i in n:
 		if rig.shows.call(feed.cams[i], bob_at, 0):

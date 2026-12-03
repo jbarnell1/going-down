@@ -20,7 +20,7 @@ const HOLD_SECONDS := 0.6
 const NO_CREDITS_TEXT := "NOTHING SAVED TO STAKE."
 ## G2F: the bay's prompt (and the "poor" refusal) when the savings are under every stake the bay could offer: it names
 ## the savings, so it never reads as a spent allowance or a bug.
-const POOR_TEXT := "NOT ENOUGH CREDITS SAVED. YOU HAVE %d."
+const POOR_TEXT := "YOU HAVE %d SAVED."
 ## G2F (the UX judge): after the player's own play lands, the stake prompt waits this long, so the landed result and
 ## the machine's card are seen clear of it.
 const HOLD_AFTER := 1.5
@@ -32,14 +32,17 @@ const PLATE_AIM_DEG := 16.0
 const REFUSED := {
 	"poor": "NOT ENOUGH CREDITS SAVED.",
 	"open": "FINISH THIS PLAY FIRST.",
-	"stake": "THIS MACHINE DOES NOT TAKE THAT STAKE.",
+	"stake": "NOT THAT STAKE.",
 	"bay": "STAND AT THE BAY TO PLAY.",
 	"busy": "NOT FROM YOUR BUNK.",
 	"nothing": "NOTHING TO PLAY.",
 }
 const CLOSED_NIGHT := "LIGHTS OUT. THE ROOM IS SHUT."
 const CLOSED_MORNING := "THE ROOM IS SHUT TILL TONIGHT."
-const CLOSED_BAY := "STAKES ARE CLOSED ON THIS ONE. WAIT FOR THE NEXT."
+const CLOSED_BAY := "WAIT FOR THE NEXT PULL."
+
+## TEXT2: the machines whose own result card prints what a pull came to (client/recreation/payroll_view.gd card_for).
+const CARD_MACHINES: Array[String] = ["payroll"]
 
 ## {bay: the machine's view}, for the level they were built in.
 var views := {}
@@ -217,7 +220,7 @@ func _forget_freed() -> void:
 
 ## The base's stake prompt, the same at every machine.
 static func stake_prompt(stake: int, more: bool) -> String:
-	return "F  STAKE %d CREDITS" % stake + ("    E  CHANGE STAKE" if more else "")
+	return "F  STAKE %d" % stake + ("    E  CHANGE" if more else "")
 
 ## What the bay the player stands at asks for this key (&"use" F, &"alt" E, &"hold" F held): ["stake", n], ["act", a]
 ## or [] (nothing to send). Not playing, F stakes the picked stake (E steps it: step_stake).
@@ -307,7 +310,7 @@ static func hud_line(block: Variant, id: String, x: float, z: float, lv: int) ->
 	var a := allowance_of(block, id)
 	if a.is_empty():
 		return ""
-	return "RECREATION ALLOWANCE %d CREDITS  LEFT %d" % [int(a["cap"]), int(a["left"])]
+	return "ALLOWANCE LEFT %d OF %d" % [int(a["left"]), int(a["cap"])]
 
 ## The report board's award lines from the block's whole-night totals ([] when nobody has given anything back): the
 ## title, then the data file's own sentence with the name and the credits, wrapped for the board.
@@ -349,7 +352,7 @@ static func settled_line(e: Dictionary) -> String:
 			text = str(l["text"]) + ". "
 	var head := str({"lights_out": "LIGHTS OUT. ", "wake": "MORNING. ", "left": "", "away": ""}.get(closed, ""))
 	if refund:
-		return "%sYOUR %d CREDITS WENT BACK TO YOUR SAVINGS." % [head, stake]
+		return "%s%d CREDITS BACK TO SAVINGS." % [head, stake]
 	if pay > 0:
 		return "%s%s%d CREDITS INTO YOUR SAVINGS." % [head, text, pay]
 	return "%s%sYOUR %d CREDITS WENT TO THE COMPANY." % [head, text, stake]
@@ -377,6 +380,10 @@ static func note_for(e: Dictionary, my_id: String, names: Dictionary, night: boo
 		return ""
 	match str(e.get("type", "")):
 		"recSettled":
+			# TEXT2: a machine with a result card shows the result there; the line is kept for a play closed early and
+			# for machines without a card.
+			if CARD_MACHINES.has(str(e.get("machine", ""))) and str(e.get("how", "")) != "refund" and str(e.get("closed", "")) == "":
+				return ""
 			return settled_line(e)
 		"recRefused":
 			return refused_line(e, names, night, morning, savings)

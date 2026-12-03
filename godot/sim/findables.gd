@@ -128,7 +128,7 @@ const PROMPTS := {
 	&"boxes": "F  CHECK BOX",
 }
 ## The prompt's second line: the trade a rushed search makes.
-const RUSH_PROMPT := "SHIFT+F  RIFLE IT. FAST. LOUD. HALF THE CREDITS."
+const RUSH_PROMPT := "SHIFT+F  FAST, LOUD, HALF"
 ## On an opened piece holding a note or a page: anyone may read it again there.
 const READ_PROMPT := "F  READ NOTE"
 

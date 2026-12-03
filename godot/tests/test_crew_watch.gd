@@ -51,7 +51,7 @@ func test_out_camera_is_at_a_crewmates_eyes(t: T) -> void:
 		t.check(w.watching and w.watch_id == "a", "%s: watching Ann" % st)
 		t.check(w.eye.is_equal_approx(Vector3(3.0, EyeHeight.STAND, 6.0)), "%s: the camera at her eyes (%s)" % [st, w.eye])
 		t.check(is_equal_approx(w.yaw, 0.7) and is_equal_approx(w.pitch, -0.2), "%s: looking where she looks" % st)
-		t.eq(w.caption, "WATCHING THROUGH ANN'S EYES   LEFT CLICK OR E: NEXT", "%s: the caption names her" % st)
+		t.eq(w.caption, "ANN'S EYES   E NEXT", "%s: the caption names her" % st)
 		t.eq(w.note, "OUT   YOU REJOIN WHEN THE CAR NEXT MOVES", "%s: the out screen's words in one line" % st)
 	# Their eyes as their status and gait put them: creeping lower, down near the floor.
 	var w2 := CrewWatch.new()

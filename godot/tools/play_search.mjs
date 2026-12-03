@@ -34,7 +34,7 @@ const shots = resolve(project, 'export', 'shots', 'search');
 mkdirSync(shots, { recursive: true });
 const SECRET = 'test-passphrase';
 const url = `ws://127.0.0.1:${port}`;
-const RUSH = 'SHIFT+F  RIFLE IT. FAST. LOUD. HALF THE CREDITS.';
+const RUSH = 'SHIFT+F  FAST, LOUD, HALF';
 
 const procs = new Set();
 const cleanup = () => { for (const p of procs) { try { p.kill(); } catch { /* gone */ } } };

@@ -60,11 +60,11 @@ static func targets(others: Array, my_id: String) -> Array[String]:
 	return out
 
 static func watch_line(name: String) -> String:
-	return "WATCHING THROUGH %s'S EYES   LEFT CLICK OR E: NEXT" % name.to_upper()
+	return "%s'S EYES   E NEXT" % name.to_upper()
 
 ## LS1 (North Star B7: "every camera feed locks onto them"): the caption while the view is locked on the last one up.
 static func locked_line(name: String) -> String:
-	return "WATCHING THROUGH %s'S EYES   THE LAST ONE UP" % name.to_upper()
+	return "%s'S EYES" % name.to_upper()
 
 ## LEFT CLICK or E while watching: the next crewmate (taken on the next update).
 func next() -> void:

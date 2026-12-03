@@ -63,7 +63,8 @@ func test_the_room_is_built_only_with_the_plan(t: T) -> void:
 	for k in 3:
 		t.check(lv.main_lights.has(pv.rec_lights[k]), "bay %d's spot follows the Level's light at lights out" % (k + 1))
 	# F7, on the walls only: the clock and the second notice.
-	t.check(lv.find_child("RecClock", true, false) != null and lv.find_child("RecInnerNotice", true, false) != null, "a clock and a notice inside, flat on the wall")
+	t.check(lv.find_child("RecClock", true, false) != null, "a clock inside, flat on the wall")
+	t.check(lv.find_child("RecInnerNotice", true, false) == null, "TEXT2: no second notice (the refusal at lights out says it)")
 	lv.free()
 
 ## U1 / F1 / F2: the odds plate is the base's one plate, in its own bay at eye height, turned to the staking spot,
@@ -106,17 +107,17 @@ func test_a_machine_hangs_in_its_bay(t: T) -> void:
 	t.check(pv.rec_empty_cards[0] == null and pv.rec_empty_cards[1] != null and pv.rec_empty_cards[1].visible, "OUT OF ORDER is gone from bay 1; the empty bays keep it")
 	t.eq(rv.bay_here, 0, "the player stands at bay 1")
 	# The base's stake pattern (U6): the game's prompt style, E for the next printed stake.
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  CHANGE STAKE", "the base's stake prompt")
+	t.eq(rv.prompt, "F  STAKE 5    E  CHANGE", "the base's stake prompt")
 	t.eq(rv.request(&"use"), ["stake", 5], "F asks the host for the picked stake, nothing more")
 	t.check(rv.step_stake(), "E steps the stake")
-	t.eq(rv.prompt, "F  STAKE 10 CREDITS    E  CHANGE STAKE", "to 10")
+	t.eq(rv.prompt, "F  STAKE 10    E  CHANGE", "to 10")
 	t.eq(rv.request(&"use"), ["stake", 10], "F asks for 10")
 	rv.step_stake()
 	rv.update(lv, pv, _block(["coin", "", ""], [["p0", 40, 10]]), me, "p0", 1.05, 0.016, names)
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  CHANGE STAKE", "and round to 5")
+	t.eq(rv.prompt, "F  STAKE 5    E  CHANGE", "and round to 5")
 	# U5: less left than 10, only 5 is offered; less than 5, the allowance is spent.
 	rv.update(lv, pv, _block(["coin", "", ""], [["p0", 37, 30]]), me, "p0", 1.1, 0.016, names)
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS", "7 left: only 5, and no E")
+	t.eq(rv.prompt, "F  STAKE 5", "7 left: only 5, and no E")
 	t.check(not rv.step_stake(), "E has nothing to step")
 	rv.update(lv, pv, _block(["coin", "", ""], [["p0", 37, 35]]), me, "p0", 1.1, 0.016, names)
 	t.eq(rv.prompt, Recreation.SPENT_TEXT, "2 left, less than the smallest stake: spent")
@@ -134,7 +135,7 @@ func test_a_machine_hangs_in_its_bay(t: T) -> void:
 	t.eq(rv.prompt, "IN USE BY ANA", "a second convict at a one-seat machine")
 	t.eq(rv.request(&"use"), [], "and F asks nothing")
 	rv.update(lv, pv, flying, me, "p0", 3.0 + RecView.HOLD_AFTER + 0.1, 0.016, names)
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  CHANGE STAKE", "landed (and HOLD_AFTER on, G2F), the bay takes the next stake")
+	t.eq(rv.prompt, "F  STAKE 5    E  CHANGE", "landed (and HOLD_AFTER on, G2F), the bay takes the next stake")
 	t.eq(pv.rec_plate_rows[0], PrisonView.rec_plate_wrap(lines, [""]), "and the plate's footer is empty again")
 	# U10: reach is measured to the front line: the bay's corner is in reach.
 	var corner := {"x": Prison.REC_BAY_X_M[0] + Prison.REC_BAY_W_M * 0.5 - 0.1, "z": Prison.REC_BAY_FRONT_Z_M - 1.0, "level": 0}
@@ -152,8 +153,8 @@ func test_a_machine_hangs_in_its_bay(t: T) -> void:
 func test_the_allowance_line_and_the_award(t: T) -> void:
 	var b := _block(["coin", "", ""], [["p0", 40, 10], ["p1", 30, 30]])
 	var in_room := Vector2(Prison.REC_BAY_X_M[1], Prison.REC_BAY_FRONT_Z_M - 2.0)
-	t.eq(RecView.hud_line(b, "p0", in_room.x, in_room.y, 0), "RECREATION ALLOWANCE 40 CREDITS  LEFT 30", "in the room: the allowance in credits and what is left")
-	t.eq(RecView.hud_line(b, "p1", in_room.x, in_room.y, 0), "RECREATION ALLOWANCE 30 CREDITS  LEFT 0", "spent: the numbers only (the words are the prompt's)")
+	t.eq(RecView.hud_line(b, "p0", in_room.x, in_room.y, 0), "ALLOWANCE LEFT 30 OF 40", "in the room: the allowance in credits and what is left")
+	t.eq(RecView.hud_line(b, "p1", in_room.x, in_room.y, 0), "ALLOWANCE LEFT 0 OF 30", "spent: the numbers only (the words are the prompt's)")
 	t.eq(RecView.hud_line(b, "p0", 9.0, 17.0, 0), "", "nothing in the hall")
 	t.eq(RecView.hud_line(null, "p0", in_room.x, in_room.y, 0), "", "nothing with the flag off")
 	var ledger := [[1, "p0", "coin", 10, 0, "tails", "paid"], [2, "p1", "coin", 10, 20, "heads", "paid"], [3, "p1", "coin", 5, 0, "", "refund"]]
@@ -178,7 +179,7 @@ func test_every_stake_ends_with_a_line(t: T) -> void:
 	var lost := {"type": "recSettled", "playerId": "p0", "machine": "coin", "stake": 5, "pay": 0, "line": "tails", "how": "paid", "closed": ""}
 	t.eq(RecView.note_for(lost, "p0", names, false, false), "TAILS. YOUR 5 CREDITS WENT TO THE COMPANY.", "a loss")
 	var back := {"type": "recSettled", "playerId": "p0", "machine": "coin", "stake": 5, "pay": 5, "line": "", "how": "refund", "closed": "lights_out"}
-	t.eq(RecView.note_for(back, "p0", names, true, false), "LIGHTS OUT. YOUR 5 CREDITS WENT BACK TO YOUR SAVINGS.", "lights out refunds: where it went")
+	t.eq(RecView.note_for(back, "p0", names, true, false), "LIGHTS OUT. 5 CREDITS BACK TO SAVINGS.", "lights out refunds: where it went")
 	var early := {"type": "recSettled", "playerId": "p0", "machine": "coin", "stake": 5, "pay": 10, "line": "heads", "how": "paid", "closed": "lights_out"}
 	t.eq(RecView.note_for(early, "p0", names, true, false), "LIGHTS OUT. HEADS. 10 CREDITS INTO YOUR SAVINGS.", "lights out pays what was decided")
 	t.eq(RecView.note_for(won, "p1", names, false, false), "", "nobody else's stake is my line")
@@ -198,7 +199,7 @@ func test_the_morning_wake_keeps_the_lift_countdown(t: T) -> void:
 	var head := main.rfind("\n", main.rfind("\n", at) - 1)
 	var line := main.substr(head, main.rfind("\n", at) - head)
 	t.check(line.contains("wake_left < 0.0"), "only outside the morning wake (%s)" % line.strip_edges())
-	t.check(at < main.find("THE LIFT LEAVES IN %d"), "and before the countdown, which it then never hides")
+	t.check(at < main.find("LIFT LEAVES IN %d"), "and before the countdown, which it then never hides")
 
 ## The look run's test hook (`credits <n>`, alone only): the player's savings become n, and nothing else in the run moves.
 func test_the_look_runs_credits_hook(t: T) -> void:

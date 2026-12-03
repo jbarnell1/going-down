@@ -357,7 +357,7 @@ func test_m4_the_plate_is_held_exactly(t: T) -> void:
 	var c := Recreation.cfg(&"coin")
 	var honest := Recreation.check_plate(choice, c, 1000000 if t.full or not t.quick else 200000, "rec-m4-choice")
 	t.check(bool(honest["ok"]), "the coin played by choice holds its plate (%s, returns %.3f)" % [honest["why"], honest["returns"]])
-	t.check(Recreation.plate_lines(choice.plate(c))[-1] == "PLAYED WELL, THIS MACHINE RETURNS 94 IN EVERY 100.", "its plate says PLAYED WELL")
+	t.check(Recreation.plate_lines(choice.plate(c))[-1] == "PLAYED WELL, RETURNS 94 IN 100.", "its plate says PLAYED WELL")
 	choice.lie = true
 	t.check(not bool(Recreation.check_plate(choice, c, 200000, "rec-m4-choice")["ok"]), "printing 96 for it goes red")
 	var neither := Recreation.check_plate(WaitNoSpace.new(), c, 1000, "x")

@@ -163,7 +163,7 @@ static func pin_in(b: Dictionary, id: String) -> Variant:
 ## POL1: what a hung player reads a crewmate does: stand under them (the run's heal reach is flat, from the spot under
 ## the hung body, sim/run.gd HEAL_REACH) and hold F. It said only that a crewmate can cut them down, and before that
 ## "HOLD F BESIDE YOU", which is loose for someone hanging overhead.
-const HANG_LINE := "A CREWMATE UNDER YOU CAN HOLD F TO CUT YOU DOWN"
+const HANG_LINE := "A CREWMATE BELOW CAN CUT YOU DOWN"
 
 ## DG0R4: the down screen's words (client/down_view.gd `dv`, already updated this frame from snapshot `s`) for a
 ## danger's pinned player. A cut down or pull up is never counted as a heal (sim/run.gd: free on floors with counted

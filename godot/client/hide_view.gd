@@ -147,14 +147,14 @@ static func party_warning(seek: Dictionary, names: Dictionary, me_seated := fals
 	if not party_of(seek):
 		return ""
 	if me_seated:
-		return "THE LIFT LEAVES WITHOUT YOU. A CREWMATE HOLDING F HERE FOR %s S FREES YOU." % secs_text(Seek.fetch_time(live))
+		return "THE LIFT WON'T WAIT. A CREWMATE CAN FREE YOU: F, %s S." % secs_text(Seek.fetch_time(live))
 	var who := seated_names(seek, names)
 	if who.is_empty():
 		return ""
 	var list := who[0]
 	if who.size() > 1:
 		list = ", ".join(who.slice(0, who.size() - 1)) + " AND " + who[who.size() - 1]
-	return "%s %s AT THE PARTY TABLE. THE LIFT LEAVES WITHOUT THEM." % [list, "IS" if who.size() == 1 else "ARE"]
+	return "%s %s AT THE PARTY TABLE. THE LIFT WON'T WAIT." % [list, "IS" if who.size() == 1 else "ARE"]
 
 ## Whether a point stands at the party table as the rules judge it (Seek.at_table: within the host's party.reach,
 ## Seek.fetch_reach, of a seat's spot, on its level). `seats`: Playroom.seats of the floor.
@@ -169,10 +169,10 @@ static func near_table(seats: Array, x: float, z: float, level: int, live: Setti
 ## `left` < 0: not holding yet. `live`: the run's tuning (party.free_time, party.free_anger), so the numbers printed
 ## are the ones the rules use.
 static func fetch_note(n_seated: int, left: float, live: Settings.Values = null) -> String:
-	var cost := "ITS ANGER +%d" % roundi(Seek.fetch_anger(live) * 100.0)
+	var cost := "ANGER +%d" % roundi(Seek.fetch_anger(live) * 100.0)
 	if left >= 0.0:
-		return "FREEING THE PARTY TABLE... %.1f S   %s" % [maxf(0.0, left), cost]
-	return "HOLD F %s S  FREE THE PARTY TABLE (%d SEATED)   %s" % [secs_text(Seek.fetch_time(live)), n_seated, cost]
+		return "FREEING... %.1f S   %s" % [maxf(0.0, left), cost]
+	return "HOLD F %s S  FREE THEM   %s" % [secs_text(Seek.fetch_time(live)), cost]
 
 ## Seconds as printed: whole seconds as "3", anything else to a tenth ("2.5"), so a tuned time is printed as set.
 static func secs_text(v: float) -> String:
@@ -195,7 +195,11 @@ static func shows_health(seek: Dictionary, phase: String, hunt: bool) -> bool:
 static func ticking_note(raised: bool, counting: bool, near: bool, hunt: bool) -> String:
 	if hunt or not raised or not counting:
 		return ""
-	return "IT HEARS THE TICKING IN HERE. LOWER IT. (E)" if near else "TICKING IN A HIDE WITHIN 5 M OF IT MAKES IT LOOK IN"
+	# TEXT2: only the near line, what to do now; the far one stated the rule outright.
+	return "LOWER IT. (E)" if near else ""
+
+## TEXT2: the hide prompt (the furniture is in front of you, so its name is not printed).
+const HIDE_PROMPT := "F  HIDE    SHIFT+F  FAST, LOUD"
 
 static var test_break := ""
 
@@ -559,7 +563,7 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 		if phase == "inside":
 			ov_mode = "peek" if bool(hc.get("peek", false)) else "sat"
 			ov_kind = str(hc.get("kind", ""))
-			note = "F  GET OUT    HOLD W  LEAN TO THE GAP" if ov_mode == "sat" else "LET GO OF W TO SIT BACK"
+			note = "F  OUT    W  LEAN" if ov_mode == "sat" else ""
 			var inst: Variant = s.get("inst")
 			var raised := inst is Dictionary and bool((inst as Dictionary)["raised"])
 			var tick_note := ticking_note(raised, bool(seek["counting"]), pose is Dictionary and float(o.get("distance", 99.0)) <= LOWER_RANGE, hunt)
@@ -571,7 +575,7 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 			note = "GETTING OUT..."
 		elif int(s.get("nearHide", -1)) >= 0:
 			var kind := str(s.get("nearHideKind", ""))
-			note = "F  HIDE: %s    SHIFT+F  QUICK BUT LOUD" % str(KIND_NAMES.get(kind, "HIDE"))
+			note = HIDE_PROMPT
 		# The party table (T15h): with someone seated, F held at the table frees them (and gets nobody into a hide).
 		if phase == "out" and party_of(seek):
 			var n_seated := seated_names(seek, names).size()
@@ -634,12 +638,9 @@ func _hiding_only(s: Dictionary, hud: Hud) -> void:
 			ov_mode = "peek" if bool(hc.get("peek", false)) else "sat"
 			ov_kind = str(hc.get("kind", ""))
 			if ov_mode == "sat":
-				note = ("S OR F  CRAWL OUT" if ov_kind == "desk" else "F  GET OUT") + "    HOLD W  LEAN TO THE GAP"
+				note = ("S OR F  OUT" if ov_kind == "desk" else "F  OUT") + "    W  LEAN"
 			else:
-				note = "LET GO OF W TO SIT BACK"
-			var inst: Variant = s.get("inst")
-			if inst is Dictionary and bool((inst as Dictionary)["raised"]):
-				note = "TICKING IN A HIDE WITHIN 5 M OF IT MAKES IT LOOK IN. (E)"
+				note = ""
 		elif phase == "entering":
 			note = "GETTING IN..."
 		elif phase == "leaving":
@@ -647,9 +648,9 @@ func _hiding_only(s: Dictionary, hud: Hud) -> void:
 		elif int(s.get("nearHide", -1)) >= 0:
 			var kind := str(s.get("nearHideKind", ""))
 			if kind == "desk":
-				note = "HOLD CTRL AND WALK IN: UNDER THE DESK"
+				note = "CTRL  CRAWL UNDER"
 			else:
-				note = "F  HIDE: %s    SHIFT+F  QUICK BUT LOUD" % str(KIND_NAMES.get(kind, "HIDE"))
+				note = HIDE_PROMPT
 	hud.seek_note = note
 	overlay.mode = ov_mode
 	overlay.kind = ov_kind
@@ -667,7 +668,7 @@ static func ward_note(s: Dictionary) -> String:
 	if bool((wh as Dictionary).get("in", false)):
 		return "F  GET OUT"
 	if int(s.get("nearHide", -1)) >= 0:
-		return "F  HIDE: %s    SHIFT+F  QUICK BUT LOUD" % str(KIND_NAMES.get(str(s.get("nearHideKind", "")), "HIDE"))
+		return HIDE_PROMPT
 	return ""
 
 ## The overlay draws nothing: no hiding state, no catch, no hat.

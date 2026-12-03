@@ -184,7 +184,8 @@ func build(bay_rec: Array, ctx: Dictionary) -> void:
 	_set_card(IDLE_CARD)
 
 ## The idle card's words.
-const IDLE_CARD: Array[String] = ["PAY WINDOW", "OPEN"]
+## TEXT2: one word (the machine's name is stencilled above it).
+const IDLE_CARD: Array[String] = ["OPEN"]
 
 # --- Building ------------------------------------------------------------------------------------
 
@@ -499,7 +500,7 @@ func _set_card(rows: Array, emit := CARD_EMIT) -> void:
 		img.set_pixel(x, 0, edge)
 		img.set_pixel(x, img.get_height() - 1, edge)
 	for k in want.size():
-		PixelFont.blit(img, want[k], Vector2i((w - PixelFont.width(want[k])) / 2, 4 + k * 10), INK)
+		PixelFont.blit(img, want[k], Vector2i((w - PixelFont.width(want[k])) / 2, 4 + k * 10 + (5 if want.size() == 1 else 0)), INK)
 	img.generate_mipmaps()
 	card.material_override = Level.prop_material(Color.WHITE, ImageTexture.create_from_image(img), false, 0.0, emit)
 
@@ -508,7 +509,8 @@ func _set_card(rows: Array, emit := CARD_EMIT) -> void:
 ## allowance line) from the staking spot, and anywhere under the drums the low prompt row falls on them for some look.
 ## The one band no HUD line reaches whether the player looks at the card, the name or the drums is the strip between
 ## the card's frame (1.495 m) and the window's frame (1.35 m): both rows sit there (tests/test_rec_payroll.gd).
-const STENCIL: Array = [["THE PAYROLL", 1.455, 0.5], ["WAGES ISSUED AND RETURNED", 1.388, 0.9]]
+## TEXT2: the name alone (the house line was a fourth block of words on the machine's face).
+const STENCIL: Array = [["THE PAYROLL", 1.455, 0.5]]
 
 func _build_stencil() -> void:
 	for row: Array in STENCIL:
@@ -606,7 +608,7 @@ func frame(bay_rec: Array, plays: Array, ht: float, _delta: float) -> void:
 	# shown. All of it holds still (no blinking).
 	var shown_result := not active.is_empty() and not air and ht < float(active[10]) + CARD_HOLD
 	if air:
-		_set_card(["STAKE %d" % int(active[4]), "TURNING"])
+		_set_card(["STAKE %d" % int(active[4])])   # TEXT2: the drums turn and the duty lamp is lit
 	elif shown_result:
 		_set_card(card_for(cfg, str(active[8]), int(active[9]), int(active[4])), CARD_EMIT_PAY if int(active[9]) > 0 else CARD_EMIT)
 	else:

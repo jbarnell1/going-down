@@ -852,8 +852,10 @@ func _rec_room(r: Dictionary) -> void:
 	# On the walls only (nothing stands on the floor to be walked through): the company's clock and a second notice,
 	# east of the door on the north wall.
 	_rec_clock(Vector3(door_x + 2.2, 2.3, z0 + 0.012))
-	var inner := str(words.get("inner", "RECREATION CLOSES AT LIGHTS OUT."))
-	_plate("RecInnerNotice", inner, Vector3(door_x + 2.2, 1.62, z0 + 0.012), Vector3(0, 0, 1), 0.09, cream, ink, 0.1)
+	# TEXT2: the second notice only when the data has one (the refusal at lights out says it when it matters).
+	var inner := str(words.get("inner", ""))
+	if inner != "":
+		_plate("RecInnerNotice", inner,Vector3(door_x + 2.2, 1.62, z0 + 0.012), Vector3(0, 0, 1), 0.09, cream, ink, 0.1)
 
 ## POL1: the sign hung across the hall just before the Recreation Room's door, so the door is marked from down the
 ## hall (the sign over the door lies flat on the wall and is seen edge on from there). A cream enamel plate in the

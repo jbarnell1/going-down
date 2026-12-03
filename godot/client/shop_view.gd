@@ -268,16 +268,16 @@ func _draw() -> void:
 	px = minf(px, minf(size.x / (CARD_WIDTH + 12.0), size.y / 150.0))
 	var w := CARD_WIDTH * px
 	var row_h := 10.0 * px
-	var h := 34.0 * px + Shop.ITEMS.size() * row_h + 46.0 * px
+	var h := 25.0 * px + Shop.ITEMS.size() * row_h + 46.0 * px
 	var p0 := Vector2(floorf((size.x - w) * 0.5), floorf((size.y - h) * 0.4))
 	draw_rect(Rect2(p0, Vector2(w, h)), PANEL)
 	draw_rect(Rect2(p0, Vector2(w, h)), AMBER, false, px)
 	PixelFont.draw_shadowed(self, "THE SHOP", p0 + Vector2(6, 5) * px, px, AMBER)
 	var bal := balance_label()
 	PixelFont.draw_shadowed(self, bal, Vector2(p0.x + w - PixelFont.width(bal) * px - 6.0 * px, p0.y + 5.0 * px), px, PALE)
-	PixelFont.draw(self, "ONE GOES IN YOUR HANDS.", p0 + Vector2(6, 15) * px, px, DIM)
-	PixelFont.draw(self, "KEEP IT IN YOUR CABINET OVERNIGHT.", p0 + Vector2(6, 24) * px, px, DIM)
-	var y := p0.y + 35.0 * px
+	# TEXT2: one line under the title (the item bought appears in the hand).
+	PixelFont.draw(self, "KEEP IT IN YOUR CABINET OVERNIGHT.", p0 + Vector2(6, 15) * px, px, DIM)
+	var y := p0.y + 26.0 * px
 	for k in Shop.ITEMS.size():
 		var item: String = Shop.ITEMS[k]
 		var r := Rect2(Vector2(p0.x + 3.0 * px, y - 2.0 * px), Vector2(w - 6.0 * px, row_h))

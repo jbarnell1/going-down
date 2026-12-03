@@ -39,15 +39,16 @@ const TestRec = preload("res://tests/test_recreation.gd")
 
 const DT := 0.05
 const BAYS := ["payroll", "coin", "tails_coin"]
-const WORDS: Array[String] = ["THE PAYROLL", "STAKE 5, 10 OR 20 CREDITS FROM YOUR SAVINGS.",
+const WORDS: Array[String] = ["THE PAYROLL", "STAKE 5, 10 OR 20.",
 	"THREE STAMPS: 1 IN 512. PAYS 50 FOR 1.", "THREE BELLS: 2 IN 512. PAYS 8 FOR 1.",
 	"THREE KEYS: 3 IN 512. PAYS 6 FOR 1.", "TWO STAMPS: 21 IN 512. PAYS 5 FOR 1.",
-	"ONE STAMP: 147 IN 512. PAYS 2 FOR 1.", "NOTHING: 338 IN 512.", "THIS MACHINE RETURNS 94 IN EVERY 100."]
+	"ONE STAMP: 147 IN 512. PAYS 2 FOR 1.", "NOTHING: 338 IN 512.", "RETURNS 94 IN 100."]
 ## G2F (the lead's ruling 1): the plate as it is printed, a table, never wrapped.
-const TABLE: Array[String] = ["THE PAYROLL", "STAKE 5, 10 OR 20", "CREDITS FROM SAVINGS", "",
-	"           CHANCE  PAYS", "           IN 512 FOR 1",
+## TEXT2: 11 rows (was 15): the units in one header row, no IN ALL row.
+const TABLE: Array[String] = ["THE PAYROLL", "STAKE 5, 10 OR 20",
+	"           IN 512  PAYS",
 	"3 STAMPS        1    50", "3 BELLS         2     8", "3 KEYS          3     6", "2 STAMPS       21     5",
-	"1 STAMP       147     2", "NOTHING       338     0", "IN ALL        512", "", "RETURNS 94 IN EVERY 100"]
+	"1 STAMP       147     2", "NOTHING       338     0", "", "RETURNS 94 IN 100"]
 ## The plate's keep-clear box in the bay's frame (CONTRACT.md CHANGES, G2F): x, y from, z.
 const CLEAR_X := Vector2(-1.45, -0.38)
 const CLEAR_Y := 0.9
@@ -476,7 +477,7 @@ func test_the_cabinet_keeps_clear_of_the_plate_and_reads(t: T) -> void:
 	t.check(v != null and v.get_parent() == lv, "the payroll stands in bay 1")
 	t.check(not pv.rec_empty_cards[0].visible if pv.rec_empty_cards[0] != null else true, "its OUT OF ORDER card is gone")
 	t.eq(pv.rec_plate_rows[0], PrisonView.rec_plate_wrap(TABLE, [""]), "the bay's one plate prints exactly the plate's table, a row kept for who plays")
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  CHANGE STAKE", "the base's stake prompt at the staking spot")
+	t.eq(rv.prompt, "F  STAKE 5    E  CHANGE", "the base's stake prompt at the staking spot")
 	t.eq(rv.request(&"use"), ["stake", 5], "F asks the host for the picked stake, nothing more")
 	t.check(v.find_children("*", "Label3D", true, false).is_empty(), "the machine prints no plate of its own")
 	# The plate's keep-clear box and the bay's box, in the bay's frame.
@@ -552,7 +553,7 @@ func test_a_second_player_watches_the_pull(t: T) -> void:
 	var mine := RecView.new()
 	mine.update(lv, pv, b, spot, "p0", ht, 0.016, names)
 	t.check(mine.playing, "p0's pull is in play")
-	t.eq(mine.prompt, "", "no prompt while the pull is in the air: nothing over the drums (the card says TURNING)")
+	t.eq(mine.prompt, "", "no prompt while the pull is in the air: nothing over the drums (the card says STAKE)")
 	t.eq(mine.request(&"use"), [], "F sends nothing while the drums turn")
 	t.eq(mine.request(&"alt"), [], "E sends nothing")
 	t.check(not (mine.views[0] as PayrollView).uses_hold(), "no hold")
@@ -569,7 +570,7 @@ func test_a_second_player_watches_the_pull(t: T) -> void:
 	t.eq(pv2.rec_plate_rows[0], PrisonView.rec_plate_wrap(TABLE, foot), "printed under the plate's table on the watcher's screen")
 	var v: PayrollView = watch.views[0]
 	t.check(v.turning.has(true), "the watcher sees the drums turning")
-	t.eq(v.card_rows, ["STAKE 10", "TURNING"] as Array[String], "the card says what is staked")
+	t.eq(v.card_rows, ["STAKE 10"] as Array[String], "the card says what is staked")
 	t.check(v.duty_lit, "the duty lamp is lit while the pull is in the air")
 	var pressed := 0
 	for i in v.buttons.size():
@@ -744,7 +745,7 @@ func test_the_plate_reads_crisp_on_the_hud_when_looked_at(t: T) -> void:
 		h.plate_rows = pv.rec_plate_rows[0]
 		h.prompt = RecView.stake_prompt(20, true)
 		h.prompt_low = true
-		h.rec_line = "RECREATION ALLOWANCE 40 CREDITS  LEFT 40"
+		h.rec_line = "ALLOWANCE LEFT 40 OF 40"
 		t.check(h.plate_shown_now(), "%s: the crisp plate shows" % str(res))
 		var r := h.plate_rect()
 		t.check(Rect2(Vector2.ZERO, res).encloses(r), "%s: every row of it is on the screen (%s)" % [str(res), str(r)])
@@ -775,14 +776,14 @@ func test_no_prompt_covers_the_drums_the_card_or_the_plate(t: T) -> void:
 	t.eq(rv.prompt, "", "just landed: no stake prompt over the result")
 	t.eq(rv.request(&"use"), [], "and F stakes nothing yet")
 	rv.update(lv, rm[1], b, me, "p0", 10.0 + RecView.HOLD_AFTER + 0.1, 0.016, {}, 300)
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS    E  CHANGE STAKE", "after %.1f s the stake prompt is back" % RecView.HOLD_AFTER)
+	t.eq(rv.prompt, "F  STAKE 5    E  CHANGE", "after %.1f s the stake prompt is back" % RecView.HOLD_AFTER)
 	lv.free()
 	# (c) At a bay the HUD's prompt sits on the low row, clear of every other fixed line.
 	for res: Vector2 in [Vector2(1280, 720), Vector2(960, 540)]:
 		var h := Hud.new()
 		h.size = res
 		h.prompt = RecView.stake_prompt(20, true)
-		h.rec_line = "RECREATION ALLOWANCE 40 CREDITS  LEFT 40"
+		h.rec_line = "ALLOWANCE LEFT 40 OF 40"
 		h.count_text = "IN BED 0 OF 4  LIGHTS OUT 20"
 		var px := h._scale()
 		var mid := h._prompt_y(px)
@@ -844,7 +845,7 @@ func test_the_card_glow_lamp_and_buttons(t: T) -> void:
 	t.check(v.card_emit >= PayrollView.CARD_EMIT_PAY - 1e-6, "and glows warmer while a pay is shown")
 	t.check(not v.duty_lit, "the lamp is out after an ordinary win")
 	v.frame([0, "payroll", "idle", 0.0, []], [_row(1, "p0", 10, [6, 6, 1], "three_keys", 60, 10.0)], 10.0 + 6.1, 0.016)
-	t.eq(v.card_rows, PayrollView.IDLE_CARD, "6 s after the result the card reads PAY WINDOW OPEN again")
+	t.eq(v.card_rows, PayrollView.IDLE_CARD, "6 s after the result the card reads OPEN again")
 	t.check(v.card_emit < PayrollView.CARD_EMIT_PAY, "and its glow is back to idle")
 	v.frame([0, "payroll", "idle", 0.0, []], [_row(2, "p0", 10, [0, 0, 0], "three_stamps", 500, 30.0)], 31.0, 0.016)
 	t.check(v.duty_lit, "the duty lamp stays lit while the top line is shown")
@@ -895,14 +896,14 @@ func test_stakes_never_past_the_savings(t: T) -> void:
 	t.eq(rv.request(&"use"), [], "and F stakes nothing")
 	b["allow"] = [["p0", 40, 0]]
 	rv.update(lv, rm[1], b, me, "p0", 1.0, 0.016, {}, 7)
-	t.eq(rv.prompt, "F  STAKE 5 CREDITS", "savings 7: only the 5 is offered, no CHANGE STAKE")
+	t.eq(rv.prompt, "F  STAKE 5", "savings 7: only the 5 is offered, no CHANGE")
 	b["allow"] = [["p0", 3, 0]]
 	rv.update(lv, rm[1], b, me, "p0", 1.0, 0.016, {}, 3)
 	t.check(rv.prompt != Recreation.SPENT_TEXT and rv.prompt == RecView.POOR_TEXT % 3, "1 to 4 credits and nothing staked: the true reason, never ALLOWANCE SPENT (%s)" % rv.prompt)
 	b["allow"] = [["p0", 40, 40]]
 	rv.update(lv, rm[1], b, me, "p0", 1.0, 0.016, {}, 300)
 	t.eq(rv.prompt, Recreation.SPENT_TEXT, "spent once it is staked")
-	t.eq(RecView.refused_line({"why": "poor"}, {}, false, false, 3), "NOT ENOUGH CREDITS SAVED. YOU HAVE 3.", "the refusal names the savings")
+	t.eq(RecView.refused_line({"why": "poor"}, {}, false, false, 3), "YOU HAVE 3 SAVED.", "the refusal names the savings")
 	lv.free()
 
 func test_play_numbers_and_the_allowance_are_the_days(t: T) -> void:
@@ -982,7 +983,7 @@ func test_the_stencil_reads_clear_of_the_hud(t: T) -> void:
 		h.size = res
 		h.prompt = RecView.stake_prompt(20, true)
 		h.prompt_low = true
-		h.rec_line = "RECREATION ALLOWANCE 40 CREDITS  LEFT 40"
+		h.rec_line = "ALLOWANCE LEFT 40 OF 40"
 		h.count_text = "IN BED 0 OF 4  LIGHTS OUT 20"
 		var fixed := h.fixed_rects()
 		for look_y: float in [PayrollView.CARD_Y, 1.42, PayrollView.DRUM_Y]:
@@ -1002,7 +1003,9 @@ func test_the_stencil_reads_clear_of_the_hud(t: T) -> void:
 				for r: Rect2 in fixed:
 					t.check(not r.intersects(box), "%s looking at %.2f m: %s is clear of the HUD line at %s (it is at %s)" % [str(res), look_y, PayrollView.STENCIL[k][0], str(r), str(box)])
 		h.free()
-	t.check(seen >= 8, "the stencil is on the screen in most of those looks (%d of 12)" % seen)
+	# TEXT2: one row now (the name); at least two thirds of the looks, as before (8 of 12 with two rows).
+	var looks := 6 * PayrollView.STENCIL.size()
+	t.check(seen * 3 >= looks * 2, "the stencil is on the screen in most of those looks (%d of %d)" % [seen, looks])
 	# And between the card's frame and the window's frame, so the drums and the card stay whole.
 	for k in PayrollView.STENCIL.size():
 		var st: MeshInstance3D = v.get_node("Stencil%d" % k)

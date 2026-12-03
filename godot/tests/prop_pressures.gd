@@ -312,7 +312,7 @@ func test_two_heals_on_floor_8_then_none_and_the_screen_says_why(t: T) -> void:
 	var one := block.duplicate()
 	one["heals"] = 1
 	dv.update(w, "p0", {}, false, "", one)
-	t.check(dv.prompt.begins_with("HOLD F TO HELP") and dv.prompt.contains("1 HEAL LEFT"), "the prompt says one heal is left: %s" % dv.prompt)
+	t.eq(dv.prompt, "HOLD F TO HELP  (1 LEFT)", "the prompt says one heal is left (TEXT2: short)")
 	# A new floor has its own two.
 	var next := s.copy()
 	next.depth = 9

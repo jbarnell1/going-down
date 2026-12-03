@@ -38,8 +38,8 @@ static func fig(id: String, status: String, index: int) -> Dictionary:
 
 func test_the_spotlight_line_lock_and_music(t: T) -> void:
 	var s := {"stand": {"id": "p2", "since": 10.0, "mult": 1.5}, "hostNow": 12.0}
-	t.eq(LastStandView.line_for(s, "p2", NAMES), "LAST ONE UP. YOUR TAPE PAYS X1.5 WHILE YOU STAY THAT WAY", "the survivor reads the bonus")
-	t.eq(LastStandView.line_for(s, "p0", NAMES), "ALL CAMERAS ON CY. THE LAST ONE UP", "the others read whom the cameras are on")
+	t.eq(LastStandView.line_for(s, "p2", NAMES), "LAST ONE UP. YOUR TAPE PAYS X1.5", "the survivor reads the bonus")
+	t.eq(LastStandView.line_for(s, "p0", NAMES), "ALL CAMERAS ON CY", "the others read whom the cameras are on")
 	t.eq(LastStandView.line_for({}, "p0", NAMES), "", "no spotlight: no line")
 	t.eq(LastStandView.mult_text(1.25), "X1.25", "the number as the host stamped it")
 	t.eq(LastStandView.lock_for(s, "p0"), "p2", "an out player's view goes to the survivor")

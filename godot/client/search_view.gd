@@ -179,7 +179,7 @@ func update(s: Dictionary, my: String, yaw: float, f_held: bool, sprint: bool, m
 		prompt = Findables.prompt_for(p2.kind)
 		var porter: Variant = s.get("porter")
 		var trained := porter is Dictionary and int(porter.get(my, 0)) in [1, 2]
-		prompt2 = "SHIFT+F  RIFLE IT. FAST. SILENT. HALF THE CREDITS." if trained else Findables.RUSH_PROMPT
+		prompt2 = "SHIFT+F  FAST, SILENT, HALF" if trained else Findables.RUSH_PROMPT
 		want_search = f_held
 		want_fast = f_held and sprint
 		if test_break == "predict_open" and f_held:

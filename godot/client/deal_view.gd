@@ -1,10 +1,10 @@
 # The elevator deal on screen (ED1; sim/deal.gd has the rule, net/host.gd sends its "deal" block). Nothing is
 # predicted: every line is drawn from the host's block of the newest snapshot, against its host time.
 #   - During a ride with a card: the card, at the top of the screen in three boxes (PT4-LIFT, _draw_card). Its face:
-#     the card's name, what a deal is, what each side of it does (IF IT WINS and IF IT LOSES, one plain line each),
-#     who carries it. Its back, printed before anyone chooses: the odds ("1 IN 2: HAZARD PAY. 1 IN 2: SQUEAKY
-#     SOLES."). Under it the keys, how the crew decides, this player's answer, the count of answers and the seconds
-#     to the car. Y takes, N passes; a card the crew picks for is taken with the number key of the one picked
+#     the card's name, what each side of it does (WIN: and LOSE:, one short line each), who carries it. Its back,
+#     printed before anyone chooses: the odds ("WIN 1 IN 2. LOSE 1 IN 2."). Under it the keys, this player's answer
+#     once given, the count of answers and the seconds to the car (TEXT2: short_rows; what a deal is and how the crew
+#     decides are on the controls card). Y takes, N passes; a card the crew picks for is taken with the number key of the one picked
 #     (1 to 8, the crew in seat order, shown on the card). The answer can change until the card is decided.
 #   - Decided: TAKEN or PASSED, the roll and what it landed, on whom. After a boon the second card of double or
 #     nothing is shown with its worse odds; its carrier draws again with Y or keeps the boon with N.
@@ -48,6 +48,9 @@ var said: Array[String] = []
 ## K2: with the lift's terminal on, the card is drawn on the terminal's panel beside the contract
 ## (client/terminal_view.gd), not here; its keys and its answer stay here.
 var hide_card := false
+## TEXT2 (rule B): the intercom lines of the card now up (its reading, its outcome, its double): their captions are
+## not drawn while the card prints every fact in them (card_up).
+var card_said: Array[String] = []
 var _said_offer := 0
 var _said_state := ""
 var _said_dbl := ""
@@ -137,6 +140,14 @@ func _speak(o: Variant) -> void:
 	var seq := int(o["seq"])
 	var card := card_of(o)
 	if seq != _said_offer:
+		card_said.clear()
+	var before := said.size()
+	_speak_card(o, seq, card)
+	for i in range(before, said.size()):
+		card_said.append(said[i])
+
+func _speak_card(o: Dictionary, seq: int, card: StringName) -> void:
+	if seq != _said_offer:
 		_said_offer = seq
 		_said_state = "open"
 		_said_dbl = ""
@@ -159,6 +170,10 @@ func _speak(o: Variant) -> void:
 			var c2: StringName = Deal.CARDS[int(dbl[0])]
 			var face2: StringName = Deal.CARD[c2]["boon"] if int(dbl[4]) == 1 else Deal.CARD[c2]["curse"]
 			said.append(Deal.outcome_line(face2, str(names.get(str(o["carrier"]), ""))))
+
+## TEXT2: whether the card is on screen now (here, or on the terminal's panel with hide_card).
+func card_up() -> bool:
+	return _offer() != null and riding
 
 ## A key press: true when the deal used it. Y / N / 1-8 on an open card; Y / N on a double for its carrier; O for a
 ## Second Opinion on its floor.
@@ -236,6 +251,79 @@ func _printed(o: Dictionary) -> PackedStringArray:
 	var carrier := str(o["carrier"])
 	return Deal.card_lines(tuning, card_of(o), int(o["n"]), _crew_names(), _name(carrier) if carrier != "" else "")
 
+## TEXT2: the words the short card draws that the rules' timed card does not print (tests/test_terminal_view.gd: every
+## word drawn is a timed one or one of these, and fewer are drawn than timed).
+const SHORT_WORDS: Array[String] = ["CARRIER", "S", "EXTRA", "PAY", "TO"]
+
+## TEXT2: the card as it is DRAWN (here and on the terminal's panel), shorter than the rules' card_lines, which stay
+## what the host times the reading by: the same seconds now cover fewer words. Every odds figure of the rules' card is
+## on it. [0] the name, [1] WIN: what a win does, [2] LOSE: what a loss does, [3] who carries it, [4] the back's label,
+## [5] the odds, [6] the keys.
+static func short_rows(tn: Settings.Values, card: StringName, n: int, names: Array[String], carrier := "") -> PackedStringArray:
+	var c: Dictionary = Deal.CARD[card]
+	return PackedStringArray([
+		str(c["name"]),
+		"WIN: " + short_face(c["boon"], carrier, tn),
+		"LOSE: " + short_face(c["curse"], carrier, tn),
+		short_who(c["who"]),
+		"ON THE BACK",
+		short_odds(n),
+		short_keys(c["who"], names),
+	])
+
+## A face's line as drawn: the rules' face_line with its numbers, in fewer words.
+static func short_face(face: StringName, name: String, tn: Settings.Values) -> String:
+	var l := Deal.face_line(face, name, tn)
+	if name == "":
+		l = l.replace("THE CARRIER", "CARRIER")
+	var rx := RegEx.create_from_string("^ONE (\\d+)-SECOND LOOK")
+	l = rx.sub(l, "A $1 S LOOK")
+	l = l.replace("THE NEXT FLOOR IS DARK AND PAYS X", "NEXT FLOOR DARK, PAYS X")
+	l = l.replace("THE NEXT FLOOR IS DARK, FOR NOTHING", "NEXT FLOOR DARK, NO EXTRA PAY")
+	l = l.replace("SKIP A FLOOR. THE ONE AFTER PAYS X", "SKIP A FLOOR, NEXT PAYS X")
+	return l
+
+## Who carries it, as drawn.
+static func short_who(who: StringName) -> String:
+	match who:
+		Deal.WHO_VOTE:
+			return "CARRIER: CREW PICKS"
+		Deal.WHO_FLARES:
+			return "CARRIER: MOST FLARES"
+	return "CARRIER: FIRST TO TAKE IT"
+
+## The odds as drawn: "WIN 3 IN 4. LOSE 1 IN 4." (the rules' fractions).
+static func short_odds(n: int) -> String:
+	return "WIN %s. LOSE %s." % [Deal.fraction(n).to_upper(), Deal.fraction(Deal.TWELFTHS - n).to_upper()]
+
+## The keys as drawn, in the terminal's one form (key, space, what it does; pairs apart by a comma).
+static func short_keys(who: StringName, names: Array[String]) -> String:
+	if who == Deal.WHO_VOTE:
+		var picks: Array[String] = []
+		for i in mini(8, names.size()):
+			picks.append("%d %s" % [i + 1, names[i].to_upper()])
+		return "NUMBER PICKS THE CARRIER: " + ", ".join(picks) + ", N PASS"
+	return "Y TAKE, N PASS"
+
+## The drawn card for offer `o` (short_rows with this crew's names).
+func drawn_rows(o: Dictionary) -> PackedStringArray:
+	var carrier := str(o["carrier"])
+	return short_rows(tuning, card_of(o), int(o["n"]), _crew_names(), _name(carrier) if carrier != "" else "")
+
+## Tests: every line drawn on the card now (the face, the back, the answer box), or [] with no card up.
+func drawn_card() -> PackedStringArray:
+	var out := PackedStringArray()
+	var o: Variant = _offer()
+	if o == null or not riding:
+		return out
+	var d := drawn_rows(o)
+	out.append_array(d.slice(0, 6))
+	var c: Dictionary = Deal.CARD[card_of(o)]
+	var carrier := str(o["carrier"])
+	for r: Array in _answer_rows(o, d, int(o["state"]), c, carrier, _name(carrier) if carrier != "" else "", true):
+		out.append(str(r[0]))
+	return out
+
 func _card_lines(o: Dictionary) -> PackedStringArray:
 	var out := _printed(o)
 	out.append("ODDS: " + Deal.odds_line(card_of(o), int(o["n"])).to_upper())
@@ -291,7 +379,7 @@ func _draw_card(o: Dictionary, px: float) -> void:
 	var st := int(o["state"])
 	var carrier := str(o["carrier"])
 	var who := _name(carrier) if carrier != "" else ""
-	var p := _printed(o)
+	var p := drawn_rows(o)
 	var lh := 10.0 * px
 	var w := minf(size.x - 20.0 * px, 330.0 * px)
 	var x0 := floorf((size.x - w) * 0.5)
@@ -299,30 +387,27 @@ func _draw_card(o: Dictionary, px: float) -> void:
 	var tx := x0 + 14.0 * px
 	var tw := w - 26.0 * px
 	var gap := 3.0 * px
-	# The face: what is offered.
-	var face_h := 5.0 * px + lh + lh * 1.9 + _h(p[2], tw, px) + 3.0 * px + _h(p[3], tw, px) + _h(p[4], tw, px) + 3.0 * px + _h(p[5], tw, px) + 4.0 * px
+	# The face: what is offered (TEXT2: no title line, no explanation; the amber frame and the voice say what it is).
+	var face_h := 5.0 * px + lh * 1.9 + _h(p[1], tw, px) + _h(p[2], tw, px) + 3.0 * px + _h(p[3], tw, px) + 4.0 * px
 	var face := Rect2(Vector2(x0, y0), Vector2(w, face_h))
 	draw_rect(face, CARD_FACE)
 	draw_rect(face, AMBER, false, px * 2.0)
 	draw_rect(Rect2(face.position + Vector2(4, 4) * px, Vector2(6, 6) * px), AMBER)
 	var y := y0 + 5.0 * px
-	PixelFont.draw(self, p[0], Vector2(tx, y), px, DIM)
-	y += lh
-	PixelFont.draw_shadowed(self, p[1], Vector2(tx, y), px * 2.0, AMBER)
+	PixelFont.draw_shadowed(self, p[0], Vector2(tx, y), px * 2.0, AMBER)
 	y += lh * 1.9
-	y += _text(p[2], tx, y, tw, px, PALE) + 3.0 * px
-	y += _text(p[3], tx, y, tw, px, GREEN)
-	y += _text(p[4], tx, y, tw, px, RED) + 3.0 * px
-	_text(p[5], tx, y, tw, px, PALE)
+	y += _text(p[1], tx, y, tw, px, GREEN)
+	y += _text(p[2], tx, y, tw, px, RED) + 3.0 * px
+	_text(p[3], tx, y, tw, px, PALE)
 	# The back: what it costs, the odds, printed before anyone chooses.
-	var back_h := 4.0 * px + lh + _h(p[7], tw, px) + 3.0 * px
+	var back_h := 4.0 * px + lh + _h(p[5], tw, px) + 3.0 * px
 	var back := Rect2(Vector2(x0, face.end.y + gap), Vector2(w, back_h))
 	draw_rect(back, CARD_BACK)
 	draw_rect(back, AMBER, false, px)
-	PixelFont.draw(self, p[6], back.position + Vector2(14.0, 4.0) * px, px, DIM)
-	_text(p[7], tx, back.position.y + 4.0 * px + lh, tw, px, PALE)
+	PixelFont.draw(self, p[4], back.position + Vector2(14.0, 4.0) * px, px, DIM)
+	_text(p[5], tx, back.position.y + 4.0 * px + lh, tw, px, PALE)
 	# How to answer, and then what came of it.
-	var rows := _answer_rows(o, p, st, c, carrier, who, PixelFont.width(p[8]) * 2.0 * px <= tw)
+	var rows := _answer_rows(o, p, st, c, carrier, who, PixelFont.width(p[6]) * 2.0 * px <= tw)
 	var box_h := 6.0 * px
 	for r: Array in rows:
 		box_h += (lh * float(r[2]) + 2.0 * px) if float(r[2]) > 1.0 else _h(str(r[0]), tw, px)
@@ -340,10 +425,10 @@ func _draw_card(o: Dictionary, px: float) -> void:
 			y += _text(str(r[0]), tx, y, tw, px, r[1])
 		y += float(r[3]) * px
 
-## The answer box's rows: [text, colour, scale (1 or 2), space after (in px units)].
+## The answer box's rows: [text, colour, scale (1 or 2), space after (in px units)]. `p`: the drawn rows (short_rows).
 func _answer_rows(o: Dictionary, p: PackedStringArray, st: int, c: Dictionary, carrier: String, who: String, keys_fit_big: bool) -> Array:
 	var left := maxi(0, ceili(float(o["closes"]) - host_now))
-	var car := "THE CAR ARRIVES IN %d S" % left
+	var car := "CAR IN %d S" % left
 	var takes := 0
 	var passes := 0
 	for v: Array in o["votes"]:
@@ -353,15 +438,16 @@ func _answer_rows(o: Dictionary, p: PackedStringArray, st: int, c: Dictionary, c
 			passes += 1
 	var rows: Array = []
 	if st == 0:
-		rows.append([p[8], AMBER, 2.0 if keys_fit_big else 1.0, 2.0])
-		rows.append([p[9], DIM, 1.0, 3.0])
-		var mine := ("YOU: TAKE" + ((", " + _name(_pick) + " CARRIES IT") if _pick != "" else "")) if _choice == Deal.TAKE else ("YOU: PASS" if _choice == Deal.PASS else "YOU HAVE NOT ANSWERED YET")
-		rows.append([mine, AMBER if _choice == 0 else PALE, 1.0, 0.0])
+		rows.append([p[6], AMBER, 2.0 if keys_fit_big else 1.0, 3.0])
+		# TEXT2: nothing until this player answers (the amber keys already ask).
+		if _choice != 0:
+			var mine := ("YOU: TAKE" + ((", " + _name(_pick) + " CARRIES IT") if _pick != "" else "")) if _choice == Deal.TAKE else "YOU: PASS"
+			rows.append([mine, PALE, 1.0, 0.0])
 		rows.append(["TAKE %d  PASS %d  OF %d" % [takes, passes, crew.size()], PALE, 1.0, 0.0])
 		rows.append([car, PALE, 1.0, 0.0])
 		return rows
 	if st == 2:
-		rows.append(["PASSED. NOTHING CHANGES.", PALE, 1.0, 0.0])
+		rows.append(["PASSED.", PALE, 1.0, 0.0])
 		rows.append([car, PALE, 1.0, 0.0])
 		return rows
 	var landed := int(o["outcome"]) == 1
@@ -372,7 +458,7 @@ func _answer_rows(o: Dictionary, p: PackedStringArray, st: int, c: Dictionary, c
 	var ds := int(dbl[2])
 	if ds >= 1 and int(dbl[0]) >= 0:
 		var c2: StringName = Deal.CARDS[int(dbl[0])]
-		var dl := Deal.double_lines(c2, int(dbl[1]), carrier == my_id, who, left)
+		var dl := short_double(c2, int(dbl[1]), carrier == my_id, who)
 		rows.append([dl[0], AMBER, 1.0, 0.0])
 		rows.append([dl[1], GREEN, 1.0, 0.0])
 		rows.append([dl[2], RED, 1.0, 0.0])
@@ -383,9 +469,21 @@ func _answer_rows(o: Dictionary, p: PackedStringArray, st: int, c: Dictionary, c
 			var won := int(dbl[4]) == 1
 			rows.append(["DREW AGAIN, ROLLED %d OF 12: %s" % [int(dbl[3]) + 1, Deal.FACE_NAME[Deal.CARD[c2]["boon"] if won else Deal.CARD[c2]["curse"]]], GREEN if won else RED, 1.0, 0.0])
 		else:
-			rows.append(["KEPT. NO SECOND DRAW.", PALE, 1.0, 0.0])
+			rows.append(["KEPT.", PALE, 1.0, 0.0])
 	rows.append([car, PALE, 1.0, 0.0])
 	return rows
+
+## TEXT2: double or nothing as drawn (the rules' double_lines, shorter; the odds row is the rules' own).
+static func short_double(card2: StringName, n2: int, mine: bool, who: String) -> PackedStringArray:
+	var c2: Dictionary = Deal.CARD[card2]
+	var name := who.to_upper() if who != "" else "THE CARRIER"
+	return PackedStringArray([
+		"DOUBLE OR NOTHING: %s" % str(c2["name"]),
+		"WIN: KEEP BOTH, PLUS " + Deal.FACE_NAME[c2["boon"]],
+		"LOSE: FIRST WIN GOES, AND " + Deal.FACE_NAME[c2["curse"]],
+		Deal.odds_line(card2, n2).to_upper(),
+		"Y DRAW AGAIN, N KEEP" if mine else "%s MAY DRAW AGAIN" % name,
+	])
 
 ## The height `_text` takes for `s` (without drawing it).
 func _h(s: String, width: float, px: float) -> float:

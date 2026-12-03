@@ -276,7 +276,7 @@ try {
   // LS1 (North Star B7): Ann down leaves Bob the last one up: the spotlight on both screens, the music cut.
   const ls = (s) => s.lastStand ?? {};
   check('LS1: Bob is the last one up: his screen prints his tape\'s bonus, Ann\'s says the cameras are on him, the music is cut on both',
-    ls(b).host?.id === idB && ls(b).self === true && /^LAST ONE UP\. YOUR TAPE PAYS X1\.5 /.test(ls(b).line ?? '') && ls(a).line === 'ALL CAMERAS ON BOB. THE LAST ONE UP'
+    ls(b).host?.id === idB && ls(b).self === true && /^LAST ONE UP\. YOUR TAPE PAYS X1\.5$/.test(ls(b).line ?? '') && ls(a).line === 'ALL CAMERAS ON BOB'
     && ls(a).music?.hushed === true && ls(b).music?.hushed === true,
     `host ${JSON.stringify(ls(b).host)}; Bob "${ls(b).line}", Ann "${ls(a).line}", hushed ${ls(a).music?.hushed}/${ls(b).music?.hushed}`);
   check('Bob\'s screen: no caught scene for Ann\'s catch (he sees the figure in the world)', (b.client?.caughtScene?.starts ?? -1) === 0,
@@ -391,7 +391,7 @@ try {
   check('Ann\'s screen goes dark: OUT, YOU REJOIN WHEN THE CAR NEXT MOVES', (a.downs.hud.out === true || a.watch?.watching === true) && a.downs.hud.outLines[0] === 'OUT' && a.downs.hud.outLines.includes('YOU REJOIN WHEN THE CAR NEXT MOVES') && a.downs.hud.head === '',
     `out ${a.downs.hud.out}, lines ${JSON.stringify(a.downs.hud.outLines)}`);
   // CAM1: locked on Bob through a camera that shows him, or through his eyes when none does.
-  check('LS1: out, Ann\'s view is locked on Bob, the last one up', a.watch?.watching === true && a.watch?.locked === true && /THE LAST ONE UP/.test(a.watch?.caption ?? '')
+  check('LS1: out, Ann\'s view is locked on Bob, the last one up', a.watch?.watching === true && a.watch?.locked === true && /^BOB'S EYES$/.test(a.watch?.caption ?? '')
     && (a.watch?.id === idB || (a.cams?.onCam === true && a.cams?.lockOn === idB)),
     `watch ${JSON.stringify({ watching: a.watch?.watching, id: a.watch?.id, locked: a.watch?.locked, caption: a.watch?.caption, cam: a.cams?.n, lockOn: a.cams?.lockOn })}`);
   await A.shot('3-out-screen.png');

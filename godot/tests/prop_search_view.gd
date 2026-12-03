@@ -43,7 +43,7 @@ func test_every_prompt_of_the_tables(t: T) -> void:
 		&"copier": "F  LIFT COPIER LID", &"boxes": "F  CHECK BOX"}
 	for k: StringName in want:
 		t.eq(Findables.prompt_for(k), want[k], "the prompt at a %s" % k)
-	t.eq(Findables.RUSH_PROMPT, "SHIFT+F  RIFLE IT. FAST. LOUD. HALF THE CREDITS.", "the rushed search's line")
+	t.eq(Findables.RUSH_PROMPT, "SHIFT+F  FAST, LOUD, HALF", "the rushed search's line")
 	# Every searchable kind on the floors has its own prompt.
 	for place: StringName in [&"clinic", &"annex"]:
 		for rk: StringName in Findables.SEARCHABLE[place]:

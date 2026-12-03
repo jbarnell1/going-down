@@ -677,12 +677,12 @@ static func plate_lines(p: Dictionary) -> Array[String]:
 	for v: Variant in p.get("stakes", []):
 		st.append(str(int(v)))
 	if st.size() == 1:
-		out.append("STAKE %s CREDITS FROM YOUR SAVINGS." % st[0])
+		out.append("STAKE %s." % st[0])
 	elif st.size() > 1:
-		out.append("STAKE %s OR %s CREDITS FROM YOUR SAVINGS." % [", ".join(st.slice(0, st.size() - 1)), st[st.size() - 1]])
+		out.append("STAKE %s OR %s." % [", ".join(st.slice(0, st.size() - 1)), st[st.size() - 1]])
 	for l: Dictionary in p.get("lines", []):
 		out.append("%s: %s.%s" % [str(l["text"]), chance_text(l["in"]), pays_text(l)])
-	out.append("%sTHIS MACHINE RETURNS %d IN EVERY 100." % [PLAYED_WELL_TEXT if bool(p.get("played_well", false)) else "", int(p.get("returns", 0))])
+	out.append("%sRETURNS %d IN 100." % [PLAYED_WELL_TEXT if bool(p.get("played_well", false)) else "", int(p.get("returns", 0))])
 	return out
 
 ## The plate as a printed table (G2F, the lead's ruling: never wrapped), for a plate whose every chance is over one
@@ -716,16 +716,12 @@ static func plate_table(p: Dictionary) -> Array[String]:
 		out.append("STAKE %s" % st[0])
 	elif st.size() > 1:
 		out.append("STAKE %s OR %s" % [", ".join(st.slice(0, st.size() - 1)), st[st.size() - 1]])
-	out.append("CREDITS FROM SAVINGS")
-	out.append("")
-	out.append(row.call("", "CHANCE", "PAYS"))
-	out.append(row.call("", "IN %d" % total, "FOR 1"))
+	out.append(row.call("", "IN %d" % total, "PAYS"))
 	for l: Dictionary in lines:
 		var pq := Ask.pays_of(l)
 		out.append(row.call(str(l.get("short", l["text"])), str(int(l["in"][0])), str(maxi(0, pq[0]))))
-	out.append(row.call("IN ALL", str(total), ""))
 	out.append("")
-	out.append("RETURNS %d IN EVERY 100" % int(p.get("returns", 0)))
+	out.append("RETURNS %d IN 100" % int(p.get("returns", 0)))
 	return out
 
 ## The rows a bay's plate prints (client/prison_view.gd print_plate, and the same rows crisp on the HUD): the table

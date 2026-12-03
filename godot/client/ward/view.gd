@@ -530,7 +530,7 @@ static func watch_targets(crew: Array, ward: Dictionary, my_id: String) -> Array
 static func watch_line(name: String) -> String:
 	if name.is_empty():
 		return "NO ONE LEFT TO WATCH"
-	return "WATCHING THROUGH %s'S EYES   LEFT CLICK OR E: NEXT" % name.to_upper()
+	return "%s'S EYES   E NEXT" % name.to_upper()
 
 ## Points the watching camera and returns the line under it.
 func _watch(targets: Array[String], crew: Array) -> String:

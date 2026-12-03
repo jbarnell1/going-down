@@ -152,7 +152,7 @@ func test_the_coin_keeps_its_plate(t: T) -> void:
 	var c := Recreation.cfg(&"coin")
 	var got := Recreation.check_plate(coin, c, 100000, "coin")
 	t.check(bool(got["ok"]), "the coin's plate is honest over 100,000 plays: %s (returns %.2f, %s)" % [got["why"], got["returns"], str(got["lines"])])
-	t.eq(Recreation.plate_lines(coin.plate(c)), ["THE COIN", "STAKE 5 OR 10 CREDITS FROM YOUR SAVINGS.", "HEADS: 47 IN 100. PAYS 2 FOR 1.", "TAILS: 53 IN 100.", "THIS MACHINE RETURNS 94 IN EVERY 100."] as Array[String], "the plate's words")
+	t.eq(Recreation.plate_lines(coin.plate(c)), ["THE COIN", "STAKE 5 OR 10.", "HEADS: 47 IN 100. PAYS 2 FOR 1.", "TAILS: 53 IN 100.", "RETURNS 94 IN 100."] as Array[String], "the plate's words")
 	t.check(bool(Recreation.plate_sums(coin.plate(c))["ok"]), "its sums hold (90..96, chances sum to 1, the lines give the return)")
 	t.note("the coin over 100,000: returns %.2f in 100, %s" % [got["returns"], str(got["lines"])])
 

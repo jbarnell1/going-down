@@ -319,7 +319,7 @@ func test_left_at_the_table_when_the_lift_leaves(t: T) -> void:
 			var tally := [0, 0]
 			var check_warning := func() -> void:
 				var w := HideView.party_warning(Host.seek_block(r.st), names)
-				if w == "BOB IS AT THE PARTY TABLE. THE LIFT LEAVES WITHOUT THEM.":
+				if w == "BOB IS AT THE PARTY TABLE. THE LIFT WON'T WAIT.":
 					tally[0] += 1
 				elif w == "":
 					tally[1] += 1
@@ -430,17 +430,17 @@ func test_the_words_on_screen(t: T) -> void:
 	var names := {"a": "Ann", "b": "Bob", "c": "Cy"}
 	var block := {"anger": 0.0, "party": {"by": "", "from": -1.0}, "players": [
 		{"id": "a", "status": "taken", "seat": 0}, {"id": "b", "status": "ok", "seat": -1}, {"id": "c", "status": "taken", "seat": 3}]}
-	t.eq(HideView.party_warning(block, names), "ANN AND CY ARE AT THE PARTY TABLE. THE LIFT LEAVES WITHOUT THEM.", "two seated")
-	t.eq(HideView.party_warning(block, names, true), "THE LIFT LEAVES WITHOUT YOU. A CREWMATE HOLDING F HERE FOR 3 S FREES YOU.", "the seated player's own")
+	t.eq(HideView.party_warning(block, names), "ANN AND CY ARE AT THE PARTY TABLE. THE LIFT WON'T WAIT.", "two seated")
+	t.eq(HideView.party_warning(block, names, true), "THE LIFT WON'T WAIT. A CREWMATE CAN FREE YOU: F, 3 S.", "the seated player's own")
 	(block["players"] as Array)[2]["status"] = "ok"
-	t.eq(HideView.party_warning(block, names), "ANN IS AT THE PARTY TABLE. THE LIFT LEAVES WITHOUT THEM.", "one seated")
+	t.eq(HideView.party_warning(block, names), "ANN IS AT THE PARTY TABLE. THE LIFT WON'T WAIT.", "one seated")
 	(block["players"] as Array)[0]["status"] = "ok"
 	t.eq(HideView.party_warning(block, names), "", "nobody seated")
 	block.erase("party")
 	(block["players"] as Array)[0]["status"] = "taken"
 	t.eq(HideView.party_warning(block, names), "", "without the party table, no warning")
-	t.eq(HideView.fetch_note(2, -1.0), "HOLD F 3 S  FREE THE PARTY TABLE (2 SEATED)   ITS ANGER +50", "the fetcher's prompt prints what it costs")
-	t.eq(HideView.fetch_note(1, 1.24),"FREEING THE PARTY TABLE... 1.2 S   ITS ANGER +50", "the hold's seconds left")
+	t.eq(HideView.fetch_note(2, -1.0), "HOLD F 3 S  FREE THEM   ANGER +50", "the fetcher's prompt prints what it costs")
+	t.eq(HideView.fetch_note(1, 1.24),"FREEING... 1.2 S   ANGER +50", "the hold's seconds left")
 	t.eq(HideView.anger_rates_text(null, true, true), HideView.anger_rates_text(null, true) + ". ONLY A SEARCH EMPTIES IT", "the bar's words say it does not cool by itself")
 	t.check(not HideView.anger_rates_text(null, true, false).contains("COOL"), "off: unchanged")
 	t.eq(HideView.WHY["fetch"], "FREEING THE PARTY TABLE", "a count's cause")
@@ -457,10 +457,10 @@ func test_table_prompt_follows_the_host(t: T) -> void:
 	var names := {"a": "Ann"}
 	var block := {"anger": 0.0, "party": {"by": "", "from": -1.0}, "players": [{"id": "a", "status": "taken", "seat": 0}]}
 	var five := Settings.make({&"party.free_time": 5.0, &"party.free_anger": 20.0})
-	t.eq(HideView.fetch_note(2, -1.0, five), "HOLD F 5 S  FREE THE PARTY TABLE (2 SEATED)   ITS ANGER +20", "tuned: the prompt prints 5 s and +20")
-	t.eq(HideView.fetch_note(1, 1.24, five), "FREEING THE PARTY TABLE... 1.2 S   ITS ANGER +20", "tuned: the hold's cost")
-	t.eq(HideView.fetch_note(2, -1.0, Settings.make({&"party.free_time": 2.5})), "HOLD F 2.5 S  FREE THE PARTY TABLE (2 SEATED)   ITS ANGER +50", "a half second is printed as set")
-	t.eq(HideView.party_warning(block, names, true, five), "THE LIFT LEAVES WITHOUT YOU. A CREWMATE HOLDING F HERE FOR 5 S FREES YOU.", "tuned: the seated player's own")
+	t.eq(HideView.fetch_note(2, -1.0, five), "HOLD F 5 S  FREE THEM   ANGER +20", "tuned: the prompt prints 5 s and +20")
+	t.eq(HideView.fetch_note(1, 1.24, five), "FREEING... 1.2 S   ANGER +20", "tuned: the hold's cost")
+	t.eq(HideView.fetch_note(2, -1.0, Settings.make({&"party.free_time": 2.5})), "HOLD F 2.5 S  FREE THEM   ANGER +50", "a half second is printed as set")
+	t.eq(HideView.party_warning(block, names, true, five), "THE LIFT WON'T WAIT. A CREWMATE CAN FREE YOU: F, 5 S.", "tuned: the seated player's own")
 	t.eq(HideView.fetch_note(2, -1.0, Settings.make({})), HideView.fetch_note(2, -1.0), "an empty tuning: today's words")
 	# The near-table check is the rules' (Seek.at_table) at three reaches.
 	var k := sk(0, ["a", "c"] as Array[String], true)
@@ -496,7 +496,7 @@ func test_table_prompt_follows_the_host(t: T) -> void:
 	t.check(str(pt.get("by", "")) == "p0" and absf(float(pt.get("len", 0.0)) - 5.0) < 1e-3, "the block over the wire: %s" % str(pt))
 	var left := float(pt.get("from", 0.0)) + HideView.hold_len(pt) - now
 	t.check(absf(left - (5.0 - (now - float(pt.get("from", 0.0))))) < 1e-3 and left > 3.0 and left < 4.0, "%.2f s left of the 5 s hold, after the change to 1 s" % left)
-	t.check(HideView.fetch_note(1, left, Settings.make({&"party.free_time": 1.0})).begins_with("FREEING THE PARTY TABLE... 3."), "the countdown on screen: %s" % HideView.fetch_note(1, left))
+	t.check(HideView.fetch_note(1, left, Settings.make({&"party.free_time": 1.0})).begins_with("FREEING... 3."), "the countdown on screen: %s" % HideView.fetch_note(1, left))
 	# A 2-element block from before T22c still decodes, as today's 3 s.
 	var old := Protocol.enc_seek(blk)
 	(old[13] as Array).resize(2)

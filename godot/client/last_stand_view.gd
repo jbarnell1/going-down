@@ -27,8 +27,8 @@ static func line_for(s: Dictionary, my_id: String, names: Dictionary) -> String:
 		return ""
 	var id := str(st["id"])
 	if id == my_id:
-		return "LAST ONE UP. YOUR TAPE PAYS %s WHILE YOU STAY THAT WAY" % mult_text(float(st["mult"]))
-	return "ALL CAMERAS ON %s. THE LAST ONE UP" % str(names.get(id, id)).to_upper()
+		return "LAST ONE UP. YOUR TAPE PAYS %s" % mult_text(float(st["mult"]))
+	return "ALL CAMERAS ON %s" % str(names.get(id, id)).to_upper()
 
 ## The crewmate an out player's view is locked on ("" for none): the survivor, never yourself.
 static func lock_for(s: Dictionary, my_id: String) -> String:
