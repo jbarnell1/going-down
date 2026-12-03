@@ -391,8 +391,10 @@ try {
   check('Ann\'s screen goes dark: OUT, YOU REJOIN WHEN THE CAR NEXT MOVES', (a.downs.hud.out === true || a.watch?.watching === true) && a.downs.hud.outLines[0] === 'OUT' && a.downs.hud.outLines.includes('YOU REJOIN WHEN THE CAR NEXT MOVES') && a.downs.hud.head === '',
     `out ${a.downs.hud.out}, lines ${JSON.stringify(a.downs.hud.outLines)}`);
   // CAM1: locked on Bob through a camera that shows him, or through his eyes when none does.
-  check('LS1: out, Ann\'s view is locked on Bob, the last one up', a.watch?.watching === true && a.watch?.locked === true && /^BOB'S EYES$/.test(a.watch?.caption ?? '')
-    && (a.watch?.id === idB || (a.cams?.onCam === true && a.cams?.lockOn === idB)),
+  check('LS1: out, Ann\'s view is locked on Bob, the last one up', a.watch?.watching === true && a.watch?.locked === true
+    // TEXT2: locked, no keys are printed: his eyes ("BOB'S EYES"), or the camera's own label (the banner names him).
+    && ((a.watch?.id === idB && /^BOB'S EYES$/.test(a.watch?.caption ?? ''))
+      || (a.cams?.onCam === true && a.cams?.lockOn === idB && /^CAM \d+  FLOOR \d+  [A-Z]/.test(a.watch?.caption ?? '') && !/NEXT/.test(a.watch?.caption ?? ''))),
     `watch ${JSON.stringify({ watching: a.watch?.watching, id: a.watch?.id, locked: a.watch?.locked, caption: a.watch?.caption, cam: a.cams?.n, lockOn: a.cams?.lockOn })}`);
   await A.shot('3-out-screen.png');
   const info = await host('info');
