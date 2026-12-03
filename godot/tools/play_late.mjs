@@ -51,11 +51,17 @@
 // PY1: the car boards for the game's 30 s. A hung crewmate is cut down before the call; the caller walks straight out of
 // the station's house as the call is sent. After the main session, a short scenario on P+10..P+12 (--hung=0 leaves it
 // out; --main=0 --fallback=0 --hung=1 runs it alone) has one player hung when the car leaves and checks that she is left behind (hungScenario).
+// PLAY1 (FIX41): the crew acts on what the game says happened, never on a wall-clock guess. The press draws the Rigger to
+// the station's house and his search can hold the caller there past the car's 30 s: the caller then calls again (a bell
+// after the call that took nobody); the keeper holds the doors only when the caller is free and near enough with time
+// left on the host's clock, and lets go when she is aboard or taken; a check after a hold allows exactly the seconds held
+// (the host's holdChanged events, tools/late_hold.mjs); a walker still moving is not cut off by the clock (follow).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { heldSeconds } from './late_hold.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const project = resolve(here, '..');
@@ -328,29 +334,34 @@ const longOn = (label, depth) => (splits[label]?.long ?? []).filter((o) => o.fir
 // waypoint at a full walk and dropped one once within 0.35 m: through the parlour's side door that cut the jamb and
 // the walker stuck there (an offline replay of the route on the walk model, seed 183025961, did the same).
 const PACE = 0.5;
+// PLAY1: a route of 0.3 m steps at half a walk takes about 0.19 s a step (256 steps in 49 s in the build-40 chain). A
+// walker still moving is never stopped by the clock before twice that (a 347-step way out of the station's house was cut
+// at 60 s, 20 m short, and read as "stopped short"); a walker held still for 2.5 s (a shut door, his body) stops at once.
+const STEP_MS = 400;
 async function follow(c, route, ms = 60000, gait = '0') {
-  const end = Date.now() + ms;
+  const end = Date.now() + Math.max(ms, route.length * STEP_MS);
   let i = 0;
   let last = null;
   let stuckSince = Date.now();
+  let ended = 'out of time';
   while (i < route.length && Date.now() < end) {
     const s = await c.state();
     if (!s.me) { await sleep(60); continue; }
     const at = [s.me.x, s.me.y, s.me.z];
     while (i < route.length - 1 && (flat(at, route[i]) < 0.2 || flat(at, route[i + 1]) < flat(route[i], route[i + 1]))) i++;
     const w = route[i];
-    if (i === route.length - 1 && flat(at, w) < 0.3) break;
+    if (i === route.length - 1 && flat(at, w) < 0.3) { ended = 'arrived'; break; }
     await c.cmd(`face ${w[0]} ${w[2]}`);
     await c.cmd(`move ${PACE} 0 0 ${gait}`);
     if (last && flat(at, last) > 0.05) stuckSince = Date.now();
-    if (Date.now() - stuckSince > 2500) break;
+    if (Date.now() - stuckSince > 2500) { ended = `held still at step ${i} of ${route.length} (status ${s.me.status})`; break; }
     last = at;
     await sleep(45);
   }
   await c.cmd('stopmove');
   await sleep(150);
   const s = await c.state();
-  return { at: [s.me?.x, s.me?.y, s.me?.z], reached: route.length ? flat([s.me?.x, s.me?.y, s.me?.z], route[route.length - 1]) : NaN };
+  return { at: [s.me?.x, s.me?.y, s.me?.z], reached: route.length ? flat([s.me?.x, s.me?.y, s.me?.z], route[route.length - 1]) : NaN, ended };
 }
 /** Into the Ward's car from the parlour beside it, as a player does: face the spot inside and walk straight in
  * through the open doors (the route search for a spot inside the car can take 12 s and come back empty while the
@@ -361,6 +372,9 @@ async function intoCar(c, x, z, ms = 30000) {
   const s = await until(c.state, (q) => q.me?.aboard === true && Math.hypot(q.me.x - x, q.me.z - z) < 0.5, 5000, 30);
   await c.cmd('stopmove');
   if (s.me?.aboard === true) return { ok: true, at: [s.me.x, s.me.y, s.me.z], straight: true };
+  // FIX41: say why the straight walk did not get aboard (what this screen and the host had at the door).
+  const lw = await c.late();
+  console.log(`DIAG straight walk not aboard: me ${J({ x: s.me?.x, z: s.me?.z, aboard: s.me?.aboard, status: s.me?.status, side: s.me?.side })} phase ${s.phase}, host body ${J(lw.hostBody)}, ward ${J(lw.ward).slice(0, 900)}`);
   return wardGo(c, x, z, ms);
 }
 
@@ -380,7 +394,7 @@ async function wardGo(c, x, z, ms = 60000, radius = 0.45) {
     res = await follow(c, route, ms);
     if (Math.hypot(res.at[0] - x, res.at[2] - z) < radius + 0.4) return { ok: true, ...res, steps: route.length };
   }
-  return { ok: false, why: 'stopped short', ...res };
+  return { ok: false, why: `stopped short (${res?.ended})`, ...res };
 }
 
 /** PY1: the caller's way out, asked BEFORE the press (while he is idle somewhere else), then walked the moment the
@@ -394,7 +408,7 @@ function leaveBy(c, route, x, z, ms = 60000) {
   if (!route) return wardGo(c, x, z, ms);
   return follow(c, route, ms).then((res) => {
     const ok = Math.hypot(res.at[0] - x, res.at[2] - z) < 0.85;
-    return ok ? { ok, ...res, steps: route.length } : { ok, why: 'stopped short', ...res, steps: route.length };
+    return ok ? { ok, ...res, steps: route.length } : { ok, why: `stopped short (${res.ended})`, ...res, steps: route.length };
   });
 }
 
@@ -718,11 +732,53 @@ async function mainSession() {
     // searches that house with its doors held. A sensible caller presses and walks straight out of the house: the walk
     // back starts the moment the call is sent, and the checks below read the screens while she goes.
     let leaving = null;
-    if (wardCalled) {
+    // PLAY1: the keeper decides on the game's own clock (the car's arrival and the host's time) whether a hold can bring
+    // Ann in: while she is held in the station's house far off, Bob stays on the landing and the car goes empty (she
+    // calls again, below); once she is free and within HOLD_REACH m with more than HOLD_MARGIN s of the car's wait left,
+    // he steps in and holds the doors for her, and lets go when she is aboard or taken. keeperHolding: his hold is on.
+    const HOLD_REACH = 15;
+    const HOLD_MARGIN = 5;
+    let keeperHolding = false;
+    const annFrom = (lw) => Math.hypot((lw.localBody?.x ?? 0) - door[0], (lw.localBody?.z ?? 0) - door[2]);
+    const arrivalAfter = (x, t) => evW(x, 'carArrived').filter((e) => e.t >= (t ?? 0)).at(0);
+    const keeperFor = () => (async () => {
+      const lb0 = await until(B.late, (x) => x.ward?.phase === 'boarding' || !x.ward || x.depth === 7, 150000, 200);
+      if (lb0.ward?.phase !== 'boarding') return 'no boarding';
+      const arrT = arrivalAfter(lb0, calledAt)?.t ?? lb0.hostNow ?? 0;
+      for (;;) {
+        const [la0, lb1] = [await A.late(), await B.late()];
+        if (lb1.ward?.phase !== 'boarding') return `the car went (phase ${lb1.ward?.phase}) with Ann ${r2(annFrom(la0))} m off`;
+        if ((lb1.ward?.caught ?? []).length) return 'someone hangs: the car does not wait (PY1)';
+        const d = annFrom(la0);
+        if (d < 4) return 'Ann near';
+        const left = arrT + 30 - (lb1.hostNow ?? 0);
+        if (d < HOLD_REACH && left > HOLD_MARGIN) break;
+        if (left <= HOLD_MARGIN) {
+          await until(B.late, (x) => x.ward?.phase !== 'boarding', 15000, 200);
+          return `Ann ${r2(d)} m off with ${r2(left)} s of the wait left: Bob stays on the landing and the car goes empty`;
+        }
+        await sleep(200);
+      }
+      await intoCar(B, door[0] + 0.3, door[2] - 2.1, 20000);
+      await B.cmd('hold 1');
+      keeperHolding = true;
+      // FIX41: and lets go the moment she is taken (hung, the car does not wait for her: PY1), as a player would.
+      const a1 = await until(A.state, (x) => x.me?.aboard === true || x.me?.status === 'caught', 25000, 100);
+      await B.cmd('hold -');
+      keeperHolding = false;
+      return `held for Ann (aboard ${a1.me?.aboard === true}, status ${a1.me?.status})`;
+    })();
+    // PLAY1: Ann's call from the station, as a careful player makes it: not into the station's house while his hand is
+    // out (she waits, on the game's own encounter, until he is idle), then on the button, the press, straight out.
+    let callNo = 0;
+    const annCalls = async () => {
+      callNo++;
       la = await A.late();
       // Still hung after the rescue (it failed), Ann watches a crewmate and her screen has no Ward block: the rest needs her.
       if (!la.ward || ((await B.late()).ward?.caught ?? []).includes(la.me)) throw Object.assign(new Error(), { stop: true, message: `Ann is still hung in the web (the rescue did not cut her down), so she cannot call the car` });
       const st = la.ward.extras.station;
+      const calm = await until(A.late, (x) => x.ward?.encounter === 'idle' || !x.ward, 60000, 250);
+      log(`  Ann to the station (call ${callNo}): his encounter ${calm.ward?.encounter} (house ${calm.ward?.house})${calm.ward?.encounter === 'idle' ? '' : ' after 60 s of waiting: she goes anyway'}`);
       // PY1: on the button's own spot (a walker's spot, sim/ward/state.gd), not 1.2 m short of it: from some of those
       // spots the route out came back empty and the escape lost a second asking again.
       let go = await wardGo(A, st[0], st[2], 90000, 0.45);
@@ -743,50 +799,65 @@ async function mainSession() {
       const lp = await A.late();
       const outA = await routeOut(A, door[0] - 0.3, door[2] + 2.2);
       log(`  Ann at the station (house ${la.ward.extras.stationHouse}): ${J({ ok: go.ok, why: go.why })}, canCall ${s1.me?.canCall}, prompt "${lp.prompt}", her way out ${outA ? outA.length + ' steps' : 'not found yet'}`);
+      const before = calledAt;
       await A.cmd('call');
       leaving = leaveBy(A, outA, door[0] - 0.3, door[2] + 2.2);
       // The crew holds the doors for a straggler: if the car comes while Ann is still on her way back (his search can
       // hold her in the station's house), Bob, by the lift, steps in and holds the doors until she is aboard (the hold
-      // has its own limit). DOOR1: and with everyone aboard he lets go, and the doors close soon after.
-      keeper = (async () => {
-        const lb0 = await until(B.late, (x) => x.ward?.phase === 'boarding' || !x.ward || x.depth === 7, 150000, 200);
-        if (lb0.ward?.phase !== 'boarding') return 'no boarding';
-        const la0 = await A.late();
-        if (Math.hypot((la0.localBody?.x ?? 0) - door[0], (la0.localBody?.z ?? 0) - door[2]) < 4) return 'Ann near';
-        if ((lb0.ward?.caught ?? []).length) return 'someone hangs: the car does not wait (PY1)';
-        await intoCar(B, door[0] + 0.3, door[2] - 2.1, 20000);
-        await B.cmd('hold 1');
-        const a1 = await until(A.state, (x) => x.me?.aboard === true, 25000, 100);
-        await B.cmd('hold -');
-        return `held for Ann (aboard ${a1.me?.aboard === true})`;
-      })();
-      [la, lb] = [await until(A.late, (x) => evW(x, 'called').length > 0, 5000, 50), await until(B.late, (x) => evW(x, 'called').length > 0, 5000, 50)];
-      const cA = evW(la, 'called')[0];
-      const cB = evW(lb, 'called')[0];
-      check('Ward (called): Ann calls the car at the station (the prompt every floor has), the same call on both screens',
+      // has its own limit). DOOR1: and with everyone aboard he lets go, and the doors close soon after. PLAY1: keeperFor.
+      const newCall = (x) => evW(x, 'called').filter((e) => before == null || e.t > before).at(0);
+      [la, lb] = [await until(A.late, (x) => newCall(x) != null, 5000, 50), await until(B.late, (x) => newCall(x) != null, 5000, 50)];
+      const cA = newCall(la);
+      const cB = newCall(lb);
+      check(callNo === 1 ? 'Ward (called): Ann calls the car at the station (the prompt every floor has), the same call on both screens'
+        : `Ward (called): Ann calls the car again (call ${callNo}) after it went without her, the same call on both screens`,
         s1.me?.canCall === true && cA && cB && cA.t === cB.t && cA.floorsAway === cB.floorsAway,
         `canCall ${s1.me?.canCall}, prompt "${lp.prompt}"; A ${J(cA)} B ${J(cB)}`);
       calledAt = cA?.t ?? null;
+      keeper = keeperFor();
       const heard = await until(A.late, (x) => evOf(x, 'ward_line_loaded').some((e) => e.t >= (calledAt ?? 0) - 1e-6), 3000, 50);
       const line0 = evOf(heard, 'ward_line_loaded').filter((e) => e.t >= (calledAt ?? 0) - 1e-6)[0];
       if (line0 && line0.house === la.ward.extras.stationHouse) check('Ward (called): the press is heard: the Rigger\'s line loads at the station\'s house', true, J(line0));
       else finding('the call at the station did not load his line at its house (he may have been busy with another noise)', `line ${J(line0)}, encounter ${heard.ward?.encounter} house ${heard.ward?.house}`);
-    }
+    };
     // Back to the parlour beside the lift to wait.
     // Back to the lift. A house whose Rigger is searching holds its door as the arm does (sim/ward/state.gd
     // walk_clear): when there is no way out, wait for the encounter to end and try again.
-    let backA = leaving ? await leaving : await wardGo(A, door[0] - 0.3, door[2] + 2.2, 30000);
-    if (leaving) {
-      // Where she was when he started searching the station's house (his encounter and her row, read from Bob's screen).
-      const lw = await B.late();
-      log(`  Ann left the station's house as the line loaded: ${J({ ok: backA.ok, why: backA.why })}; encounter now ${lw.ward?.encounter} house ${lw.ward?.house}, caught ${J(lw.ward?.caught)}`);
-    }
-    for (let k = 0; k < 4 && !backA.ok; k++) {
-      const lw = await A.late();
-      log(`  Ann has no way back yet (${backA.why}): encounter ${lw.ward?.encounter} house ${lw.ward?.house}, doors ${J(lw.ward?.doors)}, caught ${J(lw.ward?.caught)}, bridge ${lw.ward?.bridgeLowered}, lift ${lw.ward?.phase} in ${r2((lw.ward?.collectionAt ?? 0) - (lw.hostNow ?? 0))} s`);
-      if (!lw.ward || (lw.ward.caught ?? []).includes(lw.me)) break;
-      await until(A.late, (x) => x.ward?.encounter === 'idle' || !x.ward, 20000, 250);
-      backA = await wardGo(A, door[0] - 0.3, door[2] + 2.2, 30000);
+    const annBack = async () => {
+      let backA = leaving ? await leaving : await wardGo(A, door[0] - 0.3, door[2] + 2.2, 30000);
+      if (leaving) {
+        // Where she was when he started searching the station's house (his encounter and her row, read from Bob's screen).
+        const lw = await B.late();
+        log(`  Ann left the station's house as the line loaded: ${J({ ok: backA.ok, why: backA.why })}; encounter now ${lw.ward?.encounter} house ${lw.ward?.house}, caught ${J(lw.ward?.caught)}`);
+      }
+      leaving = null;
+      for (let k = 0; k < 4 && !backA.ok; k++) {
+        const lw = await A.late();
+        log(`  Ann has no way back yet (${backA.why}): encounter ${lw.ward?.encounter} house ${lw.ward?.house}, doors ${J(lw.ward?.doors)}, caught ${J(lw.ward?.caught)}, bridge ${lw.ward?.bridgeLowered}, lift ${lw.ward?.phase} in ${r2((lw.ward?.collectionAt ?? 0) - (lw.hostNow ?? 0))} s`);
+        if (!lw.ward || (lw.ward.caught ?? []).includes(lw.me)) break;
+        await until(A.late, (x) => x.ward?.encounter === 'idle' || !x.ward, 20000, 250);
+        backA = await wardGo(A, door[0] - 0.3, door[2] + 2.2, 30000);
+      }
+      return backA;
+    };
+    if (wardCalled) await annCalls();
+    let backA = await annBack();
+    // PLAY1: back after the car went without her (it came while his search held her in the station's house, and Bob let
+    // it go empty): she does what any player does and calls it again. Read from the game's own events: a bell after her
+    // last call that took nobody ("empty"). At most two more calls.
+    for (let k = 0; wardCalled && backA.ok && k < 2; k++) {
+      const x0 = await A.late();
+      const arr0 = arrivalAfter(x0, calledAt);
+      // The car is there with too little of its wait left for her to walk in, and nobody holds it: let it go first.
+      if (x0.ward?.phase === 'boarding' && arr0 && !keeperHolding && arr0.t + 30 - (x0.hostNow ?? 0) < HOLD_MARGIN) {
+        await until(A.late, (x) => x.ward?.phase !== 'boarding' || !x.ward, 15000, 200);
+      }
+      const x1 = await A.late();
+      const went = evW(x1, 'bell').filter((e) => e.t > (calledAt ?? 0)).at(0);
+      if (!x1.ward || !went || went.outcome !== 'empty') break;
+      log(`  Ann was back after the car had gone without her (bell ${J(went)}; Bob at the doors: ${keeper ? await keeper : '-'}); she calls it again`);
+      await annCalls();
+      backA = await annBack();
     }
     if (!backA.ok) {
       const lw = await A.late();
@@ -799,7 +870,8 @@ async function mainSession() {
     lb = await until(B.late, (x) => x.ward?.phase === 'boarding' || !x.ward, 5000, 50);
     if (!la.ward || !lb.ward) throw Object.assign(new Error(), { stop: true, message: `the Ward was over before Ann was back by the lift (A depth ${la.depth}, B depth ${lb.depth}): the rest of the session cannot run` });
     if (wardCalled) {
-      const arr = [evW(la, 'carArrived')[0], evW(lb, 'carArrived')[0]];
+      // PLAY1: the car that came for her last call (an earlier one may have gone empty).
+      const arr = [arrivalAfter(la, calledAt), arrivalAfter(lb, calledAt)];
       check('Ward (called): the car arrives on the same host time on both, as on every floor (no clock line)',
         la.ward.phase === 'boarding' && lb.ward.phase === 'boarding' && arr[0] && arr[1] && arr[0].t === arr[1].t && !evOf(la, 'ward_returned').length,
         `A ${la.ward.phase} ${J(arr[0])}, B ${lb.ward.phase} ${J(arr[1])}, called at ${calledAt}`);
@@ -809,17 +881,22 @@ async function mainSession() {
       if (hung.length === 1) {
         const free = hung[0] === la.me ? B : A;
         const freeL = free === A ? la : lb;
+        if (free === B && keeper) await keeper; // PLAY1: one walk at a time drives Bob
         await intoCar(free, door[0] + 0.3, door[2] - 1.3, 30000);
         // On DOWN (the right half walking in), as board() stands: a step right until the screen says so.
         await free.cmd('move 0 1 0 0');
         await until(free.state, (x) => x.me?.side === 'down', 3000, 30);
         await free.cmd('stopmove');
-        const gone = await until(free.late, (x) => evW(x, 'bell').length > 0 || x.depth === 7, 40000, 100);
-        const bell = evW(gone, 'bell')[0];
+        const bellOf = (x) => evW(x, 'bell').filter((e) => e.t > (arr[0]?.t ?? 0)).at(0);
+        const gone = await until(free.late, (x) => bellOf(x) != null || x.depth === 7, 40000, 100);
+        const bell = bellOf(gone);
         const shut = evW(gone, 'doorsClosed').at(-1);
+        // FIX41: if Bob was holding the doors for Ann when she was taken, the bell is late by exactly the time held
+        // (sim/run.gd: the boarding clock stands while the doors are held); counted from the host's holdChanged events.
+        const held = heldSeconds(evW(gone, 'holdChanged'), arr[0]?.t ?? 0, bell?.t ?? 0);
         check('Ward (PY1): a crewmate still hung when the car leaves is left: the bell 30 s after the car came, without them',
-          bell && arr[0] && Math.abs(bell.t - arr[0].t - 30) < 1.0 && shut && !(shut.aboard ?? []).includes(hung[0]) && (shut.aboard ?? []).includes(freeL.me),
-          `hung ${hung[0]}; arrived ${arr[0]?.t}, bell ${J(bell)}, doors ${J(shut)}`);
+          bell && arr[0] && Math.abs(bell.t - arr[0].t - 30 - held) < 1.0 && shut && !(shut.aboard ?? []).includes(hung[0]) && (shut.aboard ?? []).includes(freeL.me),
+          `hung ${hung[0]}; arrived ${arr[0]?.t}, bell ${J(bell)}, doors held ${r2(held)} s, doors ${J(shut)}`);
         // (The screens' event lists do not keep "leftBehind"; the hung player's own status on floor 7 is the check.)
         const down = await until(free.late, (x) => x.depth === 7, 75000, 150);
         const hungC = free === A ? B : A;
@@ -852,12 +929,15 @@ async function mainSession() {
     }
     // WC1: called, the car is every floor's: DOWN is the right half walking in (x past the doors' middle).
     const inA = intoCar(A, door[0] + (wardCalled ? 0.3 : -0.25), door[2] - 1.3, 30000);
-    const inB = intoCar(B, door[0] + (wardCalled ? 0.3 : 0.25), door[2] - (wardCalled ? 2.1 : 1.9), 30000);
+    // PLAY1: Bob walks in only once the keeper (who may be stepping in and holding the doors for Ann) is done with him:
+    // two walks driving one player at once left him on the landing as the doors closed (play1-late-2.log).
+    const inB = (keeper ?? Promise.resolve()).then(() => intoCar(B, door[0] + (wardCalled ? 0.3 : 0.25), door[2] - (wardCalled ? 2.1 : 1.9), 30000));
     const [ia, ib] = await Promise.all([inA, inB]);
     if (keeper) log(`  Bob at the doors: ${await keeper}`);
     [la, lb] = [await until(A.late, (x) => x.ward == null || x.ward.phase === 'departed' || x.depth === 7, 90000, 100), await B.late()];
     if (wardCalled) {
-      const bells = [evW(la, 'bell')[0], evW(lb, 'bell')[0]];
+      // PLAY1: the bell of the car that came for her last call (an earlier car may have gone empty).
+      const bells = [evW(la, 'bell').filter((e) => e.t > (calledAt ?? 0))[0], evW(lb, 'bell').filter((e) => e.t > (calledAt ?? 0))[0]];
       const shut = [evW(la, 'doorsClosed').at(-1), evW(lb, 'doorsClosed').at(-1)];
       check('Ward (called): both on DOWN, the same bell on both, and the car rides on with both aboard',
         bells[0] && bells[1] && J(bells[0]) === J(bells[1]) && bells[0].outcome === 'ride' && shut[0] && J(shut[0].aboard?.slice().sort()) === J([la.me, lb.me].sort()),
@@ -1213,25 +1293,49 @@ async function hungScenario() {
     check('hung: Ivy hangs in the web and his hand has gone', isHung(web) && web.ward?.extras?.web?.[ivy] != null, `web ${J(web.ward?.extras?.web)}, encounter ${web.ward?.encounter}`);
     // Hal calls from the station and walks straight out of its house.
     const sp = lh.ward.extras.station;
-    let go = await wardGo(H, sp[0], sp[2], 90000, 0.45);
-    for (let k = 0; k < 3 && !go.ok; k++) {
-      await until(H.late, (x) => x.ward?.encounter === 'idle', 20000, 250);
-      go = await wardGo(H, sp[0], sp[2], 90000, 0.45);
+    // Hal calls from the station and walks straight out of its house, back to the parlour.
+    const callAndReturn = async () => {
+      let go = await wardGo(H, sp[0], sp[2], 90000, 0.45);
+      for (let k = 0; k < 3 && !go.ok; k++) {
+        await until(H.late, (x) => x.ward?.encounter === 'idle', 20000, 250);
+        go = await wardGo(H, sp[0], sp[2], 90000, 0.45);
+      }
+      const s1 = await until(H.state, (x) => x.me?.canCall === true, 6000, 100);
+      const outH = await routeOut(H, door[0] - 0.3, door[2] + 2.2);
+      await H.cmd('call');
+      let back = await leaveBy(H, outH, door[0] - 0.3, door[2] + 2.2);
+      for (let k = 0; k < 4 && !back.ok; k++) {
+        const lw = await H.late();
+        log(`  hung: Hal has no way back yet (${back.why}): encounter ${lw.ward?.encounter} house ${lw.ward?.house}, caught ${J(lw.ward?.caught)}, at ${J([lw.localBody?.x, lw.localBody?.z].map(r2))}`);
+        if (!lw.ward || (lw.ward.caught ?? []).includes(hal)) break;
+        await until(H.late, (x) => x.ward?.encounter === 'idle' || !x.ward, 20000, 250);
+        back = await wardGo(H, door[0] - 0.3, door[2] + 2.2, 60000);
+      }
+      return { s1, back };
+    };
+    const first = await callAndReturn();
+    let called = evOf(await H.late(), 'called').at(-1);
+    check('hung: Hal calls the car at the station and gets back to the parlour', first.s1.me?.canCall === true && called && first.back.ok, `canCall ${first.s1.me?.canCall}, called ${J(called)}, back ${J({ ok: first.back.ok, why: first.back.why })}`);
+    // FIX41: the car waits its 30 s and goes. Held up in the station's house by the Rigger the press drew, Hal can be
+    // back only after it has gone (timing on a loaded PC); then he does what any player does: calls it again.
+    const missedOrBoarding = (x) => x.ward?.phase === 'boarding' || evOf(x, 'bell').some((e) => e.t > (called?.t ?? 0));
+    // PLAY1: back with the car there but under 4 s of its wait left (by the host's clock), too little to walk in: he
+    // lets it go and calls again, as for a car already gone.
+    const tooLate = async (x) => {
+      const a = evOf(x, 'carArrived').filter((e) => e.t >= (called?.t ?? 0)).at(0);
+      if (x.ward?.phase !== 'boarding' || !a || a.t + 30 - (x.hostNow ?? 0) >= 4) return x;
+      log(`  hung: Hal is back with ${r2(a.t + 30 - (x.hostNow ?? 0))} s of the car's wait left: he lets it go`);
+      return until(H.late, (y) => y.ward?.phase !== 'boarding' && evOf(y, 'bell').some((e) => e.t > (called?.t ?? 0)), 15000, 200);
+    };
+    let boarding = await tooLate(await until(H.late, missedOrBoarding, 120000, 200));
+    for (let k = 0; k < 3 && boarding.ward?.phase !== 'boarding' && evOf(boarding, 'bell').some((e) => e.t > (called?.t ?? 0)); k++) {
+      const bell0 = evOf(boarding, 'bell').filter((e) => e.t > (called?.t ?? 0)).at(0);
+      log(`  hung: Hal was back after the car had gone (bell ${J(bell0)}); he calls it again (call ${k + 2})`);
+      const again = await callAndReturn();
+      called = evOf(await H.late(), 'called').at(-1);
+      log(`  hung: call ${k + 2}: canCall ${again.s1.me?.canCall}, called ${J(called)}, back ${J({ ok: again.back.ok, why: again.back.why })}`);
+      boarding = await tooLate(await until(H.late, missedOrBoarding, 120000, 200));
     }
-    const s1 = await until(H.state, (x) => x.me?.canCall === true, 6000, 100);
-    const outH = await routeOut(H, door[0] - 0.3, door[2] + 2.2);
-    await H.cmd('call');
-    let back = await leaveBy(H, outH, door[0] - 0.3, door[2] + 2.2);
-    for (let k = 0; k < 4 && !back.ok; k++) {
-      const lw = await H.late();
-      log(`  hung: Hal has no way back yet (${back.why}): encounter ${lw.ward?.encounter} house ${lw.ward?.house}, caught ${J(lw.ward?.caught)}, at ${J([lw.localBody?.x, lw.localBody?.z].map(r2))}`);
-      if (!lw.ward || (lw.ward.caught ?? []).includes(hal)) break;
-      await until(H.late, (x) => x.ward?.encounter === 'idle' || !x.ward, 20000, 250);
-      back = await wardGo(H, door[0] - 0.3, door[2] + 2.2, 60000);
-    }
-    const called = evOf(await H.late(), 'called').at(-1);
-    check('hung: Hal calls the car at the station and gets back to the parlour', s1.me?.canCall === true && called && back.ok, `canCall ${s1.me?.canCall}, called ${J(called)}, back ${J({ ok: back.ok, why: back.why })}`);
-    const boarding = await until(H.late, (x) => x.ward?.phase === 'boarding', 120000, 200);
     const arrived = evOf(boarding, 'carArrived').filter((e) => e.t >= (called?.t ?? 0)).at(0);
     await intoCar(H, door[0] + 0.3, door[2] - 1.3, 30000);
         // On DOWN (the right half walking in), as board() stands: a step right until the screen says so.

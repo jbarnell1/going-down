@@ -5090,7 +5090,7 @@ func _command(c: String) -> String:
 				var ty := str(e.get("type", ""))
 				if ty.begins_with("ward_") or ty in ["powerHold", "powerCut", "stationStir", "bodyStands", "fuseTaken", "fuseDropped", "powerRestored",
 						"tapeTaken", "tapeDropped", "tapeExtracted", "caught", "down", "downed", "healed", "out", "readingClosed", "rodeDown", "rodeUp", "wokeUp", "newDay",
-						"called", "callRefused", "carArrived", "carLeft", "bell", "doorsClosed", "banked"]:
+						"called", "callRefused", "carArrived", "carLeft", "bell", "doorsClosed", "banked", "holdChanged"]:
 					evs.append(_late_plain(e))
 			var out := {"tick": int(lw.get("tick", -1)), "hostNow": snap.get("hostNow"), "depth": lw.get("depth"), "phase": str(lw.get("phase", "")),
 				"place": link.plan_dict.get("place", ""), "seed": lw.get("seed"), "me": link.my_id(), "ward": _late_plain(lw.get("ward")), "reactor": _late_plain(lw.get("reactor")),
