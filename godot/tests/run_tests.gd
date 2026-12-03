@@ -61,6 +61,7 @@ const FILES: Array[String] = [
 	"test_rigger_v2",
 	"test_rigger_look",
 	"prop_rigger_graph",
+	"test_rigger_graph_steps",
 	"prop_rigger_roam",
 	"prop_rigger_quota",
 	"test_orderly_v2",

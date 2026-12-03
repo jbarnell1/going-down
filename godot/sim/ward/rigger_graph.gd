@@ -128,8 +128,9 @@ func _build(layout_: Dictionary, houses_: Array[House], lift_door: Vector3) -> v
 	advance(-1)
 
 ## The build in pieces (the host does a few milliseconds of it a tick, net/host.gd _prebuild_roam, so no tick waits for
-## it): begin, then advance until it says it is done. The pieces are the same whatever the budget, in the same order, so
-## the graph is the same as one built at once.
+## it): begin, then advance until it says it is done. LOAD2: every piece is one small step (one pose tried, one edge
+## tried, one reach turn tried, one pose of the lair search), and the steps are the same whatever the budget, in the same
+## order, so the graph is the same as one built at once and no call runs much past its budget.
 func begin(layout_: Dictionary, houses_: Array[House], lift_door: Vector3) -> void:
 	layout = layout_
 	houses = houses_
@@ -137,54 +138,114 @@ func begin(layout_: Dictionary, houses_: Array[House], lift_door: Vector3) -> vo
 	_stage = 0
 	_cursor = 0
 	_spent_us = 0
+	_queue = []
+	_queue_i = 0
+	_holds = PackedInt32Array()
+	_per_corner = []
+	_r_phase = R_HOUSE
+	_pairs = PackedInt32Array()
+	_stack = PackedInt32Array()
+	units = 0
 
 var _stage := -1
 var _cursor := 0
 var _cells := {}
 var _spent_us := 0
+## LOAD2: the build's steps done so far.
+var units := 0
+## LOAD2: the costly operations done so far, counted where they are done whatever step does them: the solids near a
+## point found (every pose tried, every reach turn tried), an edge tried, a pose of the lair search. A step does at most
+## two (tests/test_rigger_graph_steps.gd), so no call runs much past its budget on any machine.
+var ops := 0
 
 ## Whether the build is finished.
 func done() -> bool:
 	return _stage == 6
 
-## Builds pieces for about `budget_usec` microseconds (a negative budget: to the end). True when it is finished.
-func advance(budget_usec: int) -> bool:
+## Builds steps for about `budget_usec` microseconds (a negative budget: to the end), at least one step a call; with
+## `max_steps` above 0, also stops after that many steps (tests: a bound that does not depend on the machine). True
+## when it is finished.
+func advance(budget_usec: int, max_steps := 0) -> bool:
 	var started := Time.get_ticks_usec()
-	while _stage < 6 and (budget_usec < 0 or Time.get_ticks_usec() - started < budget_usec):
-		match _stage:
-			0:
-				if _cursor < ob_o.size():
-					_solid_poses(_cursor)
-					_cursor += 1
-				else:
-					_stage = 1
-			1:
-				_line_poses()
-				_stage = 2
-				_cursor = 0
-			2:
-				if _cursor < houses.size():
-					_reach_house(_cursor)
-					_cursor += 1
-				else:
-					_edges_begin()
-					_stage = 3
-					_cursor = 0
-			3:
-				if _cursor < pos.size():
-					_edges_from(_cursor)
-					_cursor += 1
-				else:
-					_stage = 4
-			4:
-				_edges_end()
-				_stage = 5
-			5:
-				_keep_joined()
-				_stage = 6
+	var first := units
+	while _stage < 6:
+		_step()
+		if budget_usec >= 0 and Time.get_ticks_usec() - started >= budget_usec:
+			break
+		if max_steps > 0 and units - first >= max_steps:
+			break
 	_spent_us += Time.get_ticks_usec() - started
 	build_ms = _spent_us / 1000
 	return _stage == 6
+
+## One step of the build: each stage keeps its place (a queue of poses to try, a cursor, the reach search's phase), so it
+## can stop after any step and carry on at the next call.
+func _step() -> void:
+	units += 1
+	match _stage:
+		0:
+			# Poses over every solid's faces and edges: the solid's candidates made (cheap), then one tried a step.
+			if _queue_i < _queue.size():
+				var c: Array = _queue[_queue_i]
+				_queue_i += 1
+				_add(c[0], c[1], c[2], c[3], c[4])
+			elif _cursor < ob_o.size():
+				_queue = _solid_poses(_cursor)
+				_queue_i = 0
+				_cursor += 1
+			else:
+				_queue = _line_candidates()
+				_queue_i = 0
+				_stage = 1
+		1:
+			if _queue_i < _queue.size():
+				_line_step(_queue[_queue_i])
+				_queue_i += 1
+			else:
+				_queue = []
+				_stage = 2
+				_cursor = 0
+				_r_phase = R_HOUSE
+		2:
+			if _reach_step():
+				_edges_begin()
+				_stage = 3
+				_cursor = 0
+				_pairs = PackedInt32Array()
+				_queue_i = 0
+		3:
+			# Edges from each pose: its candidates gathered (cheap), then one tried a step.
+			if _queue_i < _pairs.size():
+				var j := _pairs[_queue_i]
+				_queue_i += 1
+				if _try(_cursor - 1, j):
+					_link(_cursor - 1, j)
+			elif _cursor < pos.size():
+				_pairs = _edge_candidates(_cursor)
+				_queue_i = 0
+				_cursor += 1
+			else:
+				_pairs = _end_pairs()
+				_queue_i = 0
+				_stage = 4
+		4:
+			# The lair poses to one another, then each line's holds to the next: one pair a step.
+			if _queue_i < _pairs.size():
+				var a := _pairs[_queue_i]
+				var b := _pairs[_queue_i + 1]
+				var line_pair := _pairs[_queue_i + 2] == 1
+				_queue_i += 3
+				if line_pair and adj[b].has(a):
+					return
+				if _try(a, b):
+					_link(a, b)
+			else:
+				_pairs = PackedInt32Array()
+				_keep_begin()
+				_stage = 5
+		5:
+			if _keep_step():
+				_stage = 6
 
 ## The build's own measure: milliseconds to place the poses, edges tried.
 var poses_ms := 0
@@ -292,6 +353,7 @@ func box_distance(k: int, p: Vector3) -> float:
 ## CLEAR_CAP + `extra` of it; a solid farther off is more than CLEAR_CAP from every sphere, so leaving it out never
 ## overstates a clearance).
 func near_solids(c: Vector3, extra := 0.0) -> PackedInt32Array:
+	ops += 1
 	var out := PackedInt32Array()
 	var reach := BODY_REACH + CLEAR_CAP + extra
 	for k in ob_o.size():
@@ -451,20 +513,23 @@ static func surface_forward(n: Vector3, along: Vector3, at: Vector3, centre: Vec
 		return inward
 	return along
 
-func _solid_poses(k: int) -> void:
+## The candidate poses of solid k, in the order they are tried: [centre, turn, kind, house, bridge] each (_add).
+func _solid_poses(k: int) -> Array:
 	var what: Array = ob_what[k]
+	var out := []
 	match what[0]:
 		"house":
-			_face_poses(k, [true, true, true, true, true, true], int(what[1]), -1, false)
+			_face_poses(out, k, [true, true, true, true, true, true], int(what[1]), -1, false)
 		"gallery":
-			_face_poses(k, [true, true, true, true, true, true], int(what[1]), -1, true)
+			_face_poses(out, k, [true, true, true, true, true, true], int(what[1]), -1, true)
 		"span":
 			# Not on its ends: they meet a gallery or a joint.
-			_face_poses(k, [true, true, true, true, false, false], -1, int(what[1]), true)
+			_face_poses(out, k, [true, true, true, true, false, false], -1, int(what[1]), true)
+	return out
 
 ## Poses over the faces of solid k (faces +x -x +y -y +z -z as `faces` allows) and over the edges between two allowed
-## faces (arcs at 30 and 60 degrees).
-func _face_poses(k: int, faces: Array, house: int, bridge: int, deck: bool) -> void:
+## faces (arcs at 30 and 60 degrees), appended to `out` as candidates.
+func _face_poses(out: Array, k: int, faces: Array, house: int, bridge: int, deck: bool) -> void:
 	var b := ob_b[k]
 	var h := ob_h[k]
 	var axes := [b.x, b.y, b.z]
@@ -482,7 +547,7 @@ func _face_poses(k: int, faces: Array, house: int, bridge: int, deck: bool) -> v
 		for u in _grid(float(halves[t1])):
 			for v in _grid(float(halves[t2])):
 				var p: Vector3 = c0 + axes[t1] * u + axes[t2] * v
-				_add(p + n * STAND, pose_basis(n, surface_forward(n, long_axis, p, ob_o[k], bridge < 0)), _surface_kind(n, deck), house, bridge)
+				out.append([p + n * STAND, pose_basis(n, surface_forward(n, long_axis, p, ob_o[k], bridge < 0)), _surface_kind(n, deck), house, bridge])
 	# Edges: two faces on different axes.
 	for f in 6:
 		for g in range(f + 1, 6):
@@ -498,7 +563,7 @@ func _face_poses(k: int, faces: Array, house: int, bridge: int, deck: bool) -> v
 				var p: Vector3 = e0 + axes[t] * w
 				for frac: float in [1.0 / 3.0, 2.0 / 3.0]:
 					var n := n1.slerp(n2, frac).normalized()
-					_add(p + n * STAND, pose_basis(n, surface_forward(n, long_axis, p, ob_o[k], bridge < 0)), _surface_kind(n, deck), house, bridge)
+					out.append([p + n * STAND, pose_basis(n, surface_forward(n, long_axis, p, ob_o[k], bridge < 0)), _surface_kind(n, deck), house, bridge])
 
 static func _grid(half: float) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
@@ -514,38 +579,57 @@ static func _surface_kind(n: Vector3, deck: bool) -> int:
 		return DECK
 	return ROOF if n.y > 0.7 else WALL
 
-func _line_poses() -> void:
+## The line and lair poses in the order they are tried: [centre, turn, kind, house, corner, is the lair pose, last of its
+## corner, last of its house] each (_line_step).
+func _line_candidates() -> Array:
+	var cands := []
 	var lowest := INF
-	var lair_house := 0
+	_lair_house = 0
 	for i in houses.size():
 		if float(layout.houses[i].z) < lowest:
 			lowest = float(layout.houses[i].z)
-			lair_house = i
+			_lair_house = i
 	var lair_y := lowest + 0.15 - LAIR_DEPTH
 	for i in houses.size():
-		var per_corner := []
 		var deck_y := float(layout.houses[i].z) + 0.15
 		var top := houses[i].to_world(Vector3.UP * roof_top(houses[i])).y
 		for c in 4:
 			var corner := _corner(i, c)
 			var centre := Vector3(float(layout.houses[i].x), 0.0, float(layout.houses[i].y))
 			var out := Vector3(corner.x - centre.x, 0.0, corner.z - centre.z).normalized()
-			var holds := PackedInt32Array()
-			var below := _add(Vector3(corner.x, lair_y, corner.z) + out * STAND, pose_basis(out, Vector3.UP), LAIR, i, -1, c)
-			if below >= 0:
-				lair_nodes.append(below)
-				if lair < 0 and i == lair_house:
-					lair = below
-				holds.append(below)
+			cands.append([Vector3(corner.x, lair_y, corner.z) + out * STAND, pose_basis(out, Vector3.UP), LAIR, i, c, true, false, false])
 			var y := deck_y - LINE_DOWN + LINE_STEP
 			while y <= top + LINE_STEP:
 				var at := Vector3(corner.x, y, corner.z) + out * STAND
-				var node := _add(at, pose_basis(out, Vector3.UP), LINE, i, -1, c)
-				if node >= 0:
-					holds.append(node)
+				cands.append([at, pose_basis(out, Vector3.UP), LINE, i, c, false, false, false])
 				y += LINE_STEP
-			per_corner.append(holds)
-		lines.append(per_corner)
+			cands[cands.size() - 1][6] = true
+		cands[cands.size() - 1][7] = true
+	return cands
+
+## One line or lair pose tried, and kept in its corner's holds (bottom first); a corner's holds go to its house's list,
+## a house's list to `lines`, after their last pose.
+func _line_step(cand: Array) -> void:
+	var i: int = cand[3]
+	var node := _add(cand[0], cand[1], cand[2], i, -1, cand[4])
+	if node >= 0:
+		if cand[5]:
+			lair_nodes.append(node)
+			if lair < 0 and i == _lair_house:
+				lair = node
+		_holds.append(node)
+	if cand[6]:
+		_per_corner.append(_holds)
+		_holds = PackedInt32Array()
+	if cand[7]:
+		lines.append(_per_corner)
+		_per_corner = []
+
+var _queue: Array = []
+var _queue_i := 0
+var _lair_house := 0
+var _holds := PackedInt32Array()
+var _per_corner: Array = []
 
 ## The poses that put his wrist on the arm's shoulder outside an opening: facing the opening, turned up to 60 degrees
 ## either way and leaning forward or back, as his body fits.
@@ -559,50 +643,99 @@ const REACH_KEEP := 10
 const REACH_SPREAD := 1.2
 var _reach_candidates: Array = []
 
-func _reach_house(i: int) -> void:
-	if true:
-		var h := houses[i]
-		var per := []
-		var axes := house_axes(h)
-		for opening: Dictionary in h.openings():
-			var shoulder: Vector3 = h.to_world(opening.shoulder)
-			var inward: Vector3 = (axes * (opening.inward as Vector3)).normalized()
-			var found := []
-			for slack: Vector2 in REACH_SLACK:
-				var wrist := shoulder - inward * slack.x + Vector3.UP * slack.y
-				if slack != Vector2.ZERO and not segment_clear(wrist, shoulder, 0.1):
-					continue
-				for yaw: float in REACH_YAWS:
-					for pitch: float in REACH_PITCHES:
-						for roll: float in REACH_ROLLS:
-							var f0 := inward.rotated(Vector3.UP, deg_to_rad(yaw))
-							var x0 := Vector3.UP.cross(f0).normalized()
-							var turned := Basis(x0, Vector3.UP, f0).rotated(x0, deg_to_rad(pitch))
-							var q := turned.rotated(turned.z, deg_to_rad(roll)).get_rotation_quaternion()
-							var centre := wrist - Basis(q) * WRIST
-							var among := near_solids(centre, EDGE_R_LONG)
-							if quick_clear(centre, q, among):
-								var room := min_of(clearances(centre, q, among))
-								found.append([room, centre, q, wrist])
+## The reach search in steps (LOAD2): per house, per opening, per slack, every turn tried one a step (REACH_YAWS, then
+## REACH_PITCHES, then REACH_ROLLS, innermost last), the found sorted once per slack, then the clearest kept one a step.
+## True once every house is done.
+enum { R_HOUSE, R_OPEN, R_SLACK, R_TRY, R_KEEP }
+var _r_phase := R_HOUSE
+var _r_axes := Basis()
+var _r_openings: Array = []
+var _r_op := 0
+var _r_per: Array = []
+var _r_shoulder := Vector3.ZERO
+var _r_inward := Vector3.ZERO
+var _r_wrist := Vector3.ZERO
+var _r_slack := 0
+var _r_try := 0
+var _r_found: Array = []
+var _r_f := 0
+var _r_kept := 0
+
+func _reach_step() -> bool:
+	match _r_phase:
+		R_HOUSE:
+			if _cursor >= houses.size():
+				return true
+			var h := houses[_cursor]
+			_r_axes = house_axes(h)
+			_r_openings = h.openings()
+			_r_op = 0
+			_r_per = []
+			_r_phase = R_OPEN
+		R_OPEN:
+			if _r_op >= _r_openings.size():
+				_reach_candidates.append(_r_per)
+				_cursor += 1
+				_r_phase = R_HOUSE
+				return false
+			var opening: Dictionary = _r_openings[_r_op]
+			_r_shoulder = houses[_cursor].to_world(opening.shoulder)
+			_r_inward = (_r_axes * (opening.inward as Vector3)).normalized()
+			_r_found = []
+			_r_slack = 0
+			_r_phase = R_SLACK
+		R_SLACK:
+			if _r_slack >= REACH_SLACK.size():
+				_r_f = 0
+				_r_kept = 0
+				_r_phase = R_KEEP
+				return false
+			var slack: Vector2 = REACH_SLACK[_r_slack]
+			_r_wrist = _r_shoulder - _r_inward * slack.x + Vector3.UP * slack.y
+			if slack != Vector2.ZERO and not segment_clear(_r_wrist, _r_shoulder, 0.1):
+				_r_slack += 1
+				return false
+			_r_try = 0
+			_r_phase = R_TRY
+		R_TRY:
+			var per_yaw := REACH_PITCHES.size() * REACH_ROLLS.size()
+			if _r_try >= REACH_YAWS.size() * per_yaw:
 				# The clearest REACH_KEEP of them (ties: the order tried).
-				found.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) > float(y[0]))
+				_r_found.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) > float(y[0]))
+				_r_slack += 1
+				_r_phase = R_SLACK
+				return false
+			var yaw: float = REACH_YAWS[_r_try / per_yaw]
+			var pitch: float = REACH_PITCHES[(_r_try / REACH_ROLLS.size()) % REACH_PITCHES.size()]
+			var roll: float = REACH_ROLLS[_r_try % REACH_ROLLS.size()]
+			_r_try += 1
+			var f0 := _r_inward.rotated(Vector3.UP, deg_to_rad(yaw))
+			var x0 := Vector3.UP.cross(f0).normalized()
+			var turned := Basis(x0, Vector3.UP, f0).rotated(x0, deg_to_rad(pitch))
+			var q := turned.rotated(turned.z, deg_to_rad(roll)).get_rotation_quaternion()
+			var centre := _r_wrist - Basis(q) * WRIST
+			var among := near_solids(centre, EDGE_R_LONG)
+			if quick_clear(centre, q, among):
+				var room := min_of(clearances(centre, q, among))
+				_r_found.append([room, centre, q, _r_wrist])
+		R_KEEP:
 			# The clearest, each at least REACH_SPREAD from those kept (so they stand in different places).
-			var kept := 0
-			for f in found.size():
-				if kept >= REACH_KEEP:
-					break
-				var apart := true
-				for r: Dictionary in per:
-					if int(r.opening.index) == int(opening.index) and pos[int(r.node)].distance_to(found[f][1]) < REACH_SPREAD:
-						apart = false
-						break
-				if not apart:
-					continue
-				var node := _add(found[f][1], found[f][2], REACH, i, -1)
-				if node >= 0:
-					kept += 1
-					per.append({"opening": opening, "node": node, "shoulder": shoulder, "wrist": found[f][3]})
-		_reach_candidates.append(per)
+			if _r_f >= _r_found.size() or _r_kept >= REACH_KEEP:
+				_r_found = []
+				_r_op += 1
+				_r_phase = R_OPEN
+				return false
+			var opening: Dictionary = _r_openings[_r_op]
+			var f := _r_f
+			_r_f += 1
+			for r: Dictionary in _r_per:
+				if int(r.opening.index) == int(opening.index) and pos[int(r.node)].distance_to(_r_found[f][1]) < REACH_SPREAD:
+					return false
+			var node := _add(_r_found[f][1], _r_found[f][2], REACH, _cursor, -1)
+			if node >= 0:
+				_r_kept += 1
+				_r_per.append({"opening": opening, "node": node, "shoulder": _r_shoulder, "wrist": _r_found[f][3]})
+	return false
 
 # ---------------------------------------------------------------------------------------------
 # Edges.
@@ -620,73 +753,128 @@ func _edges_begin() -> void:
 			_cells[key] = PackedInt32Array()
 		_cells[key].append(i)
 
-func _edges_from(i: int) -> void:
+## The poses an edge from pose i may join, in the order they are tried (each tried by _try, then linked).
+func _edge_candidates(i: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
 	var cells := _cells
-	if true:
-		if kind[i] == LAIR:
-			return
-		var key := Vector3i((pos[i] / EDGE_R_REACH).floor())
-		for dx: int in [-1, 0, 1]:
-			for dy: int in [-1, 0, 1]:
-				for dz: int in [-1, 0, 1]:
-					var other: Variant = cells.get(key + Vector3i(dx, dy, dz))
-					if other == null:
+	if kind[i] == LAIR:
+		return out
+	var key := Vector3i((pos[i] / EDGE_R_REACH).floor())
+	for dx: int in [-1, 0, 1]:
+		for dy: int in [-1, 0, 1]:
+			for dz: int in [-1, 0, 1]:
+				var other: Variant = cells.get(key + Vector3i(dx, dy, dz))
+				if other == null:
+					continue
+				for j: int in other:
+					if j <= i or kind[j] == LAIR:
 						continue
-					for j: int in other:
-						if j <= i or kind[j] == LAIR:
-							continue
-						if kind[i] == REACH and kind[j] == REACH:
-							continue
-						var long := kind[i] == LINE or kind[j] == LINE or kind[i] == REACH or kind[j] == REACH
-						var reach_edge := kind[i] == REACH or kind[j] == REACH
-						if pos[i].distance_to(pos[j]) > (EDGE_R_REACH if reach_edge else (EDGE_R_LONG if long else EDGE_R)) or rot[i].angle_to(rot[j]) > (EDGE_TURN_LONG if long else EDGE_TURN):
-							continue
-						if _try(i, j):
-							_link(i, j)
+					if kind[i] == REACH and kind[j] == REACH:
+						continue
+					var long := kind[i] == LINE or kind[j] == LINE or kind[i] == REACH or kind[j] == REACH
+					var reach_edge := kind[i] == REACH or kind[j] == REACH
+					if pos[i].distance_to(pos[j]) > (EDGE_R_REACH if reach_edge else (EDGE_R_LONG if long else EDGE_R)) or rot[i].angle_to(rot[j]) > (EDGE_TURN_LONG if long else EDGE_TURN):
+						continue
+					out.append(j)
+	return out
 
-func _edges_end() -> void:
+## The last edges, as [a, b, is a line's pair] triples in the order they are tried: the lair poses to one another, and
+## each line's holds (its lair pose first) to the next (skipped when already joined).
+func _end_pairs() -> PackedInt32Array:
 	_cells = {}
-	# The lair poses to one another, and each line's holds (its lair pose first) to the next.
+	var out := PackedInt32Array()
 	for a in lair_nodes.size():
 		for b in range(a + 1, lair_nodes.size()):
-			if _try(lair_nodes[a], lair_nodes[b]):
-				_link(lair_nodes[a], lair_nodes[b])
+			out.append_array([lair_nodes[a], lair_nodes[b], 0])
 	for per_corner: Array in lines:
 		for holds: PackedInt32Array in per_corner:
 			for k in range(1, holds.size()):
-				if not adj[holds[k]].has(holds[k - 1]) and _try(holds[k - 1], holds[k]):
-					_link(holds[k - 1], holds[k])
+				out.append_array([holds[k - 1], holds[k], 1])
+	return out
+
+var _pairs := PackedInt32Array()
 
 func _try(i: int, j: int) -> bool:
 	tries += 1
-	var among := _near[i] if pos[i].distance_to(pos[j]) <= EDGE_R_REACH else near_solids(pos[i], pos[i].distance_to(pos[j]))
-	return sweep_clear(pos[i], rot[i], clear[i], pos[j], rot[j], clear[j], among)
+	ops += 1
+	var d := pos[i].distance_to(pos[j])
+	if d <= EDGE_R_REACH:
+		return sweep_clear(pos[i], rot[i], clear[i], pos[j], rot[j], clear[j], _near[i])
+	var among := near_solids(pos[i], d)
+	if among.is_empty():
+		return true
+	# LOAD2: a long edge (his lair poses, tens of metres apart) is swept against only the solids that can come within
+	# CLEAR_CAP of a sphere somewhere along it. Every other solid leaves every clearance at CLEAR_CAP, so the answer is
+	# the one sweep_clear gives with them all, at a fraction of the cost (one such edge was up to 8 ms).
+	return _sweep(pos[i], rot[i], clear[i], pos[j], rot[j], clear[j], _along(among, pos[i], pos[j]), ALL_SPHERES, 0)
+
+## Every sphere of the body, by index.
+static var ALL_SPHERES: PackedInt32Array = _all_spheres()
+
+static func _all_spheres() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for s in BODY.size():
+		out.append(s)
+	return out
+
+## Of `among`, the solids that may come within BODY_REACH + CLEAR_CAP (and a little more) of some point between a and b.
+## Kept unless proved farther: by its bounding sphere from the segment, or, piece by piece, by its distance from each
+## piece's middle less half the piece.
+func _along(among: PackedInt32Array, a: Vector3, b: Vector3) -> PackedInt32Array:
+	var reach := BODY_REACH + CLEAR_CAP + MARGIN + 0.05
+	var out := PackedInt32Array()
+	var ab := b - a
+	var len2 := ab.length_squared()
+	var pieces := maxi(1, ceili(sqrt(len2) / 2.0))
+	var half := sqrt(len2) / pieces * 0.5
+	for k in among:
+		var u := clampf((ob_o[k] - a).dot(ab) / len2, 0.0, 1.0) if len2 > 0.0 else 0.0
+		if ob_o[k].distance_to(a + ab * u) - ob_r[k] > reach:
+			continue
+		var near := false
+		for n in pieces:
+			if box_distance(k, a + ab * ((float(n) + 0.5) / pieces)) - half <= reach:
+				near = true
+				break
+		if near:
+			out.append(k)
+	return out
 
 func _link(i: int, j: int) -> void:
 	adj[i].append(j)
 	adj[j].append(i)
 
 ## Keeps the reach poses joined to the lair (the others' edges stay; they are unreachable).
-func _keep_joined() -> void:
-	var seen := PackedByteArray()
-	seen.resize(pos.size())
-	var stack := PackedInt32Array([lair])
-	seen[lair] = 1
-	while not stack.is_empty():
-		var i := stack[stack.size() - 1]
-		stack.resize(stack.size() - 1)
+## In steps (LOAD2): the search from the lair, one pose taken off its stack a step, then the reach poses kept.
+func _keep_begin() -> void:
+	_seen = PackedByteArray()
+	_seen.resize(pos.size())
+	_stack = PackedInt32Array([lair])
+	_seen[lair] = 1
+
+## True once done.
+func _keep_step() -> bool:
+	if not _stack.is_empty():
+		ops += 1
+		var i := _stack[_stack.size() - 1]
+		_stack.resize(_stack.size() - 1)
 		for j in adj[i]:
-			if seen[j] == 0:
-				seen[j] = 1
-				stack.append(j)
-	_joined = seen
+			if _seen[j] == 0:
+				_seen[j] = 1
+				_stack.append(j)
+		return false
+	_joined = _seen
 	reach.clear()
 	for i in houses.size():
 		var per := []
 		for r: Dictionary in _reach_candidates[i]:
-			if seen[int(r.node)] == 1:
+			if _seen[int(r.node)] == 1:
 				per.append(r)
 		reach.append(per)
+	return true
+
+var _seen := PackedByteArray()
+var _stack := PackedInt32Array()
 
 var _joined := PackedByteArray()
 
