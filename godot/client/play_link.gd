@@ -122,6 +122,8 @@ var plan_depth := -1
 ## Milliseconds the last step took (poll, the player's move, the client's frame, the snapshot), and
 ## the newest frame.
 var last_ms := 0.0
+## LOAD1: this frame's milliseconds in the room's poll (alone: the rules run there).
+var poll_ms := 0.0
 var frame: Client.Frame = null
 ## Test hook: walking along the rules' own path.
 var auto_status := "idle"
@@ -189,6 +191,7 @@ func names() -> Dictionary:
 func step(now: float, inp: Dictionary) -> Dictionary:
 	var t0 := Time.get_ticks_usec()
 	rc.poll(now)
+	poll_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	var c := rc.client
 	if c == null:
 		_client = null

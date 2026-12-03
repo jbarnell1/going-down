@@ -152,6 +152,9 @@ const CaughtPref = preload("res://client/caught_pref.gd")
 const VoicePref = preload("res://client/voice_pref.gd")
 const Mic = preload("res://client/mic.gd")
 const MicHud = preload("res://client/mic_hud.gd")
+## LOAD1: a new floor's materials drawn once while it is hidden, and the stand-by card.
+const WarmUpScript = preload("res://client/warm_up.gd")
+const LoadCover = preload("res://client/load_cover.gd")
 
 const VFOV := 70.0
 const SENS := 0.0022
@@ -288,6 +291,13 @@ var shop_view: ShopViewScript
 var skills_view: SkillsViewScript
 var flare_view: FlareViewScript
 var lamp_view: LampViewScript
+var warm_up: WarmUpScript
+var load_cover: LoadCover
+## LOAD1: frames until the warm-up starts after a floor is built (-1: none due), and the phase the last frame showed.
+var _warm_wait := -1
+## LOAD1 (test channel `warmup 0|1`): the warm-up on (the default) or off, to measure what it saves.
+var _warm_on := true
+var _seen_phase := ""
 var deal_view: DealViewScript
 var terminal_view: TerminalViewScript
 var _terminal_kiosk: Node3D = null
@@ -378,6 +388,15 @@ var t_move: Array = []     # [f, r, sprint, creep]
 var t_spin := 0.0
 var _lamp_trace: Array = []
 var _lamp_trace_on := false
+## LOAD1 (test channel): every frame's time while `frametrace` is on, with what happened in it (a floor built, a phase).
+var _frame_trace: Array = []
+var _frame_trace_on := false
+var _frame_trace_t0 := 0
+var _frame_tags: Array = []
+var _frame_phase := ""
+var _frame_script_ms := 0.0
+var _mark_us := 0
+var _host_us_seen := 0
 var t_raise: Variant = null
 ## Tests: show the menu although the mouse is never captured under automation.
 var t_menu := false
@@ -968,6 +987,14 @@ func _build_view() -> void:
 	terminal_view.deal_view = deal_view
 	terminal_view.hud_node = hud
 	hud.add_child(terminal_view)
+	# LOAD1: the warm-up's small picture shares the floor's world; the stand-by card lies over the picture and the HUD.
+	warm_up = WarmUpScript.new()
+	warm_up.name = "WarmUp"
+	sub.add_child(warm_up)
+	warm_up.setup(sub.find_world_3d())
+	load_cover = LoadCover.new()
+	load_cover.name = "LoadCover"
+	add_child(load_cover)
 	# LK1: the Esc menu on its own layer, above the HUD's counters, the noise meter and the host's panel.
 	var menu_layer := CanvasLayer.new()
 	menu_layer.name = "EscMenuLayer"
@@ -1546,6 +1573,10 @@ func _clear_world() -> void:
 	pending_peel = -1
 	pending_mark = false
 	hud.mark_line = ""
+	_warm_wait = -1
+	_seen_phase = ""
+	warm_up.stop()
+	load_cover.drop()
 
 # --- runs and floors ----------------------------------------------------------------------------
 
@@ -1578,6 +1609,8 @@ func _on_new_run() -> void:
 	_finds_seen = false
 	_turn_until = -1
 	_stop_caught_scene()
+	# LOAD1: the run's first floor gets the stand-by card (no ride hides it).
+	_seen_phase = ""
 	# The welcome is held WELCOME_HOLD seconds (the car and the crew first, then the voice). In a browser
 	# nothing is heard before the first click or key (autoplay rules): it also waits for one.
 	_welcome_armed = true
@@ -1591,6 +1624,7 @@ func _new_run() -> void:
 	link.rc.start_run()
 
 func _build_floor(plan: Dictionary) -> void:
+	var build_us := Time.get_ticks_usec()
 	for c: Node in world.get_children():
 		c.queue_free()
 	level = Level.new()
@@ -1638,11 +1672,46 @@ func _build_floor(plan: Dictionary) -> void:
 	built_depth = int(plan["depth"])
 	level.set_emergency(0.0)
 	level.set_light_level(1.0)
+	_frame_tag("build:%s:%d" % [str(plan.get("place", "")), (Time.get_ticks_usec() - build_us) / 1000])
+	_load_begin(int(plan["depth"]), str(plan.get("place", "")))
 	print("floor %d built: %d lights, %d flickering, %d emergency, %d props (%d overturned)" % [built_depth, level.main_lights.size(), level.flickers.size(), level.emergency_lights.size(), level.props_placed, level.props_overturned])
 
 ## THE one place the resident's view is chosen, by the plan's place: the Annex's is the Temp
 ## (client/temp_view.gd, with its own stapler click, so the trolley squeak stays the Orderly's), anywhere
 ## else the Orderly. The Playroom's Minder gets its own line here.
+## LOAD1: a floor was just built (or the Ward's scene made): its warm-up starts in two frames (once the dangers' views
+## and the first poses exist), and the stand-by card goes up unless a ride brought the crew here (its doors hide it).
+func _load_begin(depth: int, place: String) -> void:
+	_warm_wait = 2 if _warm_on else -1
+	warm_up.stop()
+	if _seen_phase != "riding":
+		load_cover.raise(_now(), LoadCover.words_for(depth, place), LoadCover.allowed(str(snap.get("phase", "")), true))
+		_frame_tag("cover:up")
+
+## LOAD1, every drawn game frame: the warm-up's next batch, and the card's state (lifted when the warm-up is done, at its
+## cap, or at once when the doors open).
+func _load_frame() -> void:
+	var phase := str(snap.get("phase", ""))
+	if _warm_wait > 0:
+		_warm_wait -= 1
+		if _warm_wait == 0:
+			warm_up.start(sub, cam.global_transform)
+			_frame_tag("warm:%d" % warm_up.left())
+	# Never past the doors: once the floor can be seen and walked, what is left is drawn as it comes into view.
+	if not LoadCover.allowed(phase, true) and (not warm_up.done or _warm_wait > 0):
+		warm_up.stop()
+		_warm_wait = -1
+		_frame_tag("warm:stopped")
+	warm_up.step()
+	# The tape look's strength (null until a setting changes it: the shader's own 1.0).
+	var tape_strength: Variant = tape_mat.get_shader_parameter("strength")
+	load_cover.tape = tape_strength == null or float(tape_strength) > 0.5
+	var was := load_cover.state
+	load_cover.tick(_now(), LoadCover.allowed(phase, true), _warm_wait > 0 or not warm_up.done)
+	if was != load_cover.state:
+		_frame_tag("cover:" + load_cover.state)
+	_seen_phase = phase
+
 func _use_resident(plan: Dictionary) -> void:
 	_annex_note_at = -1
 	var kind := "orderly"
@@ -2414,6 +2483,14 @@ func _poll_test() -> void:
 			peer.put_data((reply + "\n").to_utf8_buffer())
 
 func _process(delta: float) -> void:
+	if _frame_trace_on and _frame_trace.size() < 30000:
+		_frame_trace_row(delta)
+	var us := Time.get_ticks_usec()
+	_mark_us = us
+	_frame(delta)
+	_frame_script_ms = (Time.get_ticks_usec() - us) / 1000.0
+
+func _frame(delta: float) -> void:
 	_sync_esc_menu()
 	_poll_test()
 	_music_frame()
@@ -2449,7 +2526,15 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.1)
 	if t_spin != 0.0:
 		yaw = wrapf(yaw + t_spin * dt, -PI, PI)
+	_mark("pre")
 	var s := link.step(now, _game_input(dt))
+	if link != null and link.poll_ms > 12.0:
+		_frame_tag("poll:%d" % int(link.poll_ms))
+		if link.rc is LocalRoom:
+			_frame_tag("rules:%d" % int(((link.rc as LocalRoom).host_us - _host_us_seen) / 1000))
+	if link != null and link.rc is LocalRoom:
+		_host_us_seen = (link.rc as LocalRoom).host_us
+	_mark("step")
 	if link == null:
 		return
 	var rc := link.rc
@@ -2507,6 +2592,7 @@ func _process(delta: float) -> void:
 		hud.center_note = "JOINING THE RUN..."
 		return
 	_game_frame(s, dt)
+	_load_frame()
 	if _lamp_trace_on and _lamp_trace.size() < 20000:
 		_lamp_trace.append(_lamp_trace_row(delta))
 	if _solo_diagnostics != null and frames % 6 == 0:
@@ -2654,6 +2740,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		_build_floor(link.plan_dict)
 	if level == null:
 		return
+	_mark("build")
 	if _ward_prison_pending and level.has_meta(&"prison"):
 		_ward_prison_pending = false
 		print("WARD REVIEW PRISON id=%s rendered=true" % link.my_id())
@@ -2675,6 +2762,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	_present(s.get("events", []), now)
 	_show_finds_events(s, now)
 	inv_view.on_events(s.get("events", []), link.my_id(), link.names(), now, sfx)
+	_mark("present")
 	for em: Dictionary in s.get("emotes", []):
 		others.play_emote(str(em["player"]), str(em["emote"]))
 		emotes_seen.append({"player": em["player"], "emote": em["emote"]})
@@ -2700,6 +2788,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	cam.rotation = Vector3(pitch, yaw, 0)
 	# DG0: the floor's dangers (client/dangers/dangers_view.gd): their views, prompts, a blinded screen, a stumble.
 	_dangers_frame(s, me, dt)
+	_mark("dangers")
 	if dangers_view != null:
 		cam.rotation.z = dangers_view.shake()
 		# DG0R4: a kind's hold lurch tips the view (a positive dip looks down).
@@ -2708,6 +2797,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		_eye_check(me)
 	# DV1: out, the camera goes to a crewmate's eyes (before the crew is drawn, so their own figure is hidden).
 	_update_watch(s, held)
+	_mark("watch")
 
 	# The Orderly: drawn exactly as the frame says (in the dark too, with nothing added: T20a), never while taken.
 	var o: Dictionary = s["orderly"]
@@ -2719,6 +2809,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		var room_client := link.client()
 		(orderly as OrderlyView).bellydance_on_catch = room_client != null and room_client.catch_dance_enabled()
 	orderly.call(&"show_pose", o.get("pose"), bool(o.get("visible", false)) and not _noise_on() and not _no_resident)
+	_mark("pose")
 	var seen := bool(o.get("seeing", false)) and _resident_kind != "minder"
 	hud.eyes = o.get("eyes", {"on": seen, "need": 1, "lit": 1, "all": true}) if not _noise_on() and not _no_resident else {}
 	_show_second(s, dt, seen)
@@ -2730,6 +2821,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	others.update(dt, _ward_unwrapped(s["others"]), cam.position)
 	_show_split(s, dt)
 	_name_tags(s, dark)
+	_mark("others")
 
 	# The lights: a blink's warning flickers, the dark is deep, the emergency lighting comes up.
 	var warn: bool = s["warn"]
@@ -2760,6 +2852,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	sfx.world(dt, s, emergency)
 	level.set_emergency(emergency)
 	level.update_lights(dt, cam.global_position)
+	_mark("lights")
 	env.ambient_light_color = level.ambient_color(emergency)
 	# LK1: a place may set its own lit fill (the Arboretum's cool dusk); it still goes with the lights.
 	env.ambient_light_energy = lerpf(float(level.get_meta(&"ambient_energy", 0.12)), 0.05, emergency) * maxf(light, emergency)
@@ -2821,6 +2914,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		reel = ReelView.with_counts(reel, reel_client.latest["players"])
 	lift.show_reel(reel, float(s.get("hostNow", 0.0)), link.my_id(), _reel_skip_at)
 	lift.update(dt)
+	_mark("lift")
 	if level.has_meta(&"prison"):
 		# The face kiosk's screen shows this player's own face.
 		var pv: Object = level.get_meta(&"prison")
@@ -2862,6 +2956,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var exertion := float(me["exertion"]) if not still else 0.0
 	sfx.update(dt, o["squeak"] if _resident_kind in ["orderly", "orientation"] and not _no_resident else {}, o.get("pose"), tick_hz, loud, 1.0 if shaken else exertion, bool(me["winded"]), machine,
 		Vector3(float(car["doorX"]), float(car["floorY"]) + 1.5, float(car["doorZ"])), float(o.get("speed", 0.0)), trolley_at)
+	_mark("sfx")
 	if not _entry.has("carUnix"):
 		_entry["carUnix"] = Time.get_unix_time_from_system() * 1000.0
 	# The welcome's hold runs from the first frame of the car on this screen.
@@ -2881,6 +2976,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	if _now() - float(_entry.get("enteredAt", -INF)) < WELCOME_HOLD and announcer.speaking():
 		_entry["voiceEarly"] = true
 	sfx.duck(announcer.speaking(), dt)
+	_mark("welcome")
 
 	# The picture and the display.
 	var noise := _noise_on()
@@ -2919,6 +3015,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		lift.show_stairs(lc.latest if lc != null else null)   # HU2: the Tenant's lamp row over the doors
 	_deal_frame(s)
 	_terminal_frame(s)
+	_mark("terminal")
 	if reel != null and bool(s.get("playing", true)):
 		# The picture stays in the car. The subtitle remains legible through the camcorder
 		# at any seat, and eligible crew outside the car still get a vote prompt.
@@ -2950,6 +3047,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	# Down first, then out (client/down_view.gd): your own timer or the out screen, or a crewmate to help.
 	var holding: bool = t_use if t_use != null else (mode == "game" and not kiosk.is_open() and not settings_panel.is_open() and Input.is_action_pressed("use"))
 	down_view.update(s, link.my_id(), link.names(), holding, announcer.place, _pressure())
+	_mark("down")
 	# DG0: a crewmate pinned by a danger is cut down or pulled up by the heal's own hold; the words say which.
 	if dangers_view != null:
 		_danger_down_words(s, holding)
@@ -2968,6 +3066,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	skills_view.update(s.get("skills"), s.get("wind"), s.get("shoes"), link.my_id(), shop_view.credits, s.get("events", []), now, s.get("porter"), inv_view.slots, s.get("longBurn"), s.get("medic"), s.get("steady"), s.get("listener"))
 	shop_view.on_events(s.get("events", []), link.my_id(), now, sfx)
 	shop_view.show_world(spots_root, cam, s.get("shop"), float(s.get("hostNow", 0.0)), now, sfx)
+	_mark("shop")
 	# WN2: on the Ward the floor plan's level is hidden (_ward_frame); the lights hang in the Ward's world instead.
 	var lights_in: Node3D = _ward_floor if _ward_floor != null and is_instance_valid(_ward_floor) else level
 	flare_view.update(lights_in, s.get("flares"), link.my_id(), float(s.get("hostNow", 0.0)))
@@ -2979,6 +3078,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	if str(me.get("status", "")) == "ok" and not crew_watch.watching:
 		own_eye = {"at": PlayLink.camera_point(me), "yaw": yaw, "pitch": pitch}
 	lamp_view.update(lights_in, s.get("lamps"), link.my_id(), own_eye, dt)
+	_mark("lamp")
 	# ED1: the Novelty Torch's carrier's carried lamp too, as everyone sees it.
 	var torch_by := DealViewScript.carrier_here(_deal_block(), &"torch", _deal_depth(), _deal_day()) if str(s["phase"]) != "riding" else ""
 	for lamp_id: String in lamp_view.beams:
@@ -3008,6 +3108,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 			and str(me.get("status", "")) == "ok" and not bool(me.get("aboard", false)):
 		annex_note_focus = annex_notes_view.focus(link.plan, cam.position, -cam.basis.z, int(me["level"]))
 	_update_search(s, me, home, station, me_down or ended or noise or kiosk.is_open() or _lights_out)
+	_mark("search")
 	if not ended and not noise and not kiosk.is_open() and not _lights_out and not me_down:
 		if note_reader.wall_text != "":
 			prompt = ""
@@ -3101,6 +3202,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 			clear_of.append((pr as Rect2).grow(2.0))
 		hud.tag_clear_rects = clear_of
 	hud.prompt = prompt
+	_mark("prompt")
 	_show_finds(s, now)
 	_show_day_lock(s)
 	_show_quota(s, now)
@@ -3110,6 +3212,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	_show_count(s, dt)
 	hint_cues.update(announcer, s, lc.latest if lc != null else null, lc.quota() if lc != null else null, car_waiting, now)
 	_show_down(s, now, dt, noise)
+	_mark("hudshow")
 	var sk: Variant = s.get("seek")
 	if sk is Dictionary and (_seek_hist.is_empty() or _seek_hist[-1][0] != s["t"]):
 		var hs := {}
@@ -3124,6 +3227,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	_apply_watch()
 	_step_caught_scene(s, now)
 	_last_stand_frame(s, now)
+	_mark("end")
 
 ## DV1: out (client/crew_watch.gd), the camera at a crewmate's eyes, looking where they look. Not on the Ward (its
 ## own watching camera), not at the Playroom's party table (a taken seek row), not during the catch's own scene or
@@ -3414,6 +3518,7 @@ static func ward_native_on(latest: Variant) -> bool:
 	return ward is Dictionary and ward.get("native", false) == true and str(ward.get("phase", "")) != "departed"
 
 func _enter_ward_floor(seed_value: int, c: Variant, layout_wire: Array = []) -> void:
+	var ward_us := Time.get_ticks_usec()
 	if _ward_floor != null and is_instance_valid(_ward_floor):
 		_ward_floor.queue_free()
 	var media := ResourceLoader.exists(WardFloor.View.RIGGER_PATH)
@@ -3430,6 +3535,8 @@ func _enter_ward_floor(seed_value: int, c: Variant, layout_wire: Array = []) -> 
 	_floor_media_missing = "" if media else "ward"
 	if not media:
 		_show_floor_media_line()
+	_frame_tag("ward:%d" % ((Time.get_ticks_usec() - ward_us) / 1000))
+	_load_begin(int(snap.get("depth", 0)), "ward")
 	print("FLOOR NATIVE ward seed=%d media=%s" % [seed_value, media])
 
 func _leave_ward_floor() -> void:
@@ -4383,6 +4490,32 @@ func _lamp_trace_row(delta: float) -> Array:
 	var pose := "%.4f,%.4f,%.4f,%.4f,%.4f" % [bt.origin.x, bt.origin.y, bt.origin.z, bt.basis.z.x, bt.basis.z.z]
 	return [snappedf(delta * 1000.0, 0.01), 1, snappedf(ang, 0.001), snappedf(bt.origin.distance_to(ct.origin), 0.0001), pose.hash()]
 
+## LOAD1: one row of the frame trace: [ms since start, this frame's ms, the last frame's script ms, draw calls,
+## objects, tags]. The tags say what the last frame did (a floor built and its ms, a phase begun).
+func _frame_trace_row(delta: float) -> void:
+	var ph := str(snap.get("phase", "")) if not snap.is_empty() else ""
+	if ph != _frame_phase:
+		_frame_phase = ph
+		_frame_tags.append("ph:" + ph)
+	_frame_trace.append([Time.get_ticks_msec() - _frame_trace_t0, snappedf(delta * 1000.0, 0.01),
+		snappedf(_frame_script_ms, 0.01),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), ",".join(_frame_tags)])
+	_frame_tags = []
+
+func _frame_tag(tag: String) -> void:
+	if _frame_trace_on:
+		_frame_tags.append(tag)
+
+## LOAD1: while frames are traced, a part of the frame that took over 12 ms since the last mark is tagged.
+func _mark(part: String) -> void:
+	if not _frame_trace_on:
+		return
+	var t := Time.get_ticks_usec()
+	if t - _mark_us > 12000:
+		_frame_tags.append("%s:%d" % [part, (t - _mark_us) / 1000])
+	_mark_us = t
+
 func _on_js(args: Array) -> void:
 	var res := _command(str(args[0]))
 	var window: JavaScriptObject = JavaScriptBridge.get_interface("window")
@@ -4576,6 +4709,25 @@ func _command(c: String) -> String:
 				return "ok"
 			_lamp_trace_on = false
 			return JSON.stringify(_lamp_trace)
+		"warmup":
+			_warm_on = p.size() < 2 or p[1] != "0"
+			return "warm-up %s" % ("on" if _warm_on else "off")
+		"where":
+			# LOAD1: a cheap state for polling while frames are traced.
+			return JSON.stringify({"place": link.plan_dict.get("place", "") if link != null else "", "depth": snap.get("depth"),
+				"phase": snap.get("phase"), "built": built_depth, "screen": start.screen,
+				"cover": load_cover.state, "coverShown": load_cover.is_visible_in_tree(), "coverRect": [load_cover.global_position.x, load_cover.size.x, load_cover.size.y],
+				"coverIndex": load_cover.get_index(), "warmLeft": warm_up.left(), "warmDone": warm_up.done})
+		"frametrace":
+			# LOAD1: frametrace start | stop (returns every frame since start, _frame_trace_row's rows).
+			if p.size() > 1 and p[1] == "start":
+				_frame_trace = []
+				_frame_tags = []
+				_frame_trace_t0 = Time.get_ticks_msec()
+				_frame_trace_on = true
+				return "ok"
+			_frame_trace_on = false
+			return JSON.stringify(_frame_trace)
 		"look":
 			yaw = deg_to_rad(float(p[1]))
 			pitch = deg_to_rad(float(p[2])) if p.size() > 2 else 0.0
