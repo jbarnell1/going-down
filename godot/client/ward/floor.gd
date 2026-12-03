@@ -21,6 +21,7 @@ const Layout = preload("res://sim/ward/layout.gd")
 const Move = preload("res://sim/move.gd")
 const Protocol = preload("res://net/protocol.gd")
 const WebView = preload("res://client/ward/web_view.gd")
+const Footing = preload("res://sim/ward/footing.gd")
 
 var seed_value := 0
 ## The Ward's world on screen, or null without its files.
@@ -65,11 +66,32 @@ func setup(seed_: int, media: bool, events_seen: int, layout: Variant = null) ->
 ## walker sliding along a jamb stands right at the edge of its clearance, and the rounded feet can fall just inside
 ## it, where the host can walk nobody on from. Then the step ends on the nearest centimetre point that is clear (the
 ## free side of the jamb), so every body the host is sent is one it can walk on from; with none, it is not taken.
-func walk(body: Move.Body, dx: float, dz: float) -> Move.Body:
+func walk(body: Move.Body, dx: float, dz: float, careful := false, open := false) -> Move.Body:
+	# MOVE1 stage 2: the edges open with the host's switch (client/play_link.gd passes Leap.on); a short fall's stumble
+	# holds the feet where they landed, as the host holds them.
+	model.open_edges = open
+	if open != _ropes_hidden and view != null and view.is_inside_tree():
+		# MOVE1 stage 2: the railings' ropes go with the edges (looks only: the walk is the model's).
+		_ropes_hidden = open
+		for n: Node in view.get_tree().get_nodes_in_group(&"ward_rail_rope"):
+			(n as Node3D).visible = not open
+	if Time.get_ticks_msec() < stumble_until_ms:
+		return body
 	var from := Vector3(body.x, body.y, body.z)
-	var to := model.walk(from, Vector2(dx, dz))
+	var to := model.walk(from, Vector2(dx, dz), careful)
 	if to == from:
 		return body
+	if open and to.y < from.y - Footing.MAX_STEP_UP:
+		# A fall: the feet go where it lands (the host checks the same walk), and the screen keeps them there while the
+		# host takes it (reconcile), with the drop for the camera (fall_drop, fall_ms).
+		var q := Protocol.q_body(Move.Body.make(to.x, to.z, body.level, to.y))
+		fall_body = q
+		fall_ms = Time.get_ticks_msec()
+		fall_drop = from.y - to.y
+		fall_outcome = model.fall_outcome(from.y, to)
+		if fall_outcome == &"stumble":
+			stumble_until_ms = fall_ms + int(1000.0 * STUMBLE_HOLD)
+		return q
 	var y := snappedf(to.y, 0.01)
 	var exact := Vector3(snappedf(to.x, 0.01), y, snappedf(to.z, 0.01))
 	if model.walk_clear(exact, exact):
@@ -83,6 +105,17 @@ func walk(body: Move.Body, dx: float, dz: float) -> Move.Body:
 	if best == Vector3.INF:
 		return body
 	return Move.Body.make(best.x, best.z, body.level, best.y)
+
+## MOVE1 stage 2: this screen's newest fall: where it landed (wire-rounded), when (ms), how far it dropped and its
+## outcome; a stumble's hold (ms). The hold is the host's move.stumble_time at its default.
+var fall_body: Move.Body = null
+var fall_ms := -1
+var fall_drop := 0.0
+var fall_outcome := &""
+var stumble_until_ms := -1
+var _ropes_hidden := false
+const STUMBLE_HOLD := 0.5
+const FALL_WAIT_MS := 2500
 
 ## WN3: the bodies this screen sent with each input (by input number), until the host has answered for them.
 var _sent := {}
@@ -114,6 +147,9 @@ func reconcile(predicted: Move.Body, accepted: Move.Body, sent_seq: int, ack_seq
 			# Refused: later inputs were walked from a body the host never had. Start again from the host's.
 			_sent.clear()
 			return accepted
+	# MOVE1 stage 2: in the air after a fall, waiting for the host to take it: keep the screen's own feet.
+	if fall_body != null and own.distance_to(Vector3(fall_body.x, fall_body.y, fall_body.z)) < 0.02 and Time.get_ticks_msec() - fall_ms < FALL_WAIT_MS:
+		return predicted
 	if model.walk_clear(at, at) and not model.walk_clear(own, own):
 		return accepted
 	return predicted

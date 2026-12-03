@@ -1434,7 +1434,10 @@ func _build_bridge(edge: Dictionary) -> void:
 				# AW1: the rail's body stays as it was; the rail seen is a thin rope on the same line (Dress.RAIL_ROPE).
 				(body.get_child(0) as Node3D).visible = false
 				# On a fixed walkway it dips with the deck under his weight; the drawbridge's root holds bodies only.
-				_beam(dressing if edge.kind == "winch" else root, a, b, Dress.RAIL_ROPE, Dress.RAIL_ROPE, "rope").add_to_group(WardSkin.GROUP)
+				var rope := _beam(dressing if edge.kind == "winch" else root, a, b, Dress.RAIL_ROPE, Dress.RAIL_ROPE, "rope")
+				rope.add_to_group(WardSkin.GROUP)
+				# MOVE1 stage 2: not drawn while the edges are open (client/ward/floor.gd).
+				rope.add_to_group(Dress.ROPE_GROUP)
 	Dress.walkway(self, dressing, path, roof_y)
 	if edge.kind == "winch":
 		bridge = root

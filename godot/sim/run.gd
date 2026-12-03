@@ -5595,7 +5595,11 @@ static func step_ward(prev: RunState, inputs: Array[PlayerInput], crew_rows: Dic
 	var caught_events: Array[Dictionary] = []
 	var caught := {}
 	var freed := {}
+	# MOVE1 stage 2: a fall the host took that puts the player down where they land (sim/ward/state.gd fell).
+	var fell_down := {}
 	for cue in cues:
+		if cue["type"] == "ward_fell" and StringName(str(cue.get("outcome", ""))) == &"down" and s.downs:
+			fell_down[str(cue.id)] = true
 		if cue["type"] == "ward_contact":
 			var hit := {"type": "caught", "t": s.t, "playerId": cue.id}
 			caught_events.append(hit)
@@ -5622,11 +5626,18 @@ static func step_ward(prev: RunState, inputs: Array[PlayerInput], crew_rows: Dic
 		s.crew = Instr.set_raised(s.crew, p.id, active and given != null and bool(given.raised))
 		crew_holders.append(Instr.CrewPlayer.make(p.id, p.body, active))
 		players.append(p)
+	var heard_catches: Array[Dictionary] = []
+	# MOVE1 stage 2: down where they fell, then the down rules every floor has (heals, the clock, out).
+	for k in players.size():
+		if fell_down.has(players[k].id) and players[k].status == &"ok" and not players[k].aboard:
+			_go_down(s, players, k, s.t, &"fall", out.events)
+	if s.downs and not s.down.is_empty():
+		for id in _step_downs(s, players, by_id, s.t, dt, out.events):
+			heard_catches.append({"type": "caught", "t": s.t, "playerId": id})
 	s.players = players
 	var entities: Array[Instr.EntityTick] = []
-	var heard_catches: Array[Dictionary] = []
 	if not web:
-		heard_catches = caught_events
+		heard_catches.append_array(caught_events)
 	if not limb.is_empty() or not heard_catches.is_empty():
 		var resident := Instr.EntityTick.make("rigger-%d" % s.depth, &"rigger", s.orderly, s.orderly, heard_catches)
 		resident.acting = limb.size() > 1

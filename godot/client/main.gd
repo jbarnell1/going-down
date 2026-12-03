@@ -40,6 +40,8 @@ extends Node
 const PlayLink = preload("res://client/play_link.gd")
 ## MOVE1: a hop's landing, as loud as a sprint step (client/others_view.gd STEP_DB sprint -3) and a touch heavier.
 const HOP_LAND_DB := -1.0
+## MOVE1 stage 2: a fall's landing, louder than a hop's.
+const FALL_LAND_DB := 5.0
 const ReelView = preload("res://client/night_reel_view.gd")
 const AirSound = preload("res://client/air_sound.gd")
 const Session = preload("res://net/session.gd")
@@ -4086,6 +4088,9 @@ func _present(events: Array, now: int) -> void:
 				# The Tenant clock at zero (TT1): a door slams somewhere above, for everyone; the line follows.
 				if client != null and TenantClock.arrived_here(e, client.latest):
 					sfx.tenant_slam()
+			"ward_fell":
+				# MOVE1 stage 2: a fall off a Ward edge lands where it lands, louder than a hop's landing, for everyone.
+				sfx.step_at(Vector3(float(e.x), float(e.y) + 0.05, float(e.z)), FALL_LAND_DB)
 			"landed":
 				# MOVE1: another player's hop lands where they are (this player's own played as it landed on this screen).
 				if not mine:
@@ -5127,6 +5132,29 @@ func _command(c: String) -> String:
 					"bridgeLowered": wm.bridge_lowered, "houses": wm.houses.size(), "layoutHouses": _late_plain(wm.layout.houses), "media": _ward_floor.view != null,
 					"layoutWire": _ward_floor.layout_wire, "layoutVersion": int(wm.layout.version)}
 			return JSON.stringify(out)
+		"wardedge":
+			# MOVE1 stage 2: wardedge: the walkway span whose middle is nearest this player with nothing under its side a
+			# metre out: {"mid": [x, y, z], "side": [x, z]} (the way off), or {} (looks and tests only).
+			if not automated or _ward_floor == null or link == null or link.body == null:
+				return "{}"
+			var wm: Object = _ward_floor.model
+			var me3 := Vector3(link.body.x, link.body.y, link.body.z)
+			var best_d := INF
+			var best := {}
+			for span: Dictionary in wm.footing.spans:
+				if span.shortcut:
+					continue
+				var a: Vector3 = span.from
+				var b: Vector3 = span.to
+				var mid := a.lerp(b, 0.5)
+				var dir := Vector2(b.x - a.x, b.z - a.z).normalized()
+				for sg: float in [1.0, -1.0]:
+					var off := Vector2(-dir.y, dir.x) * sg
+					var y: float = wm.footing.walking_height(Vector2(mid.x, mid.z), mid.y, false)
+					if is_finite(y) and not is_finite(wm.footing.height_at(Vector2(mid.x, mid.z) + off * 1.2, false)) and mid.distance_to(me3) < best_d:
+						best_d = mid.distance_to(me3)
+						best = {"mid": [mid.x, y, mid.z], "side": [off.x, off.y]}
+			return JSON.stringify(best)
 		"wardroute":
 			# PL1: wardroute x z [radius]: a walkable route from this player's feet to within radius (0.45 m) of (x, z) through the Ward's walk model
 			# (the one this screen walks with), as waypoints [x, y, z]; empty when none within the search.

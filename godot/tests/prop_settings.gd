@@ -31,6 +31,7 @@ const Entity = preload("res://sim/entity.gd")
 const Seek = preload("res://sim/seek.gd")
 const Stamina = preload("res://sim/stamina.gd")
 const Leap = preload("res://sim/leap.gd")
+const WardFall = preload("res://sim/ward/state.gd")
 const Instr = preload("res://sim/instrument.gd")
 const Relocate = preload("res://sim/relocate.gd")
 const Day = preload("res://sim/day.gd")
@@ -376,6 +377,9 @@ const PROOFS := {
 	&"move.hop_height": "test_move_hop_settings",
 	&"move.hop_time": "test_move_hop_settings",
 	&"move.hop_cost": "test_move_hop_settings",
+	&"move.fall_stumble": "test_move_fall_settings",
+	&"move.fall_down": "test_move_fall_settings",
+	&"move.stumble_time": "test_move_fall_settings",
 }
 
 ## The rows of later pieces wired so far (sim/settings.gd WIRED_IDS), in the registry's order.
@@ -423,7 +427,7 @@ const MORE: Array[StringName] = [
 	&"pay.cycle1", &"pay.cycle2", &"pay.cycle3",
 	&"groundskeeper.voice", &"minder.voice", &"reactor.voice", &"rigger.voice_reach",
 	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout",
-	&"move.leaps", &"move.hop_height", &"move.hop_time", &"move.hop_cost"]
+	&"move.leaps", &"move.hop_height", &"move.hop_time", &"move.hop_cost", &"move.fall_stumble", &"move.fall_down", &"move.stumble_time"]
 
 ## The game's value of every setting: the constant the game uses, with the rooms' switches on (paced, the long
 ## dark, the car waits: net/host_rules.gd). This table, not the registry, is the test's oracle.
@@ -632,6 +636,9 @@ static func game_values() -> Dictionary:
 		&"move.hop_height": Leap.HOP_HEIGHT,
 		&"move.hop_time": Leap.HOP_TIME,
 		&"move.hop_cost": float(Leap.HOP_COST),
+		&"move.fall_stumble": WardFall.FALL_STUMBLE,
+		&"move.fall_down": WardFall.FALL_DOWN,
+		&"move.stumble_time": Leap.STUMBLE_TIME,
 		&"stamina.tank": Stamina.PACED_SPRINT_SECONDS,
 		&"stamina.refill_walk": Stamina.RECOVER_WALKING,
 		&"stamina.refill_rest": Stamina.RECOVER_RESTING,
@@ -749,7 +756,7 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 272, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four)")
+	t.eq(rows.size(), 275, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -804,7 +811,7 @@ func test_registry_rows(t: T) -> void:
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
 	t.eq(by_group.get(&"deeper", 0), 10, "floor 8 and deeper")
 	t.eq(by_group.get(&"deal", 0), 43, "the deal (ED1, PT4-LIFT's three, K1's terminal twelve and K3's record nine)")
-	t.eq(by_group.get(&"speeds", 0), 8, "player speeds, the last group (MOVE1 added the hop's four)")
+	t.eq(by_group.get(&"speeds", 0), 11, "player speeds, the last group (MOVE1 added the hop's four and the falls' three)")
 	t.eq(group_order[group_order.size() - 1], &"speeds", "player speeds come last")
 	t.eq(Settings.LIFT_DELAY_MIN, Run.CALL_START_DELAY_MIN, "the pair rule's start delay is the run's")
 	t.check(Settings.pair_broken({}).is_empty(), "today's values keep every pair rule: %s" % Settings.pair_broken({}))
@@ -3128,3 +3135,16 @@ func test_move_hop_settings(t: T) -> void:
 	var full := Stamina.fresh_stamina()
 	t.check(absf(Leap.spend(full, null).level - 0.85) < 1e-6, "a default hop costs 15 in 100")
 	t.check(absf(Leap.spend(full, tuned).level - 0.7) < 1e-6, "move.hop_cost 30 costs 30 in 100")
+
+## MOVE1 stage 2: the falls' three rows: the heights that part a stumble, a down and the web, and the stumble's hold.
+func test_move_fall_settings(t: T) -> void:
+	var w := WardFall.new(7001)
+	var h: Dictionary = w.layout.houses[0]
+	var on := Vector3(float(h.x), float(h.z), float(h.y))
+	t.eq(w.fall_outcome(on.y + 1.0, on), &"stumble", "1 m: a stumble at today's")
+	t.eq(w.fall_outcome(on.y + 3.0, on), &"down", "3 m: down at today's")
+	w.tuning = Settings.make({&"move.fall_stumble": 0.8, &"move.fall_down": 2.5})
+	t.eq(w.fall_outcome(on.y + 1.0, on), &"down", "move.fall_stumble 0.8: 1 m is down")
+	t.eq(w.fall_outcome(on.y + 3.0, on), &"web", "move.fall_down 2.5: 3 m is the web")
+	t.eq(Leap.stumble_time(null), 0.5, "a stumble holds half a second")
+	t.eq(Leap.stumble_time(Settings.make({&"move.stumble_time": 1.2})), 1.2, "move.stumble_time sets it")

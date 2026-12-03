@@ -122,6 +122,13 @@ var _eye := EyeHeight.new()
 var hop_t := INF
 var hop_rise := 0.0
 var hop_landed := false
+## MOVE1 stage 2: a fall seen on this screen: the drop (m), the seconds since it began, how long it takes to come down
+## (free fall), so the eyes come down through it rather than in one frame; and whether it ended this frame (main.gd
+## plays the landing).
+var fall_drop := 0.0
+var fall_t := INF
+var fall_time := 0.0
+var fall_landed := false
 ## MOVE1: the clock (ms) each crewmate's hop began on this screen, from the snapshot that first had them "air".
 var _air_from := {}
 ## The floor the player is on, and its dump (built once per floor).
@@ -313,7 +320,8 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 			var sn := M.sin_js(in_yaw)
 			var cs := M.cos_js(in_yaw)
 			if walker.is_valid():
-				body = walker.call(body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt)
+				# MOVE1 stage 2: the Ward's walk is told about creeping and the open edges (client/ward/floor.gd walk).
+				body = walker.call(body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, gait == &"creep" or crawling, Leap.on(true, c.tuning))
 			else:
 				body = Session.move_local(plan, phase, body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, PLAYER_RADIUS, solid, furniture_layout, latest.get("dangers"))
 			# RN3: standing or sprinting, the crawl's mouth stops you (the host refuses the same step).
@@ -343,6 +351,17 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 			tank = Leap.spend(tank, c.tuning)
 			hop_t = 0.0
 	hop_rise = Leap.eyes(hop_t, c.tuning) if leaps_on else 0.0
+	# MOVE1 stage 2: a drop of more than a step under the feet this frame (a fall off an open edge) is seen falling.
+	var was_falling := fall_t < fall_time
+	fall_t += dt
+	fall_landed = was_falling and fall_t >= fall_time
+	if leaps_on and before != null and body != null and before.y - body.y > Leap.FALL_FROM and walker.is_valid():
+		fall_drop = before.y - body.y
+		fall_time = sqrt(2.0 * fall_drop / Leap.GRAVITY)
+		fall_t = 0.0
+	if fall_t < fall_time:
+		var u := fall_t / fall_time
+		hop_rise += fall_drop * (1.0 - u * u)
 	# The eyes: standing, creeping or down (a spectator stands), eased; this frame's camera height.
 	var want_eye := EyeHeight.target(status, String(gait)) if body != null else EyeHeight.STAND
 	# The Playroom: found players stand rooted; at the party table they sit; in a hide the hide decides.
@@ -373,7 +392,8 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 	eye = _eye.update(BED_EYE if in_bed else want_eye, dt)
 	# MOVE1: the hop lifts the eyes, to the centimetre the input carries (what counts as looking is what is drawn).
 	if hop_rise != 0.0:
-		eye = Pose.q2(eye + hop_rise)
+		# Never past what the wire carries for an eye (net/protocol.gd: 0 to 10 m).
+		eye = Pose.q2(clampf(eye + hop_rise, 0.0, 9.0))
 	# F held (the bunk; beside a downed crewmate, the heal): only sent when the run has days or downs.
 	var use: bool = (day != null or downs_on) and (playing or danger_held) and inp.get("use") == true  # DG0R3: a pinned player's F (a kick) goes to the host
 	var at_bunk := day != null and int(latest["depth"]) == 0 and body != null and Run.at_bunk(plan, body)

@@ -103,6 +103,9 @@ func on_events(events: Array, my: String, now_ms: int, tuning: Settings.Values =
 		elif ty == "landed":
 			# MOVE1: a hop's landing, the rules' own loudness for it (a sprint step's, sent in the event).
 			lv = metres_to_level(float(e.get("loud", 0.0)))
+		elif ty == "ward_fell":
+			# MOVE1 stage 2: a fall off a Ward edge, heard as far as a cut from the web (rigger.cut_heard): the top.
+			lv = metres_to_level(Settings.f(tuning, &"rigger.cut_heard", 80.0))
 		if lv > 0:
 			pulse = lv if now_ms >= pulse_until else maxi(pulse, lv)
 			pulse_until = now_ms + PULSE_MS

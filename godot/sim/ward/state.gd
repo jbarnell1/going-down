@@ -792,26 +792,120 @@ func stair_ways(feet: Vector3) -> Vector3:
 			return ways
 	return Vector3.ZERO
 
-func walk(from: Vector3, motion: Vector2) -> Vector3:
+## MOVE1 stage 2 (UNFINISHED, not wired to any screen or the host): open edges. With `open_edges` on, a walker who is
+## not creeping (`careful`) and steps past the edge of what they stand on, where a walls-only check lets them, falls:
+## the walk stops there with the feet at the highest standing surface under that point (footing.height_at), or WEB_DROP
+## metres under the edge when there is none (caught in the old webbing under the walkways). Creeping holds them at the
+## lip, as every edge does today. Off, the walk is exactly what it was.
+var open_edges := false
+const WEB_DROP := 2.5
+## Fall heights (live settings move.fall_stumble and move.fall_down, read by fall_outcome).
+const FALL_STUMBLE := 1.5
+const FALL_DOWN := 4.0
+
+## MOVE1 stage 2: what a fall from feet height `from_y` to `to_y` costs: &"stumble" under move.fall_stumble metres,
+## &"down" under move.fall_down, &"web" past that or into the depths.
+func fall_outcome(from_y: float, to: Vector3) -> StringName:
+	var drop := from_y - to.y
+	if not is_finite(footing.height_at(Vector2(to.x, to.z), bridge_lowered)) or drop >= _f(&"move.fall_down", FALL_DOWN):
+		return &"web"
+	if drop >= _f(&"move.fall_stumble", FALL_STUMBLE):
+		return &"down"
+	return &"stumble"
+
+func walk(from: Vector3, motion: Vector2, careful := false) -> Vector3:
 	var at := from
 	var substeps := maxi(1, ceili(motion.length() / Footing.WALK_STEP))
 	var part := motion / substeps
 	for i in substeps:
-		var wanted := _walk_piece(at, part)
+		var wanted := _walk_piece(at, part, careful)
 		if wanted == at and not is_zero_approx(part.x) and not is_zero_approx(part.y):
-			wanted = _walk_piece(at, Vector2(part.x, 0.0))
-			wanted = _walk_piece(wanted, Vector2(0.0, part.y))
+			wanted = _walk_piece(at, Vector2(part.x, 0.0), careful)
+			wanted = _walk_piece(wanted, Vector2(0.0, part.y), careful)
+		# MOVE1 stage 2: a fall ends the walk where it lands.
+		if open_edges and wanted.y < at.y - Footing.MAX_STEP_UP - 1e-6:
+			return wanted
 		at = wanted
 	return at
 
-func _walk_piece(from: Vector3, motion: Vector2) -> Vector3:
+func _walk_piece(from: Vector3, motion: Vector2, careful := false) -> Vector3:
 	var to := Vector2(from.x, from.z) + motion
 	var height := footing.walking_height(to, from.y, bridge_lowered)
 	if is_finite(height):
 		var candidate := Vector3(to.x, height, to.y)
 		if walk_clear(from, candidate):
 			return candidate
+	if open_edges and not careful:
+		return _fall_piece(from, to, height)
 	return from
+
+## MOVE1 stage 2: a step off an edge. Only from feet that stand where a walker stands, only where nothing under the
+## step is within a step's height (a real drop), and only where the walls (not the footing) let the body through.
+func _fall_piece(from: Vector3, to: Vector2, height: float) -> Vector3:
+	if is_finite(height) and height >= from.y - Footing.MAX_STEP_UP:
+		return from
+	var here := footing.walking_height(Vector2(from.x, from.z), from.y, bridge_lowered)
+	if not is_finite(here) or absf(here - from.y) > Footing.HEIGHT_TOLERANCE:
+		return from
+	var level := Vector3(to.x, from.y, to.y)
+	if not _walls_clear(from, level):
+		return from
+	# Where it lands must be where a walker stands (no perch, not under a stair): the surface the walk finds under the
+	# step, else the floor the footing has there; a landing on neither is no fall (held at the lip).
+	var ground := footing.height_at(to, bridge_lowered)
+	for below: float in [height, ground]:
+		if is_finite(below) and below < from.y - Footing.MAX_STEP_UP:
+			var land := Vector3(to.x, below, to.y)
+			if absf(footing.walking_height(to, below, bridge_lowered) - below) < 0.01 and walk_clear(land, land):
+				return land
+	if is_finite(ground) or is_finite(height):
+		return from
+	return Vector3(to.x, from.y - WEB_DROP, to.y)
+
+## MOVE1 stage 2: whether `to` is where a walk from `from` (feet) that is not careful falls to: the same walk, to the
+## centimetre the wire carries. The host checks every fall a screen claims with it.
+func fall_claim_ok(from: Vector3, to: Vector3) -> bool:
+	if not open_edges or to.y >= from.y - Footing.MAX_STEP_UP:
+		return false
+	var replay := walk(from, Vector2(to.x - from.x, to.z - from.z))
+	return Vector2(replay.x - to.x, replay.z - to.z).length() <= 0.12 and absf(replay.y - to.y) <= 0.05
+
+## MOVE1 stage 2: player `id` fell from `from` to `to` (feet) at host time `now`. Loud: heard as a cut from the web is
+## (within rigger.cut_heard of him), louder than a hop's landing. Into the web (the depths, or past move.fall_down): caught
+## exactly as his catch takes a player (web_catch, the "contact" event the run makes "caught" of). Returns the outcome.
+func fell(id: String, from: Vector3, to: Vector3, now: float, events: Array[Dictionary]) -> StringName:
+	var outcome := fall_outcome(from.y, to)
+	events.append({"kind": &"fell", "at": now, "id": id, "outcome": outcome, "x": to.x, "y": to.y, "z": to.z, "drop": from.y - to.y})
+	events.append_array(hear_loud(to, now, _f(&"rigger.cut_heard", CUT_HEARD)))
+	# Without the web rule (ward_web off) his catch is the old caught, and so is this.
+	if outcome == &"web" and not webbed.has(id) and not caught.has(id):
+		caught.append(id)
+		var contact := {"kind": &"contact", "at": now, "house": -1, "id": id, "fall": true}
+		web_catch(id, to, now, contact)
+		events.append(contact)
+	return outcome
+
+## MOVE1 stage 2: walk_clear without the footing: the Rigger's body, the houses' walls and doors, the lift's walls.
+func _walls_clear(from: Vector3, to: Vector3) -> bool:
+	if roam != null and roam.blocks(from, to):
+		return false
+	for id in houses.size():
+		var house := houses[id]
+		var door_open := arm.door_open if resident_house == id and arm != null else bool(requested_doors.get(id, true))
+		if not house.walk_clear(from, to, door_open, id == 0):
+			return false
+	var at := lift_door()
+	var walls: Array[AABB] = [
+		AABB(at + Vector3(-0.775, 0.0, -3.0), Vector3(0.11, 2.2, 3.0)),
+		AABB(at + Vector3(0.665, 0.0, -3.0), Vector3(0.11, 2.2, 3.0)),
+		AABB(at + Vector3(-0.775, 0.0, -3.06), Vector3(1.55, 2.2, 0.12)),
+	]
+	if phase in [&"away", &"departed"]:
+		walls.append(AABB(at + Vector3(-GATE.x * 0.5, 0.0, -GATE.z * 0.5), GATE))
+	for wall in walls:
+		if Arm._hits_box(from + Vector3.UP * 0.84, to + Vector3.UP * 0.84, wall, WALK_CLEARANCE):
+			return false
+	return true
 
 ## WC1: the block's extras, only with the call or the web on (empty with both off, so the block is what it was).
 func extras() -> Dictionary:

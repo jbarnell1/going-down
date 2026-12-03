@@ -149,6 +149,7 @@ const Day = preload("res://sim/day.gd")
 const Seek = preload("res://sim/seek.gd")
 const Hiding = preload("res://sim/hiding.gd")
 const Leap = preload("res://sim/leap.gd")
+const Footing = preload("res://sim/ward/footing.gd")
 const Findables = preload("res://sim/findables.gd")
 const Inventory = preload("res://sim/inventory.gd")
 const Shop = preload("res://sim/shop.gd")
@@ -229,6 +230,10 @@ class HostPlayer:
 	var hop_flag := false
 	var hop_ask := false
 	var hop_until := -INF
+	## MOVE1 stage 2: a fall off a Ward edge the host took from this player's input ([from, to] feet), not yet given to
+	## the Ward; and the host time a stumble from a short fall holds their body until.
+	var fall_pending: Array = []
+	var stumble_until := -INF
 	var hide_pending := false
 	var hide_fast := false
 	var emote_pending := false
@@ -801,7 +806,16 @@ func _on_input(p: HostPlayer, m: Dictionary, ht: float) -> void:
 	# DG0: held, stumbling, hung or on a ledge by a danger: the rules hold the body (placed where they are held).
 	if state != null and state.dangers != null and DangerFx.held_body(state.dangers, p.id, state.t) != null:
 		return
-	if _ward_review != null and not _trusted.has(p.id):
+	# MOVE1 stage 2: a short fall's stumble holds the body where it landed.
+	if _ward_review != null and state != null and state.t < p.stumble_until:
+		return
+	var falling := false
+	# MOVE1 stage 2: with the edges open, a step off one is a fall: taken when the Ward's own walk (not creeping) falls
+	# exactly there, and given to the Ward on the next tick. For every player, the host's own (trusted) one too.
+	if _ward_review != null and p.body != null and _ward_review.open_edges and p.gait != "creep" and p.fall_pending.is_empty() 			and mb.y < p.body.y - Footing.MAX_STEP_UP 			and _ward_review.fall_claim_ok(Vector3(p.body.x, p.body.y, p.body.z), Vector3(mb.x, mb.y, mb.z)):
+		falling = true
+		p.fall_pending = [Vector3(p.body.x, p.body.y, p.body.z), Vector3(mb.x, mb.y, mb.z)]
+	if _ward_review != null and not _trusted.has(p.id) and not falling:
 		var held := Vector3(p.body.x, p.body.y, p.body.z) if p.body != null else Vector3.INF
 		var to := Vector3(mb.x, mb.y, mb.z)
 		# WN3: the walk is judged as the screen walks it (WN4: the old swapped-in Ward's screen too).
@@ -816,7 +830,8 @@ func _on_input(p: HostPlayer, m: Dictionary, ht: float) -> void:
 	if p.body != null and p.body_ct != null and not _trusted.has(p.id):
 		var flat := M.hypot2(mb.x - p.body.x, mb.z - p.body.z)
 		# Climbing a stair adds height at most 0.8 m per metre; anything steeper counts as distance.
-		var jump := flat + maxf(0.0, absf(mb.y - p.body.y) - 0.85 * flat)
+		# MOVE1 stage 2: a fall's height is not distance walked.
+		var jump := flat if falling else flat + maxf(0.0, absf(mb.y - p.body.y) - 0.85 * flat)
 		if jump > p.allowance + 1e-9:
 			stats.clamped_inputs += 1
 			return
@@ -991,6 +1006,8 @@ func start_ward_review(review_seed: int, place_crew := false) -> void:
 	# WC1: the lift called from its station, unless the host has the clock back (ward.lift_clock, read now), and the web.
 	_ward_review.called = ward_call_rule() and WardSettings.i(state.tuning, &"ward.lift_clock", 0) == 0
 	_ward_review.web = ward_web_rule()
+	# MOVE1 stage 2: open edges with the hop's switch (set again every tick).
+	_ward_review.open_edges = state != null and Leap.on(state.leaps, state.tuning)
 	var foyer := _ward_review.lift_door()
 	_ward_car = Run.ward_car(foyer, 1.34, 2.93)
 	if place_crew:
@@ -1057,6 +1074,16 @@ func _step_ward_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> Run.R
 		# PL2: the lift's return time is the live setting ward.lift_minutes, stamped as it leaves (today's 10).
 		var minutes := WardSettings.i(s.tuning, &"ward.lift_minutes", int(Ward.RETURN_SECONDS / 60.0))
 		ward_events.append_array(_ward_review.leave(next_time, 60.0 * minutes))
+	# MOVE1 stage 2: the edges are open with the hop's switch; the falls the host took since the last tick land now.
+	_ward_review.open_edges = Leap.on(s.leaps, s.tuning)
+	for fid: String in _players:
+		var fp: HostPlayer = _players[fid]
+		if fp.fall_pending.is_empty():
+			continue
+		var outcome := _ward_review.fell(fid, fp.fall_pending[0], fp.fall_pending[1], next_time, ward_events)
+		if outcome == &"stumble":
+			fp.stumble_until = next_time + Leap.stumble_time(s.tuning)
+		fp.fall_pending = []
 	ward_events.append_array(_ward_review.step(next_time, TICK, Run.board_time(s), crew))
 	var cues: Array[Dictionary] = []
 	for cue in ward_events:

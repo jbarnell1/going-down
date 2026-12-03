@@ -176,6 +176,10 @@ static func folding_leaf(view: Node3D, root: Node3D, door: AABB) -> Node3D:
 # ------------------------------------------------------------------------------------------------
 # Galleries, walkways, the roof.
 
+## MOVE1 stage 2: every railing's rope (galleries and walkways). With the edges open the ropes are not drawn, so the
+## posts stand with nothing between them: no rail shows where a player now falls past (client/ward/floor.gd).
+const ROPE_GROUP := &"ward_rail_rope"
+
 ## A railing round a house's gallery, at its outer edge, with a gap where each walkway docks (`sides`) and, for the
 ## lift's house, where the car stands.
 static func gallery_rail(view: Node3D, site: Dictionary, sides: Array, lift_x := INF) -> void:
@@ -225,7 +229,7 @@ static func _rail_run(view: Node3D, root: Node3D, a: Vector3, b: Vector3, gaps: 
 		for k in posts + 1:
 			view.call("_box", root, p.lerp(q, float(k) / posts) + Vector3.UP * RAIL_TOP * 0.5, Vector3(RAIL_POST, RAIL_TOP, RAIL_POST), "iron")
 		for h: float in [RAIL_TOP, RAIL_MID]:
-			view.call("_beam", root, p + Vector3.UP * h, q + Vector3.UP * h, RAIL_ROPE, RAIL_ROPE, "rope")
+			(view.call("_beam", root, p + Vector3.UP * h, q + Vector3.UP * h, RAIL_ROPE, RAIL_ROPE, "rope") as Node3D).add_to_group(ROPE_GROUP)
 
 ## Under a walkway: stringers along both edges of every span, a threshold plate at each end where it meets a gallery,
 ## posts along its rails and a pair of hangers every HANG_EVERY metres up to the roof at `roof`.

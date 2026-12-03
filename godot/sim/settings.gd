@@ -621,6 +621,9 @@ const ROWS: Array = [
 	[&"move.hop_height", &"moving", "A HOP RISES", "how high the eyes go in a hop (the feet never leave the walk)", "m", 0.45, 0.2, 0.8, 0.05, &"now", &"MOVE1", F],
 	[&"move.hop_time", &"moving", "A HOP LASTS", "from leaving the ground to the landing (as loud as a sprint step)", "s", 0.5, 0.3, 1.0, 0.05, &"now", &"MOVE1", F],
 	[&"move.hop_cost", &"moving", "A HOP COSTS", "of a full tank; a winded player cannot hop", "in 100", 15.0, 0.0, 50.0, 5.0, &"now", &"MOVE1", W],
+	[&"move.fall_stumble", &"moving", "A FALL PUTS YOU DOWN FROM", "a shorter fall off a Ward edge is a stumble", "m", 1.5, 0.5, 3.0, 0.1, &"now", &"MOVE1", F],
+	[&"move.fall_down", &"moving", "A FALL ENDS IN THE WEB FROM", "a shorter fall puts you down where you land; this far or into the depths, the web", "m", 4.0, 2.0, 8.0, 0.5, &"now", &"MOVE1", F],
+	[&"move.stumble_time", &"moving", "A STUMBLE HOLDS YOU FOR", "after a short fall", "s", 0.5, 0.0, 2.0, 0.1, &"now", &"MOVE1", F],
 ]
 
 ## The pieces whose rows the rules read today (`wired`). LS4, LS5 and LS6 add theirs as they wire them.
@@ -704,7 +707,7 @@ const WIRED_IDS: Array[StringName] = [
 	&"groundskeeper.voice", &"minder.voice", &"reactor.voice", &"rigger.voice_reach",
 	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout",
 	# MOVE1: jumping and falling.
-	&"move.leaps", &"move.hop_height", &"move.hop_time", &"move.hop_cost",
+	&"move.leaps", &"move.hop_height", &"move.hop_time", &"move.hop_cost", &"move.fall_stumble", &"move.fall_down", &"move.stumble_time",
 	# G1: the Recreation Room. Machines list their rows only between their own markers.
 	&"rec.allowance_min", &"rec.allowance_share", &"rec.reveal_max", &"rec.keep_shown",
 	# MACHINE payroll wired

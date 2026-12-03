@@ -72,7 +72,7 @@ const NEEDLES: Array[String] = ["off", "idle", "dormant", "recording", "contamin
 const STATUSES: Array[String] = ["ok", "caught", "leftBehind", "down", "out"]
 ## How a player went down (the downs block).
 ## DG0R3: "danger" (sim/dangers.gd: hung or on a ledge) appended, so every older code keeps its number.
-const DOWN_BY: Array[String] = ["catch", "health", "danger"]
+const DOWN_BY: Array[String] = ["catch", "health", "danger", "fall"]
 const GAITS: Array[String] = ["walk", "creep", "sprint"]
 ## The emote wheel's emotes (client/crew_view.gd plays them). Not in protocol.ts: the emote messages
 ## ("E" client -> host, "M" host -> the other clients) are new in the Godot game. They change nothing

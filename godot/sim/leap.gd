@@ -24,6 +24,17 @@ const HOP_TIME := 0.5
 ## In 100 of a full tank.
 const HOP_COST := 15
 
+## MOVE1 stage 2: how long a short fall's stumble holds the player (live setting move.stumble_time).
+const STUMBLE_TIME := 0.5
+
+static func stumble_time(tuning: Settings.Values) -> float:
+	return maxf(0.0, Settings.f(tuning, &"move.stumble_time", STUMBLE_TIME))
+
+## MOVE1 stage 2: a drop under the feet bigger than this (m, the Ward's step) is a fall a screen shows falling, at this
+## gravity (m/s2).
+const FALL_FROM := 0.25
+const GRAVITY := 9.8
+
 ## Whether hops exist in a run with the flag `flag_on` and this tuning.
 static func on(flag_on: bool, tuning: Settings.Values) -> bool:
 	return flag_on and Settings.i(tuning, &"move.leaps", 0) == 1
