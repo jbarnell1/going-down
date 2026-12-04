@@ -104,7 +104,9 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		(views[i] as Node3D).call("frame", row, plays, ht, delta)
 		# The odds plate, printed by the base for every machine: the plate's words, then who is playing and for what.
 		var plate := Recreation.plate_of(name)
-		pv.call("print_plate", i, Recreation.plate_rows(plate), plate_footer(plate, playing_lines(plays, names, ht)))
+		# G4B: a machine whose own board shows who is in (the wheel's coins) prints no IN PLAY lines.
+		var who: Array[String] = ([] as Array[String]) if (views[i] as Node3D).has_method("shows_riders") else playing_lines(plays, names, ht)
+		pv.call("print_plate", i, Recreation.plate_rows(plate), plate_footer(plate, who))
 	bay_here = bay_near(b, float(me.get("x", -100.0)), float(me.get("z", -100.0)), int(me.get("level", 0)))
 	if bay_here < 0 or not views.has(bay_here):
 		return
@@ -134,6 +136,10 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		_pick_to(view, 0)
 		return
 	_pick_to(view, 0)
+	# G4B: while the bay takes no new stake (the wheel's call and turn), say so; nothing is offered that would be refused.
+	if view.has_method("stakes_closed") and bool(view.call("stakes_closed")):
+		prompt = CLOSED_BAY
+		return
 	if savings == 0 or (not al.is_empty() and cap <= 0):
 		prompt = NO_CREDITS_TEXT
 		return
@@ -196,7 +202,7 @@ func describe() -> Dictionary:
 	for i: int in views:
 		var v: Node3D = views[i]
 		var d := {}
-		for key: String in ["card_rows", "duty_lit", "turning", "card_emit", "picked"]:
+		for key: String in ["card_rows", "duty_lit", "turning", "card_emit", "picked", "calling", "lamp_lit", "lit"]:
 			var val: Variant = v.get(key)
 			if val != null:
 				d[key] = val
@@ -242,6 +248,17 @@ func step_stake() -> bool:
 	_pick[bay_here] = k
 	prompt = stake_prompt(int(_can_stake[k]), true)
 	return true
+
+## G4B: what the machine at an event's bay came to rest on, in words ("14 GREEN"), for its riders' lines; "" when the
+## machine has none to say.
+func landed_of(e: Dictionary) -> String:
+	var i := int(e.get("bay", -1))
+	if str(e.get("type", "")) != "recSettled" or str(e.get("how", "")) == "refund" or not views.has(i):
+		return ""
+	var v := views[i] as Node3D
+	if not is_instance_valid(v) or not v.has_method("landed_text") or str(v.get("machine_name")) != str(e.get("machine", "")):
+		return ""
+	return str(v.call("landed_text"))
 
 ## A host event for a bay's view (recDecided, recSettled, recCue).
 func event(e: Dictionary, ht: float) -> void:
@@ -340,8 +357,9 @@ static func award_lines(block: Variant, names: Dictionary) -> Array[String]:
 	return out
 
 ## The one line a player's own recSettled gets: what the stake came to, in the plate's own words; when lights out,
-## the morning or leaving closed the play early, where the stake went.
-static func settled_line(e: Dictionary) -> String:
+## the morning or leaving closed the play early, where the stake went. G4B: `landed`, what the machine came to rest on
+## ("14 GREEN", landed_of), leads a decided result's line.
+static func settled_line(e: Dictionary, landed := "") -> String:
 	var stake := int(e.get("stake", 0))
 	var pay := int(e.get("pay", 0))
 	var refund := str(e.get("how", "")) == "refund"
@@ -350,6 +368,8 @@ static func settled_line(e: Dictionary) -> String:
 	for l: Dictionary in Recreation.plate_of(StringName(str(e.get("machine", "")))).get("lines", []):
 		if str(l["id"]) == str(e.get("line", "")):
 			text = str(l["text"]) + ". "
+	if landed != "" and str(e.get("line", "")) != "":
+		text = landed + ". " + text
 	var head := str({"lights_out": "LIGHTS OUT. ", "wake": "MORNING. ", "left": "", "away": ""}.get(closed, ""))
 	if refund:
 		return "%s%d CREDITS BACK TO SAVINGS." % [head, stake]
@@ -375,7 +395,7 @@ static func refused_line(e: Dictionary, names: Dictionary, night: bool, morning:
 
 ## The note a host event gives this player ("" for none): their own recSettled (settled_line) or recRefused
 ## (refused_line). client/main.gd says it in the inventory's one-line note.
-static func note_for(e: Dictionary, my_id: String, names: Dictionary, night: bool, morning: bool, savings: int = -1) -> String:
+static func note_for(e: Dictionary, my_id: String, names: Dictionary, night: bool, morning: bool, savings: int = -1, landed := "") -> String:
 	if str(e.get("playerId", "")) != my_id:
 		return ""
 	match str(e.get("type", "")):
@@ -384,7 +404,7 @@ static func note_for(e: Dictionary, my_id: String, names: Dictionary, night: boo
 			# for machines without a card.
 			if CARD_MACHINES.has(str(e.get("machine", ""))) and str(e.get("how", "")) != "refund" and str(e.get("closed", "")) == "":
 				return ""
-			return settled_line(e)
+			return settled_line(e, landed)
 		"recRefused":
 			return refused_line(e, names, night, morning, savings)
 	return ""

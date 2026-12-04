@@ -17,7 +17,7 @@
         {"id": "one_stamp", "text": "ONE STAMP", "short": "1 STAMP", "count": "stamp", "n": 1, "pays": 2},
         {"id": "nothing", "text": "NOTHING", "short": "NOTHING", "pays": 0}]},
     "twenty_one": {},
-    "wheel": {"title": "THE WHEEL", "stakes": [5, 10, 20], "segments": 24, "warden": [0, 12], "spin": 6.0, "max_pay": 440,
+    "wheel": {"title": "THE WHEEL", "stakes": [5, 10, 20], "segments": 24, "warden": [0, 12], "call": 2.0, "spin": 6.0, "max_pay": 440,
       "lines": [
         {"id": "colour", "text": "YOUR COLOUR", "short": "COLOUR", "pays": 2},
         {"id": "number", "text": "YOUR NUMBER", "short": "NUMBER", "pays": 22},

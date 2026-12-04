@@ -25,20 +25,23 @@ const TELLER_DING := "res://assets/sfx/prison/teller_ding.ogg"
 
 # --- The wheel (metres, in the view's frame: the origin on the floor at the bay's back wall, -Z into the room; +X is
 # the player's left as they face the bay).
+## G4B: as big as the bay takes (its top, with the clacker over it, stays under the bay's 2.6 m; its side inside the
+## bay's width).
 const WHEEL_X := 0.5
-const WHEEL_Y := 1.48
+const WHEEL_Y := 1.52
 const WHEEL_Z := -0.26
-const R_OUT := 0.75
-const R_IN := 0.15
-const R_NUM := 0.6
+const R_OUT := 0.95
+const R_IN := 0.19
+const R_NUM := 0.76
 const R_PEG := R_OUT - 0.025
-## Number labels, painted along the radius (reading out from the hub): 9 rows of pixels across the segment, 11 cm.
-const NUM_H := 0.11
-## The rail and its board.
+## Number labels, painted along the radius (reading out from the hub): 9 rows of pixels across the segment, 15 cm.
+const NUM_H := 0.15
+## The rail and its board (G4B: wider and deeper, its middle right of the wheel's so it keeps clear of the plate).
 const RAIL_Z := -1.36
 const RAIL_Y := 0.98
-const BOARD_W := 1.7
-const BOARD_D := 0.34
+const BOARD_X := 0.6
+const BOARD_W := 1.9
+const BOARD_D := 0.44
 const BOARD_TILT := 0.75
 const BOARD_PX := 200.0
 ## The turn: at least this many whole turns, slowing evenly to rest; a late screen eases in over BLEND s; the landed
@@ -50,6 +53,15 @@ const HOLD := 6.0
 const CLACK_PITCH := 1.9
 const CLACK_DB := -8.0
 const CLACK_GAP := 0.07
+## G4B: the call (the host's bay state "call"): the lamps over the wheel blink and the clacker ticks every TICK s.
+const TICK := 0.5
+## G4B: while a result shows, every other segment is this much darker, so the landed one is the brightest thing on it.
+const DIM := 0.8
+const LIT_EMIT := 0.5
+## G4B: E held steps on at most this often (ms), so a number is reached without 23 presses and still stopped on.
+const REPEAT_MS := 110
+const LAMP_OFF := Color(0.3, 0.12, 0.05)
+const LAMP_ON := Color(1.0, 0.55, 0.2)
 
 const CREAM := Color(0.83, 0.79, 0.64)
 const GREEN := Color(0.33, 0.42, 0.37)
@@ -71,7 +83,23 @@ var pivots: Array[Node3D] = []
 var wedges: Array[MeshInstance3D] = []
 var _wedge_mat: Array[Material] = []
 var _wedge_lit: Array[Material] = []
+var _wedge_dim: Array[Material] = []
+## G4B: each segment's label (number or stamp) and its plain and darkened materials.
+var _labels: Array[MeshInstance3D] = []
+var _label_mat: Array[Material] = []
+var _label_dim: Array[Material] = []
 var clacker: Node3D
+var lamps: Array[MeshInstance3D] = []
+var _lamp_off: Material
+var _lamp_on: Material
+## G4B: the bay as the last frame had it: its state ("idle", "call", "spin"), since when, its numbers; and whether the
+## call is running on this screen and its lamp is lit now.
+var bay_state := "idle"
+var bay_since := 0.0
+var _bn: Array = []
+var calling := false
+var lamp_lit := false
+var _ticks := -1
 var board: MeshInstance3D
 var _tokens: Node3D
 ## What this screen shows now: the turn in hand ([] for none), whether the wheel is turning, the segment it rests on,
@@ -144,19 +172,20 @@ func _build_mount() -> void:
 	var dark := Level.prop_material(STEEL_DARK)
 	var steel := Level.prop_material(STEEL)
 	# A green-painted backboard on the wall, a steel cross bracket and the axle out to the wheel.
-	_box(Level.prop_material(GREEN.darkened(0.25)), Vector3(WHEEL_X, WHEEL_Y, -0.03), Vector3(1.78, 1.78, 0.04), null, "Backboard")
-	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(1.5, 0.08, 0.05))
-	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(0.08, 1.5, 0.05))
+	var side := 2.0 * R_OUT + 0.2
+	_box(Level.prop_material(GREEN.darkened(0.25)), Vector3(WHEEL_X, WHEEL_Y, -0.03), Vector3(side, side, 0.04), null, "Backboard")
+	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(2.0 * R_OUT, 0.08, 0.05))
+	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(0.08, 2.0 * R_OUT, 0.05))
 	_disc(steel, Vector3(WHEEL_X, WHEEL_Y, (WHEEL_Z - 0.1) * 0.5), 0.05, absf(WHEEL_Z) - 0.08)
-	for sx: float in [-0.8, 0.8]:
-		for sy: float in [-0.8, 0.8]:
+	var bolt := side * 0.5 - 0.06
+	for sx: float in [-bolt, bolt]:
+		for sy: float in [-bolt, bolt]:
 			_box(dark, Vector3(WHEEL_X + sx, WHEEL_Y + sy, -0.055), Vector3(0.03, 0.03, 0.01))
 
 ## One flat ring sector (inner r0, outer r1) centred on the top (+Y), seen from -Z (both faces, so no cull hides it).
-func _sector(r0: float, r1: float, half: float) -> ArrayMesh:
+func _sector(r0: float, r1: float, half: float, n := 6) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := 6
 	for k in n:
 		var a0 := -half + 2.0 * half * float(k) / float(n)
 		var a1 := -half + 2.0 * half * float(k + 1) / float(n)
@@ -199,7 +228,7 @@ func _build_wheel() -> void:
 	# The wheel's body: a dark steel disc behind the paint, a brass rim band, a brass hub.
 	_disc(Level.prop_material(STEEL_DARK), Vector3(0, 0, 0.035), R_OUT + 0.035, 0.06, wheel, 48)
 	var rim := MeshInstance3D.new()
-	rim.mesh = _sector(R_OUT, R_OUT + 0.03, PI)
+	rim.mesh = _sector(R_OUT, R_OUT + 0.03, PI, 96)
 	rim.material_override = Level.prop_material(BRASS.darkened(0.2))
 	rim.position = Vector3(0, 0, -0.004)
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -217,22 +246,31 @@ func _build_wheel() -> void:
 		var w := MeshInstance3D.new()
 		w.mesh = _sector(R_IN, R_OUT, step * 0.5 - 0.004)
 		var mat := Level.prop_material(colour)
-		# Lit, it keeps its own colour (a green that lands must never read as cream), only brighter.
-		var lit_mat := Level.prop_material(colour, null, false, 0.0, 0.7)
+		# Lit, it keeps its own colour (a green that lands must never read as cream), only brighter; G4B: while it is
+		# lit every other segment is darkened, the warden's red too, so nothing on the wheel outshines it.
+		var lit_mat := Level.prop_material(colour, null, false, 0.0, LIT_EMIT)
 		w.material_override = mat
 		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pivot.add_child(w)
 		wedges.append(w)
 		_wedge_mat.append(mat)
 		_wedge_lit.append(lit_mat)
+		_wedge_dim.append(Level.prop_material(colour.darkened(DIM)))
+		var lab: MeshInstance3D
 		if str(s[0]) == "warden":
-			_quad(stamp, Vector3(0, R_NUM, -0.006), Vector2(0.1, 0.1), pivot)
+			lab = _quad(stamp, Vector3(0, R_NUM, -0.006), Vector2(0.13, 0.13), pivot)
 		else:
 			var text := str(int(s[1]))
 			var img := _label_image(text, INK if str(s[2]) == "cream" else CREAM)
 			var h := NUM_H
-			var lab := _quad(img, Vector3(0, R_NUM, -0.006), Vector2(h * float(img.get_width()) / float(img.get_height()), h), pivot)
+			lab = _quad(img, Vector3(0, R_NUM, -0.006), Vector2(h * float(img.get_width()) / float(img.get_height()), h), pivot)
 			lab.rotation = Vector3(0, PI, -PI * 0.5)
+		var lab_mat: ShaderMaterial = lab.material_override
+		var lab_dim: ShaderMaterial = lab_mat.duplicate()
+		lab_dim.set_shader_parameter("albedo", Color.WHITE.darkened(DIM))
+		_labels.append(lab)
+		_label_mat.append(lab_mat)
+		_label_dim.append(lab_dim)
 		# The peg on this segment's clockwise edge.
 		_disc(Level.prop_material(STEEL), Vector3(-sin(step * 0.5) * R_PEG, cos(step * 0.5) * R_PEG, -0.035), 0.012, 0.07, pivot, 8)
 	# The hub: a brass boss over the middle, a dark ring round it.
@@ -255,11 +293,20 @@ func _build_clacker() -> void:
 	var dark := Level.prop_material(STEEL_DARK)
 	var top := WHEEL_Y + R_OUT
 	# The clacker's block on a stalk from the backboard, the leather flap hanging into the pegs, the red pointer.
-	_box(dark, Vector3(WHEEL_X, top + 0.13, (WHEEL_Z - 0.06) * 0.5 - 0.02), Vector3(0.05, 0.05, absf(WHEEL_Z) + 0.02))
-	_box(dark, Vector3(WHEEL_X, top + 0.12, WHEEL_Z - 0.06), Vector3(0.12, 0.08, 0.06), null, "ClackerBlock")
+	# G4B: 4 cm lower than G4's, so the bigger wheel and all of this stay under the bay's top.
+	_box(dark, Vector3(WHEEL_X, top + 0.09, (WHEEL_Z - 0.06) * 0.5 - 0.02), Vector3(0.05, 0.05, absf(WHEEL_Z) + 0.02))
+	_box(dark, Vector3(WHEEL_X, top + 0.08, WHEEL_Z - 0.06), Vector3(0.12, 0.08, 0.06), null, "ClackerBlock")
+	# G4B: the call lamps, two amber bulbs in the backboard's top corners, blinking with the clacker's tick while the
+	# call runs.
+	_lamp_off = Level.prop_material(LAMP_OFF)
+	_lamp_on = Level.prop_material(LAMP_ON, null, false, 0.0, 1.0)
+	for sx: float in [-1.0, 1.0]:
+		var l := _disc(_lamp_off, Vector3(WHEEL_X + sx * (R_OUT - 0.1), WHEEL_Y + R_OUT - 0.1, -0.09), 0.055, 0.06, null, 16)
+		l.name = "CallLamp"
+		lamps.append(l)
 	clacker = Node3D.new()
 	clacker.name = "Clacker"
-	clacker.position = Vector3(WHEEL_X, top + 0.08, WHEEL_Z - 0.06)
+	clacker.position = Vector3(WHEEL_X, top + 0.04, WHEEL_Z - 0.06)
 	add_child(clacker)
 	_box(Level.prop_material(LEATHER), Vector3(0, -0.06, 0), Vector3(0.035, 0.13, 0.008), clacker)
 	var tri := MeshInstance3D.new()
@@ -268,7 +315,7 @@ func _build_clacker() -> void:
 	tri.mesh = pm
 	tri.material_override = Level.prop_material(POINTER, null, false, 0.0, 0.25)
 	tri.rotation = Vector3(0, 0, PI)
-	tri.position = Vector3(WHEEL_X, top + 0.05, WHEEL_Z - 0.1)
+	tri.position = Vector3(WHEEL_X, top + 0.02, WHEEL_Z - 0.1)
 	tri.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	tri.name = "Pointer"
 	add_child(tri)
@@ -276,8 +323,8 @@ func _build_clacker() -> void:
 func _build_rail() -> void:
 	var dark := Level.prop_material(STEEL_DARK)
 	var steel := Level.prop_material(STEEL)
-	var x0 := WHEEL_X - BOARD_W * 0.5
-	var x1 := WHEEL_X + BOARD_W * 0.5
+	var x0 := BOARD_X - BOARD_W * 0.5
+	var x1 := BOARD_X + BOARD_W * 0.5
 	# Two posts and a steel tube rail at the front of the bay.
 	for x: float in [x0 + 0.04, x1 - 0.04]:
 		_box(dark, Vector3(x, RAIL_Y * 0.5, RAIL_Z), Vector3(0.05, RAIL_Y, 0.05))
@@ -290,13 +337,13 @@ func _build_rail() -> void:
 	tube.material_override = steel
 	tube.rotation = Vector3(0, 0, PI * 0.5)
 	# Along the board's near edge, so it never hides the near row of numbers.
-	tube.position = Vector3(WHEEL_X, RAIL_Y - BOARD_D * 0.5 * sin(BOARD_TILT) - 0.01, RAIL_Z - BOARD_D * 0.5 * cos(BOARD_TILT) - 0.03)
+	tube.position = Vector3(BOARD_X, RAIL_Y - BOARD_D * 0.5 * sin(BOARD_TILT) - 0.01, RAIL_Z - BOARD_D * 0.5 * cos(BOARD_TILT) - 0.03)
 	tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(tube)
 	# The sloped board, its far edge higher, painted like the wheel.
 	var holder := Node3D.new()
 	holder.name = "Board"
-	holder.position = Vector3(WHEEL_X, RAIL_Y, RAIL_Z)
+	holder.position = Vector3(BOARD_X, RAIL_Y, RAIL_Z)
 	holder.rotation = Vector3(-BOARD_TILT, 0, 0)
 	add_child(holder)
 	_box(dark, Vector3(0, -0.015, 0), Vector3(BOARD_W + 0.04, 0.025, BOARD_D + 0.04), holder)
@@ -328,7 +375,8 @@ static func board_image(c: Dictionary) -> Image:
 		img.fill_rect(r, colour)
 		if b >= 2:
 			var text := str(b - 1)
-			var sc := Vector2i(2, 2)
+			# G4B: half as tall again as G4's, in a bigger square, to be read at the rail.
+			var sc := Vector2i(2, 3)
 			var tw := PixelFont.width(text) * sc.x
 			PixelFont.blit(img, text, Vector2i(r.position.x + (r.size.x - tw) / 2, r.position.y + (r.size.y - 7 * sc.y) / 2), INK if colour == CREAM else CREAM, sc)
 	return img
@@ -338,11 +386,11 @@ static func box_of(c: Dictionary, b: int) -> Rect2i:
 	var w := roundi(BOARD_W * BOARD_PX)
 	var h := roundi(BOARD_D * BOARD_PX)
 	var m := 4
+	var cw := 48
 	if b == Wheel.BACK_CREAM or b == Wheel.BACK_GREEN:
-		var cw := 64
 		return Rect2i(m + b * (cw + m), m, cw, h - 2 * m)
 	var cols := ceili(float(Wheel.numbers(c)) / 2.0)
-	var gx := m + 2 * (64 + m) + 4
+	var gx := m + 2 * (cw + m) + 4
 	var cw2 := (w - gx - m) / cols
 	var k := b - 2
 	var row := k / cols
@@ -397,6 +445,9 @@ func frame(bay_rec: Array, plays: Array, ht: float, _delta: float) -> void:
 	if wheel == null:
 		return
 	var bn: Array = bay_rec[4] if bay_rec.size() > 4 else []
+	_bn = bn
+	bay_state = str(bay_rec[2]) if bay_rec.size() > 2 else "idle"
+	bay_since = float(bay_rec[3]) if bay_rec.size() > 3 else 0.0
 	# The newest turn the host has decided here: a rider's row with its line, and the bay's numbers for it.
 	active = []
 	for p: Array in plays:
@@ -433,20 +484,49 @@ func frame(bay_rec: Array, plays: Array, ht: float, _delta: float) -> void:
 				lit = seg
 		_sounds(active, plays, ht, start, reveal)
 	for i in wedges.size():
-		var m: Material = _wedge_lit[i] if i == lit else _wedge_mat[i]
+		var m: Material = _wedge_mat[i] if lit < 0 else (_wedge_lit[i] if i == lit else _wedge_dim[i])
 		if wedges[i].material_override != m:
 			wedges[i].material_override = m
-	# The clacker: flicked by each peg that passes, falling back as the next comes.
+		var lm: Material = _label_dim[i] if lit >= 0 and i != lit else _label_mat[i]
+		if i < _labels.size() and _labels[i].material_override != lm:
+			_labels[i].material_override = lm
+	# G4B: the call (the host's, from the first pull to the draw): nothing turns, the lamp blinks and the clacker ticks.
+	calling = bay_state == "call" and not turning and active.is_empty()
+	var tick_n := floori((ht - bay_since) / TICK) if calling and ht >= bay_since else -1
+	lamp_lit = calling and tick_n % 2 == 0
+	var lm2: Material = _lamp_on if lamp_lit else _lamp_off
+	for l: MeshInstance3D in lamps:
+		if l.material_override != lm2:
+			l.material_override = lm2
+	if calling and tick_n != _ticks:
+		var here := to_global(Vector3(WHEEL_X, WHEEL_Y + R_OUT, WHEEL_Z)) if is_inside_tree() else Vector3.ZERO
+		if tick_n == 0:
+			_cue("ding", here, -6.0)
+		else:
+			_cue("stop", here, CLACK_DB, CLACK_PITCH)
+	_ticks = tick_n
+	# The clacker: flicked by each peg that passes, falling back as the next comes; in the call, flicked on each tick.
 	var pegs := wheel.rotation.z / step + 0.5
 	var frac := pegs - floorf(pegs)
-	clacker.rotation = Vector3(0, 0, -0.45 * (1.0 - frac) if turning else 0.0)
+	var tfrac := fposmod(ht - bay_since, TICK) / TICK
+	clacker.rotation = Vector3(0, 0, -0.45 * (1.0 - frac) if turning else (-0.45 * (1.0 - tfrac) if calling else 0.0))
 	_place_tokens(plays, ht)
 
-## The coins on the board: one stack per stake still riding or just landed, on what it backs.
+## Whether a play's coins stand on the board at `ht`: riding or turning; once landed (G4B) only a winner's, through the
+## hold, so the room sees who won; a loser's go at once.
+static func coins_stay(p: Array, ht: float) -> bool:
+	if (p[7] as Array).size() <= Wheel.N_BACK:
+		return false
+	var reveal := float(p[10])
+	if reveal < 0.0 or ht < reveal:
+		return true
+	return int(p[9]) > 0 and ht < reveal + HOLD
+
+## The coins on the board: one stack per stake still riding, turning, or landed a winner, on what it backs.
 func _place_tokens(plays: Array, ht: float) -> void:
 	var want: Array = []
 	for p: Array in plays:
-		if (p[7] as Array).size() > Wheel.N_BACK and (float(p[10]) < 0.0 or ht < float(p[10]) + HOLD):
+		if coins_stay(p, ht):
 			want.append([int(p[7][Wheel.N_BACK]), clampi(int(p[4]) / 5, 1, 4)])
 	var key := str(want)
 	if _tokens.get_meta(&"key", "") == key:
@@ -556,23 +636,49 @@ func _back_of(row: Array) -> int:
 		return _asked_back
 	return host
 
-## While my stake rides: what it backs, then the keys. Nothing once the wheel is pulled.
+## While my stake rides: what it backs, then the keys (G4B: in the call, E only). Nothing once the host has drawn.
 func prompt(me: String, plays: Array) -> String:
 	var row := _mine(me, plays)
 	if row.is_empty():
 		return ""
-	return prompt_for(cfg, _back_of(row))
+	return prompt_for(cfg, _back_of(row), bay_state == "call")
 
-static func prompt_for(c: Dictionary, back: int) -> String:
-	return "ON %s    F  PULL    E  CHANGE" % Wheel.back_text(c, back)
+static func prompt_for(c: Dictionary, back: int, in_call := false) -> String:
+	if in_call:
+		return "ON %s    E  CHANGE (HOLD)" % Wheel.back_text(c, back)
+	return "ON %s    F  PULL    E  CHANGE (HOLD)" % Wheel.back_text(c, back)
 
+## G4B: the bay takes no new stake now (the call or the turn); the base's prompt says to wait.
+func stakes_closed() -> bool:
+	return bay_state == "call" or bay_state == "spin"
+
+## G4B: the coins on the board show who is in, so the plate prints no IN PLAY lines under the wheel's.
+func shows_riders() -> bool:
+	return true
+
+## G4B: the segment the wheel came to rest on, in words ("14 GREEN"); "" for the warden's (the line names it) or none.
+func landed_text() -> String:
+	if _bn.size() <= Wheel.B_SEG:
+		return ""
+	return landed_words(cfg, int(_bn[Wheel.B_SEG]))
+
+static func landed_words(c: Dictionary, seg: int) -> String:
+	var s: Array = Wheel.layout(c)[posmod(seg, Wheel.segments(c))]
+	if str(s[0]) == "warden":
+		return ""
+	return "%d %s" % [int(s[1]), str(s[2]).to_upper()]
+
+## F pulls (not again in the call), E steps what my stake backs; E held (&"alt_repeat", the key's repeat) steps on no
+## faster than REPEAT_MS.
 func request(key: StringName, me: String, plays: Array) -> Array:
 	var row := _mine(me, plays)
 	if row.is_empty():
 		return []
 	if key == &"use":
-		return ["act", Wheel.ACT_PULL]
-	if key == &"alt":
+		return [] if bay_state == "call" else ["act", Wheel.ACT_PULL]
+	if key == &"alt_repeat" and Time.get_ticks_msec() - _asked_ms < REPEAT_MS:
+		return []
+	if key == &"alt" or key == &"alt_repeat":
 		_asked_back = Wheel.next_back(cfg, _back_of(row))
 		_asked_ms = Time.get_ticks_msec()
 		return ["act", _asked_back]

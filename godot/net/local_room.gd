@@ -623,10 +623,10 @@ func test_rec_secret(secret: String) -> Dictionary:
 
 ## G1, test hook (`standin stake <n>`): the stand-in asks the host for a Recreation Room stake of n from where it
 ## stands (a second convict at a bay, for pictures). False with no stand-in.
-func test_standin_stake(n: int) -> bool:
+func test_standin_stake(n: int, op := "stake") -> bool:
 	if _crew_bots.is_empty() or _crew_bots[0].stand_at == null:
 		return false
-	_crew_bots[0].stand_op = "stake"
+	_crew_bots[0].stand_op = op
 	_crew_bots[0].stand_arg = n
 	return true
 

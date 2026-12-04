@@ -1889,7 +1889,12 @@ func _input(event: InputEvent) -> void:
 			else:
 				_wheel_release()
 			return
-		if not k.pressed or k.echo:
+		if not k.pressed:
+			return
+		if k.echo:
+			# G4B: E held at the wheel steps on (its view sets the pace); every other key's repeat is ignored as before.
+			if k.physical_keycode == KEY_E and not _esc_menu and not wheel_open:
+				_rec_send(&"alt_repeat")
 			return
 		# Findables (FD10): the reader takes F (put it down), N in the Esc menu (the notes read), 1 to 9 in the list.
 		if k.physical_keycode != KEY_ESCAPE and note_reader.key(k):
@@ -3189,7 +3194,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 			if str(e.get("type", "")) in ["recDecided", "recSettled", "recCue"]:
 				rec_view.event(e, float(s.get("hostNow", 0.0)))
 			# G1: the player's own stake ends with one line saying what it came to or where it went; a refusal, why.
-			var rec_note := RecView.note_for(e, link.my_id(), link.names(), _lights_out, _wake_left(s) >= 0.0, _rec_savings())
+			var rec_note := RecView.note_for(e, link.my_id(), link.names(), _lights_out, _wake_left(s) >= 0.0, _rec_savings(), rec_view.landed_of(e))
 			if rec_note != "":
 				inv_view.say(rec_note, now)
 	var wake_left := _wake_left(s)
@@ -5388,6 +5393,8 @@ func _danger_test_command(p: PackedStringArray) -> String:
 				return JSON.stringify({"ok": lr.test_standin_use(p[2] == "1")})
 			if p.size() > 2 and p[1] == "stake":
 				return JSON.stringify({"ok": lr.test_standin_stake(int(p[2]))})
+			if p.size() > 2 and p[1] == "act":
+				return JSON.stringify({"ok": lr.test_standin_stake(int(p[2]), "act")})
 			var walk := p.size() > 1 and p[1] == "walk"
 			var q := p.slice(1) if walk else p
 			if q.size() < 4 or link.plan == null:

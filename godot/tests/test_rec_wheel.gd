@@ -32,6 +32,7 @@ const Places = preload("res://sim/places.gd")
 const Transport = preload("res://net/transport.gd")
 const Host = preload("res://net/host.gd")
 const Client = preload("res://net/client.gd")
+const PixelFont = preload("res://client/pixel_font.gd")
 
 const DT := 0.05
 const BAYS := ["wheel", "coin", "tails_coin"]
@@ -68,9 +69,13 @@ class NumberLiar extends Wheel:
 static func cfg() -> Dictionary:
 	return Recreation.cfg(&"wheel")
 
-static func bet(back: String) -> Dictionary:
+## One bet's plate config. G4B: the volume checks run with no call (the call only waits; the draw never reads the
+## clock), so 100,000 spins stay quick; test_each_bet_holds_its_plate_over_100000_spins also checks with the real call.
+static func bet(back: String, real_call := false) -> Dictionary:
 	var c := cfg().duplicate(true)
 	c["back"] = back
+	if not real_call:
+		c["call"] = 0.0
 	return c
 
 static func home(seed: String, credits: Dictionary, ids: Array[String] = TestRec.IDS) -> Array:
@@ -88,6 +93,17 @@ static func bodies(ids: Array) -> Dictionary:
 ## Ticks with everyone at the wheel, `asks` this tick only; returns the step.
 static func tick(rules: HostRules, s: Run.RunState, ids: Array, asks: Dictionary = {}) -> Run.RunStep:
 	return TestRec.tick(rules, s, bodies(ids), asks)
+
+## G4B: from the tick of a pull, the ticks of the call until the host draws (at most 10 s); returns the tick that
+## decided. Nothing may be decided before the call's end.
+static func through_call(rules: HostRules, r: Run.RunStep, ids: Array, asks: Dictionary = {}) -> Run.RunStep:
+	var s := r.state
+	for _k in 200:
+		if not TestRec.of_type(r.events, "recDecided").is_empty():
+			return r
+		r = tick(rules, s, ids, asks)
+		s = r.state
+	return r
 
 # ---------------------------------------------------------------------------------------------
 # 1. The plate.
@@ -107,6 +123,13 @@ func test_each_bet_holds_its_plate_over_100000_spins(t: T) -> void:
 			t.check(bool(got["ok"]), "%s, %d riding: honest over %d spins (%s; returns %.2f, %s)" % [back, seats, n if seats == 1 else n / 4, got["why"], got["returns"], str(got["lines"])])
 			if seats == 1:
 				t.note("wheel %s over %d: returns %.2f in 100, %s" % [back, n, got["returns"], str(got["lines"])])
+	# G4B: with the real 2 s call the same exact counts and an honest plate.
+	for back: String in ["cream", "number"]:
+		var rc := bet(back, true)
+		var ex2 := Recreation.check_exact(m, rc)
+		t.check(bool(ex2["ok"]) and int(ex2["total"]) == 24, "%s with the 2 s call: the same exact count (%s)" % [back, ex2["why"]])
+		var got2 := Recreation.check_plate(m, rc, 2000, "wheel-call-%s" % back, 2)
+		t.check(bool(got2["ok"]), "%s with the 2 s call, 2 riding: honest over 2000 spins (%s)" % [back, got2["why"]])
 	# Every number, not only the checker's 7: one in 24 exactly.
 	for k in range(1, Wheel.numbers(cfg()) + 1):
 		var c := bet("number")
@@ -170,6 +193,12 @@ func test_several_riders_settle_on_one_spin(t: T) -> void:
 		if not TestRec.of_type(r.events, "recDecided").is_empty():
 			bad += 1
 		r = tick(rules, r.state, IDS4, {"p2": ["act", Wheel.ACT_PULL]})
+		var pull_t := r.state.t
+		if not TestRec.of_type(r.events, "recDecided").is_empty():
+			bad += 1
+		r = through_call(rules, r, IDS4)
+		if r.state.t < pull_t + Wheel.call_of(cfg()) - 1e-6:
+			bad += 1
 		var dec := TestRec.of_type(r.events, "recDecided")
 		if dec.size() != 4:
 			bad += 1
@@ -208,7 +237,13 @@ func test_a_pull_closes_the_stakes(t: T) -> void:
 	var ids: Array = ["p0", "p1"]
 	var r := tick(rules, h[1], ids, {"p0": ["stake", 10]})
 	r = tick(rules, r.state, ids, {"p0": ["act", Wheel.ACT_PULL]})
-	t.eq(TestRec.of_type(r.events, "recDecided").size(), 1, "a lone rider may pull")
+	t.eq(TestRec.of_type(r.events, "recDecided").size(), 0, "G4B: the pull starts the call; nothing is drawn yet")
+	t.eq(str(Recreation.block(r.state)["bays"][0][2]), "call", "the bay says the call is running")
+	r = tick(rules, r.state, ids, {"p1": ["stake", 5]})
+	var no0 := TestRec.of_type(r.events, "recRefused")
+	t.check(no0.size() == 1 and str(no0[0]["why"]) == "closed", "a new stake in the call is refused: closed (%s)" % str(no0))
+	r = through_call(rules, r, ids)
+	t.eq(TestRec.of_type(r.events, "recDecided").size(), 1, "a lone rider may pull: drawn at the call's end")
 	r = tick(rules, r.state, ids, {"p1": ["stake", 5]})
 	var no := TestRec.of_type(r.events, "recRefused")
 	t.check(no.size() == 1 and str(no[0]["why"]) == "closed", "a stake while the wheel turns is refused: closed (%s)" % str(no))
@@ -228,6 +263,51 @@ func test_a_pull_closes_the_stakes(t: T) -> void:
 	var row := Recreation._open_play_of(r.state.recreation, "p1")
 	r = tick(rules, r.state, ids, {"p1": ["act", 63]})
 	t.eq(row["n"], Recreation._open_play_of(r.state.recreation, "p1")["n"], "an act code the wheel does not know changes nothing")
+
+## G4B: the first pull starts a call; in it every rider may still change what it backs, and the host draws only at its
+## end, so a friend half-way to a number is never frozen on one they did not pick.
+func test_a_choice_changed_in_the_call_is_the_one_that_rides(t: T) -> void:
+	var call := Wheel.call_of(cfg())
+	t.check(absf(call - 2.0) < 1e-6 and absf(float(cfg()["call"]) - 2.0) < 1e-6, "the call is 2 s, a data value beside the wheel's spin (%.2f)" % call)
+	var seen_rides := 0
+	for round_n in 6:
+		var h := home("wheel-call-%d" % round_n, {"p0": 300, "p1": 300, "p2": 300, "p3": 300}, IDS4)
+		var rules: HostRules = h[0]
+		var r := tick(rules, h[1], IDS4, {"p0": ["stake", 10], "p1": ["stake", 5]})
+		r = tick(rules, r.state, IDS4, {"p0": ["act", Wheel.ACT_PULL]})
+		var pull_t := r.state.t
+		var early := TestRec.of_type(r.events, "recDecided").size()
+		var refused := ""
+		var want_back := 1 + 3 + 3 * round_n
+		var k := 0
+		# p1 steps through the call; p0 pulls again (it hastens nothing); a watcher tries to stake.
+		while r.state.t < pull_t + call - 0.1 - 1e-6:
+			k += 1
+			var asks := {}
+			if k == 5:
+				asks = {"p1": ["act", Wheel.BACK_GREEN], "p0": ["act", Wheel.ACT_PULL]}
+			elif k == 10:
+				asks = {"p2": ["stake", 5]}
+			r = tick(rules, r.state, IDS4, asks)
+			early += TestRec.of_type(r.events, "recDecided").size()
+			for e in TestRec.of_type(r.events, "recRefused"):
+				refused = str(e["why"])
+		# The last change in the call's final tenth of a second.
+		r = tick(rules, r.state, IDS4, {"p1": ["act", want_back]})
+		early += TestRec.of_type(r.events, "recDecided").size()
+		if early > 0:
+			t.check(false, "round %d: something was drawn in the call" % round_n)
+			return
+		r = through_call(rules, r, IDS4)
+		t.check(r.state.t >= pull_t + call - 1e-6, "round %d: the host drew at the call's end, not before (%.2f s after the pull)" % [round_n, r.state.t - pull_t])
+		t.eq(refused, "closed", "round %d: a watcher's stake in the call is refused" % round_n)
+		var seg := int(Recreation.block(r.state)["bays"][0][4][0])
+		var p1 := Recreation._open_play_of(r.state.recreation, "p1")
+		t.eq(int(p1["n"][Wheel.N_BACK]), want_back, "round %d: p1's last change rides (number %d)" % [round_n, want_back - 1])
+		var want := Wheel.result_for(cfg(), want_back, seg, 5)
+		t.eq([str(p1["line"]), int(p1["pay"])], [str(want[0]), int(want[1])], "round %d: and is decided on it (segment %d)" % [round_n, seg])
+		seen_rides += 1
+	t.eq(seen_rides, 6, "six calls, each change made in it rode")
 
 # ---------------------------------------------------------------------------------------------
 # 3. Seeds, secrets and the client's hands.
@@ -281,12 +361,12 @@ func test_a_client_cannot_state_or_choose_a_result(t: T) -> void:
 	r = TestRec.tick(rules, s, {"p0": TestRec.at_door(), "p1": TestRec.at_bay(0)}, {"p0": ["act", Wheel.ACT_PULL]})
 	var no := TestRec.of_type(r.events, "recRefused")
 	t.check(no.size() == 1 and str(no[0]["why"]) == "bay" and TestRec.of_type(r.events, "recDecided").is_empty(), "a pull from the door is refused: stand at the bay (%s)" % str(no))
-	# Backing after the pull changes nothing: the result was fixed at the pull.
-	r = tick(rules, s, ids, {"p0": ["act", Wheel.ACT_PULL]})
+	# Backing after the draw changes nothing: the result was fixed at the draw.
+	r = through_call(rules, tick(rules, s, ids, {"p0": ["act", Wheel.ACT_PULL]}), ids)
 	var seg := int(Recreation.block(r.state)["bays"][0][4][0])
 	var line := str(Recreation._open_play_of(r.state.recreation, "p0")["line"])
 	r = tick(rules, r.state, ids, {"p0": ["act", Wheel.BACK_GREEN]})
-	t.eq(str(Recreation._open_play_of(r.state.recreation, "p0")["line"]), line, "backing green after the pull changes nothing (segment %d)" % seg)
+	t.eq(str(Recreation._open_play_of(r.state.recreation, "p0")["line"]), line, "backing green after the draw changes nothing (segment %d)" % seg)
 
 # ---------------------------------------------------------------------------------------------
 # 4. The allowance; lights out, the wake and leaving.
@@ -342,8 +422,15 @@ func test_closed_early_pays_or_refunds_as_staying_would(t: T) -> void:
 	t.check(sl.size() == 1 and str(sl[0]["playerId"]) == "p1" and str(sl[0]["how"]) == "refund" and str(sl[0]["closed"]) == "left", "a rider who leaves before the pull gets the stake back (%s)" % str(sl))
 	t.eq(credits(rl.state, "p1"), 300, "leaving costs nothing")
 	t.check(not Recreation._open_play_of(rl.state.recreation, "p0").is_empty(), "the others' stakes still ride")
-	# After the pull: decided, paid at once what staying pays.
+	# G4B: in the call nothing is drawn yet: lights out refunds both.
 	r = tick(rules, before_pull, ids, {"p0": ["act", Wheel.ACT_PULL]})
+	var in_call := r.state.copy()
+	in_call.lights_out_t = in_call.t
+	var rc := tick(rules, in_call, ids)
+	var sc := TestRec.of_type(rc.events, "recSettled")
+	t.check(sc.size() == 2 and sc.all(func(e: Dictionary) -> bool: return str(e["how"]) == "refund"), "lights out in the call refunds both stakes (%s)" % str(sc))
+	# After the draw: decided, paid at once what staying pays.
+	r = through_call(rules, r, ids)
 	var s0 := r.state
 	var stay := {}
 	var s := s0
@@ -450,8 +537,14 @@ func test_the_screen_turns_only_after_the_host_decided_with_delay(t: T) -> void:
 	r = tick(rules, r.state, ids, {"p1": ["act", Wheel.BACK_GREEN]})
 	snaps.append([r.state.t, Recreation.block(r.state)])
 	r = tick(rules, r.state, ids, {"p1": ["act", Wheel.ACT_PULL]})
-	var decided_t := r.state.t
+	var pull_t := r.state.t
 	snaps.append([r.state.t, Recreation.block(r.state)])
+	# G4B: the call runs before the draw; every block of it is a snapshot a screen may get.
+	while TestRec.of_type(r.events, "recDecided").is_empty() and r.state.t < pull_t + 10.0:
+		r = tick(rules, r.state, ids)
+		snaps.append([r.state.t, Recreation.block(r.state)])
+	var decided_t := r.state.t
+	t.check(decided_t >= pull_t + Wheel.call_of(cfg()) - 1e-6, "the host drew at the call's end (%.2f s after the pull)" % (decided_t - pull_t))
 	var s := r.state
 	for _k in 140:
 		r = tick(rules, s, ids)
@@ -466,7 +559,7 @@ func test_the_screen_turns_only_after_the_host_decided_with_delay(t: T) -> void:
 			var early := 0
 			var wrong := 0
 			var spun := false
-			var ht := decided_t - 0.5
+			var ht := pull_t - 0.5
 			var pos: Array = []
 			while ht < reveal + 1.0:
 				var b: Variant = null
@@ -516,14 +609,18 @@ func test_two_clients_over_the_network_see_one_spin(t: T) -> void:
 	var g := 0.0
 	var next_frame := 0.0
 	var step_no := {"p0": 0, "p1": 0}
-	var plan := {"p0": [["stake", 10], ["act", Wheel.BACK_GREEN]], "p1": [["stake", 5], ["act", 1 + 13], ["act", Wheel.ACT_PULL]]}
+	# G4B: p0 changes to number 5 in the call p1's pull started (sent at 3.6 s, on the host about 3.8 s, the call ending
+	# about 4.2 s): what p0 changed to is what rides.
+	var plan := {"p0": [["stake", 10], ["act", Wheel.BACK_GREEN], ["act", 1 + 5, 3.6]], "p1": [["stake", 5], ["act", 1 + 13], ["act", Wheel.ACT_PULL]]}
+	var settled := {}
+	var rode := {}
 	var decided_t := -1.0
 	var first_seen := {}
 	var seen_events := 0
 	var views := {"p0": _view(), "p1": _view()}
 	var angle_gap := 0.0
 	var bodies := {"p0": TestRec.at_bay(0), "p1": TestRec.at_bay(0)}
-	while g < 11.0:
+	while g < 13.0:
 		g += 0.025
 		net.now = g
 		host.update(g)
@@ -532,6 +629,12 @@ func test_two_clients_over_the_network_see_one_spin(t: T) -> void:
 			seen_events += 1
 			if str(le.e.get("type")) == "recDecided" and decided_t < 0.0:
 				decided_t = float(le.e["t"])
+			if str(le.e.get("type")) == "recSettled":
+				settled[str(le.e["playerId"])] = le.e
+			if str(le.e.get("type")) == "recDecided":
+				for p: Array in Recreation.block(host.state)["plays"]:
+					if int(p[0]) == int(le.e["play"]):
+						rode[str(p[1])] = int(p[7][Wheel.N_BACK])
 		var ang := {}
 		for id: String in TestRec.IDS:
 			var c: Client = clients[id]
@@ -552,7 +655,10 @@ func test_two_clients_over_the_network_see_one_spin(t: T) -> void:
 				var lf := Client.LocalFrame.new()
 				lf.body = bodies[id]
 				var k: int = step_no[id]
-				if g > 1.0 + 0.4 * float(k) + (0.2 if id == "p1" else 0.0) and k < (plan[id] as Array).size() and c.rec() is Dictionary:
+				var at := 1.0 + 0.4 * float(k) + (0.2 if id == "p1" else 0.0)
+				if k < (plan[id] as Array).size() and (plan[id][k] as Array).size() > 2:
+					at = float(plan[id][k][2])
+				if g > at and k < (plan[id] as Array).size() and c.rec() is Dictionary:
 					lf.inv_op = str(plan[id][k][0])
 					lf.inv_arg = int(plan[id][k][1])
 					step_no[id] = k + 1
@@ -567,6 +673,11 @@ func test_two_clients_over_the_network_see_one_spin(t: T) -> void:
 		t.eq(Net.ledger_of((clients[id] as Client).rec()), Net.ledger_of(want), "%s's screen has the host's ledger" % id)
 		t.check(first_seen.has(id) and float(first_seen[id]) >= decided_t - 1e-6, "%s first sees a result in a snapshot at or after the host decided it (%s)" % [id, str(first_seen.get(id))])
 	t.check(angle_gap < 1e-4, "the two screens' wheels were at one angle at every moment (largest gap %.5f rad)" % angle_gap)
+	var seg := int(want["bays"][0][4][0])
+	var p0_want := Wheel.result_for(cfg(), 1 + 5, seg, 10)
+	t.check(settled.has("p0") and str(settled["p0"]["line"]) == str(p0_want[0]) and int(settled["p0"]["pay"]) == int(p0_want[1]), "200 ms each way: the number p0 changed to in the call is what rode (segment %d, %s, %s)" % [seg, str(p0_want), str(settled.get("p0"))])
+	t.eq(rode.get("p0", -1), 1 + 5, "and the host decided p0's stake on number 5, not the green it backed before")
+	t.check(decided_t > 3.9, "the host drew only at the call's end, after p0's change arrived (%.2f)" % decided_t)
 	for v: WheelView in views.values():
 		v.free()
 
@@ -612,12 +723,30 @@ func test_the_wheel_keeps_clear_of_the_plate_and_inside_its_bay(t: T) -> void:
 func test_the_prompt_the_keys_and_the_coins(t: T) -> void:
 	var v := _view()
 	var mine := [_row(1, "p0", 10, Wheel.BACK_CREAM, "", 0, -1.0)]
-	t.eq(v.prompt("p0", mine), "ON CREAM    F  PULL    E  CHANGE", "riding: what it backs, then the keys")
+	t.eq(v.prompt("p0", mine), "ON CREAM    F  PULL    E  CHANGE (HOLD)", "riding: what it backs, then the keys")
 	t.check(v.prompt("p0", mine).split(" ", false).size() <= 8, "eight words at most")
 	t.eq(v.request(&"use", "p0", mine), ["act", Wheel.ACT_PULL], "F pulls")
 	t.eq(v.request(&"alt", "p0", mine), ["act", Wheel.BACK_GREEN], "E backs the next: green")
-	t.eq(v.prompt("p0", mine), "ON GREEN    F  PULL    E  CHANGE", "the prompt follows E before the host answers")
+	t.eq(v.prompt("p0", mine), "ON GREEN    F  PULL    E  CHANGE (HOLD)", "the prompt follows E before the host answers")
 	t.eq(v.request(&"alt", "p0", mine), ["act", 2], "and the next E steps on from what was asked: number 1")
+	# G4B: E held repeats, never faster than REPEAT_MS, so number 22 is about 2.5 s of holding, not 23 presses.
+	t.eq(v.request(&"alt_repeat", "p0", mine), [], "a key repeat straight after a step waits its turn")
+	v._asked_ms = Time.get_ticks_msec() - WheelView.REPEAT_MS - 5
+	t.eq(v.request(&"alt_repeat", "p0", mine), ["act", 3], "a held E steps on: number 2")
+	t.check(WheelView.REPEAT_MS >= 80 and WheelView.REPEAT_MS <= 150 and 23.0 * WheelView.REPEAT_MS / 1000.0 <= 3.5, "the whole wheel in at most 3.5 s of holding, slow enough to stop on a number")
+	# G4B: in the call (the host's bay state), E still changes; F has nothing more to do.
+	v.frame([0, "wheel", "call", 1.0, []], mine, 1.2, 0.016)
+	t.eq(v.prompt("p0", mine), "ON 2    E  CHANGE (HOLD)", "in the call: what it backs and E CHANGE")
+	t.eq(v.request(&"use", "p0", mine), [], "F sends nothing in the call")
+	t.eq(v.request(&"alt", "p0", mine), ["act", 4], "E still changes in the call")
+	t.check(v.calling and v.stakes_closed(), "the screen knows the call runs and the stakes are closed")
+	t.check(v.lamp_lit, "the call lamp is lit at the call's start")
+	t.check(v.lamps.size() == 2 and v.lamps.all(func(l: MeshInstance3D) -> bool: return l.material_override == v._lamp_on), "both lamps over the wheel are lit")
+	v.frame([0, "wheel", "call", 1.0, []], mine, 1.0 + WheelView.TICK * 1.5, 0.016)
+	t.check(not v.lamp_lit, "and blinks with the clacker's tick")
+	t.eq(v.under_pointer(), 0, "nothing turns in the call")
+	v.frame([0, "wheel", "idle", 0.0, []], mine, 3.0, 0.016)
+	t.check(not v.calling and not v.lamp_lit and not v.stakes_closed(), "idle: no call, lamp dark, stakes open")
 	var walk: Array[String] = []
 	var b := 0
 	for _k in 25:
@@ -634,6 +763,14 @@ func test_the_prompt_the_keys_and_the_coins(t: T) -> void:
 	t.eq(v.coins(), 2 + 4 + 1, "the board carries a stack per stake, a coin per 5 credits")
 	v.frame([0, "wheel", "idle", 0.0, []], [], 2.0, 0.016)
 	t.eq(v.coins(), 0, "and clears when nothing rides")
+	# G4B: landed, a winner's coins stay through the hold and a loser's go at once.
+	var landed := [_row(1, "p0", 10, 0, "colour", 20, 5.0), _row(2, "p1", 20, 1 + 7, "lost", 0, 5.0)]
+	v.frame([0, "wheel", "spin", 0.0, [1, 0, 6000]], landed, 4.9, 0.016)
+	t.eq(v.coins(), 2 + 4, "turning: every stake's coins stand")
+	v.frame([0, "wheel", "spin", 0.0, [1, 0, 6000]], landed, 5.1, 0.016)
+	t.eq(v.coins(), 2, "landed: only the winner's coins stay")
+	v.frame([0, "wheel", "spin", 0.0, [1, 0, 6000]], landed, 5.0 + WheelView.HOLD + 0.1, 0.016)
+	t.eq(v.coins(), 0, "and they go after the hold")
 	# The board's squares do not overlap and each number sits in its own.
 	var rects: Array[Rect2i] = []
 	for k in Wheel.numbers(cfg()) + 2:
@@ -645,11 +782,89 @@ func test_the_prompt_the_keys_and_the_coins(t: T) -> void:
 			if rects[i].intersects(rects[j]):
 				overlap += 1
 	t.eq(overlap, 0, "no two squares on the board overlap")
+	# G4B: the numbers are read at the rail: each square holds its number painted 2 px wide and 3 px tall a pixel, with
+	# room above and below, and the board is wider and deeper than G4's 1.7 x 0.34 m.
+	var small := 0
+	for k in range(2, Wheel.numbers(cfg()) + 2):
+		var r := WheelView.box_of(cfg(), k)
+		if r.size.x < 2 * PixelFont.width(str(k - 1)) or r.size.y < 7 * 3 + 12:
+			small += 1
+	t.eq(small, 0, "every number's square holds it at its bigger size")
+	t.check(WheelView.BOARD_W >= 1.9 and WheelView.BOARD_D >= 0.44, "the board is 1.9 x 0.44 m")
 	v.free()
-	# Every result line is the base's, in the plate's words.
+	# Every result line is the base's, in the plate's words; G4B: led by the segment landed on.
+	t.eq(WheelView.landed_words(cfg(), 15), "14 GREEN", "segment 15 is the green 14")
+	t.eq(WheelView.landed_words(cfg(), 1), "1 CREAM", "segment 1 is the cream 1")
+	t.eq(WheelView.landed_words(cfg(), 12), "", "the warden's: the line names it")
+	t.eq(RecView.settled_line({"machine": "wheel", "line": "colour", "stake": 5, "pay": 10, "how": "paid"}, "14 GREEN"), "14 GREEN. YOUR COLOUR. 10 CREDITS INTO YOUR SAVINGS.", "a colour won, the segment first")
+	t.eq(RecView.settled_line({"machine": "wheel", "line": "lost", "stake": 5, "pay": 0, "how": "paid"}, "7 CREAM"), "7 CREAM. NOT YOURS. YOUR 5 CREDITS WENT TO THE COMPANY.", "a loss, the segment first")
+	t.eq(RecView.settled_line({"machine": "wheel", "line": "", "stake": 5, "pay": 5, "how": "refund", "closed": "lights_out"}, "7 CREAM"), "LIGHTS OUT. 5 CREDITS BACK TO SAVINGS.", "a refund names no segment")
 	t.eq(RecView.settled_line({"machine": "wheel", "line": "colour", "stake": 10, "pay": 20, "how": "paid"}), "YOUR COLOUR. 20 CREDITS INTO YOUR SAVINGS.", "a colour won")
 	t.eq(RecView.settled_line({"machine": "wheel", "line": "warden", "stake": 10, "pay": 0, "how": "paid"}), "THE WARDEN'S. YOUR 10 CREDITS WENT TO THE COMPANY.", "the warden's")
 	t.eq(RecView.settled_line({"machine": "wheel", "line": "lost", "stake": 5, "pay": 0, "how": "paid"}), "NOT YOURS. YOUR 5 CREDITS WENT TO THE COMPANY.", "a loss")
+
+## G4B: while a result shows, every other segment (the warden's red too) is darker than the landed one, and so are their
+## labels.
+func test_the_landed_segment_is_the_brightest(t: T) -> void:
+	var v := _view()
+	var bad := 0
+	var lum := func(m: Material) -> float:
+		var c: Color = (m as ShaderMaterial).get_shader_parameter("albedo")
+		var e := float((m as ShaderMaterial).get_shader_parameter("emit"))
+		return c.get_luminance() * (1.0 + e)
+	for seg in 24:
+		v.frame([0, "wheel", "spin", 0.0, [seg, 0, 6000]], [_row(seg + 1, "p0", 5, 0, "lost", 0, 1.0)], 2.0, 0.016)
+		if v.lit != seg:
+			bad += 1
+			continue
+		var top := float(lum.call(v.wedges[seg].material_override))
+		for i in 24:
+			if i == seg:
+				continue
+			if float(lum.call(v.wedges[i].material_override)) >= top * 0.75:
+				bad += 1
+			if v._labels[i].material_override != v._label_dim[i]:
+				bad += 1
+		if v._labels[seg].material_override != v._label_mat[seg]:
+			bad += 1
+	t.eq(bad, 0, "for every segment landed on, it is lit and every other segment is at most three quarters as bright, labels dimmed")
+	v.frame([0, "wheel", "idle", 0.0, [3, 0, 6000]], [], 50.0, 0.016)
+	t.check(v.lit == -1 and v.wedges.all(func(w: MeshInstance3D) -> bool: return w.material_override == v._wedge_mat[v.wedges.find(w)]), "after the hold every segment is its own colour again")
+	v.free()
+
+## G4B: a watcher (no stake) sees WAIT FOR THE NEXT PULL while the stakes are closed and is offered nothing to press; a
+## rider in the call sees E CHANGE; the plate prints no IN PLAY lines under the wheel; the line names the segment.
+func test_a_watcher_is_offered_nothing_while_stakes_are_closed(t: T) -> void:
+	var lv := Level.new()
+	lv.build(PrisonView.plain_plan(true), "prison")
+	var pv: PrisonView = lv.get_meta(&"prison")
+	var rv := RecView.new()
+	var f := Prison.rec_bay_front(2)
+	var me := {"x": f.x, "z": f.y - 1.0, "level": 0}
+	var names := {"p0": "Ana", "p1": "Bo"}
+	var riding := [[1, "p0", 2, "wheel", 10, "open", 0.0, [Wheel.BACK_CREAM, 1], "", 0, -1.0]]
+	var blk := func(state: String, plays: Array, n: Array) -> Dictionary:
+		return {"bays": [[0, "", "idle", 0.0, []], [1, "", "idle", 0.0, []], [2, "wheel", state, 1.0, n]], "plays": plays,
+			"allow": [["p0", 40, 10], ["p1", 40, 0]], "ledger": [], "given": []}
+	for state: String in ["call", "spin"]:
+		var plays: Array = riding if state == "call" else [[1, "p0", 2, "wheel", 10, "decided", 0.0, [Wheel.BACK_CREAM, 1], "colour", 20, 9.0]]
+		rv.update(lv, pv, blk.call(state, plays, [15, 0, 6000]), me, "p1", 3.0, 0.016, names)
+		t.eq(rv.bay_here, 2, "%s: the watcher stands at the wheel" % state)
+		t.eq(rv.prompt, RecView.CLOSED_BAY, "%s: the watcher is told to wait" % state)
+		t.eq(rv.request(&"use"), [], "%s: and F sends nothing, so nothing is refused" % state)
+		t.check(not rv.step_stake() and rv.request(&"alt") == [], "%s: and E sends nothing" % state)
+		t.check(not (pv.rec_plate_rows[2] as Array).any(func(r: String) -> bool: return r.begins_with("IN PLAY")), "%s: the plate prints no IN PLAY lines (%s)" % [state, str(pv.rec_plate_rows[2])])
+	rv.update(lv, pv, blk.call("call", riding, [15, 0, 6000]), me, "p0", 3.0, 0.016, names)
+	t.eq(rv.prompt, "ON CREAM    E  CHANGE (HOLD)", "the rider in the call: what it is on and E CHANGE")
+	t.eq(rv.landed_of({"type": "recSettled", "bay": 2, "machine": "wheel", "how": "paid", "line": "colour"}), "14 GREEN", "the line's segment is the bay's")
+	t.eq(RecView.note_for({"type": "recSettled", "playerId": "p0", "bay": 2, "machine": "wheel", "how": "paid", "line": "colour", "stake": 10, "pay": 20}, "p0", names, false, false, -1, rv.landed_of({"type": "recSettled", "bay": 2, "machine": "wheel", "how": "paid", "line": "colour"})), "14 GREEN. YOUR COLOUR. 20 CREDITS INTO YOUR SAVINGS.", "the rider's whole line")
+	t.eq(rv.landed_of({"type": "recSettled", "bay": 2, "machine": "wheel", "how": "refund", "line": ""}), "", "a refund: no segment")
+	rv.update(lv, pv, blk.call("idle", [], [15, 0, 6000]), me, "p1", 20.0, 0.016, names)
+	t.eq(rv.prompt, "F  STAKE 5    E  CHANGE", "stakes open again: the base's stake prompt")
+	var main := FileAccess.get_file_as_string("res://client/main.gd")
+	t.check(main.contains("_rec_savings(), rec_view.landed_of(e))"), "client/main.gd gives the line its segment")
+	t.check(main.contains("_rec_send(&\"alt_repeat\")"), "client/main.gd sends E's repeat to the bay")
+	lv.free()
 
 func test_the_sounds_are_in_band(t: T) -> void:
 	for s: String in ["lever", "stop", "pay", "big", "nothing"]:

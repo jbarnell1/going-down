@@ -5,9 +5,10 @@
 #
 # Any number of convicts stake at the rail (the base's stake: F, E for the next printed stake). Each open play backs
 # cream when it opens; the player's E steps what it backs (cream, green, 1, 2, ... 22, round again), F pulls. Anyone
-# with a stake down may pull. The pull closes the bay's stakes and the host draws ONE segment for everyone riding
-# (ask.roll_shared, label "spin", 0..segments - 1) and decides every riding play in that same call, landing `spin`
-# seconds later on every screen. A colour pays 2 for 1, a number 22 for 1; the warden's segments pay nobody.
+# with a stake down may pull. The first pull closes new stakes and starts the call (data "call", 2 s), in which every
+# rider may still change what it backs; at its end the host draws ONE segment for everyone riding (ask.roll_shared,
+# label "spin", 0..segments - 1) and decides every riding play in that same call, landing `spin` seconds later on
+# every screen. A colour pays 2 for 1, a number 22 for 1; the warden's segments pay nobody.
 #
 # The plate: the game's plate prints each bet's chance and pay (COLOUR, NUMBER, WARDEN); what a stake loses to otherwise
 # ("NOT YOURS") is a line the plate does not print (a "rest" line, plate "bets"). Each bet is also a plate of its own
@@ -23,6 +24,8 @@ extends "res://sim/recreation/machine.gd"
 const SEGMENTS := 24
 const WARDEN: Array = [0, 12]
 const SPIN := 6.0
+## The call between the first pull and the draw, when the data names none.
+const CALL := 2.0
 ## The back codes: cream, green, then 1 + the number.
 const BACK_CREAM := 0
 const BACK_GREEN := 1
@@ -116,6 +119,10 @@ static func _line_cfg(cfg: Dictionary, id: String) -> Dictionary:
 static func pays_of(cfg: Dictionary, id: String) -> int:
 	return int(_line_cfg(cfg, id).get("pays", 0))
 
+## The call: seconds from the first pull to the draw (data "call").
+static func call_of(cfg: Dictionary) -> float:
+	return maxf(0.0, float(cfg.get("call", CALL)))
+
 ## The spin time a pull was decided with (the bay's numbers), else the data's.
 static func spin_of(cfg: Dictionary, bay_n: Array = []) -> float:
 	return float(bay_n[B_SPIN]) / 1000.0 if bay_n.size() > B_SPIN else float(cfg.get("spin", SPIN))
@@ -172,8 +179,9 @@ func act(play: Dictionary, action: int, ask: Ask) -> void:
 		n[N_BACK] = action
 	play["n"] = n
 
-## The bay: once anyone riding asks to pull, the stakes close, one segment is drawn for every riding play and each is
-## decided in this same call; once nothing is open, the stakes open again.
+## The bay: once anyone riding asks to pull, new stakes close and the call runs (bay state "call", `call` seconds from
+## its "since"): every rider may still change what it backs. At the call's end one segment is drawn for every riding play
+## and each is decided in that same call; once nothing is open, the stakes open again.
 func bay_step(bay: Dictionary, plays: Array, _t: float, ask: Ask) -> void:
 	if plays.is_empty():
 		if not bool(bay.get("open", true)):
@@ -186,10 +194,16 @@ func bay_step(bay: Dictionary, plays: Array, _t: float, ask: Ask) -> void:
 		if str(p["line"]) == "":
 			riding.append(p)
 			pulled = pulled or (p["n"] as Array).size() > N_PULL and int(p["n"][N_PULL]) == 1
-	if riding.is_empty() or not pulled:
+	if riding.is_empty():
 		return
 	var cfg := ask.cfg()
-	ask.close_stakes(bay)
+	if StringName(bay.get("state", &"idle")) != &"call":
+		if not pulled:
+			return
+		ask.close_stakes(bay)
+		ask.set_state(bay, &"call")
+	if ask.t + 1e-6 < float(bay.get("since", ask.t)) + call_of(cfg):
+		return
 	var seg := ask.roll_shared(riding, "spin", 0, segments(cfg) - 1)
 	var prev := int(bay["n"][B_SEG]) if (bay["n"] as Array).size() > B_SEG else 0
 	var spin := spin_of(cfg)
