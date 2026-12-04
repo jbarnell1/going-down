@@ -93,6 +93,9 @@ func test_the_slot_plate_keeps_every_odds_figure(t: T) -> void:
 		var text := "\n".join(rows)
 		var table := not Recreation.plate_table(plate).is_empty()
 		for l: Dictionary in plate.get("lines", []):
+			# G4: a bets plate's rest line (what a bet loses to otherwise) is never printed; every printed line is checked.
+			if bool(l.get("rest", false)):
+				continue
 			checked += 1
 			if table:
 				var found := false

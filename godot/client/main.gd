@@ -2183,6 +2183,9 @@ func inv_key(key: String) -> bool:
 				return false
 			pending_inv_op = inv_view.f_op
 			pending_inv_arg = inv_view.f_arg
+		"e":
+			# G4: the test channel's E at a bay of the Recreation Room, as the key does (the next stake, or the machine's E).
+			return _rec_send(&"alt")
 		_:
 			return false
 	return true

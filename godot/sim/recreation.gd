@@ -681,6 +681,8 @@ static func plate_lines(p: Dictionary) -> Array[String]:
 	elif st.size() > 1:
 		out.append("STAKE %s OR %s." % [", ".join(st.slice(0, st.size() - 1)), st[st.size() - 1]])
 	for l: Dictionary in p.get("lines", []):
+		if bool(l.get("rest", false)):
+			continue
 		out.append("%s: %s.%s" % [str(l["text"]), chance_text(l["in"]), pays_text(l)])
 	out.append("%sRETURNS %d IN 100." % [PLAYED_WELL_TEXT if bool(p.get("played_well", false)) else "", int(p.get("returns", 0))])
 	return out
@@ -689,6 +691,8 @@ static func plate_lines(p: Dictionary) -> Array[String]:
 ## total and every pay is "n for 1": the title, the stakes, the units once in two header rows, one row per line (its
 ## short name left, its count in the total and its pay right-aligned), the total, the return. TABLE_COLS characters a
 ## row at most. [] for any other plate (played well, mixed totals, a pay of n for 2): that plate prints plate_lines.
+## G4: a plate of several bets ("bets": the wheel's colour and number) prints each bet's own chance over the same total,
+## so its rows need not sum to it; its "rest" line (what a bet loses to otherwise) is never printed.
 const TABLE_COLS := 23
 const TABLE_NAME := 10
 const TABLE_COUNT := 7
@@ -699,11 +703,12 @@ static func plate_table(p: Dictionary) -> Array[String]:
 		return out
 	var total := int((lines[0] as Dictionary)["in"][1])
 	var sum := 0
-	for l: Dictionary in lines:
+	var printed: Array = lines.filter(func(l: Dictionary) -> bool: return not bool(l.get("rest", false)))
+	for l: Dictionary in printed:
 		if int(l["in"][1]) != total or Ask.pays_of(l)[1] != 1 or str(l.get("short", l["text"])).length() > TABLE_NAME:
 			return out
 		sum += int(l["in"][0])
-	if sum != total:
+	if sum != total and not bool(p.get("bets", false)):
 		return out
 	var pay_w := TABLE_COLS - TABLE_NAME - TABLE_COUNT - 1
 	var row := func(a: String, b: String, c: String) -> String:
@@ -717,7 +722,7 @@ static func plate_table(p: Dictionary) -> Array[String]:
 	elif st.size() > 1:
 		out.append("STAKE %s OR %s" % [", ".join(st.slice(0, st.size() - 1)), st[st.size() - 1]])
 	out.append(row.call("", "IN %d" % total, "PAYS"))
-	for l: Dictionary in lines:
+	for l: Dictionary in printed:
 		var pq := Ask.pays_of(l)
 		out.append(row.call(str(l.get("short", l["text"])), str(int(l["in"][0])), str(maxi(0, pq[0]))))
 	out.append("")
