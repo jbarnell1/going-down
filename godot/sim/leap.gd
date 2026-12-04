@@ -1,8 +1,9 @@
 # MOVE1: the hop (stage 1 of the movement update). Pure and deterministic: the host and every screen use the same
 # numbers through these functions, so a player's own hop is predicted by the very rules the host runs.
 #
-# Behind the run flag `leaps` (sim/run.gd RunState.leaps, net/host_rules.gd) AND the live setting move.leaps (0 or 1,
-# default 0): with either off nothing here is ever asked and nothing changes.
+# Behind the run flag `leaps` (sim/run.gd RunState.leaps, net/host_rules.gd; the game's rooms ask for it, leaps=0 removes
+# it) AND the live setting move.leaps (0 or 1, default 1 since MOVE2): with either off nothing here is ever asked and
+# nothing changes.
 #
 # The hop:
 #   - Space. It rises move.hop_height metres and lasts move.hop_time seconds (a parabola).
@@ -37,7 +38,10 @@ const GRAVITY := 9.8
 
 ## Whether hops exist in a run with the flag `flag_on` and this tuning.
 static func on(flag_on: bool, tuning: Settings.Values) -> bool:
-	return flag_on and Settings.i(tuning, &"move.leaps", 0) == 1
+	return flag_on and Settings.i(tuning, &"move.leaps", LEAPS_DEFAULT) == 1
+
+## MOVE2 (the owner, 4 Dec: "turn on jumping"): the live setting move.leaps is 1 unless the host sets it to 0.
+const LEAPS_DEFAULT := 1
 
 static func height(tuning: Settings.Values) -> float:
 	return maxf(0.0, Settings.f(tuning, &"move.hop_height", HOP_HEIGHT))

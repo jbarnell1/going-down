@@ -705,8 +705,12 @@ static func enc_world(w: Dictionary) -> Array:
 		while out.size() < WORLD_SHOP_INDEX:
 			out.append(null)
 		out.append(enc_shop(w["shop"]))
-	if w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null or w.get("rec") != null or w.get("terminal") != null:
+	if w.get("leaps") == true or w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null or w.get("rec") != null or w.get("terminal") != null:
 		var extensions := {}
+		# MOVE2: the run's jumping and falling flag (Leap.on's first half), only when on: the screens predict hops and
+		# open edges only then (the live setting move.leaps, default 1, is the second half).
+		if w.get("leaps") == true:
+			extensions["leaps"] = 1
 		# G1 (sim/recreation.gd block): the Recreation Room, at home with the flag on.
 		if w.get("rec") != null:
 			extensions["rc"] = enc_rec(w["rec"])
@@ -1599,6 +1603,10 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 					"z": _f(c, b[3]), "until": _f(c, b[4], 0.0), "blind": _s(c, b[5]), "blindUntil": _f(c, b[6], 0.0)})
 			out["flares"] = bursts
 		# Practice pop times, or -1 for a prop the party has not reached. The state survives late entry.
+		if extensions.has("leaps"):
+			if not (_is_num(extensions["leaps"]) and float(extensions["leaps"]) == 1.0):
+				return {}
+			out["leaps"] = true
 		if extensions.has("orientationStandees"):
 			var stamps := _a(c, extensions["orientationStandees"], 2, 2)
 			if c.bad:

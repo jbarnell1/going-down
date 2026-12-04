@@ -634,8 +634,8 @@ static func game_values() -> Dictionary:
 		&"player.sprint": Stamina.SPRINT_SPEED,
 		&"player.creep": Stamina.CREEP_SPEED,
 		&"player.raised": Instr.RAISED_SPEED_CAP,
-		# MOVE1: the hop (sim/leap.gd); off by default.
-		&"move.leaps": 0.0,
+		# MOVE1: the hop (sim/leap.gd); on by default since MOVE2.
+		&"move.leaps": float(Leap.LEAPS_DEFAULT),
 		&"move.hop_height": Leap.HOP_HEIGHT,
 		&"move.hop_time": Leap.HOP_TIME,
 		&"move.hop_cost": float(Leap.HOP_COST),
@@ -3123,9 +3123,10 @@ func test_rigger_numbers(t: T) -> void:
 func test_rigger_roam_numbers(t: T) -> void:
 	(load("res://tests/prop_rigger_roam.gd") as GDScript).call("settings_proof", t)
 
-## MOVE1: the hop's four rows, read by sim/leap.gd: off by default; each number moves what the rules use.
+## MOVE1: the hop's four rows, read by sim/leap.gd: on by default since MOVE2; each number moves what the rules use.
 func test_move_hop_settings(t: T) -> void:
-	t.check(not Leap.on(true, null), "no tuning: no hops (move.leaps is 0 by default)")
+	t.check(Leap.on(true, null), "no tuning: hops on with the run flag (move.leaps is 1 by default since MOVE2)")
+	t.check(not Leap.on(false, null), "no tuning, no run flag: no hops")
 	var on := Settings.Values.new()
 	on.values[&"move.leaps"] = 1.0
 	t.check(Leap.on(true, on) and not Leap.on(false, on), "move.leaps 1 turns hops on only with the run flag")

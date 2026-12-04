@@ -112,7 +112,8 @@ static func _search(model: Variant, from: Vector3, goal: Vector2, radius := 0.45
 		var blocked := 0
 		for d in 8:
 			var dir := Vector2.from_angle(d * PI / 4.0) * STEP
-			pushes.append(model.walk(q, dir))
+			# MOVE2: a route never takes a fall (open edges hold it at the lip, as shut ones do).
+			pushes.append(model.walk(q, dir, true))
 			if Vector2(pushes[d].x - q.x, pushes[d].z - q.z).length() < STEP * 0.8:
 				blocked += 1
 		# WG1 (`wide`): a spot beside a wall costs more to walk on from, so the way keeps off corners a walker's

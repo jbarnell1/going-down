@@ -2012,6 +2012,9 @@ func world(full: bool = false) -> Dictionary:
 	# Solid furniture (FD7): the clients move their own bodies round it (Protocol "solid").
 	if s.furniture:
 		out["solid"] = Protocol.SOLID_RESTORED if s.furniture_layout else Protocol.SOLID_BASELINE
+	# MOVE2: the run's jumping and falling flag (Protocol "leaps"), so a screen never predicts a hop the host ignores.
+	if s.leaps:
+		out["leaps"] = true
 	# Live settings (LS2): the revision in force, with the whole list in the welcome, for a second after a change
 	# and once a second after that (Protocol "tune"). Absent while never tuned.
 	if tune_rev > 0:

@@ -1,5 +1,5 @@
 # MOVE1, stage 1: the hop (sim/leap.gd; net/host.gd _step_hop; client/play_link.gd; the run flag leaps, the last
-# parameter of net/host_rules.gd, and the live setting move.leaps, default 0). Checked here:
+# parameter of net/host_rules.gd, and the live setting move.leaps, default 1 since MOVE2). Checked here:
 #   1. the flag: off by default, the last parameter, asked for by the game's rooms (leaps=0 switches it off);
 #   2. off, nothing changes: the same scripted play (walking, sprinting, Space pressed again and again) gives the very
 #      same bodies, eyes, tank, host events and worlds with the flag off and move.leaps 1, with the flag on and
@@ -67,7 +67,10 @@ func test_flag_off_by_default_and_asked_for_by_the_rooms(t: T) -> void:
 		var src := FileAccess.get_file_as_string(f)
 		var at := src.find("HostRules.leaps_by_arg()")
 		t.check(at > 0 and at > src.find("HostRules.all_aboard_by_arg()"), "%s passes it, after all aboard" % f)
-	t.check(not Leap.on(true, null), "even with the flag the hop waits for move.leaps 1 (default 0)")
+	# MOVE2 (the owner, 4 Dec: "turn on jumping"): the live setting is on by default; the host's desk can set it to 0.
+	t.check(Leap.on(true, null), "with the flag, on by default (move.leaps 1)")
+	t.check(not Leap.on(true, Settings.make({&"move.leaps": 0.0})), "move.leaps 0 at the host's desk: off")
+	t.check(not Leap.on(false, null), "without the flag (leaps=0): off whatever the setting")
 
 # ---------------------------------------------------------------------------------------------
 # Playing alone through the game's own path (client/play_link.gd over net/local_room.gd), headless.
@@ -149,16 +152,41 @@ func test_space_is_not_a_hop_behind_a_card(t: T) -> void:
 	t.check(not Main.space_votes(0, true) and not Main.space_votes(Main.REEL_SPACE_GRACE_MS - 1, true), "hops on: Space as the reel appears is not a vote")
 	t.check(Main.space_votes(Main.REEL_SPACE_GRACE_MS, true), "hops on: Space votes once the reel has been up a moment")
 
+## MOVE2: the run's flag rides in the world ("leaps"), only when on, so a screen predicts hops and open edges only on a
+## host that has them (the live setting's default is 1 now; a leaps=0 room must not look on to its screens).
+func test_the_flag_rides_in_the_world(t: T) -> void:
+	var ids: Array[String] = ["a"]
+	var net := Transport.MemoryNetwork.new("move2-leaps-wire")
+	var host := Host.new(net.connect_peer("host"), "move2-leaps-wire", ids, 0.0)
+	var off := host.world()
+	t.check(not off.has("leaps"), "flag off: no leaps in the world")
+	var before: Array = Protocol.enc_world(off)
+	host.state = Run.with_leaps(host.state)
+	var on := host.world()
+	t.check(on.get("leaps") == true, "flag on: the world says so")
+	var wire: Variant = JSON.parse_string(JSON.stringify(Protocol.enc_world(on)))
+	var back := Protocol.dec_world(Protocol._V.new(), wire)
+	t.check(back.get("leaps") == true, "and it survives the wire")
+	var back_off := Protocol.dec_world(Protocol._V.new(), JSON.parse_string(JSON.stringify(before)))
+	t.check(not back_off.has("leaps"), "off: absent on the far side too")
+	t.check(not Leap.on(back_off.get("leaps") == true, null) and Leap.on(back.get("leaps") == true, null), "a screen's Leap.on follows the host's flag")
+
 func test_off_nothing_changes(t: T) -> void:
 	var frames := 600
-	var base := start("move1-off", true, {})
-	script(base, frames, 0)
+	# MOVE2: move.leaps is 1 by default now, so "off" is the host's desk at 0 or a room without the flag (leaps=0); each
+	# is compared with the same room and no Space at all (a flag-on world says "leaps", a flag-off one does not).
+	var bases := {}
+	for flag: bool in [true, false]:
+		var b := start("move1-off", flag, {&"move.leaps": 0.0} if flag else {})
+		script(b, frames, 0)
+		bases[flag] = b
 	var runs := {
-		"flag on, no tuning, Space pressed": [true, {}],
 		"flag on, move.leaps 0, Space pressed": [true, {&"move.leaps": 0.0}],
 		"flag off, move.leaps 1, Space pressed": [false, {&"move.leaps": 1.0}],
+		"flag off, no tuning (on by default), Space pressed": [false, {}],
 	}
 	for tag: String in runs:
+		var base: Play = bases[bool(runs[tag][0])]
 		var p := start("move1-off", bool(runs[tag][0]), runs[tag][1])
 		script(p, frames, 25)
 		t.check(p.bodies.size() > 500, "%s: not vacuous (%d frames)" % [tag, p.bodies.size()])

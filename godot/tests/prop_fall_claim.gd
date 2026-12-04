@@ -13,6 +13,7 @@ const Footing = preload("res://sim/ward/footing.gd")
 const Host = preload("res://net/host.gd")
 const Move = preload("res://sim/move.gd")
 const WardFloor = preload("res://client/ward/floor.gd")
+const WardRoute = preload("res://client/ward/route.gd")
 
 const SEEDS := 60
 const TRIES := 6
@@ -125,3 +126,27 @@ func test_shut_edges_walk_as_before(t: T) -> void:
 			if both[0] != both[1] or both[0] != w.walk(at, m) or w.fall_from(at, both[0] + Vector3(0, -3.0, 0)).is_finite():
 				moved += 1
 	t.eq(moved, 0, "shut: walk_lip is walk, and no fall is taken")
+
+## MOVE2: with the edges open, a scripted walker's way (client/ward/route.gd, the test channel's wardroute and the
+## scripted playthroughs) never takes a fall: every step of it drops at most a step's height.
+func test_routes_never_take_a_fall(t: T) -> void:
+	var routes := 0
+	var drops := 0
+	for k in 3:
+		var w := Ward.new(5000 + k * 101, {"stairs": 1})
+		w.open_edges = true
+		var start := w.lift_door() + Vector3(0.0, 0.0, 1.5)
+		start.y = w.footing.walking_height(Vector2(start.x, start.z), start.y, false)
+		for p: Dictionary in w.hang_points:
+			var goal: Vector3 = p.at
+			var way: Array = WardRoute.find(w, start, Vector2(goal.x, goal.z), 0.45, 40000)
+			if way.is_empty():
+				continue
+			routes += 1
+			var prev := start
+			for q: Vector3 in way:
+				if q.y < prev.y - Footing.MAX_STEP_UP - 0.05:
+					drops += 1
+				prev = q
+	t.check(routes >= 6, "routes found (%d)" % routes)
+	t.eq(drops, 0, "no step of a route is a fall")

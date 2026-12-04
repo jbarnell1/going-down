@@ -129,6 +129,9 @@ var fall_drop := 0.0
 var fall_t := INF
 var fall_time := 0.0
 var fall_landed := false
+## MOVE2: the host's run has jumping and falling (its world's "leaps"; the live setting move.leaps decides the rest).
+static func leaps_flag(cl: Variant) -> bool:
+	return cl != null and cl.latest is Dictionary and (cl.latest as Dictionary).get("leaps") == true
 ## MOVE2: the lip of a fall the walk made this frame (client/ward/floor.gd fall_lip_new), sent once; null otherwise.
 var fall_lip: Move.Body = null
 ## MOVE1: the clock (ms) each crewmate's hop began on this screen, from the snapshot that first had them "air".
@@ -327,7 +330,7 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 				if wo != null and "stumble_hold" in wo:
 					# MOVE2: the screen's stumble holds as long as the host's move.stumble_time.
 					wo.set("stumble_hold", Leap.stumble_time(c.tuning))
-				body = walker.call(body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, gait == &"creep" or crawling, Leap.on(true, c.tuning))
+				body = walker.call(body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, gait == &"creep" or crawling, Leap.on(leaps_flag(c), c.tuning))
 				if wo != null and "fall_lip_new" in wo and wo.get("fall_lip_new") != null:
 					# MOVE2: a fall this frame: its lip goes to the host just before the fall (net/client.gd).
 					fall_lip = wo.get("fall_lip_new")
@@ -349,7 +352,7 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 			if str(jr["playerId"]) == str(c.id) and float(jr["juice"]) > c.clock.host_time(rc._now):
 				tank = Stamina.Stamina.make(1.0, false, tank.tank)
 	# MOVE1: the hop (sim/leap.gd), predicted by the host's own rule; the host has the hop's rows only with its flag on.
-	var leaps_on := Leap.on(true, c.tuning)
+	var leaps_on := Leap.on(leaps_flag(c), c.tuning)
 	var was_air := hop_t < Leap.time(c.tuning)
 	hop_t += dt
 	hop_landed = leaps_on and was_air and hop_t >= Leap.time(c.tuning)

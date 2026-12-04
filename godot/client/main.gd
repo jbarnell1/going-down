@@ -2668,7 +2668,7 @@ static func space_votes(since_ms: int, hops_on: bool) -> bool:
 
 func _hops_on() -> bool:
 	var lc: Variant = link.client() if link != null else null
-	return lc != null and Leap.on(true, lc.tuning)
+	return lc != null and Leap.on(PlayLink.leaps_flag(lc), lc.tuning)
 
 func _terminal_card_up() -> bool:
 	if terminal_view == null:
