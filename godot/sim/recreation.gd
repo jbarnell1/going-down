@@ -731,7 +731,13 @@ static func plate_table(p: Dictionary) -> Array[String]:
 
 ## The rows a bay's plate prints (client/prison_view.gd print_plate, and the same rows crisp on the HUD): the table
 ## when the plate is one, else plate_lines.
+## G3: a plate that carries its own printed rows ("rows": TWENTY-ONE's, whose odds are the hand's own) prints those.
 static func plate_rows(p: Dictionary) -> Array[String]:
+	if p.get("rows") is Array:
+		var own: Array[String] = []
+		for r: Variant in p["rows"]:
+			own.append(str(r))
+		return own
 	var t := plate_table(p)
 	return t if not t.is_empty() else plate_lines(p)
 

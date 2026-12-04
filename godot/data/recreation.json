@@ -16,7 +16,14 @@
         {"id": "two_stamps", "text": "TWO STAMPS", "short": "2 STAMPS", "count": "stamp", "n": 2, "pays": 5},
         {"id": "one_stamp", "text": "ONE STAMP", "short": "1 STAMP", "count": "stamp", "n": 1, "pays": 2},
         {"id": "nothing", "text": "NOTHING", "short": "NOTHING", "pays": 0}]},
-    "twenty_one": {},
+    "twenty_one": {"title": "TWENTY-ONE", "stakes": [10, 20], "call": 4.0, "card": 0.45, "turn": 8.0, "hold": 3.0, "max_pay": 80, "returns": 94,
+      "rows": ["DEALER STANDS ON 17"], "plain": "HITTING TO 17:", "pays": ["NATURAL PAYS 5 FOR 2", "WIN PAYS 2 FOR 1", "TIE: STAKE BACK"],
+      "lines": [
+        {"id": "natural", "text": "NATURAL", "said": "", "in": [46, 1000], "pays": [5, 2]},
+        {"id": "win", "text": "WIN", "said": "", "in": [366, 1000], "pays": 2},
+        {"id": "push", "text": "TIE", "said": "", "in": [95, 1000], "pays": 1},
+        {"id": "lose", "text": "LOSE", "said": "", "in": [210, 1000], "pays": 0},
+        {"id": "bust", "text": "BUST", "said": "", "in": [283, 1000], "pays": 0}]},
     "wheel": {"title": "THE WHEEL", "stakes": [5, 10, 20], "segments": 24, "warden": [0, 12], "call": 2.0, "spin": 6.0, "max_pay": 440,
       "lines": [
         {"id": "colour", "text": "YOUR COLOUR", "short": "COLOUR", "pays": 2},

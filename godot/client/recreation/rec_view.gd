@@ -101,6 +101,8 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 			v.call("build", row, {"plate": plate, "lines": Recreation.plate_lines(plate), "cfg": Recreation.cfg(name)})
 			views[i] = v
 		var plays := plays_at(b, i)
+		if (views[i] as Node3D).has_method("set_names"):
+			(views[i] as Node3D).call("set_names", names)
 		(views[i] as Node3D).call("frame", row, plays, ht, delta)
 		# The odds plate, printed by the base for every machine: the plate's words, then who is playing and for what.
 		var plate := Recreation.plate_of(name)
@@ -116,6 +118,10 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	for p: Array in _plays_here:
 		playing = playing or (str(p[1]) == my_id and in_play(p, ht))
 	if playing:
+		# G3: what the player could still stake (a double must fit the allowance and the savings to be offered).
+		if view.has_method("set_purse"):
+			var al0 := allowance_of(b, my_id)
+			view.call("set_purse", int(al0.get("left", 0)) if not al0.is_empty() else -1, savings)
 		prompt = str(view.call("prompt", my_id, _plays_here))
 		wants_hold = bool(view.call("uses_hold"))
 		_pick_to(view, 0)
@@ -138,7 +144,7 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	_pick_to(view, 0)
 	# G4B: while the bay takes no new stake (the wheel's call and turn), say so; nothing is offered that would be refused.
 	if view.has_method("stakes_closed") and bool(view.call("stakes_closed")):
-		prompt = CLOSED_BAY
+		prompt = str(view.call("closed_text")) if view.has_method("closed_text") else CLOSED_BAY
 		return
 	if savings == 0 or (not al.is_empty() and cap <= 0):
 		prompt = NO_CREDITS_TEXT
@@ -202,7 +208,7 @@ func describe() -> Dictionary:
 	for i: int in views:
 		var v: Node3D = views[i]
 		var d := {}
-		for key: String in ["card_rows", "duty_lit", "turning", "card_emit", "picked", "calling", "lamp_lit", "lit"]:
+		for key: String in ["card_rows", "duty_lit", "turning", "card_emit", "picked", "calling", "lamp_lit", "lit", "table"]:
 			var val: Variant = v.get(key)
 			if val != null:
 				d[key] = val
@@ -256,7 +262,12 @@ func landed_of(e: Dictionary) -> String:
 	if str(e.get("type", "")) != "recSettled" or str(e.get("how", "")) == "refund" or not views.has(i):
 		return ""
 	var v := views[i] as Node3D
-	if not is_instance_valid(v) or not v.has_method("landed_text") or str(v.get("machine_name")) != str(e.get("machine", "")):
+	if not is_instance_valid(v) or str(v.get("machine_name")) != str(e.get("machine", "")):
+		return ""
+	# G3: a table where each player has their own hand says what that hand came to ("19 BEATS 18").
+	if v.has_method("landed_for"):
+		return str(v.call("landed_for", e))
+	if not v.has_method("landed_text"):
 		return ""
 	return str(v.call("landed_text"))
 
@@ -367,7 +378,9 @@ static func settled_line(e: Dictionary, landed := "") -> String:
 	var text := ""
 	for l: Dictionary in Recreation.plate_of(StringName(str(e.get("machine", "")))).get("lines", []):
 		if str(l["id"]) == str(e.get("line", "")):
-			text = str(l["text"]) + ". "
+			# G3: a line whose result line says nothing more than what landed ("said": "") is not repeated.
+			text = str(l.get("said", l["text"])) if landed != "" else str(l["text"])
+			text = text + ". " if text != "" else ""
 	if landed != "" and str(e.get("line", "")) != "":
 		text = landed + ". " + text
 	var head := str({"lights_out": "LIGHTS OUT. ", "wake": "MORNING. ", "left": "", "away": ""}.get(closed, ""))

@@ -468,8 +468,14 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		deck = Places.with_recreation(deck)
 		rec_bays = rec_bays_by_arg()
 		# G4: `wheel=0` takes the wheel out of its bay (the bay reads OUT OF ORDER, as it did before the wheel).
-		if rec_bays.is_empty() and not wheel_by_arg():
-			rec_bays = Recreation.data_bays().map(func(n: StringName) -> String: return "" if n == &"wheel" else String(n))
+		# G3: `twentyone=0` takes the card table out the same way.
+		if rec_bays.is_empty() and (not wheel_by_arg() or not twenty_one_by_arg()):
+			var gone: Array[StringName] = []
+			if not wheel_by_arg():
+				gone.append(&"wheel")
+			if not twenty_one_by_arg():
+				gone.append(&"twenty_one")
+			rec_bays = Recreation.data_bays().map(func(n: StringName) -> String: return "" if gone.has(n) else String(n))
 	days = days_
 	quota = quota_
 	_quota_cap = quota_cap_by_arg() if quota_ else 0
@@ -795,6 +801,10 @@ static func rec_bays_by_arg() -> Array:
 ## G4: the wheel in the Recreation Room's third bay unless started with `wheel=0` (or `?wheel=0` on the web page).
 static func wheel_by_arg() -> bool:
 	return not _arg_off("wheel")
+
+## G3: TWENTY-ONE in the Recreation Room's second bay unless started with `twentyone=0` (or `?twentyone=0` on the web).
+static func twenty_one_by_arg() -> bool:
+	return not _arg_off("twentyone")
 
 ## K1: the lift's terminal in the game's rooms (switched on for the owner's test build, 30 Nov) unless started with
 ## `terminal=0` (or `?terminal=0` on the web page).

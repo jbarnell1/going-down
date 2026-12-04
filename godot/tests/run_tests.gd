@@ -195,6 +195,7 @@ const FILES: Array[String] = [
 	"test_rec_payroll",
 	# END payroll
 	# MACHINE twenty_one
+	"test_rec_twenty_one",
 	# END twenty_one
 	# MACHINE wheel
 	"test_rec_wheel",
