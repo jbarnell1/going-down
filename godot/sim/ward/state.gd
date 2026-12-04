@@ -939,6 +939,79 @@ func fell(id: String, from: Vector3, to: Vector3, now: float, events: Array[Dict
 		events.append(contact)
 	return outcome
 
+## MOVE2, the struggle (the owner, 3 Dec: "falling into the web alone should trigger action sequence where you'd press
+## e really fast or something"). A player hanging in the web after a FALL (never one his catch took), with nobody left
+## who could cut them down (every other player caught, hung, down or out: the host's crew rows' "able"), struggles: each
+## press of E fills a bar that drains between presses; full within the time and they tear free (as a cut-down: on the
+## floor under their hang point, on their feet, heard as a cut is), else the existing rule for the last one caught
+## applies. No chance anywhere in it. The host counts presses (the screen sends a running count), at most
+## STRUGGLE_RATE a second with a bunch of STRUGGLE_BURST at once (a slow link's presses arrive together), and takes
+## them for STRUGGLE_GRACE seconds after the time (the link's delay). Once per fall; a helper able again stops it and
+## clears the bar (they can cut you down), and it starts afresh if they cannot. Live settings move.struggle_presses
+## (0: no struggle) and move.struggle_time. Only with the edges open (the hop's switch).
+const STRUGGLE_PRESSES := 14
+const STRUGGLE_TIME := 7.0
+const STRUGGLE_DRAIN := 1.0
+const STRUGGLE_RATE := 12.0
+const STRUGGLE_BURST := 4.0
+const STRUGGLE_GRACE := 0.5
+## By id: {"from", "until" (host time), "fill" (presses held), "need", "tokens", "queue", "last"}.
+var struggles := {}
+
+func struggle_need() -> int:
+	return maxi(0, roundi(_f(&"move.struggle_presses", STRUGGLE_PRESSES)))
+
+func struggle_time() -> float:
+	return maxf(1.0, _f(&"move.struggle_time", STRUGGLE_TIME))
+
+## MOVE2: one tick of the struggles. `crew` the host's rows ("able": on their feet and playing), `presses` the presses
+## each player's screen sent since the last tick ({id: count}).
+func step_struggles(now: float, crew: Dictionary, presses: Dictionary, events: Array[Dictionary]) -> void:
+	var need := struggle_need()
+	for gone: String in struggles.keys():
+		if not webbed.has(gone):
+			struggles.erase(gone)
+	var ids: Array = webbed.keys()
+	ids.sort()
+	for id: String in ids:
+		var row: Dictionary = webbed[id]
+		var helper := false
+		for other: String in crew:
+			if other != id and bool(crew[other].get("able", false)) and not webbed.has(other):
+				helper = true
+				break
+		var may: bool = web and open_edges and need >= 1 and row.get("fall", false) == true and not row.get("spent", false) and hung(id, now)
+		if not may or helper:
+			if struggles.has(id):
+				struggles.erase(id)
+				events.append({"kind": &"struggle_stop", "at": now, "id": id})
+			continue
+		if not struggles.has(id):
+			struggles[id] = {"from": now, "until": now + struggle_time(), "fill": 0.0, "need": need, "tokens": STRUGGLE_BURST, "queue": 0.0, "last": now}
+			events.append({"kind": &"struggle_start", "at": now, "id": id, "until": now + struggle_time(), "need": need})
+		var s: Dictionary = struggles[id]
+		var dt := maxf(0.0, now - float(s.last))
+		s.last = now
+		s.tokens = minf(STRUGGLE_BURST, float(s.tokens) + STRUGGLE_RATE * dt)
+		s.queue = minf(STRUGGLE_BURST, float(s.queue) + float(presses.get(id, 0)))
+		var n := floorf(minf(float(s.queue), float(s.tokens)))
+		s.tokens = float(s.tokens) - n
+		s.queue = float(s.queue) - n
+		s.fill = maxf(0.0, float(s.fill) - STRUGGLE_DRAIN * dt) + n
+		if float(s.fill) >= float(s.need) - 1e-6:
+			# Torn free: down onto the floor under the hang point, on their feet, heard as a cut from the web is.
+			struggles.erase(id)
+			var point := int(row.point)
+			webbed.erase(id)
+			caught.erase(id)
+			var spot: Vector3 = hang_points[point].at
+			events.append({"kind": &"cut", "at": now, "by": id, "id": id, "point": point, "x": spot.x, "y": spot.y, "z": spot.z, "free": true})
+			events.append_array(hear_loud(spot, now, _f(&"rigger.cut_heard", CUT_HEARD)))
+		elif now >= float(s.until) + STRUGGLE_GRACE - 1e-9:
+			struggles.erase(id)
+			row["spent"] = true
+			events.append({"kind": &"struggle_lost", "at": now, "id": id})
+
 ## MOVE1 stage 2: walk_clear without the footing: the Rigger's body, the houses' walls and doors, the lift's walls.
 func _walls_clear(from: Vector3, to: Vector3) -> bool:
 	if roam != null and roam.blocks(from, to):
@@ -990,6 +1063,13 @@ func extras() -> Dictionary:
 		for id: String in cuts:
 			going[id] = {"id": str(cuts[id].id), "from": float(cuts[id].from), "done": float(cuts[id].done)}
 		out["cuts"] = going
+		# MOVE2: the struggles going on (only ever there with a fall into the web): [from, until, fill, need].
+		if not struggles.is_empty():
+			var fights := {}
+			for id: String in struggles:
+				var s: Dictionary = struggles[id]
+				fights[id] = [snappedf(float(s.from), 0.01), snappedf(float(s.until), 0.01), snappedf(float(s.fill), 0.01), int(s.need)]
+			out["struggles"] = fights
 	return out
 
 func snapshot(clock := 0.0) -> Dictionary:

@@ -1307,6 +1307,8 @@ static func encode(m: Dictionary) -> String:
 			var k := EMOTES.find(String(m["emote"]))
 			if k >= 0:
 				return JsJson.stringify([PROTOCOL_VERSION, "E", k])
+		"struggle":
+			return JsJson.stringify([PROTOCOL_VERSION, "X", int(m["count"])])
 		"emoted":
 			var k := EMOTES.find(String(m["emote"]))
 			if k >= 0:
@@ -1826,6 +1828,11 @@ static func decode(text: String) -> Variant:
 			if a.size() != 3:
 				return null
 			out = {"type": "emote", "emote": _code(c, EMOTES, a[2])}
+		"X":
+			# MOVE2: E pressed in the web: [1, "X", the running count of presses].
+			if a.size() != 3:
+				return null
+			out = {"type": "struggle", "count": _i(c, a[2], 0, MAX_COUNT)}
 		"M":
 			# The host passes an emote on: [1, "M", player id, index into EMOTES, host time].
 			if a.size() != 5:

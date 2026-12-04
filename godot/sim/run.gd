@@ -1255,6 +1255,9 @@ class RunState:
 	var car_waits: bool = false
 	## The car waits: who the car left on a floor today, {id: true}, until the crew gets home. Replaced, never edited.
 	var left_out: Dictionary = {}
+	## MOVE2: the ids struggling in the Ward's web this tick (net/host.gd, sim/ward/state.gd step_struggles): caught but
+	## not out yet, as a downed player is not. Empty unless a lone faller struggles.
+	var struggling: Dictionary = {}
 	## Lonely (T19c, with_lonely; sim/lonely.gd): the Temp carries its own mechanic. Off: Stillness, as every
 	## stored result has it.
 	var lonely: bool = false
@@ -1558,6 +1561,7 @@ class RunState:
 		s.paced = paced
 		s.car_waits = car_waits
 		s.left_out = left_out
+		s.struggling = struggling
 		return s
 
 class PlayerInput:
@@ -5269,6 +5273,9 @@ static func _wipe_if_out(s: RunState, players: Array[RunPlayer], t: float, event
 		# A downed player is not out yet: the wipe waits for their ten seconds.
 		if p.status == &"ok" or p.status == &"down":
 			everyone_out = false
+		# MOVE2: nor is one struggling in the Ward's web.
+		if p.status == &"caught" and s.struggling.has(p.id):
+			everyone_out = false
 	if s.phase != &"riding" and everyone_out and not at_home(s):
 		var no_tapes: Array[TapeLib.Tape] = []
 		var summary := _summarize(s, no_tapes, true)
@@ -5592,6 +5599,7 @@ static func step_ward(prev: RunState, inputs: Array[PlayerInput], crew_rows: Dic
 	# WC1 (net/host_rules.gd ward_web): a caught player hangs in the web, tape and all, as a downed player keeps theirs
 	# until they are out; the instrument does not hear the catch. Cut down ("ward_cut"), they stand as a healed player.
 	var web := bool(opts.get("web", false))
+	s.struggling = opts.get("struggling", {})
 	var caught_events: Array[Dictionary] = []
 	var caught := {}
 	var freed := {}

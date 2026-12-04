@@ -1834,6 +1834,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if _card_input(event):
 		return
+	# MOVE2: struggling in the Ward's web, E is the struggle's and nothing else's (not the next crewmate, not the latch).
+	if _struggling and event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo 			and (event as InputEventKey).physical_keycode == KEY_E and not _esc_menu and link != null and link.client() != null:
+		link.client().struggle_press()
+		get_viewport().set_input_as_handled()
+		return
 	if crew_watch.watching and not wheel_open and watch_next_input(event, Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
 		# DV1: out and watching, LEFT CLICK or E is the next crewmate (and nothing else); CAM1: the next feed.
 		if cam_feed.active():
@@ -2636,6 +2641,19 @@ func _active_reel(s: Dictionary) -> Variant:
 		return null
 	var reel: Variant = day.get("reel")
 	return reel if reel is Dictionary and not bool(reel.get("skipped", false)) else null
+
+## MOVE2: struggling in the Ward's web this frame (E is the struggle's).
+var _struggling := false
+
+## MOVE2: the struggle's one line: the key as this keyboard prints it, one verb, the seconds left.
+static func struggle_line(key: String, left: float) -> String:
+	return "%s  TEAR FREE  %d" % [key, maxi(0, ceili(left))]
+
+## The label of the key at a physical position on this keyboard's layout (E on QWERTY).
+static func key_label(physical: Key) -> String:
+	var k := DisplayServer.keyboard_get_keycode_from_physical(physical)
+	var s := OS.get_keycode_string(k if k != KEY_NONE else physical)
+	return s.to_upper() if s != "" else "E"
 
 ## MOVE2: whether Space hops: not in the Esc menu or the wheel, not behind the lift terminal's contract card, the deal
 ## card or a Recreation Room bay (their keys are theirs).
@@ -3540,6 +3558,12 @@ func _ward_frame(_dt: float) -> void:
 		hud.prompt = crew_watch.caption
 	elif watch is Transform3D:
 		cam.global_transform = watch
+	# MOVE2: struggling in the web after a fall, alone: the key, the verb and the seconds left, and the bar.
+	var fight: Variant = _ward_floor.struggle_of(link.my_id(), host_now)
+	_struggling = fight is Dictionary
+	if _struggling:
+		hud.prompt = struggle_line(key_label(KEY_E), float(fight.left))
+		hud.prompt_fill = float(fight.fill)
 	# A step the host refused, or a door or deck that changed under the player: back to where the host has them
 	# (WN3, client/ward/floor.gd reconcile: by the input the host last answered for).
 	for row: Dictionary in latest["players"]:
@@ -4836,6 +4860,13 @@ func _command(c: String) -> String:
 			# MOVE1: Space (a hop, when the host's move.leaps is on); answers this player's hop as this screen has it.
 			pending_hop = true
 			return JSON.stringify({"t": link.hop_t if link != null and link.hop_t < 1e6 else -1.0, "rise": link.hop_rise if link != null else 0.0})
+		"struggle":
+			# MOVE2: E pressed, through the game's own key handling; answers this screen's struggle as it shows it.
+			var ek := InputEventKey.new()
+			ek.physical_keycode = KEY_E
+			ek.pressed = true
+			_input(ek)
+			return JSON.stringify({"struggling": _struggling, "prompt": hud.prompt, "fill": hud.prompt_fill})
 		"hide":
 			# F for a hide (into the one in reach, or out); `hide fast`: with sprint held.
 			pending_hide = true

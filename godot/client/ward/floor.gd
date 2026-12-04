@@ -287,6 +287,13 @@ func _update_web(extras: Dictionary, host_now: float, my_id: String, eye: Transf
 		view.hand.visible = true
 		view.hand.global_position = web_view.grab_point()
 
+## MOVE2: this player's struggle in the web from the host's block ({"fill": 0 to 1, "left": seconds}), or null.
+func struggle_of(id: String, host_now: float) -> Variant:
+	var row: Variant = ((_block.get("extras", {}) as Dictionary).get("struggles", {}) as Dictionary).get(id)
+	if not row is Array or (row as Array).size() < 4:
+		return null
+	return {"fill": clampf(float(row[2]) / maxf(1.0, float(row[3])), 0.0, 1.0), "left": maxf(0.0, float(row[1]) - host_now)}
+
 ## WC1: the station's button (feet) when the lift is called from it, else null (client/play_link.gd call_spot).
 func call_spot() -> Variant:
 	var extras: Dictionary = _block.get("extras", {})

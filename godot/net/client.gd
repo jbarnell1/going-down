@@ -412,6 +412,13 @@ func _flush_face(now: float) -> void:
 func face_change_waiting() -> bool:
 	return _face_pending
 
+## MOVE2: one press of E struggling in the Ward's web: the running count goes to the host at once.
+var _struggles := 0
+func struggle_press() -> void:
+	_struggles += 1
+	if id != null:
+		_transport.send(host_id, Protocol.encode({"type": "struggle", "count": _struggles}))
+
 ## Plays an emote for the others (one of Protocol.EMOTES; the host passes it on, rate limited).
 func emote(which: String) -> void:
 	if id != null and not ended and which in Protocol.EMOTES:

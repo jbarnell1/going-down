@@ -624,6 +624,9 @@ const ROWS: Array = [
 	[&"move.fall_stumble", &"moving", "A FALL PUTS YOU DOWN FROM", "a shorter fall off a Ward edge is a stumble", "m", 1.5, 0.5, 3.0, 0.1, &"now", &"MOVE1", F],
 	[&"move.fall_down", &"moving", "A FALL ENDS IN THE WEB FROM", "a shorter fall puts you down where you land; this far or into the depths, the web", "m", 4.0, 2.0, 8.0, 0.5, &"now", &"MOVE1", F],
 	[&"move.stumble_time", &"moving", "A STUMBLE HOLDS YOU FOR", "after a short fall", "s", 0.5, 0.0, 2.0, 0.1, &"now", &"MOVE1", F],
+	# MOVE2: a lone faller's struggle in the web (sim/ward/state.gd step_struggles).
+	[&"move.struggle_presses", &"moving", "ALONE IN THE WEB, TEAR FREE WITH", "presses of E after a fall when nobody is left to cut you down; 0 is no struggle", "presses", 14.0, 0.0, 40.0, 1.0, &"now", &"MOVE1", W],
+	[&"move.struggle_time", &"moving", "THE STRUGGLE IN THE WEB LASTS", "then the last one caught is caught", "s", 7.0, 3.0, 20.0, 0.5, &"now", &"MOVE1", F],
 ]
 
 ## The pieces whose rows the rules read today (`wired`). LS4, LS5 and LS6 add theirs as they wire them.
@@ -708,6 +711,7 @@ const WIRED_IDS: Array[StringName] = [
 	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout",
 	# MOVE1: jumping and falling.
 	&"move.leaps", &"move.hop_height", &"move.hop_time", &"move.hop_cost", &"move.fall_stumble", &"move.fall_down", &"move.stumble_time",
+	&"move.struggle_presses", &"move.struggle_time",
 	# G1: the Recreation Room. Machines list their rows only between their own markers.
 	&"rec.allowance_min", &"rec.allowance_share", &"rec.reveal_max", &"rec.keep_shown",
 	# MACHINE payroll wired

@@ -234,6 +234,10 @@ class HostPlayer:
 	## the Ward; and the host time a stumble from a short fall holds their body until.
 	var fall_pending: Array = []
 	var stumble_until := -INF
+	## MOVE2: the struggle's presses: the newest running count this player's screen sent, and those not yet given to the
+	## Ward (sim/ward/state.gd step_struggles).
+	var struggle_count := 0
+	var struggle_new := 0
 	var hide_pending := false
 	var hide_fast := false
 	var emote_pending := false
@@ -639,6 +643,13 @@ func _on_message(from: String, data: String, now: float) -> void:
 			var p: HostPlayer = _players.get(id) if id != null else null
 			if p != null and p.connected and not p.left:
 				_on_input(p, m, ht)
+		"struggle":
+			# MOVE2: E pressed in the web (a running count; the Ward counts and caps them).
+			var id: Variant = _by_peer.get(from)
+			var p: HostPlayer = _players.get(id) if id != null else null
+			if p != null and p.connected and not p.left and int(m["count"]) > p.struggle_count:
+				p.struggle_new = mini(p.struggle_new + int(m["count"]) - p.struggle_count, 64)
+				p.struggle_count = int(m["count"])
 		"emote":
 			var id: Variant = _by_peer.get(from)
 			var p: HostPlayer = _players.get(id) if id != null else null
@@ -1047,6 +1058,9 @@ func _step_ward_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> Run.R
 		row.position = Vector3(i.body.x, i.body.y, i.body.z)
 		row.aboard = _ward_review.in_lift(row.position)
 		row.active = not _ward_review.caught.has(i.id)
+		# MOVE2: on their feet and playing: one who could cut a fallen crewmate down (sim/ward/state.gd step_struggles).
+		var able_rp := Run._player_in(s.players, i.id)
+		row.able = row.active and able_rp != null and able_rp.status == &"ok"
 		row.use = i.use and not _ward_use.get(i.id, false)
 		# WC1: F held (a cut down from the web).
 		row.hold = i.use
@@ -1103,6 +1117,20 @@ func _step_ward_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> Run.R
 			fp.stumble_until = next_time + Leap.stumble_time(s.tuning)
 		fp.fall_pending = []
 	ward_events.append_array(_ward_review.step(next_time, TICK, Run.board_time(s), crew))
+	# MOVE2: a lone faller's struggle in the web, after the Ward's tick (a helper his catch took this tick is no helper,
+	# and the run hears of the struggle in the same tick, before its wipe); torn free, they stumble where they land.
+	var presses := {}
+	for sid: String in _players:
+		var sp: HostPlayer = _players[sid]
+		if sp.struggle_new > 0:
+			presses[sid] = sp.struggle_new
+			sp.struggle_new = 0
+	var before := ward_events.size()
+	_ward_review.step_struggles(next_time, crew, presses, ward_events)
+	for k in range(before, ward_events.size()):
+		var se: Dictionary = ward_events[k]
+		if se.get("free", false) == true and _players.has(str(se.id)):
+			(_players[str(se.id)] as HostPlayer).stumble_until = next_time + Leap.stumble_time(s.tuning)
 	var cues: Array[Dictionary] = []
 	for cue in ward_events:
 		var event := cue.duplicate()
@@ -1112,6 +1140,9 @@ func _step_ward_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> Run.R
 	var opts := {}
 	if _ward_review.web:
 		opts["web"] = true
+	# MOVE2: those struggling in the web are not out yet (sim/run.gd _wipe_if_out).
+	if not _ward_review.struggles.is_empty():
+		opts["struggling"] = _ward_review.struggles.duplicate()
 	if called:
 		opts["car"] = _ward_car
 		opts["call_at"] = _ward_review.station

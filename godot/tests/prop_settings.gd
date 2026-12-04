@@ -380,6 +380,8 @@ const PROOFS := {
 	&"move.fall_stumble": "test_move_fall_settings",
 	&"move.fall_down": "test_move_fall_settings",
 	&"move.stumble_time": "test_move_fall_settings",
+	&"move.struggle_presses": "test_move_struggle_settings",
+	&"move.struggle_time": "test_move_struggle_settings",
 }
 
 ## The rows of later pieces wired so far (sim/settings.gd WIRED_IDS), in the registry's order.
@@ -427,7 +429,8 @@ const MORE: Array[StringName] = [
 	&"pay.cycle1", &"pay.cycle2", &"pay.cycle3",
 	&"groundskeeper.voice", &"minder.voice", &"reactor.voice", &"rigger.voice_reach",
 	&"noise.voice_whisper", &"noise.voice_talk", &"noise.voice_shout",
-	&"move.leaps", &"move.hop_height", &"move.hop_time", &"move.hop_cost", &"move.fall_stumble", &"move.fall_down", &"move.stumble_time"]
+	&"move.leaps", &"move.hop_height", &"move.hop_time", &"move.hop_cost", &"move.fall_stumble", &"move.fall_down", &"move.stumble_time",
+	&"move.struggle_presses", &"move.struggle_time"]
 
 ## The game's value of every setting: the constant the game uses, with the rooms' switches on (paced, the long
 ## dark, the car waits: net/host_rules.gd). This table, not the registry, is the test's oracle.
@@ -639,6 +642,8 @@ static func game_values() -> Dictionary:
 		&"move.fall_stumble": WardFall.FALL_STUMBLE,
 		&"move.fall_down": WardFall.FALL_DOWN,
 		&"move.stumble_time": Leap.STUMBLE_TIME,
+		&"move.struggle_presses": float(WardFall.STRUGGLE_PRESSES),
+		&"move.struggle_time": WardFall.STRUGGLE_TIME,
 		&"stamina.tank": Stamina.PACED_SPRINT_SECONDS,
 		&"stamina.refill_walk": Stamina.RECOVER_WALKING,
 		&"stamina.refill_rest": Stamina.RECOVER_RESTING,
@@ -756,7 +761,7 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 275, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three)")
+	t.eq(rows.size(), 277, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -811,7 +816,7 @@ func test_registry_rows(t: T) -> void:
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
 	t.eq(by_group.get(&"deeper", 0), 10, "floor 8 and deeper")
 	t.eq(by_group.get(&"deal", 0), 43, "the deal (ED1, PT4-LIFT's three, K1's terminal twelve and K3's record nine)")
-	t.eq(by_group.get(&"speeds", 0), 11, "player speeds, the last group (MOVE1 added the hop's four and the falls' three)")
+	t.eq(by_group.get(&"speeds", 0), 13, "player speeds, the last group (MOVE1 added the hop's four and the falls' three, MOVE2 the struggle's two)")
 	t.eq(group_order[group_order.size() - 1], &"speeds", "player speeds come last")
 	t.eq(Settings.LIFT_DELAY_MIN, Run.CALL_START_DELAY_MIN, "the pair rule's start delay is the run's")
 	t.check(Settings.pair_broken({}).is_empty(), "today's values keep every pair rule: %s" % Settings.pair_broken({}))
@@ -3135,6 +3140,15 @@ func test_move_hop_settings(t: T) -> void:
 	var full := Stamina.fresh_stamina()
 	t.check(absf(Leap.spend(full, null).level - 0.85) < 1e-6, "a default hop costs 15 in 100")
 	t.check(absf(Leap.spend(full, tuned).level - 0.7) < 1e-6, "move.hop_cost 30 costs 30 in 100")
+
+## MOVE2: the struggle's two rows: the presses that tear a lone faller free (0: no struggle) and how long they have.
+func test_move_struggle_settings(t: T) -> void:
+	var w := WardFall.new(7001)
+	t.eq(w.struggle_need(), 14, "14 presses at today's")
+	t.eq(w.struggle_time(), 7.0, "7 seconds at today's")
+	w.tuning = Settings.make({&"move.struggle_presses": 0.0, &"move.struggle_time": 12.0})
+	t.eq(w.struggle_need(), 0, "move.struggle_presses 0: no struggle")
+	t.eq(w.struggle_time(), 12.0, "move.struggle_time 12 sets it")
 
 ## MOVE1 stage 2: the falls' three rows: the heights that part a stumble, a down and the web, and the stumble's hold.
 func test_move_fall_settings(t: T) -> void:

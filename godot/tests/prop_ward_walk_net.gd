@@ -74,7 +74,7 @@ class Rig:
 	var old := false
 
 	## `old_room`: the rules with ward_place off, and each screen the old Ward room's (review.gd and view.gd).
-	func _init(run_seed: String, config: Transport.LinkConfig, old_room := false) -> void:
+	func _init(run_seed: String, config: Transport.LinkConfig, old_room := false, crew_ids: Array[String] = ["ann", "bob"]) -> void:
 		old = old_room
 		# The rules exactly as a full-deck room makes them for floor 6 with the Ward as a normal level (or not).
 		var lr := LocalRoom.new()
@@ -85,7 +85,7 @@ class Rig:
 		rules = lr.rules
 		lr.leave()
 		net = Transport.MemoryNetwork.new(run_seed, config)
-		var roster: Array[String] = ["ann", "bob"]
+		var roster: Array[String] = crew_ids
 		host = Host.new(net.connect_peer("host"), run_seed, roster, now, Callable(rules, "prepare"), Callable(rules, "step"), [])
 		for p in host.state.players:
 			host.place_player(p.id, p.body)

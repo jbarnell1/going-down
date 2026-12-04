@@ -110,7 +110,7 @@ static func _extras_ok(e: Variant) -> bool:
 	if not e is Dictionary:
 		return false
 	for key: Variant in e:
-		if not key in ["called", "station", "stationHouse", "hangPoints", "web", "cuts", "rigger", "inner", "hidden"]:
+		if not key in ["called", "station", "stationHouse", "hangPoints", "web", "cuts", "rigger", "inner", "hidden", "struggles"]:
 			return false
 	if e.has("rigger") and _rigger(e["rigger"]).is_empty():
 		return false
@@ -151,7 +151,18 @@ static func _extras_ok(e: Variant) -> bool:
 				return false
 			if key == "web" and not (_integer(row.get("point"), 0, 7) and _time(row.get("caughtAt")) and _time(row.get("hangAt"))):
 				return false
+			# MOVE2: a fall into the web is marked so (true only).
+			if key == "web" and row.has("fall") and row["fall"] != true:
+				return false
 			if key == "cuts" and not (row.get("id") is String and _time(row.get("from")) and _time(row.get("done"))):
+				return false
+	# MOVE2: a lone faller's struggle in the web (sim/ward/state.gd step_struggles): [from, until, fill, need].
+	if e.has("struggles"):
+		if not e["struggles"] is Dictionary or e["struggles"].size() > 8:
+			return false
+		for id: Variant in e["struggles"]:
+			var row: Variant = e["struggles"][id]
+			if not id is String or id.length() > 64 or not row is Array or row.size() != 4 or not _time(row[0]) or not _time(row[1]) 					or not _numeric(row[2]) or float(row[2]) < 0.0 or float(row[2]) > 100.0 or not _integer(row[3], 1, 100):
 				return false
 	return true
 
