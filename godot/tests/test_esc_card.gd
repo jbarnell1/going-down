@@ -25,10 +25,12 @@ func test_the_card_says_the_run_does_not_pause(t: T) -> void:
 	t.eq(hud.menu_note, "THE RUN DOES NOT PAUSE", "in a run (the default) the card says the run goes on")
 	var main_src := FileAccess.get_file_as_string("res://client/main.gd")
 	t.check(main_src.contains("hud.menu_note = hud.RUN_NOTE if mode == \"game\" else \"\""), "main.gd shows it only in a run, every frame")
-	var with_note: Dictionary = hud.menu_card(Vector2(1280, 720))
+	# MOVE3: compared in the same columns (the note's line can tip the card from one column into two, which reads larger).
+	var with_note: Array = [hud.menu_card_dims(1), hud.menu_card_dims(2), hud.menu_card_dims(2, true)]
 	hud.menu_note = ""
-	var without: Dictionary = hud.menu_card(Vector2(1280, 720))
-	t.eq(int(with_note["h"]) - int(without["h"]), 12, "the note takes one line of its own")
+	var without: Array = [hud.menu_card_dims(1), hud.menu_card_dims(2), hud.menu_card_dims(2, true)]
+	for i in with_note.size():
+		t.eq(int(with_note[i]["h"]) - int(without[i]["h"]), 12, "layout %d: the note takes one line of its own" % i)
 	hud.free()
 
 func test_every_old_row_is_still_there(t: T) -> void:
@@ -42,6 +44,20 @@ func test_every_old_row_is_still_there(t: T) -> void:
 	t.eq(str(v[0][1]) if not v.is_empty() else "", "SOUND AND ANNOUNCER VOICE", "V names the announcer's voice")
 	hud.free()
 
+## MOVE3: SPACE (a hop, loud) is on the card after CREEP only while the room's jumping is on.
+func test_the_hop_row_follows_jumping(t: T) -> void:
+	var hud: Variant = HudScript.new()
+	var rows: Array = hud.menu_rows()
+	t.check(not rows.has(["SPACE", "HOP. LOUD"]), "jumping off: no SPACE row")
+	hud.hop_row = true
+	rows = hud.menu_rows()
+	var creep := rows.find(["CTRL OR C", "CREEP"])
+	t.check(creep >= 0 and rows.find(["SPACE", "HOP. LOUD"]) == creep + 1, "jumping on: SPACE, HOP. LOUD just after CREEP (%s)" % [rows])
+	t.eq(rows[-5], ["ESC", "THIS MENU"], "ESC still closes the controls before the settings rows")
+	var main_src := FileAccess.get_file_as_string("res://client/main.gd")
+	t.check(main_src.contains("hud.hop_row = _hops_on()"), "main.gd shows the row by the room's jumping, every frame")
+	hud.free()
+
 func test_the_card_fits_at_every_size(t: T) -> void:
 	for note: String in ["THE RUN DOES NOT PAUSE", ""]:
 		for host: bool in [true, false]:
@@ -49,6 +65,7 @@ func test_the_card_fits_at_every_size(t: T) -> void:
 			hud.menu_note = note
 			hud.f6_row = host
 			hud.f8_row = "host" if host else "guest"
+			hud.hop_row = true
 			hud.menu_foot = "CLICK TO PLAY" if note != "" else "ESC TO GO BACK"
 			for s: Vector2 in SIZES:
 				var c: Dictionary = hud.menu_card(s)
@@ -75,8 +92,8 @@ func test_the_card_fits_at_every_size(t: T) -> void:
 				t.check(sc >= 1.0 and sc == floorf(sc), "%s: whole-pixel scale %.1f" % [tag, sc])
 				# ES1c: the largest scale that fits: one more, in one column or two, would not fit.
 				var bigger := false
-				for k: int in [1, 2]:
-					var d: Dictionary = hud.menu_card_dims(k)
+				for k: Array in [[1, false], [2, false], [2, true]]:
+					var d: Dictionary = hud.menu_card_dims(int(k[0]), bool(k[1]))
 					var big := Vector2(int(d["w"]), int(d["h"])) * (sc + 1.0)
 					if big.x <= s.x - 2.0 * mg and big.y <= s.y - 2.0 * mg:
 						bigger = true

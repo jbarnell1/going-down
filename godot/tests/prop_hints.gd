@@ -504,6 +504,28 @@ func test_grab_lines(t: T) -> void:
 		if str(l.id) == "hint_listen_1":
 			t.check(not str(l.plain).to_lower().contains("alone"), "hint_listen_1 no longer says alone: %s" % l.plain)
 
+## MOVE3: a fall into the Ward's web arrives as "caught" marked "fall": no "taken" line (no resident touched them),
+## while the Rigger's own catch on the Ward still deals one.
+func test_fall_says_no_taken(t: T) -> void:
+	for fall: bool in [true, false]:
+		var a := _make("fall %s" % fall)
+		a.start_run(true, "w")
+		a.place = "ward"
+		var e := {"type": "caught", "t": 1.0, "playerId": "ann"}
+		if fall:
+			e["fall"] = true
+		a.on_events([e])
+		for i in 40:
+			a.clock_ms += STEP_MS
+			a.update()
+		var asked: bool = a.request_log.any(func(r: Dictionary) -> bool: return str(r.moment) == "taken")
+		var heard: bool = a.history.any(func(h: Dictionary) -> bool: return str(h.moment) == "taken")
+		if fall:
+			t.check(not asked and not heard, "a fall into the web says a taken line (asked %s, heard %s)" % [asked, heard])
+		else:
+			t.check(asked and heard, "the Rigger's own catch no longer says a taken line (asked %s, heard %s)" % [asked, heard])
+		a.free()
+
 func test_place_lines(t: T) -> void:
 	var a := _make("places")
 	a.start_run(true, "p")

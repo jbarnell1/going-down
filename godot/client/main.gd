@@ -1123,6 +1123,7 @@ func _host_keys_notice() -> void:
 func _host_tools_hud() -> void:
 	hud.f6_row = start.playtest_available and _solo_game()
 	hud.f8_row = "" if link == null else ("host" if bool(link.rc.is_host()) else "guest")
+	hud.hop_row = _hops_on()
 
 ## F6: alone, the floor picker (a solo game becomes the sandbox when a floor is chosen); in a shared room, the
 ## host's MOVE THE CREW during a run (PT4-HOST: the whole crew rides to the floor chosen, the same run goes on); a

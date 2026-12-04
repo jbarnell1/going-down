@@ -70,6 +70,9 @@ const F6_ROW: Array = ["F6", "JUMP TO A FLOOR"]
 const F8_HOST_ROW: Array = ["F8", "HOST SETTINGS"]
 const F8_GUEST_ROW: Array = ["F8", "SEE THE HOST'S SETTINGS"]
 var f6_row := false
+## MOVE3: Space hops, loudly: the row shows only while the room's jumping is on (client/main.gd _hops_on).
+const HOP_ROW: Array = ["SPACE", "HOP. LOUD"]
+var hop_row := false
 var f8_row := ""
 ## The menu's setting row: the announcer's hints (H; client/hints.gd, kept per player).
 var hints_on := true
@@ -843,6 +846,9 @@ func _draw_wheel(px: float) -> void:
 func menu_rows() -> Array[Array]:
 	var rows: Array[Array] = MENU_ROWS.duplicate()
 	var at := rows.size() - 1   # before ESC
+	if hop_row:
+		rows.insert(3, HOP_ROW)   # after CREEP
+		at += 1
 	if f8_row != "":
 		rows.insert(at, F8_HOST_ROW if f8_row == "host" else F8_GUEST_ROW)
 	if f6_row:
@@ -861,10 +867,11 @@ const MENU_MARGIN := 16.0
 const MENU_COL_GAP := 16
 
 ## ES1c: the card's rows in `cols` columns (1 or 2, the first column the longer): [{rows, key_w, act_w, x}] and the
-## card's size in font pixels.
-func menu_card_dims(cols: int) -> Dictionary:
+## card's size in font pixels. MOVE3: `longer_first` gives the first of two columns one row more (menu_card uses it only
+## when it reads larger, as when a wide key such as W IN A HIDE would otherwise open the second column).
+func menu_card_dims(cols: int, longer_first := false) -> Dictionary:
 	var all_rows := menu_rows()
-	var per := ceili(all_rows.size() / float(cols))
+	var per := ceili(all_rows.size() / float(cols)) + (1 if longer_first and cols == 2 else 0)
 	var out: Array = []
 	var x := 8
 	for c in cols:
@@ -895,6 +902,11 @@ func menu_card(at_size: Vector2) -> Dictionary:
 	var s2 := menu_scale_for(two, at_size)
 	var d := two if s2 > s1 else one
 	var sc := maxf(1.0, maxf(s1, s2))
+	var two_b := menu_card_dims(2, true)
+	var s2b := menu_scale_for(two_b, at_size)
+	if s2b > maxf(s1, s2):
+		d = two_b
+		sc = s2b
 	var w: int = d["w"]
 	var h: int = d["h"]
 	var origin := Vector2(floorf((at_size.x - w * sc) * 0.5), floorf((at_size.y - h * sc) * 0.5))

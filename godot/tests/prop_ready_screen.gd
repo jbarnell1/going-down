@@ -36,6 +36,8 @@ func test_the_controls_card(t: T) -> void:
 	# Q and G (DRINK) do nothing in the game yet (no key handler sends a mark or a drink): their rows wait.
 	var want: Array = design.filter(func(r: Array) -> bool: return r[0] != "Q" and r[0] != "G")
 	# The four-slot inventory (S1, skill-tree.md; its brief): what you hold, and G drops it, after F.
+	# MOVE3: Space hops, and a hop is loud: after CREEP.
+	want.insert(want.find(["CTRL OR C", "CREEP. QUIET"]) + 1, ["SPACE", "HOP. LOUD"])
 	var f_at := want.find(["F", "USE: CALL THE LIFT, SEARCH, HIDE, PICK UP"]) + 1
 	want.insert(f_at, ["LEFT MOUSE", "USE WHAT YOU HOLD"])
 	want.insert(f_at, ["G", "DROP WHAT YOU HOLD"])

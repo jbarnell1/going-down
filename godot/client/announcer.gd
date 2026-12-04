@@ -496,7 +496,8 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 				var r: Variant = e.get("result")
 				_day_took = r is Dictionary and not ((r as Dictionary).get("taken", []) as Array).is_empty()
 			"caught":
-				if not wiped and not downed.has(str(e.get("playerId", ""))):
+				# MOVE3: a fall into the Ward's web ("fall") is no resident's catch: no "taken" line for it.
+				if not wiped and not downed.has(str(e.get("playerId", ""))) and e.get("fall", false) != true:
 					request("taken")
 			"downed":
 				_down[str(e.get("playerId", ""))] = str(e.get("by", ""))

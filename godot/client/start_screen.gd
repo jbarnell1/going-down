@@ -56,6 +56,8 @@ const CARD_ROWS: Array[Array] = [
 	["W A S D, MOUSE", "WALK, LOOK"],
 	["SHIFT", "SPRINT. IT TIRES YOU"],
 	["CTRL OR C", "CREEP. QUIET"],
+	# MOVE3: the hop (on by default; the room's flag is not known here before a run, so the card always shows it).
+	["SPACE", "HOP. LOUD"],
 	["E", "INSTRUMENT OUT / AWAY"],
 	["RIGHT MOUSE", "HOLD IT UP TO RECORD"],
 	["F", "USE: CALL THE LIFT, SEARCH, HIDE, PICK UP"],
