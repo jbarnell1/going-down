@@ -17,7 +17,7 @@
         {"id": "one_stamp", "text": "ONE STAMP", "short": "1 STAMP", "count": "stamp", "n": 1, "pays": 2},
         {"id": "nothing", "text": "NOTHING", "short": "NOTHING", "pays": 0}]},
     "twenty_one": {"title": "TWENTY-ONE", "stakes": [10, 20], "call": 4.0, "card": 0.45, "turn": 8.0, "hold": 3.0, "max_pay": 80, "returns": 94,
-      "rows": ["DEALER STANDS ON 17"], "plain": "HITTING TO 17:", "pays": ["NATURAL PAYS 5 FOR 2", "WIN PAYS 2 FOR 1", "TIE: STAKE BACK"],
+      "rows": ["DEALER STANDS ON 17"], "pays": ["NATURAL PAYS 5 FOR 2", "WIN 2 FOR 1, TIE BACK"],
       "lines": [
         {"id": "natural", "text": "NATURAL", "said": "", "in": [46, 1000], "pays": [5, 2]},
         {"id": "win", "text": "WIN", "said": "", "in": [366, 1000], "pays": 2},

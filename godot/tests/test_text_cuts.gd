@@ -4,7 +4,10 @@
 #      draws fewer words than the rules' card; double or nothing keeps its odds row.
 #   2. The deal card alone on screen (the terminal off) stays under the judge's figure: at most CARD_ALONE_WORDS.
 #   3. The slot plate (sim/recreation.gd plate_rows) carries every odds figure of every machine: each line's chance,
-#      its pay, the total, the return; the Payroll's plate is 11 rows.
+#      its pay, the total, the return; the Payroll's plate is 11 rows. G3B: a plate that carries its own rows (TWENTY-ONE,
+#      where the player's own choices change the odds, so the chance printed is the live bust chance as they choose)
+#      prints its return and stakes but not a chance per result; it is six rows. The slot and the wheel carry no rows of
+#      their own and are held to every line's chance.
 #   4. The voice's caption is not drawn while the card or the down ring already says it (Hud.strip_caption), and the
 #      rest of a caption stays.
 #   5. The controls card (start screen and Esc) says what the lift deal is and how the crew decides.
@@ -92,9 +95,12 @@ func test_the_slot_plate_keeps_every_odds_figure(t: T) -> void:
 		var rows := Recreation.plate_rows(plate)
 		var text := "\n".join(rows)
 		var table := not Recreation.plate_table(plate).is_empty()
+		var own := plate.get("rows") is Array
+		if own:
+			t.eq(rows.size(), 6, "%s: a plate with its own rows is six rows: %s" % [id, rows])
 		for l: Dictionary in plate.get("lines", []):
 			# G4: a bets plate's rest line (what a bet loses to otherwise) is never printed; every printed line is checked.
-			if bool(l.get("rest", false)):
+			if bool(l.get("rest", false)) or own:
 				continue
 			checked += 1
 			if table:
@@ -108,11 +114,15 @@ func test_the_slot_plate_keeps_every_odds_figure(t: T) -> void:
 			else:
 				t.check(text.contains(Recreation.chance_text(l["in"])), "%s: %s's chance is on the plate" % [id, l["text"]])
 		t.check(text.contains("RETURNS %d IN 100" % int(plate.get("returns", 0))), "%s: the return is on the plate (%s)" % [id, rows])
+		t.check(int(plate.get("returns", 0)) > 0, "%s: the plate has a return" % id)
 		for v: Variant in plate.get("stakes", []):
 			t.check(text.contains(str(int(v))), "%s: the stake %d is on the plate" % [id, int(v)])
 		if id == "payroll":
 			t.eq(rows.size(), 11, "the Payroll's plate is 11 rows (was 15): %s" % [rows])
 	t.check(checked >= 6, "the machines' lines were checked (%d)" % checked)
+	# The slot and the wheel carry no rows of their own: every line of theirs above was checked for its chance.
+	for id: StringName in [&"payroll", &"wheel"]:
+		t.check(not Recreation.plate_of(id).has("rows"), "%s's plate prints its own chances, held to the rule" % id)
 
 func test_a_caption_said_by_the_card_or_ring_is_not_drawn(t: T) -> void:
 	var read := Deal.read_line(&"second")

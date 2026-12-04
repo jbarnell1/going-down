@@ -157,7 +157,7 @@ static func f_of(cfg: Dictionary, key: String, fallback: float) -> float:
 
 ## The plate. The chance of each line is for a plain player (hit below 17, stand on 17 or more, never double), measured
 ## (tests/test_rec_twenty_one.gd plays it 100,000 times through these rules). The printed rows: the title, the stakes,
-## the rule, every result's chance for that plain play, the pays, the return.
+## the rule, the pays, the return (G3B: six rows; the chances stay in "lines" for the check).
 func plate(cfg: Dictionary) -> Dictionary:
 	var lines: Array = []
 	for l: Variant in cfg.get("lines", []):
@@ -172,10 +172,8 @@ func plate(cfg: Dictionary) -> Dictionary:
 	var rows: Array[String] = [str(cfg.get("title", "TWENTY-ONE")), "STAKE " + " OR ".join(stakes)]
 	for r: Variant in cfg.get("rows", []):
 		rows.append(str(r))
-	rows.append(str(cfg.get("plain", "HITTING TO 17:")))
-	for l: Dictionary in lines:
-		var ch: Array = l.get("in", [0, 1])
-		rows.append(str(l.get("text", "")).rpad(7) + ("%d IN %d" % [int(ch[0]), int(ch[1])]).lpad(12))
+	# G3B: the plate prints the rule, the pays and the return; each result's chance stays in "lines" for the base's
+	# check of the plate. The chance a player's own choice turns on is the live bust chance, printed as they choose.
 	for r: Variant in cfg.get("pays", []):
 		rows.append(str(r))
 	rows.append("RETURNS %d IN 100" % ret)

@@ -103,6 +103,8 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		var plays := plays_at(b, i)
 		if (views[i] as Node3D).has_method("set_names"):
 			(views[i] as Node3D).call("set_names", names)
+		if (views[i] as Node3D).has_method("set_me"):
+			(views[i] as Node3D).call("set_me", my_id)
 		(views[i] as Node3D).call("frame", row, plays, ht, delta)
 		# The odds plate, printed by the base for every machine: the plate's words, then who is playing and for what.
 		var plate := Recreation.plate_of(name)
@@ -138,7 +140,8 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	var left := int(al.get("left", 0))
 	var by := in_use_by(_plays_here, my_id, Recreation.machine(name_here).seats(Recreation.cfg(name_here)), ht)
 	if by != "":
-		prompt = "IN USE BY %s" % str(names.get(by, by)).to_upper()
+		# G3B: a table whose seats are all taken says so (TABLE FULL); a one-seat machine names who is on it.
+		prompt = str(view.call("full_text")) if view.has_method("full_text") else "IN USE BY %s" % str(names.get(by, by)).to_upper()
 		_pick_to(view, 0)
 		return
 	_pick_to(view, 0)

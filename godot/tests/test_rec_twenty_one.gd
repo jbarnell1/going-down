@@ -38,9 +38,9 @@ const IDS4: Array[String] = ["p0", "p1", "p2", "p3"]
 const CLEAR_X := Vector2(-1.45, -0.38)
 const CLEAR_Y := 0.9
 const CLEAR_Z := Vector2(-1.95, -1.15)
-const PLATE_ROWS: Array[String] = ["TWENTY-ONE", "STAKE 10 OR 20", "DEALER STANDS ON 17", "HITTING TO 17:",
-	"NATURAL  46 IN 1000", "WIN     366 IN 1000", "TIE      95 IN 1000", "LOSE    210 IN 1000", "BUST    283 IN 1000",
-	"NATURAL PAYS 5 FOR 2", "WIN PAYS 2 FOR 1", "TIE: STAKE BACK", "RETURNS 94 IN 100"]
+## G3B: six rows (the live bust chance is the odds printed as a player chooses; the per-result chances stay in the data).
+const PLATE_ROWS: Array[String] = ["TWENTY-ONE", "STAKE 10 OR 20", "DEALER STANDS ON 17", "NATURAL PAYS 5 FOR 2",
+	"WIN 2 FOR 1, TIE BACK", "RETURNS 94 IN 100"]
 
 static func cfg() -> Dictionary:
 	return Recreation.cfg(&"twenty_one")
@@ -109,7 +109,7 @@ func test_the_plate_holds_for_the_plain_player(t: T) -> void:
 	var p := m.plate(cfg())
 	t.check(bool(Recreation.plate_sums(p, cfg())["ok"]), "its sums hold (%s)" % Recreation.plate_sums(p, cfg())["why"])
 	t.check(int(p["returns"]) >= 90 and int(p["returns"]) <= 96, "the printed return is inside the base's band (%d)" % int(p["returns"]))
-	t.eq(Recreation.plate_rows(p), PLATE_ROWS, "the plate prints the rule, every result's chance for the plain play, the pays and the return, in numbers")
+	t.eq(Recreation.plate_rows(p), PLATE_ROWS, "the plate prints the rule, the pays and the return, in numbers, in six rows")
 	t.check(PLATE_ROWS.all(func(r: String) -> bool: return r.length() <= Recreation.TABLE_COLS), "no row wider than a plate's table row")
 	# The base's check: the plain player (the machine's auto: hit below 17, stand on 17 or more, never double), four to
 	# a hand on one dealer, 100,000 hands, inside 0.5 in 100 of the plate, every line inside its band.
@@ -687,6 +687,83 @@ func test_a_watcher_is_offered_nothing_mid_hand(t: T) -> void:
 	t.check(not rv.prompt.contains("DOUBLE") and rv.request(&"hold") == [], "with 5 saved, no double is offered or sent (%s)" % rv.prompt)
 	var tv: TableView = rv.views[1]
 	t.eq(str(tv._name_key[0]), "Ana", "the seat's name plate names its player")
+	lv.free()
+
+# ---------------------------------------------------------------------------------------------
+# 7b. G3B: an ace shows both counts, my own hand says YOU, a stood player waits, a fifth is told the table is full.
+
+func test_soft_totals_my_tile_and_a_full_table(t: T) -> void:
+	t.eq(TableView.total_text([0, 5]), "7/17", "an ace and a six: both counts")
+	t.eq(TableView.total_text([0]), "1/11", "a lone ace")
+	t.eq(TableView.total_text([0, 13]), "2/12", "two aces")
+	t.eq(TableView.total_text([0, 12]), "21", "a natural is 21")
+	t.eq(TableView.total_text([0, 4, 17]), "21", "an ace that makes 21: one count")
+	t.eq(TableView.total_text([0, 5, 9]), "17", "an ace that must count one: one count")
+	t.eq(TableView.total_text([9, 8]), "19", "no ace: one count")
+	t.eq(TableView.total_scale("10/20"), 2, "the widest soft total prints smaller to fit")
+	t.eq(TableView.total_scale("17"), 3, "a plain total keeps its size")
+	for tot: String in ["10/20", "7/17", "1/11", "21"]:
+		t.check(PixelFont.width(tot) * TableView.total_scale(tot) <= TableView.TILE_PX.x - 2, "%s fits its tile" % tot)
+	# A card's rank is drawn bold: more ink than one pass of the font.
+	var one := Image.create(TableView.CARD_PX.x, TableView.CARD_PX.y, false, Image.FORMAT_RGBA8)
+	one.fill(TableView.CARD_FACE)
+	PixelFont.blit(one, "10", Vector2i(3, 3), TableView.CARD_INK, TableView.RANK_SCALE)
+	var card := TableView.card_image(9 + 26)
+	var inked := [0, 0]
+	for y in range(2, 40):
+		for x in range(2, TableView.CARD_PX.x - 1):
+			inked[0] += 1 if one.get_pixel(x, y).get_luminance() < 0.5 else 0
+			inked[1] += 1 if card.get_pixel(x, y).get_luminance() < 0.5 else 0
+	t.check(inked[1] > inked[0] + 20, "a card's rank is bolder than one pass of the font (%d vs %d inked)" % [inked[1], inked[0]])
+	# The win tile reads on the felt: its ink far darker than its ground.
+	var win: Array = TableView.STYLE["win"]
+	t.check((win[0] as Color).get_luminance() - (win[1] as Color).get_luminance() >= 0.6, "the WIN tile's ink stands out from its green")
+	t.check((win[0] as Color).get_luminance() - TableView.FELT.get_luminance() >= 0.5, "and the tile from the felt")
+	# Through the room's view: my tile says YOU, a friend's does not; the dealer's lone ace shows both counts.
+	var lv := Level.new()
+	lv.build(PrisonView.plain_plan(true), "prison")
+	var pv: PrisonView = lv.get_meta(&"prison")
+	var f := Prison.rec_bay_front(1)
+	var me := {"x": f.x, "z": f.y - 1.0, "level": 0}
+	var names := {"p0": "Ana", "p1": "Bo", "p2": "Cy", "p3": "Dee", "p4": "Eve"}
+	var hand := [[1, "p0", 1, "twenty_one", 10, "open", 0.0, [0, 1, TwentyOne.WAIT, 0, 0, 5], "", 0, -1.0],
+		[2, "p1", 1, "twenty_one", 10, "open", 0.0, [1, 1, TwentyOne.ON_TURN, 0, 9, 4], "", 0, -1.0]]
+	var blk := {"bays": [[0, "payroll", "idle", 0.0, []], [1, "twenty_one", "turn", 1.0, [2, 1, 1, 0]], [2, "wheel", "idle", 0.0, []]], "plays": hand,
+		"allow": [["p0", 40, 10], ["p1", 40, 10]], "ledger": [], "given": []}
+	var rv := RecView.new()
+	rv.update(lv, pv, blk, me, "p0", 3.0, 0.016, names, 100)
+	var tv: TableView = rv.views[1]
+	t.eq(str(tv.table["hands"]["1"]["tile"]), "wait|7/17|YOU", "my waiting hand: its soft total and YOU")
+	t.eq(str(tv.table["hands"]["2"]["tile"]), "turn|15", "a friend's hand on turn: no YOU")
+	t.eq(tv._dealer_key, "|1/11", "the dealer's lone ace shows both counts")
+	t.eq(TableView.tile_style("wait", true)[0], TableView.CREAM, "my waiting tile is cream")
+	t.eq(TableView.tile_style("wait", false)[0], TableView.INK, "a friend's is dark")
+	t.eq(TableView.tile_style("turn", true)[0], TableView.STYLE["turn"][0], "on turn mine is lit like any seat on turn")
+	# Over the network the cards arrive as floats: the bust chance still counts them seen (52 less the 4 on the table).
+	var floats := JSON.parse_string(JSON.stringify(hand)) as Array
+	t.eq(tv.prompt("p1", floats), tv.prompt("p1", hand), "cards sent as floats are counted seen as whole cards")
+	t.check(not tv.prompt("p1", hand).contains("IN 52"), "and the cards on the table are not counted unseen: %s" % tv.prompt("p1", hand))
+	rv.update(lv, pv, blk, me, "p1", 3.0, 0.016, names, 100)
+	t.eq(str(tv.table["hands"]["2"]["tile"]), "turn|15|YOU", "on the friend's screen, theirs says YOU")
+	t.eq(str(tv.table["hands"]["1"]["tile"]), "wait|7/17", "and mine does not")
+	# A player who stood waits while a friend still plays; the dealer's turn is named only once it begins.
+	var stood := [[1, "p0", 1, "twenty_one", 10, "open", 0.0, [0, 1, TwentyOne.STOOD, 0, 9, 8], "", 0, -1.0], hand[1]]
+	blk["plays"] = stood
+	rv.update(lv, pv, blk, me, "p0", 3.0, 0.016, names, 100)
+	t.eq(rv.prompt, "WAIT", "stood while a friend plays: WAIT")
+	t.eq(str(tv.table["hands"]["1"]["tile"]), "wait|19|YOU", "and the tile still says YOU")
+	blk["bays"][1] = [1, "twenty_one", "dealer", 1.0, [0, 0, 1, 9, 7]]
+	rv.update(lv, pv, blk, me, "p0", 3.0, 0.016, names, 100)
+	t.eq(rv.prompt, "DEALER'S TURN", "once the dealer plays: DEALER'S TURN")
+	# Four seated in the call: a fifth is told the table is full.
+	var four: Array = []
+	for k in 4:
+		four.append([k + 1, "p%d" % k, 1, "twenty_one", 10, "open", 0.0, [k, 0, TwentyOne.WAIT, 0], "", 0, -1.0])
+	blk["plays"] = four
+	blk["bays"][1] = [1, "twenty_one", "call", 2.9, []]
+	rv.update(lv, pv, blk, me, "p4", 3.0, 0.016, names, 100)
+	t.eq(rv.prompt, "TABLE FULL", "a fifth player at a table of four")
+	t.eq(rv.request(&"use"), [], "and F sends nothing")
 	lv.free()
 
 # ---------------------------------------------------------------------------------------------

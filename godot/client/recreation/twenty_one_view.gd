@@ -71,7 +71,7 @@ const STYLE := {
 	"wait": [INK, CREAM, "", 0.0],
 	"stood": [INK, CREAM, "", 0.0],
 	"bust": [Color(0.55, 0.08, 0.06), CREAM, "BUST", 0.35],
-	"win": [Color(0.35, 0.8, 0.4), INK, "WIN", 0.6],
+	"win": [Color(0.62, 0.96, 0.56), Color(0.02, 0.06, 0.02), "WIN", 0.3],
 	"natural": [Color(0.8, 0.62, 0.25), INK, "NATURAL", 0.55],
 	"push": [Color(0.5, 0.5, 0.47), INK, "TIE", 0.2],
 	"lose": [Color(0.09, 0.09, 0.08), Color(0.45, 0.43, 0.36), "LOSE", 0.0],
@@ -286,7 +286,9 @@ static func card_image(c: int) -> Image:
 	var s := TwentyOne.suit(c)
 	var ink := RED_INK if s < 2 else CARD_INK
 	var text: String = RANKS[TwentyOne.rank(c)]
+	# Drawn twice a pixel apart: a bolder stroke that holds through the camcorder's blur.
 	PixelFont.blit(img, text, Vector2i(3, 3), ink, RANK_SCALE)
+	PixelFont.blit(img, text, Vector2i(4, 3), ink, RANK_SCALE)
 	var pip: Array = SUITS[s]
 	for y in 7:
 		for x in 7:
@@ -306,6 +308,21 @@ static func back_image() -> Image:
 				img.set_pixel(CARD_PX.x / 2 - row.length() / 2 + x, CARD_PX.y / 2 - rows.size() / 2 + y, CREAM)
 	return img
 
+## A tile's look [background, ink, word, glow]; my own hand's says YOU, and while it waits it is cream where a friend's is
+## dark (found at a glance even where the word is too small to read).
+static func tile_style(style: String, mine: bool) -> Array:
+	var st: Array = (STYLE.get(style, STYLE["idle"]) as Array).duplicate()
+	if mine:
+		st[2] = "YOU"
+		if style != "turn":
+			st[0] = CREAM
+			st[1] = INK
+	return st
+
+## A total's print scale on a tile: 3, or 2 when that is too wide ("10/20").
+static func total_scale(total: String) -> int:
+	return 3 if PixelFont.width(total) * 3 <= TILE_PX.x - 2 else 2
+
 ## A total tile: the number big, a word under it, on the state's colour.
 static func tile_image(total: String, style: Array) -> Image:
 	var img := Image.create(TILE_PX.x, TILE_PX.y, false, Image.FORMAT_RGBA8)
@@ -314,8 +331,9 @@ static func tile_image(total: String, style: Array) -> Image:
 	var word := str(style[2])
 	var top := 3 if word != "" else 9
 	if total != "":
-		var w := PixelFont.width(total) * 3
-		PixelFont.blit(img, total, Vector2i((TILE_PX.x - w) / 2, top), ink, Vector2i(3, 3))
+		var ts := total_scale(total)
+		var w := PixelFont.width(total) * ts
+		PixelFont.blit(img, total, Vector2i((TILE_PX.x - w) / 2, top + (3 - ts) * 3), ink, Vector2i(ts, ts))
 	if word != "":
 		var sc := 2 if PixelFont.width(word) * 2 <= TILE_PX.x - 4 else 1
 		var ww := PixelFont.width(word) * sc
@@ -374,9 +392,13 @@ func seated(plays: Array) -> Array:
 
 ## Every card face up on the table this hand.
 func seen_cards(plays: Array) -> Array:
-	var out: Array = dealer_cards().duplicate()
+	var all: Array = dealer_cards().duplicate()
 	for p: Array in seated(plays):
-		out.append_array(cards_of(p))
+		all.append_array(cards_of(p))
+	# Cards come over the network as numbers that may be floats: counted as whole cards, or none would be seen.
+	var out: Array = []
+	for c: Variant in all:
+		out.append(int(c))
 	return out
 
 ## "BUST 5 IN 13": the chance the next card busts `cards`, from the cards not face up (exact for what is seen).
@@ -410,14 +432,25 @@ func style_of(p: Array, ht: float) -> String:
 		return "turn"
 	return "wait"
 
-## A hand's total as the tile prints it ("" before its cards).
+## A hand's total as the tile prints it ("" before its cards): both counts while an ace counts eleven under 21 ("7/17",
+## a lone ace "1/11").
 static func total_text(cards: Array) -> String:
-	return str(TwentyOne.best(cards)) if not cards.is_empty() else ""
+	if cards.is_empty():
+		return ""
+	var h := TwentyOne.hard(cards)
+	var b := TwentyOne.best(cards)
+	return "%d/%d" % [h, b] if b != h and b < 21 else str(b)
 
 # --- Every frame --------------------------------------------------------------------------------
 
 func set_names(names: Dictionary) -> void:
 	_player_names = names
+
+## This screen's player (their own tile reads YOU).
+var _me := ""
+
+func set_me(id: String) -> void:
+	_me = id
 
 func set_purse(left: int, savings: int) -> void:
 	_left = left
@@ -450,7 +483,8 @@ func frame(bay_rec: Array, plays: Array, ht: float, _delta: float) -> void:
 	_primed = true
 	var hands := {}
 	for p: Array in sat:
-		hands[str(p[0])] = {"player": str(p[1]), "seat": seat_of(p), "cards": cards_of(p), "total": total_text(cards_of(p)), "style": style_of(p, ht)}
+		hands[str(p[0])] = {"player": str(p[1]), "seat": seat_of(p), "cards": cards_of(p), "total": total_text(cards_of(p)), "style": style_of(p, ht),
+			"tile": _tile_key[seat_of(p)] if seat_of(p) >= 0 and seat_of(p) < 4 else ""}
 	table = {"state": bay_state, "turn": turn_id(), "dealer": dealer_cards(), "hole": hole_down(), "hand": hand_no(),
 		"dealerTile": _dealer_key, "hands": hands, "lamp": lamp_lit, "cards": _cards.size()}
 
@@ -532,20 +566,24 @@ func _place_tiles(sat: Array, ht: float) -> void:
 		var style := "idle"
 		var total := ""
 		var clock := -1.0
+		var mine := false
 		if by_seat.has(i):
 			var p: Array = by_seat[i]
 			style = style_of(p, ht)
 			total = total_text(cards_of(p))
+			mine = _me != "" and str(p[1]) == _me
 			if style == "turn" and bay_state == "turn":
 				var turn := TwentyOne.f_of(cfg, "turn", TwentyOne.TURN)
 				clock = clampf(1.0 - (ht - bay_since) / maxf(0.01, turn), 0.0, 1.0)
 				# The seat on turn blinks as its clock runs low.
 				if clock < 0.35 and fmod(ht, 0.5) < 0.25:
 					style = "wait"
-		key = "%s|%s" % [style, total]
+		# My own hand's tile says YOU under the total while it waits or plays (seats fill by id, not by where I stand).
+		mine = mine and style in ["wait", "stood", "turn"]
+		key = "%s|%s%s" % [style, total, "|YOU" if mine else ""]
 		if _tile_key[i] != key:
 			_tile_key[i] = key
-			var st: Array = STYLE.get(style, STYLE["idle"])
+			var st := tile_style(style, mine)
 			_tiles[i].material_override = Level.prop_material(Color.WHITE, _tex(tile_image(total, st)), false, 0.0, float(st[3]))
 		_bars[i].visible = clock >= 0.0
 		if clock >= 0.0:
@@ -567,7 +605,7 @@ func _place_tiles(sat: Array, ht: float) -> void:
 			dst = STYLE["bust"]
 		elif not hole_down() and TwentyOne.is_natural(dc):
 			dst = STYLE["natural"]
-		_set_dealer_tile("%s|%d" % [str(dst[2]), d], str(d), dst)
+		_set_dealer_tile("%s|%s" % [str(dst[2]), total_text(dc)], total_text(dc), dst)
 	else:
 		_set_dealer_tile("", "", STYLE["idle"])
 
@@ -694,6 +732,9 @@ func prompt(me: String, plays: Array) -> String:
 		return "DEALING"
 	if state_of(row) == TwentyOne.WAIT:
 		return "WAIT FOR YOUR TURN"
+	# Stood while friends still play: the dealer has not begun.
+	if bay_state == "turn":
+		return "WAIT"
 	return "DEALER'S TURN"
 
 ## On my turn: F hits (carrying the cards I see), E stands, F held doubles when it is offered. Nothing otherwise.
@@ -716,6 +757,10 @@ func uses_hold() -> bool:
 ## Stakes are closed from the deal until the table clears.
 func stakes_closed() -> bool:
 	return bay_state in ["deal", "turn", "dealer", "done"]
+
+## A fifth player at a table of four.
+func full_text() -> String:
+	return "TABLE FULL"
 
 func closed_text() -> String:
 	return "WAIT FOR THE NEXT HAND."
