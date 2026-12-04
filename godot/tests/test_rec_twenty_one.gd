@@ -614,7 +614,7 @@ func test_the_prompt_the_keys_and_the_lines(t: T) -> void:
 	v.frame([0, "twenty_one", "turn", 10.0, bay_n], mine, 11.0, 0.016)
 	v.set_purse(-1, -1)
 	var pr := v.prompt("p0", mine)
-	t.eq(pr, "BUST 26 IN 47    F  HIT    E  STAND    HOLD F  DOUBLE", "on my turn: the bust chance (the 47 cards not face up, a friend's hand counted), then the keys, one word each")
+	t.eq(pr, "15  BUST 26 IN 47    F  HIT    E  STAND    HOLD F  DOUBLE", "on my turn: my total, the bust chance (the 47 cards not face up, a friend's hand counted), then the keys, one word each")
 	t.check(pr.split(" ", false).size() <= 12, "twelve words at most")
 	t.eq(v.request(&"use", "p0", mine), ["act", TwentyOne.ACT_HIT + 2], "F hits, carrying the two cards seen")
 	t.eq(v.request(&"alt", "p0", mine), ["act", TwentyOne.ACT_STAND], "E stands")
@@ -681,7 +681,7 @@ func test_a_watcher_is_offered_nothing_mid_hand(t: T) -> void:
 	t.check(not (pv.rec_plate_rows[1] as Array).any(func(r: String) -> bool: return r.begins_with("IN PLAY")), "the plate prints no IN PLAY lines (the seats' name plates show who is in)")
 	t.eq(pv.rec_plate_rows[1], PLATE_ROWS, "the plate in the world prints the table's rows")
 	rv.update(lv, pv, blk, me, "p0", 3.0, 0.016, names, 100)
-	t.eq(rv.prompt, "BUST 26 IN 49    F  HIT    E  STAND    HOLD F  DOUBLE", "the player on turn: allowance 30 left, the double offered")
+	t.eq(rv.prompt, "15  BUST 26 IN 49    F  HIT    E  STAND    HOLD F  DOUBLE", "the player on turn: allowance 30 left, the double offered")
 	t.eq(rv.request(&"hold"), ["act", TwentyOne.ACT_DOUBLE], "and sent")
 	rv.update(lv, pv, blk, me, "p0", 3.0, 0.016, names, 5)
 	t.check(not rv.prompt.contains("DOUBLE") and rv.request(&"hold") == [], "with 5 saved, no double is offered or sent (%s)" % rv.prompt)
@@ -752,6 +752,17 @@ func test_soft_totals_my_tile_and_a_full_table(t: T) -> void:
 	rv.update(lv, pv, blk, me, "p0", 3.0, 0.016, names, 100)
 	t.eq(rv.prompt, "WAIT", "stood while a friend plays: WAIT")
 	t.eq(str(tv.table["hands"]["1"]["tile"]), "wait|19|YOU", "and the tile still says YOU")
+	# A soft hand on my turn: both counts lead the prompt; the tile prints them taller, in near-black on the amber.
+	var soft := [[1, "p0", 1, "twenty_one", 10, "open", 0.0, [0, 1, TwentyOne.ON_TURN, 0, 0, 4], "", 0, -1.0], hand[1]]
+	blk["plays"] = soft
+	blk["bays"][1] = [1, "twenty_one", "turn", 1.0, [1, 1, 1, 0]]
+	rv.update(lv, pv, blk, me, "p0", 3.0, 0.016, names, 100)
+	t.check(rv.prompt.begins_with("6/16  BUST 0 IN "), "my soft total leads my turn's prompt: %s" % rv.prompt)
+	t.eq(TableView.total_size("5/15"), Vector2i(3, 4), "a two-count total is drawn taller")
+	t.eq(TableView.total_size("15"), Vector2i(3, 3), "a plain total as before")
+	var amber: Array = TableView.STYLE["turn"]
+	t.check((amber[0] as Color).get_luminance() - (amber[1] as Color).get_luminance() >= 0.55 and float(amber[3]) <= 0.3, "the turn tile's ink is near-black on the amber, its glow low")
+	blk["plays"] = stood
 	blk["bays"][1] = [1, "twenty_one", "dealer", 1.0, [0, 0, 1, 9, 7]]
 	rv.update(lv, pv, blk, me, "p0", 3.0, 0.016, names, 100)
 	t.eq(rv.prompt, "DEALER'S TURN", "once the dealer plays: DEALER'S TURN")

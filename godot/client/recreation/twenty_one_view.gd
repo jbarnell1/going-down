@@ -67,7 +67,7 @@ const LAMP_ON := Color(1.0, 0.55, 0.2)
 ## The tiles' looks by the hand's state: [background, ink, word, glow].
 const STYLE := {
 	"idle": [INK, CREAM, "", 0.0],
-	"turn": [Color(0.85, 0.5, 0.12), INK, "", 0.5],
+	"turn": [Color(0.9, 0.56, 0.16), Color(0.02, 0.02, 0.02), "", 0.25],
 	"wait": [INK, CREAM, "", 0.0],
 	"stood": [INK, CREAM, "", 0.0],
 	"bust": [Color(0.55, 0.08, 0.06), CREAM, "BUST", 0.35],
@@ -323,21 +323,31 @@ static func tile_style(style: String, mine: bool) -> Array:
 static func total_scale(total: String) -> int:
 	return 3 if PixelFont.width(total) * 3 <= TILE_PX.x - 2 else 2
 
+## A total's print size on a tile [across, up]. A two-count total ("5/15") is drawn taller (the tray's slope squashes it
+## as seen from the rail), its word under it a size smaller.
+static func total_size(total: String) -> Vector2i:
+	var sx := total_scale(total)
+	return Vector2i(sx, 4) if total.contains("/") else Vector2i(sx, sx)
+
 ## A total tile: the number big, a word under it, on the state's colour.
 static func tile_image(total: String, style: Array) -> Image:
 	var img := Image.create(TILE_PX.x, TILE_PX.y, false, Image.FORMAT_RGBA8)
 	img.fill(style[0])
 	var ink: Color = style[1]
 	var word := str(style[2])
-	var top := 3 if word != "" else 9
+	var tall := total.contains("/")
+	var top := (2 if tall else 3) if word != "" else (6 if tall else 9)
 	if total != "":
-		var ts := total_scale(total)
-		var w := PixelFont.width(total) * ts
-		PixelFont.blit(img, total, Vector2i((TILE_PX.x - w) / 2, top + (3 - ts) * 3), ink, Vector2i(ts, ts))
+		var tz := total_size(total)
+		var w := PixelFont.width(total) * tz.x
+		PixelFont.blit(img, total, Vector2i((TILE_PX.x - w) / 2, top + (0 if tall else (3 - tz.x) * 3)), ink, tz)
 	if word != "":
-		var sc := 2 if PixelFont.width(word) * 2 <= TILE_PX.x - 4 else 1
+		var sc := 2 if PixelFont.width(word) * 2 <= TILE_PX.x - 4 and not tall else 1
 		var ww := PixelFont.width(word) * sc
-		PixelFont.blit(img, word, Vector2i((TILE_PX.x - ww) / 2, (top + 23 if total != "" else 13) + (3 if sc == 1 else 0)), ink, Vector2i(sc, sc))
+		var wy := (top + 23 if total != "" else 13) + (3 if sc == 1 else 0)
+		if tall and total != "":
+			wy = top + 30
+		PixelFont.blit(img, word, Vector2i((TILE_PX.x - ww) / 2, wy), ink, Vector2i(sc, sc))
 	return img
 
 static func name_image(text: String) -> Image:
@@ -725,7 +735,8 @@ func prompt(me: String, plays: Array) -> String:
 		return "DEAL IN %d" % maxi(1, ceili(TwentyOne.f_of(cfg, "call", TwentyOne.CALL) - (_ht - bay_since)))
 	if my_turn(row):
 		var keys := "F  HIT    E  STAND" + ("    HOLD F  DOUBLE" if can_double(row) else "")
-		return bust_text(cards_of(row), seen_cards(plays)) + "    " + keys
+		# My total first, in the HUD's crisp text, whatever the tile looks like from where I stand.
+		return total_text(cards_of(row)) + "  " + bust_text(cards_of(row), seen_cards(plays)) + "    " + keys
 	if TwentyOne.hard(cards_of(row)) > 21:
 		return "BUST"
 	if bay_state == "deal":
