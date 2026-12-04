@@ -1,4 +1,4 @@
-# MOVE1, stage 2 (UNFINISHED: the Ward's walk model only; not yet wired to a screen or to the host). Open edges on the
+# MOVE1, stage 2: the Ward's walk model (wired to the screens and the host since f3c974c). Open edges on the
 # Hanging Ward (sim/ward/state.gd open_edges, walk(..., careful), fall_outcome). Checked here over seeded Wards:
 #   1. off, a walker stepping sideways off every walkway's middle is held on the deck, as before;
 #   2. on and creeping, the same: creep holds you at the lip;

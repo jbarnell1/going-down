@@ -155,6 +155,9 @@ class LocalFrame:
 	var stamina: Stamina.Stamina = null
 	## MOVE1: in the air in this player's own hop (sim/leap.gd); sent as "hop" only while true.
 	var hop := false
+	## MOVE2: the lip a fall made this frame stepped off from (client/ward/floor.gd); sent as an input of its own just
+	## before the input with the fall, so the host judges the walk to it and the fall from it. Null otherwise.
+	var fall_lip: Move.Body = null
 	## F is held this frame (the day loop: held on a prison bunk it lies the player down; a new press
 	## gets them up). Only ever sent when true.
 	var use := false
@@ -1001,7 +1004,12 @@ func frame(now: float, local: LocalFrame) -> Frame:
 	# VC1: the loudest level since the last input is what the next one carries.
 	_voice_peak = clampi(maxi(_voice_peak, local.voice), 0, Protocol.VOICE_MAX)
 	# The input: every INPUT_INTERVAL, and at once on a new sighting.
-	if report != null or latched_now or now - _last_send >= _input_interval - 1e-9:
+	if local.fall_lip != null and placed == null:
+		# MOVE2: the lip first, then the fall at once.
+		last_lip_sent = local.fall_lip
+		_send(now, Pose.Camera.make(local.fall_lip, cam.eye, cam.yaw, cam.pitch, cam.h_fov_deg, cam.v_fov_deg), local, rt, true)
+		_send(now, cam, local, rt)
+	elif report != null or latched_now or now - _last_send >= _input_interval - 1e-9:
 		_send(now, cam, local, rt)
 	var shown: Variant = null if taken else orderly
 	var f := Frame.new()
@@ -1354,7 +1362,11 @@ func _make_report(a: Dictionary, b: Dictionary, alpha: float, pose: Dictionary) 
 ## VC1: the loudest microphone level seen since the last input was sent.
 var _voice_peak := 0
 
-func _send(now: float, cam: Pose.Camera, local: LocalFrame, rt: float) -> void:
+## MOVE2: the newest fall's lip this client sent (tests read it).
+var last_lip_sent: Move.Body = null
+
+## MOVE2: `lip` an extra input (a fall's lip) sent just before the frame's own: it leaves the sighting latches to it.
+func _send(now: float, cam: Pose.Camera, local: LocalFrame, rt: float, lip := false) -> void:
 	_seq += 1
 	var seen: Array = _unacked.slice(maxi(0, _unacked.size() - 2))
 	var m := {
@@ -1409,8 +1421,9 @@ func _send(now: float, cam: Pose.Camera, local: LocalFrame, rt: float) -> void:
 	last_input = text
 	last_input_frame = stats.frames
 	_last_send = now
-	_seeing_latch = false
-	_seeing_latch2 = false
+	if not lip:
+		_seeing_latch = false
+		_seeing_latch2 = false
 	stats.inputs += 1
 	stats.input_bytes += text.length()
 	stats.max_input_bytes = maxi(stats.max_input_bytes, text.length())

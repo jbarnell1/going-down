@@ -78,10 +78,15 @@ func walk(body: Move.Body, dx: float, dz: float, careful := false, open := false
 	if Time.get_ticks_msec() < stumble_until_ms:
 		return body
 	var from := Vector3(body.x, body.y, body.z)
-	var to := model.walk(from, Vector2(dx, dz), careful)
+	var walked := model.walk_lip(from, Vector2(dx, dz), careful)
+	var to := walked[0]
 	if to == from:
 		return body
 	if open and to.y < from.y - Footing.MAX_STEP_UP:
+		# MOVE2: the lip it stepped off from goes to the host first (net/client.gd LocalFrame.fall_lip), so the host
+		# checks the walk to it and the fall from it rather than a straight line from an older input.
+		var lip := model.wire_lip(walked[1], to)
+		fall_lip_new = Move.Body.make(lip.x, lip.z, body.level, lip.y) if lip.is_finite() else null
 		# A fall: the feet go where it lands (the host checks the same walk), and the screen keeps them there while the
 		# host takes it (reconcile), with the drop for the camera (fall_drop, fall_ms).
 		var q := Protocol.q_body(Move.Body.make(to.x, to.z, body.level, to.y))
@@ -90,7 +95,7 @@ func walk(body: Move.Body, dx: float, dz: float, careful := false, open := false
 		fall_drop = from.y - to.y
 		fall_outcome = model.fall_outcome(from.y, to)
 		if fall_outcome == &"stumble":
-			stumble_until_ms = fall_ms + int(1000.0 * STUMBLE_HOLD)
+			stumble_until_ms = fall_ms + int(1000.0 * stumble_hold)
 		return q
 	var y := snappedf(to.y, 0.01)
 	var exact := Vector3(snappedf(to.x, 0.01), y, snappedf(to.z, 0.01))
@@ -107,14 +112,18 @@ func walk(body: Move.Body, dx: float, dz: float, careful := false, open := false
 	return Move.Body.make(best.x, best.z, body.level, best.y)
 
 ## MOVE1 stage 2: this screen's newest fall: where it landed (wire-rounded), when (ms), how far it dropped and its
-## outcome; a stumble's hold (ms). The hold is the host's move.stumble_time at its default.
+## outcome; a stumble's hold (ms).
 var fall_body: Move.Body = null
+## MOVE2: the lip of a fall made this frame (wire-rounded), for client/play_link.gd to send once; null otherwise.
+var fall_lip_new: Move.Body = null
 var fall_ms := -1
 var fall_drop := 0.0
 var fall_outcome := &""
 var stumble_until_ms := -1
 var _ropes_hidden := false
 const STUMBLE_HOLD := 0.5
+## MOVE2: the stumble's hold this screen uses: the host's move.stumble_time (client/play_link.gd sets it each step).
+var stumble_hold := STUMBLE_HOLD
 const FALL_WAIT_MS := 2500
 
 ## WN3: the bodies this screen sent with each input (by input number), until the host has answered for them.

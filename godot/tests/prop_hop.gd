@@ -28,6 +28,7 @@ const Client = preload("res://net/client.gd")
 const Transport = preload("res://net/transport.gd")
 const Protocol = preload("res://net/protocol.gd")
 const PlayLink = preload("res://client/play_link.gd")
+const Main = preload("res://client/main.gd")
 const LocalRoom = preload("res://net/local_room.gd")
 const StationRules = preload("res://sim/station_floor.gd")
 const WardState = preload("res://sim/ward/state.gd")
@@ -136,6 +137,17 @@ static func event_types(h: Host) -> Array[String]:
 
 # ---------------------------------------------------------------------------------------------
 # 2. Off, nothing changes.
+
+## MOVE2: Space hops only where no card or bay has the key, and Space as a reel appears is a hop, not a vote.
+func test_space_is_not_a_hop_behind_a_card(t: T) -> void:
+	t.check(Main.space_hops(false, false, false, false, false), "Space hops on the floor")
+	t.check(not Main.space_hops(true, false, false, false, false) and not Main.space_hops(false, true, false, false, false), "not in the Esc menu or the wheel")
+	t.check(not Main.space_hops(false, false, true, false, false), "not behind the lift terminal's contract card")
+	t.check(not Main.space_hops(false, false, false, true, false), "not behind the deal card")
+	t.check(not Main.space_hops(false, false, false, false, true), "not at a Recreation Room bay")
+	t.check(Main.space_votes(0, false) and Main.space_votes(50, false), "hops off: Space votes at once, as before")
+	t.check(not Main.space_votes(0, true) and not Main.space_votes(Main.REEL_SPACE_GRACE_MS - 1, true), "hops on: Space as the reel appears is not a vote")
+	t.check(Main.space_votes(Main.REEL_SPACE_GRACE_MS, true), "hops on: Space votes once the reel has been up a moment")
 
 func test_off_nothing_changes(t: T) -> void:
 	var frames := 600

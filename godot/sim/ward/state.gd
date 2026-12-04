@@ -308,12 +308,16 @@ func hear_loud(at: Vector3, now: float, reach: float) -> Array[Dictionary]:
 ## RR1: a catch by the crawling Rigger (sim/ward/roam.gd: his search's hand, or the grab after a chase) takes the player
 ## into the web exactly as the hand's catch does (_pursue): carried to the nearest free hang point and hung there after
 ## ward.carry_time. `contact` is the event, given the point and the time it hangs.
-func web_catch(id: String, where: Vector3, now: float, contact: Dictionary) -> void:
+## MOVE2: `carry` false (a fall into the web, not his catch) hangs them at once, nothing carried, and marks the row a
+## fall ("fall"), so no screen draws a bundle in his hand.
+func web_catch(id: String, where: Vector3, now: float, contact: Dictionary, carry := true) -> void:
 	if not web or webbed.has(id):
 		return
 	var point := hang_point_for(where)
-	var hang_at := now + maxf(0.0, _f(&"ward.carry_time", CARRY_TIME))
+	var hang_at := now + maxf(0.0, _f(&"ward.carry_time", CARRY_TIME)) if carry else now
 	webbed[id] = {"point": point, "caughtAt": now, "hangAt": hang_at, "said": false}
+	if not carry:
+		webbed[id]["fall"] = true
 	contact["point"] = point
 	contact["hangAt"] = hang_at
 
@@ -792,7 +796,7 @@ func stair_ways(feet: Vector3) -> Vector3:
 			return ways
 	return Vector3.ZERO
 
-## MOVE1 stage 2 (UNFINISHED, not wired to any screen or the host): open edges. With `open_edges` on, a walker who is
+## MOVE1 stage 2: open edges (net/host.gd sets them with the hop's switch every tick). With `open_edges` on, a walker who is
 ## not creeping (`careful`) and steps past the edge of what they stand on, where a walls-only check lets them, falls:
 ## the walk stops there with the feet at the highest standing surface under that point (footing.height_at), or WEB_DROP
 ## metres under the edge when there is none (caught in the old webbing under the walkways). Creeping holds them at the
@@ -814,19 +818,68 @@ func fall_outcome(from_y: float, to: Vector3) -> StringName:
 	return &"stumble"
 
 func walk(from: Vector3, motion: Vector2, careful := false) -> Vector3:
+	return walk_lip(from, motion, careful)[0]
+
+## MOVE2: walk(), and where a fall in it stepped off from: [the end, the lip (the last feet standing before the drop;
+## the end itself when nothing fell)].
+func walk_lip(from: Vector3, motion: Vector2, careful := false) -> Array[Vector3]:
 	var at := from
 	var substeps := maxi(1, ceili(motion.length() / Footing.WALK_STEP))
 	var part := motion / substeps
 	for i in substeps:
+		var lip := at
 		var wanted := _walk_piece(at, part, careful)
 		if wanted == at and not is_zero_approx(part.x) and not is_zero_approx(part.y):
 			wanted = _walk_piece(at, Vector2(part.x, 0.0), careful)
+			if open_edges and wanted.y < at.y - Footing.MAX_STEP_UP - 1e-6:
+				return [wanted, lip]
+			lip = wanted
 			wanted = _walk_piece(wanted, Vector2(0.0, part.y), careful)
 		# MOVE1 stage 2: a fall ends the walk where it lands.
-		if open_edges and wanted.y < at.y - Footing.MAX_STEP_UP - 1e-6:
-			return wanted
+		if open_edges and wanted.y < lip.y - Footing.MAX_STEP_UP - 1e-6:
+			return [wanted, lip]
 		at = wanted
-	return at
+	return [at, at]
+
+## MOVE2: the lip a screen sends the host just before a fall (net/client.gd), to the wire's centimetre: the lip rounded,
+## or rounded a little back from the drop when the rounding lands where nobody stands; INF when none is.
+func wire_lip(lip: Vector3, end: Vector3) -> Vector3:
+	var back := Vector2(lip.x - end.x, lip.z - end.z).normalized()
+	for k in 4:
+		var p := Vector2(lip.x, lip.z) + back * 0.015 * k
+		var q := Vector3(snappedf(p.x, 0.01), 0.0, snappedf(p.y, 0.01))
+		q.y = footing.walking_height(Vector2(q.x, q.z), lip.y, bridge_lowered)
+		if is_finite(q.y) and absf(q.y - lip.y) <= Footing.MAX_STEP_UP:
+			q.y = snappedf(q.y, 0.01)
+			if walk_clear(q, q):
+				return q
+	return Vector3.INF
+
+## MOVE2: how far a fall's claimed landing may be from the feet the host last took and still be checked as one step off
+## from them (one walk piece, the wire's rounding and the lip's step back).
+const LIP_REACH := 0.16
+const LIP_NUDGES: Array[Vector2] = [Vector2.ZERO, Vector2(0.01, 0.0), Vector2(-0.01, 0.0), Vector2(0.0, 0.01), Vector2(0.0, -0.01),
+	Vector2(0.01, 0.01), Vector2(0.01, -0.01), Vector2(-0.01, 0.01), Vector2(-0.01, -0.01)]
+
+## MOVE2: the host's check of a fall a screen claims: from the feet it last took (`from`, the lip the screen sent) toward
+## the claimed landing `to`. Where the step from there falls, the landing the host's own walk gives (INF: no fall).
+## A claim from farther back is replayed in a straight line (fall_claim_ok), as before.
+func fall_from(from: Vector3, to: Vector3) -> Vector3:
+	if not open_edges or to.y >= from.y - Footing.MAX_STEP_UP:
+		return Vector3.INF
+	var motion := Vector2(to.x - from.x, to.z - from.z)
+	if motion.length() <= LIP_REACH:
+		# The wire's rounding (half a centimetre each way) can put the claimed landing a few millimetres back over the
+		# deck's edge: the step is also tried to the claim's neighbours a centimetre off, and a centimetre and a half on.
+		for nudge: Vector2 in LIP_NUDGES:
+			var m := motion + nudge
+			for more: float in [0.0, 0.015]:
+				var land := walk(from, m + m.normalized() * more)
+				if land.y < from.y - Footing.MAX_STEP_UP - 1e-6 and Vector2(land.x - to.x, land.z - to.z).length() <= 0.12 and absf(land.y - to.y) <= 0.1:
+					return land
+	if fall_claim_ok(from, to):
+		return to
+	return Vector3.INF
 
 func _walk_piece(from: Vector3, motion: Vector2, careful := false) -> Vector3:
 	var to := Vector2(from.x, from.z) + motion
@@ -881,7 +934,8 @@ func fell(id: String, from: Vector3, to: Vector3, now: float, events: Array[Dict
 	if outcome == &"web" and not webbed.has(id) and not caught.has(id):
 		caught.append(id)
 		var contact := {"kind": &"contact", "at": now, "house": -1, "id": id, "fall": true}
-		web_catch(id, to, now, contact)
+		# MOVE2: hung at once, not carried: no bundle in his hand, no roar of his (the screens read "fall").
+		web_catch(id, to, now, contact, false)
 		events.append(contact)
 	return outcome
 
@@ -929,6 +983,8 @@ func extras() -> Dictionary:
 		var rows := {}
 		for id: String in webbed:
 			rows[id] = {"point": int(webbed[id].point), "caughtAt": float(webbed[id].caughtAt), "hangAt": float(webbed[id].hangAt)}
+			if webbed[id].get("fall", false):
+				rows[id]["fall"] = true
 		out["web"] = rows
 		var going := {}
 		for id: String in cuts:

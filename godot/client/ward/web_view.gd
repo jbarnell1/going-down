@@ -84,6 +84,10 @@ func _ready() -> void:
 func update(row: Variant, host_now: float, eye: Transform3D, limb: Array, hang: Vector3) -> void:
 	if row is Dictionary:
 		var caught_at := float(row.get("caughtAt", host_now))
+		# MOVE2: a fall into the web has no hand: no grab, and the camera greys and rolls where it fell.
+		if row.get("fall", false) == true:
+			caught_at -= GRAB
+			limb = []
 		if phase == "" or phase == "free":
 			phase = "grab"
 			_eye = eye

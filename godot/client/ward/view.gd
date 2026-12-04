@@ -388,7 +388,8 @@ func _show_web(extras: Dictionary, host_now: float, _id: String, _crew: Array) -
 		var row: Dictionary = rows[wid]
 		var k := int(row.point)
 		if host_now < float(row.hangAt):
-			carrying = true
+			# MOVE2: a fall is hung at once and never carried in his hand.
+			carrying = carrying or row.get("fall", false) != true
 			continue
 		if not cocoons.has(wid) and k < points.size():
 			var c := make_cocoon(colors)

@@ -811,10 +811,25 @@ func _on_input(p: HostPlayer, m: Dictionary, ht: float) -> void:
 		return
 	var falling := false
 	# MOVE1 stage 2: with the edges open, a step off one is a fall: taken when the Ward's own walk (not creeping) falls
-	# exactly there, and given to the Ward on the next tick. For every player, the host's own (trusted) one too.
-	if _ward_review != null and p.body != null and _ward_review.open_edges and p.gait != "creep" and p.fall_pending.is_empty() 			and mb.y < p.body.y - Footing.MAX_STEP_UP 			and _ward_review.fall_claim_ok(Vector3(p.body.x, p.body.y, p.body.z), Vector3(mb.x, mb.y, mb.z)):
-		falling = true
-		p.fall_pending = [Vector3(p.body.x, p.body.y, p.body.z), Vector3(mb.x, mb.y, mb.z)]
+	# there, and given to the Ward on the next tick. For every player, the host's own (trusted) one too.
+	# MOVE2: the screen sends the lip it stepped off from as an input of its own just before the fall (net/client.gd), so
+	# the walk to the lip was judged by the usual rules and the fall is checked from it (Ward.fall_from); the body the host
+	# takes is where its own walk lands. A drop it does not take is refused for every player and the screen is put back
+	# at once (never left in mid-air, never 2.5 s later).
+	var drop := _ward_review != null and p.body != null and _ward_review.open_edges and mb.y < p.body.y - Footing.MAX_STEP_UP
+	if drop and p.gait != "creep" and p.fall_pending.is_empty():
+		var held_feet := Vector3(p.body.x, p.body.y, p.body.z)
+		var land := _ward_review.fall_from(held_feet, Vector3(mb.x, mb.y, mb.z))
+		if land.is_finite():
+			falling = true
+			p.fall_pending = [held_feet, land]
+			if Vector3(mb.x, mb.y, mb.z).distance_to(land) > 0.05:
+				mb = Protocol.q_body(Move.Body.make(land.x, land.z, mb.level, land.y))
+				_place(p.id, mb, state.depth if state != null else 0, state)
+	if drop and not falling and not _ward_reach(Vector3(p.body.x, p.body.y, p.body.z), Vector3(mb.x, mb.y, mb.z)):
+		stats.clamped_inputs += 1
+		_place(p.id, p.body, state.depth if state != null else 0, state)
+		return
 	if _ward_review != null and not _trusted.has(p.id) and not falling:
 		var held := Vector3(p.body.x, p.body.y, p.body.z) if p.body != null else Vector3.INF
 		var to := Vector3(mb.x, mb.y, mb.z)
@@ -901,7 +916,10 @@ func _danger_hides(s: Run.RunState, p: HostPlayer) -> bool:
 	return not (s.shop and Shop.flashing(s.shop_state, p.id, s.t)) and s.orderly.watchers.count(p.id) <= 1
 
 func _ward_reach(from: Vector3, to: Vector3) -> bool:
-	var w := _ward_review
+	return ward_reach(_ward_review, from, to)
+
+## MOVE2: _ward_reach on any Ward (tests check a screen's lip with the host's very rule).
+static func ward_reach(w: Ward, from: Vector3, to: Vector3) -> bool:
 	if w.walk_clear(from, to):
 		return true
 	if not w.walk_clear(to, to):

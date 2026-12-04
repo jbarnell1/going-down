@@ -7,6 +7,9 @@
 #   3. the same with delay on both links;
 #   4. with move.leaps 0 the same walk is held at the edge, as before;
 #   5. the host's own (trusted) player falls the same way.
+# MOVE2: a fall into the web hangs at once and is marked a fall (no bundle carried in his hand, no roar of his); a fall
+# made while turning, with 200 ms each way, is taken without a single refused input; a claim the walker could not have
+# made is refused and the screen is put back at once, for the host's own player too.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -17,6 +20,8 @@ const Ward = preload("res://sim/ward/state.gd")
 const Footing = preload("res://sim/ward/footing.gd")
 const Host = preload("res://net/host.gd")
 const Move = preload("res://sim/move.gd")
+const Protocol = preload("res://net/protocol.gd")
+const Main = preload("res://client/main.gd")
 
 const DT := 1.0 / 60.0
 
@@ -52,19 +57,19 @@ static func near_span(w: Ward) -> Array:
 					break
 	return best
 
-static func scenario(t: T, run_seed: String, config: Transport.LinkConfig, leaps: float, trusted := false) -> void:
+static func scenario(t: T, run_seed: String, config: Transport.LinkConfig, leaps: float, trusted := false, turn := 0.0) -> void:
 	var rig := WalkNet.Rig.new(run_seed, config)
 	# The host's own player (playing alone, or the host's seat) is trusted: its falls are taken the same way.
 	if trusted:
 		rig.host._trusted = {"ann": true}
 	rig.host.state = Run.with_tuning(rig.host.state, {&"rigger.steps_reach": 0.0, &"rigger.door_heard": 0.0,
-		&"rigger.open_heard": 0.0, &"move.leaps": leaps})
-	rig.host.set_tuning({&"rigger.steps_reach": 0.0, &"rigger.door_heard": 0.0, &"rigger.open_heard": 0.0, &"move.leaps": leaps}, 1)
+		&"rigger.open_heard": 0.0, &"move.leaps": leaps, &"move.stumble_time": 0.8})
+	rig.host.set_tuning({&"rigger.steps_reach": 0.0, &"rigger.door_heard": 0.0, &"rigger.open_heard": 0.0, &"move.leaps": leaps, &"move.stumble_time": 0.8}, 1)
 	WalkNet._settle(rig, 1.0)
 	var ann := rig.screens[0]
 	var bob := rig.screens[1]
 	var w := rig.ward()
-	var tag := "%s leaps %d%s" % [run_seed, int(leaps), " trusted" if trusted else ""]
+	var tag := "%s leaps %d%s%s" % [run_seed, int(leaps), " trusted" if trusted else "", " turning" if turn != 0.0 else ""]
 	if not t.check(w != null and ann.floor != null and ann.link.body != null, "%s: on the Ward" % tag):
 		rig.close()
 		return
@@ -78,6 +83,8 @@ static func scenario(t: T, run_seed: String, config: Transport.LinkConfig, leaps
 		return
 	WalkNet._settle(rig, 0.5)
 	var on_deck := WalkNet.Rig.feet(ann)
+	# MOVE2 (S6): the screen's stumble holds as long as the host's move.stumble_time says.
+	t.check(absf(ann.floor.stumble_hold - 0.8) < 1e-6, "%s: the screen's stumble hold is the host's setting (%.2f s)" % [tag, ann.floor.stumble_hold])
 	var side: Vector2 = spot[1]
 	ann.yaw = atan2(-side.x, -side.y)
 	# 1. Creeping sideways: held at the lip.
@@ -90,10 +97,18 @@ static func scenario(t: T, run_seed: String, config: Transport.LinkConfig, leaps
 	var lip := WalkNet.Rig.feet(ann)
 	t.check(absf(lip.y - on_deck.y) < 0.05 and not w.webbed.has("ann"), "%s: creeping off the side holds at the lip (%.2f m down)" % [tag, on_deck.y - lip.y])
 	t.check(rig.host_body("ann").distance_to(lip) < 0.05, "%s: and the host has them there" % tag)
-	# 2. Walking off.
+	# 2. Walking off (MOVE2: turning as they go, when `turn`: from half a radian one way, swinging through the other).
 	ann.f = 1.0
-	for i in 60:
+	var clamped0 := rig.host.stats.clamped_inputs
+	var places0 := int(rig.host._players["ann"].place["seq"]) if rig.host._players["ann"].place != null else 0
+	if turn != 0.0:
+		ann.yaw += 0.5 * signf(turn)
+	for i in (120 if turn != 0.0 else 60):
+		if turn != 0.0:
+			ann.yaw -= turn * DT
 		frame(rig, false)
+		if w.webbed.has("ann"):
+			break
 	ann.f = 0.0
 	var fell := false
 	for le in rig.host.event_log:
@@ -104,6 +119,27 @@ static func scenario(t: T, run_seed: String, config: Transport.LinkConfig, leaps
 		rig.close()
 		return
 	t.check(fell, "%s: the host took a fall" % tag)
+	# MOVE2: the screen sent the lip it stepped off from, on the deck, just before the fall.
+	var lip_sent: Move.Body = ann.link.client().last_lip_sent
+	t.check(lip_sent != null and absf(lip_sent.y - on_deck.y) < 0.05, "%s: the screen sent its lip first (%s)" % [tag, str(lip_sent)])
+	# MOVE2: no input of the walk off was refused, and the host did not have to put them anywhere else.
+	t.eq(rig.host.stats.clamped_inputs - clamped0, 0, "%s: no input of the walk off refused" % tag)
+	var places1 := int(rig.host._players["ann"].place["seq"]) if rig.host._players["ann"].place != null else 0
+	t.check(places1 - places0 <= 1, "%s: placed only where they hang (%d placements)" % [tag, places1 - places0])
+	# MOVE2: hung at once, marked a fall: nothing carried in his hand, no roar of his on any screen.
+	var web_row: Dictionary = w.webbed.get("ann", {})
+	t.check(web_row.get("fall", false) == true and absf(float(web_row.get("hangAt", -1.0)) - float(web_row.get("caughtAt", -2.0))) < 1e-6,
+		"%s: a fall hangs at once, marked a fall (caught %.2f, hung %.2f)" % [tag, float(web_row.get("caughtAt", -1.0)), float(web_row.get("hangAt", -1.0))])
+	var wire_row: Variant = ((w.extras().get("web", {}) as Dictionary).get("ann"))
+	t.check(wire_row is Dictionary and (wire_row as Dictionary).get("fall", false) == true, "%s: the screens are told it was a fall" % tag)
+	var roars := 0
+	var caught_seen := 0
+	for le in rig.host.event_log:
+		if str(le.e["type"]) == "caught" and str(le.e.get("playerId", "")) == "ann":
+			caught_seen += 1
+			if Main.caught_roar(le.e):
+				roars += 1
+	t.check(caught_seen == 1 and roars == 0, "%s: caught once, and no screen plays his roar for it (%d caught, %d roars)" % [tag, caught_seen, roars])
 	for i in ceili(3.5 / DT):
 		frame(rig, false)
 	var hung := w.hung("ann", rig.host.state.t)
@@ -130,6 +166,46 @@ func test_falls_with_the_host(t: T) -> void:
 		scenario(t, "wn3-a", Transport.LinkConfig.make(0.09, 0.02), 1.0)
 		scenario(t, "late-5", Transport.LinkConfig.make(0.0), 0.0)
 		scenario(t, "wn3-b", Transport.LinkConfig.make(0.0), 1.0, true))
+
+## MOVE2: falls made while turning, with 200 ms each way and without, for a networked player and the host's own.
+func test_turning_falls_are_taken(t: T) -> void:
+	WalkNet._with_deck(func() -> void:
+		scenario(t, "late-5", Transport.LinkConfig.make(0.2, 0.03), 1.0, false, 1.4)
+		scenario(t, "wn3-a", Transport.LinkConfig.make(0.0), 1.0, false, -1.4)
+		scenario(t, "wn3-b", Transport.LinkConfig.make(0.2), 1.0, true, 1.4))
+
+## MOVE2: a fall the walker could not have made (a landing far out past the edge, not one step off the feet the host
+## has) is refused, and the host puts the screen back at once where it has them, for a networked player and its own.
+func test_a_dishonest_fall_is_put_back_at_once(t: T) -> void:
+	WalkNet._with_deck(func() -> void:
+		for trusted: bool in [false, true]:
+			var rig := WalkNet.Rig.new("late-5", Transport.LinkConfig.make(0.0))
+			if trusted:
+				rig.host._trusted = {"ann": true}
+			rig.host.set_tuning({&"rigger.steps_reach": 0.0, &"rigger.door_heard": 0.0, &"rigger.open_heard": 0.0, &"move.leaps": 1.0}, 1)
+			WalkNet._settle(rig, 1.0)
+			var ann := rig.screens[0]
+			var w := rig.ward()
+			var spot := near_span(w)
+			var path := WalkNet.route(WalkNet.Rig.model(ann), WalkNet.Rig.feet(ann), [spot[0]] as Array[Vector3], 0.15)
+			WalkNet.walk(rig, ann, path, func() -> void: pass)
+			WalkNet._settle(rig, 0.5)
+			var hp: Host.HostPlayer = rig.host._players["ann"]
+			var held := rig.host_body("ann")
+			var side: Vector2 = spot[1]
+			var out := Vector2(held.x, held.z) + side * 1.6
+			var m: Dictionary = Protocol.decode(ann.link.client().last_input)
+			m["seq"] = int(hp.last_seq) + 1
+			m["placeAck"] = int(hp.place["seq"]) if hp.place != null else 0
+			m["body"] = Move.Body.make(out.x, out.y, 0, held.y - Ward.WEB_DROP)
+			var seq0 := int(m["placeAck"])
+			rig.host._on_input(hp, m, rig.now)
+			var tag := "trusted" if trusted else "networked"
+			t.check(rig.host_body("ann").distance_to(held) < 0.02 and hp.fall_pending.is_empty(), "%s: a fall it could not have made is refused (held %s)" % [tag, str(rig.host_body("ann"))])
+			t.check(hp.place != null and int(hp.place["seq"]) == seq0 + 1, "%s: and the host puts the screen back at once" % tag)
+			WalkNet._settle(rig, 0.3)
+			t.check(not w.webbed.has("ann") and WalkNet.Rig.feet(ann).distance_to(held) < 0.05, "%s: the screen stands where the host has them" % tag)
+			rig.close())
 
 ## A short fall and a storey's fall inside the lift's house (put on the host as a fall it took): a stumble holds the
 ## body a moment; down is the down every floor has, healed by a crewmate holding F beside them.

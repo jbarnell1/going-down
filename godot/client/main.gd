@@ -48,6 +48,7 @@ const Session = preload("res://net/session.gd")
 const DoorShadow = preload("res://client/door_shadow.gd")
 const Places = preload("res://sim/places.gd")
 const Noises = preload("res://sim/noise.gd")
+const Leap = preload("res://sim/leap.gd")
 const GroundskeeperView = preload("res://client/groundskeeper_view.gd")
 const OrientationView = preload("res://client/orientation_view.gd")
 const MarksView = preload("res://client/marks_view.gd")
@@ -1887,11 +1888,14 @@ func _input(event: InputEvent) -> void:
 		# Findables (FD10): the reader takes F (put it down), N in the Esc menu (the notes read), 1 to 9 in the list.
 		if k.physical_keycode != KEY_ESCAPE and note_reader.key(k):
 			return
-		if k.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER] and _vote_reel():
+		# MOVE2: with hops on, Space pressed as the reel appears is a hop that was already on its way, not a vote.
+		var reel_votes := k.physical_keycode != KEY_SPACE or space_votes(_reel_seen_ms(), _hops_on())
+		if k.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER] and reel_votes and _vote_reel():
 			get_viewport().set_input_as_handled()
 			return
 		# MOVE1: Space hops (only when the host's move.leaps is on; play_link.gd decides, by the host's rule).
-		if k.physical_keycode == KEY_SPACE and not _esc_menu and not wheel_open:
+		# MOVE2: never behind the lift terminal's contract card, the deal card or a Recreation Room bay.
+		if k.physical_keycode == KEY_SPACE and space_hops(_esc_menu, wheel_open, _terminal_card_up(), _deal_card_up(), _rec_bay_up()):
 			pending_hop = true
 		# K2: the terminal's contract keys while one is open (K, J, the arrows); never the card's.
 		if terminal_view != null and not _esc_menu and not wheel_open and terminal_view.key(k):
@@ -2452,6 +2456,11 @@ func _step_caught_scene(s: Dictionary, now: int) -> void:
 static func catch_window_ms(scene: bool, downs: bool) -> int:
 	return CaughtScene.LENGTH_MS if scene and downs else BLACK_MS + NOISE_MS
 
+## MOVE2: whether a "caught" event `e` plays the catch's roar from the resident: not for a fall into the Ward's web
+## (no resident caught them; its landing and the web's lines are heard instead: "ward_fell", "ward_hung").
+static func caught_roar(e: Dictionary) -> bool:
+	return e.get("fall", false) != true
+
 ## CS1: which resident's caught scene a "caught" event `e` starts on this screen ("" for none): only for this screen's
 ## own player `my` or, out and watching through a crewmate's eyes, for `watched` (client/crew_watch.gd), on a floor whose
 ## place has one (client/caught_scene.gd kind_for). Never on the Hanging Ward played here (its web is the Rigger's catch,
@@ -2627,6 +2636,43 @@ func _active_reel(s: Dictionary) -> Variant:
 		return null
 	var reel: Variant = day.get("reel")
 	return reel if reel is Dictionary and not bool(reel.get("skipped", false)) else null
+
+## MOVE2: whether Space hops: not in the Esc menu or the wheel, not behind the lift terminal's contract card, the deal
+## card or a Recreation Room bay (their keys are theirs).
+static func space_hops(esc: bool, wheel: bool, terminal_card: bool, deal_card: bool, rec_bay: bool) -> bool:
+	return not (esc or wheel or terminal_card or deal_card or rec_bay)
+
+## MOVE2: whether Space votes to skip a reel this screen first showed `since_ms` ago: always with hops off; with them
+## on, only after REEL_SPACE_GRACE_MS (Enter always votes).
+const REEL_SPACE_GRACE_MS := 400
+static func space_votes(since_ms: int, hops_on: bool) -> bool:
+	return not hops_on or since_ms >= REEL_SPACE_GRACE_MS
+
+func _hops_on() -> bool:
+	var lc: Variant = link.client() if link != null else null
+	return lc != null and Leap.on(true, lc.tuning)
+
+func _terminal_card_up() -> bool:
+	if terminal_view == null:
+		return false
+	var o: Variant = terminal_view.contract_offer()
+	return o != null and int(o["state"]) == 0 and terminal_view.answering()
+
+func _deal_card_up() -> bool:
+	return deal_view != null and deal_view.riding and deal_view._offer() != null
+
+func _rec_bay_up() -> bool:
+	return rec_view != null and rec_view.prompt != "" and hud.prompt == rec_view.prompt
+
+## MOVE2: how long ago (ms) this screen first saw the reel now running (a large number when none).
+var _reel_seen := {"started": null, "ms": 0}
+func _reel_seen_ms() -> int:
+	var reel: Variant = _active_reel(snap)
+	if reel == null:
+		return 1 << 30
+	if _reel_seen["started"] != reel["started"]:
+		_reel_seen = {"started": reel["started"], "ms": Time.get_ticks_msec()}
+	return Time.get_ticks_msec() - int(_reel_seen["ms"])
 
 func _vote_reel() -> bool:
 	var reel: Variant = _active_reel(snap)
@@ -4226,7 +4272,8 @@ func _present(events: Array, now: int) -> void:
 				if mine:
 					_turn_to2 = int(e.get("n", 1)) == 2
 				var staple := bool(e.get("annexStaple", false))
-				sfx.caught(mine, Vector3(float(op["x"]), float(op["y"]) + 2.0, float(op["z"])) if op is Dictionary else null, staple)
+				if caught_roar(e):
+					sfx.caught(mine, Vector3(float(op["x"]), float(op["y"]) + 2.0, float(op["z"])) if op is Dictionary else null, staple)
 				# CS1: the resident's own caught scene, on this player's screen (or watching them, on the watcher's).
 				var scene_kind := caught_scene_kind(e, my, crew_watch.watch_id if crew_watch.watching else "",
 					str(link.plan_dict.get("place", "")), client.latest if client != null else null)

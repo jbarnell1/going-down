@@ -5602,6 +5602,9 @@ static func step_ward(prev: RunState, inputs: Array[PlayerInput], crew_rows: Dic
 			fell_down[str(cue.id)] = true
 		if cue["type"] == "ward_contact":
 			var hit := {"type": "caught", "t": s.t, "playerId": cue.id}
+			# MOVE2: a fall into the web, not his catch (sim/ward/state.gd fell): the screens play no roar of his for it.
+			if cue.get("fall", false) == true:
+				hit["fall"] = true
 			caught_events.append(hit)
 			caught[cue.id] = true
 		elif web and cue["type"] == "ward_cut":

@@ -129,6 +129,8 @@ var fall_drop := 0.0
 var fall_t := INF
 var fall_time := 0.0
 var fall_landed := false
+## MOVE2: the lip of a fall the walk made this frame (client/ward/floor.gd fall_lip_new), sent once; null otherwise.
+var fall_lip: Move.Body = null
 ## MOVE1: the clock (ms) each crewmate's hop began on this screen, from the snapshot that first had them "air".
 var _air_from := {}
 ## The floor the player is on, and its dump (built once per floor).
@@ -321,7 +323,15 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 			var cs := M.cos_js(in_yaw)
 			if walker.is_valid():
 				# MOVE1 stage 2: the Ward's walk is told about creeping and the open edges (client/ward/floor.gd walk).
+				var wo: Object = walker.get_object()
+				if wo != null and "stumble_hold" in wo:
+					# MOVE2: the screen's stumble holds as long as the host's move.stumble_time.
+					wo.set("stumble_hold", Leap.stumble_time(c.tuning))
 				body = walker.call(body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, gait == &"creep" or crawling, Leap.on(true, c.tuning))
+				if wo != null and "fall_lip_new" in wo and wo.get("fall_lip_new") != null:
+					# MOVE2: a fall this frame: its lip goes to the host just before the fall (net/client.gd).
+					fall_lip = wo.get("fall_lip_new")
+					wo.set("fall_lip_new", null)
 			else:
 				body = Session.move_local(plan, phase, body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, PLAYER_RADIUS, solid, furniture_layout, latest.get("dangers"))
 			# RN3: standing or sprinting, the crawl's mouth stops you (the host refuses the same step).
@@ -445,6 +455,8 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 	lf.stamina = tank if body != null else null
 	# MOVE1: in the air in this player's own hop (the host takes its rising edge as the hop).
 	lf.hop = leaps_on and hop_t < Leap.time(c.tuning)
+	lf.fall_lip = fall_lip
+	fall_lip = null
 	# The Playroom: F for a hide (into the one in reach, or out of the one you are in), quick and loud
 	# with sprint held; W held inside is a peek. The body waits for the host's answer before it moves.
 	# Off the Playroom (the Clinic and the Annex, sim/hiding.gd) the floor's hides are there before anyone
