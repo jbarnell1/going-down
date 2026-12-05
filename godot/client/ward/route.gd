@@ -8,49 +8,76 @@
 extends RefCounted
 
 const Bots = preload("res://sim/ward/bots.gd")
+const Footing = preload("res://sim/ward/footing.gd")
 const STEP := 0.3
 ## How much more the straight line still to go counts than the steps walked (1: the shortest route; more: fewer spots
 ## searched for a route a little longer). The tool only needs a walkable way, not the shortest.
 const GREED := 2.0
+
+## PLAY3: how near (m) an open drop a waypoint is marked (near_drop). The script steers its walker once a poll, up to
+## about 0.75 s under load, and a plain walk strayed up to half a metre off its route at a corner (seed 183025961).
+const EDGE_MARGIN := 0.75
+
+## PLAY3: whether a plain (not creeping) step of up to `margin` metres from `p`, any of sixteen ways, falls with the
+## edges open: tools/play_late.mjs creeps its walker on such stretches (main.gd `wardroute`'s fourth number per waypoint)
+## and walks elsewhere. The model's own edges switch is left as it was.
+static func near_drop(model: Variant, p: Vector3, margin := EDGE_MARGIN) -> bool:
+	var was: bool = model.open_edges
+	model.open_edges = true
+	var drop := false
+	for d in 16:
+		var land: Vector3 = model.walk(p, Vector2.from_angle(d * PI / 8.0) * margin, false)
+		if land.y < p.y - Footing.MAX_STEP_UP - 1e-6:
+			drop = true
+			break
+	model.open_edges = was
+	return drop
 
 static func _key(v: Vector3) -> Vector3i:
 	return Vector3i(roundi(v.x / STEP), roundi(v.z / STEP), roundi(v.y / 0.5))
 
 ## Waypoints [x, y, z] from `from` to within `radius` of `goal` (flat), `from` first; empty when none was found within
 ## `max_nodes` spots searched or before `deadline_ms` (Time.get_ticks_msec; 0: none). `stats`, when given, gets
-## "expanded" (spots searched) and "found".
-static func find(model: Variant, from: Vector3, goal: Vector2, radius := 0.45, max_nodes := 40000, deadline_ms := 0, stats: Variant = null) -> Array:
+## "expanded" (spots searched) and "found". PLAY2: `goal_y`, when finite, is the goal's feet height: the route ends only
+## on a spot within GOAL_RISE of it (a storey above or below the goal is not the goal: from the winch the flat search
+## ended upstairs over the Ward's call button, seed 183025961).
+static func find(model: Variant, from: Vector3, goal: Vector2, radius := 0.45, max_nodes := 40000, deadline_ms := 0, stats: Variant = null, goal_y := INF) -> Array:
 	# WG1: a generated Ward (sim/ward/layout.gd generate_v2) is larger and winds more; the search is guided along the
 	# layout's own graph of galleries, doors, rooms and walkways (sim/ward/bots.gd build_graph), a short search from
 	# each of its points to the next, then the plain search with what is left. Today's Ward: the plain search alone.
 	# Every search here keeps off walls (`wide`). A short way is found by the plain search first.
 	if model.layout.get("version", 1) == 2:
 		var near := {}
-		var route := _search(model, from, goal, radius, mini(GUIDE_LEG, max_nodes), deadline_ms, near, true)
+		var route := _search(model, from, goal, radius, mini(GUIDE_LEG, max_nodes), deadline_ms, near, true, goal_y)
 		var used := int(near.get("expanded", 0))
 		if route.is_empty() and used < max_nodes:
 			var guided := {}
-			route = _guided(model, from, goal, radius, max_nodes - used, deadline_ms, guided)
+			route = _guided(model, from, goal, radius, max_nodes - used, deadline_ms, guided, goal_y)
 			used += int(guided.get("expanded", 0))
 		if route.is_empty() and used < max_nodes:
 			var rest := {}
-			route = _search(model, from, goal, radius, max_nodes - used, deadline_ms, rest, true)
+			route = _search(model, from, goal, radius, max_nodes - used, deadline_ms, rest, true, goal_y)
 			used += int(rest.get("expanded", 0))
 		if stats is Dictionary:
 			stats["expanded"] = used
 			stats["found"] = not route.is_empty()
 		return route
-	return _search(model, from, goal, radius, max_nodes, deadline_ms, stats)
+	return _search(model, from, goal, radius, max_nodes, deadline_ms, stats, false, goal_y)
+
+## PLAY2: how far (m) a route's last spot may be above or below `goal_y` (a step is 0.4; a storey is about 3).
+const GOAL_RISE := 1.0
 
 ## The waypoints of the layout's graph from the node nearest `from` to the one nearest `goal` (flat), with the
 ## bridge as it is; each reached in turn by a short search (one it cannot reach is passed by), then the goal itself.
-static func _guided(model: Variant, from: Vector3, goal: Vector2, radius: float, max_nodes: int, deadline_ms: int, stats: Dictionary) -> Array:
+static func _guided(model: Variant, from: Vector3, goal: Vector2, radius: float, max_nodes: int, deadline_ms: int, stats: Dictionary, goal_y := INF) -> Array:
 	var g: Bots.Graph = Bots.build_graph(model)
 	var a := g.nearest(from)
 	var b := -1
 	var near := INF
 	for i in g.pts.size():
 		var d := Vector2(g.pts[i].x, g.pts[i].z).distance_to(goal)
+		if is_finite(goal_y) and absf(g.pts[i].y - goal_y) > GOAL_RISE:
+			d += 1000.0   # PLAY2: a node on another storey is the last choice
 		if d < near:
 			near = d
 			b = i
@@ -72,7 +99,7 @@ static func _guided(model: Variant, from: Vector3, goal: Vector2, radius: float,
 			out.append_array(leg.slice(1))
 			at = leg[-1]
 	var last := {}
-	var tail := _search(model, at, goal, radius, max_nodes - used, deadline_ms, last, true) if used < max_nodes else []
+	var tail := _search(model, at, goal, radius, max_nodes - used, deadline_ms, last, true, goal_y) if used < max_nodes else []
 	used += int(last.get("expanded", 0))
 	stats["expanded"] = used
 	if tail.is_empty():
@@ -86,7 +113,7 @@ const GUIDE_LEG := 1500
 ## What each blocked push from a spot adds to the cost of walking on from it, in a `wide` search (metres).
 const WALL_COST := 0.25
 
-static func _search(model: Variant, from: Vector3, goal: Vector2, radius := 0.45, max_nodes := 40000, deadline_ms := 0, stats: Variant = null, wide := false) -> Array:
+static func _search(model: Variant, from: Vector3, goal: Vector2, radius := 0.45, max_nodes := 40000, deadline_ms := 0, stats: Variant = null, wide := false, goal_y := INF) -> Array:
 	var start: Vector3i = _key(from)
 	var came := {start: null}
 	var at := {start: from}
@@ -105,7 +132,7 @@ static func _search(model: Variant, from: Vector3, goal: Vector2, radius := 0.45
 		done[k] = true
 		expanded += 1
 		var q: Vector3 = at[k]
-		if Vector2(q.x, q.z).distance_to(goal) < radius:
+		if Vector2(q.x, q.z).distance_to(goal) < radius and (not is_finite(goal_y) or absf(q.y - goal_y) <= GOAL_RISE):
 			found = k
 			break
 		var pushes: Array[Vector3] = []

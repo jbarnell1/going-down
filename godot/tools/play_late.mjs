@@ -338,7 +338,31 @@ const PACE = 0.5;
 // walker still moving is never stopped by the clock before twice that (a 347-step way out of the station's house was cut
 // at 60 s, 20 m short, and read as "stopped short"); a walker held still for 2.5 s (a shut door, his body) stops at once.
 const STEP_MS = 400;
-async function follow(c, route, ms = 60000, gait = '0') {
+// PLAY3: near an open drop a route CREEPS (1.2 m/s). With the edges open (jumping and falling on by default) a route
+// runs along open lips: a house's stair sides, its upper storey round the stairwell, the walkways. The walker is steered
+// only once a poll, and under load a poll can take half a second or more, so at a corner a plain walk can carry it half
+// a metre past the route and off the lip (build 44: Hal fell from house 2's upper storey, 3.9 m to its ground floor at
+// 0.85, and was down; an offline replay of his route on the walk model, seed 183025961, steered every 0.33-0.75 s, fell
+// in 44 of 60 walks, creeping in none). Creeping holds a walker at the lip, as a careful player stands. Everywhere else
+// it walks as before (creeping the whole way made Ann too slow to reach the car while Bob held it). main.gd `wardroute`
+// marks each waypoint within reach of a drop (its fourth number); the walker creeps from the one before such a waypoint
+// to the fourth after it.
+const EDGE_BEHIND = 1;
+const EDGE_AHEAD = 4;
+// PLAY3: walking (not creeping) is heard within rigger.steps_reach (9 m, flat) of the house he last went to (sim/ward/
+// state.gd WD1), and after a call that is the station's house. A caller who missed the car walked back into it to call
+// again and was caught, twice in one run (play3-late-4: Ann in the main session, Hal in the hung scenario). So a walker
+// creeps within QUIET_REACH m of the station's house (its site's middle, as the game measures), to and from the button,
+// as a careful crew does there. quietAt: per client, {x, z} of that middle (set once the Ward's houses are known).
+const QUIET_REACH = 11;
+const quietAt = new Map();
+const quietFor = (c, l) => {
+  const h = l?.wardModel?.layoutHouses?.[l?.ward?.extras?.stationHouse];
+  if (h && Number.isFinite(h.x) && Number.isFinite(h.y)) quietAt.set(c, { x: h.x, z: h.y });
+};
+// PLAY3: how many waypoints each walker still has to go on the route it is following (the keeper reads Ann's).
+const routeLeft = new Map();
+async function follow(c, route, ms = 60000) {
   const end = Date.now() + Math.max(ms, route.length * STEP_MS);
   let i = 0;
   let last = null;
@@ -352,12 +376,17 @@ async function follow(c, route, ms = 60000, gait = '0') {
     const w = route[i];
     if (i === route.length - 1 && flat(at, w) < 0.3) { ended = 'arrived'; break; }
     await c.cmd(`face ${w[0]} ${w[2]}`);
-    await c.cmd(`move ${PACE} 0 0 ${gait}`);
+    routeLeft.set(c, route.length - i);
+    const edge = route.slice(Math.max(0, i - EDGE_BEHIND), i + EDGE_AHEAD + 1).some((q) => q[3] === 1);
+    const q = quietAt.get(c);
+    const quiet = q != null && Math.hypot(at[0] - q.x, at[2] - q.z) < QUIET_REACH;
+    await c.cmd(edge || quiet ? 'move 1 0 0 1' : `move ${PACE} 0 0 0`);
     if (last && flat(at, last) > 0.05) stuckSince = Date.now();
     if (Date.now() - stuckSince > 2500) { ended = `held still at step ${i} of ${route.length} (status ${s.me.status})`; break; }
     last = at;
     await sleep(45);
   }
+  routeLeft.delete(c);
   await c.cmd('stopmove');
   await sleep(150);
   const s = await c.state();
@@ -378,17 +407,19 @@ async function intoCar(c, x, z, ms = 30000) {
   return wardGo(c, x, z, ms);
 }
 
-async function wardGo(c, x, z, ms = 60000, radius = 0.45) {
+/** PLAY2: `y`, when given, is the goal's feet height: the route ends on that storey (main.gd wardroute's fifth word). */
+async function wardGo(c, x, z, ms = 60000, radius = 0.45, y = null) {
+  const yArg = y == null ? '' : ` ${y}`;
   let res = null;
   for (let tries = 0; tries < 3; tries++) {
     const asked = Date.now();
-    let route = JSON.parse(await c.cmd(`wardroute ${x} ${z} ${radius}`));
+    let route = JSON.parse(await c.cmd(`wardroute ${x} ${z} ${radius}${yArg}`));
     // Under load the route sometimes comes back empty and is there when asked again: one retry, said loudly.
     if (!route.length) {
       const lw = await c.late();
       console.log(`RETRY ward route to (${Number(x).toFixed(2)}, ${Number(z).toFixed(2)}) from ${J([lw.localBody?.x, lw.localBody?.y, lw.localBody?.z].map(r2))}: no route on the first ask (${Date.now() - asked} ms; encounter ${lw.ward?.encounter} house ${lw.ward?.house}, doors ${J(lw.ward?.doors)}, caught ${J(lw.ward?.caught)}, bridge ${lw.ward?.bridgeLowered}), asking once more in 1 s`);
       await sleep(1000);
-      route = JSON.parse(await c.cmd(`wardroute ${x} ${z} ${radius}`));
+      route = JSON.parse(await c.cmd(`wardroute ${x} ${z} ${radius}${yArg}`));
     }
     if (!route.length) return { ok: false, why: 'no route', reached: NaN };
     res = await follow(c, route, ms);
@@ -611,6 +642,7 @@ async function mainSession() {
     // Every floor's lift events are in the screens' lists from floor 5 on: the Ward's are those from its arrival.
     const wardT0 = (evOf(la, 'rodeDown').find((e) => e.depth === 6) ?? { t: 0 }).t;
     const evW = (x, ty) => evOf(x, ty).filter((e) => e.t >= wardT0);
+    if (wardCalled) for (const [c, l] of [[A, la], [B, lb]]) quietFor(c, l);
     log(`  the Ward's lift is ${wardCalled ? 'called from the station in house ' + la.ward.extras.stationHouse + ' at ' + J(la.ward.extras.station) : 'on its clock'}`);
     check('Ward: the lift waits with the crew in it (unloading on both)', la.ward.phase === 'unloading' && lb.ward.phase === 'unloading', `A ${la.ward.phase}, B ${lb.ward.phase}`);
     // Ann out first; Bob stays in the car.
@@ -663,12 +695,15 @@ async function mainSession() {
     const before = lb.ward?.bridgeLowered;
     let reach = NaN;
     if (used) {
-      // The last steps straight at the switch (the host's reach is 1.25 m, height included).
+      // The last steps straight at the switch (the host's reach is 1.25 m, height included), CREEPING, and only to
+      // 0.6 m. PLAY2: the switch hangs over the drop beside the walkway; on Ann's line the deck ends about 0.23 m short
+      // of it (seed 183025961, switch 0 of house 5). With the edges open a plain walk to 0.35 m overshot by a poll and
+      // stepped off into the web (build 44, twice); creeping holds a walker at the lip, as a careful player stands.
       const sp = used.position;
       let s = await A.state();
-      for (let k = 0; k < 40 && Math.hypot(s.me.x - sp[0], s.me.z - sp[2]) > 0.35; k++) {
+      for (let k = 0; k < 40 && Math.hypot(s.me.x - sp[0], s.me.z - sp[2]) > 0.6; k++) {
         await A.cmd(`face ${sp[0]} ${sp[2]}`);
-        await A.cmd('move 0.5 0 0 0');
+        await A.cmd('move 0.5 0 0 1');
         await sleep(40);
         s = await A.state();
       }
@@ -734,9 +769,17 @@ async function mainSession() {
     let leaving = null;
     // PLAY1: the keeper decides on the game's own clock (the car's arrival and the host's time) whether a hold can bring
     // Ann in: while she is held in the station's house far off, Bob stays on the landing and the car goes empty (she
-    // calls again, below); once she is free and within HOLD_REACH m with more than HOLD_MARGIN s of the car's wait left,
+    // calls again, below); once she is free and can make it (PLAY3, below) with more than HOLD_MARGIN s of the car's wait left,
     // he steps in and holds the doors for her, and lets go when she is aboard or taken. keeperHolding: his hold is on.
-    const HOLD_REACH = 15;
+    // PLAY3: the keeper holds only when Ann can make it on the game's own clock: the doors can be held lift.hold (15 s,
+    // the default this run keeps) on top of what is left of the car's wait (the bell waits while they are held, sim/run.gd
+    // boarding), and Ann needs the route she still has to walk (0.3 m a waypoint) at a creep (1.2 m/s, the slowest she
+    // goes) plus WALK_IN s from the parlour into the car. Measured in a straight line (15 m) the hold ran out about 1 s
+    // before she was in (play3-late-3: 15 m straight was 20 m and more of route). When she cannot make it the car goes
+    // empty and she calls again, as below.
+    const HOLD_S = 15;
+    const WALK_IN = 5;
+    const annNeeds = () => { const n = routeLeft.get(A); return n == null ? Infinity : n * 0.3 / 1.2 + WALK_IN; };
     const HOLD_MARGIN = 5;
     let keeperHolding = false;
     const annFrom = (lw) => Math.hypot((lw.localBody?.x ?? 0) - door[0], (lw.localBody?.z ?? 0) - door[2]);
@@ -752,7 +795,7 @@ async function mainSession() {
         const d = annFrom(la0);
         if (d < 4) return 'Ann near';
         const left = arrT + 30 - (lb1.hostNow ?? 0);
-        if (d < HOLD_REACH && left > HOLD_MARGIN) break;
+        if (left > HOLD_MARGIN && annNeeds() <= left + HOLD_S - 2) break;
         if (left <= HOLD_MARGIN) {
           await until(B.late, (x) => x.ward?.phase !== 'boarding', 15000, 200);
           return `Ann ${r2(d)} m off with ${r2(left)} s of the wait left: Bob stays on the landing and the car goes empty`;
@@ -781,10 +824,12 @@ async function mainSession() {
       log(`  Ann to the station (call ${callNo}): his encounter ${calm.ward?.encounter} (house ${calm.ward?.house})${calm.ward?.encounter === 'idle' ? '' : ' after 60 s of waiting: she goes anyway'}`);
       // PY1: on the button's own spot (a walker's spot, sim/ward/state.gd), not 1.2 m short of it: from some of those
       // spots the route out came back empty and the escape lost a second asking again.
-      let go = await wardGo(A, st[0], st[2], 90000, 0.45);
+      // PLAY2: on the button's storey: from the winch the flat route ended right over the button, a storey up (y 3.90
+      // against 0.85, seed 183025961), where no call is in reach.
+      let go = await wardGo(A, st[0], st[2], 90000, 0.45, st[1]);
       for (let k = 0; k < 4 && !go.ok; k++) {
         await until(A.late, (x) => x.ward?.encounter === 'idle' || !x.ward, 20000, 250);
-        go = await wardGo(A, st[0], st[2], 90000, 0.45);
+        go = await wardGo(A, st[0], st[2], 90000, 0.45, st[1]);
       }
       let s1 = await until(A.state, (x) => x.me?.canCall === true, 6000, 100);
       if (s1.me?.canCall !== true) {
@@ -792,7 +837,7 @@ async function mainSession() {
         // is, then step to the button's own spot as a player would, and look again.
         const lw0 = await A.late();
         log(`  Ann cannot call yet: phase ${s1.phase}, Ward lift ${lw0.ward?.phase}, at ${J([s1.me?.x, s1.me?.y, s1.me?.z].map(r2))}, button ${J(st.map(r2))}`);
-        await wardGo(A, st[0], st[2], 30000, 0.25);
+        await wardGo(A, st[0], st[2], 30000, 0.25, st[1]);
         s1 = await until(A.state, (x) => x.me?.canCall === true, 6000, 100);
         log(`  after a step to the button: canCall ${s1.me?.canCall}, phase ${s1.phase}, at ${J([s1.me?.x, s1.me?.y, s1.me?.z].map(r2))}`);
       }
@@ -1265,6 +1310,7 @@ async function hungScenario() {
     await Promise.all([wardGo(H, door[0] - 0.3, door[2] + 2.6, 20000), wardGo(I, door[0] + 0.5, door[2] + 2.6, 20000)]);
     await until(H.late, (x) => x.ward?.phase === 'away', 8000, 50);
     const stationHouse = lh.ward.extras.stationHouse;
+    quietFor(H, lh); quietFor(I, lh);
     const isHung = (x) => (x.ward?.caught ?? []).includes(ivy);
     // Ivy goes into the ground floor of a far house (a hang point stands in each one's entry, sim/ward/state.gd), away
     // from the station and the lift, and runs on the spot there: a sprint is heard on a house's floors. Once his hand
@@ -1295,10 +1341,10 @@ async function hungScenario() {
     const sp = lh.ward.extras.station;
     // Hal calls from the station and walks straight out of its house, back to the parlour.
     const callAndReturn = async () => {
-      let go = await wardGo(H, sp[0], sp[2], 90000, 0.45);
+      let go = await wardGo(H, sp[0], sp[2], 90000, 0.45, sp[1]);
       for (let k = 0; k < 3 && !go.ok; k++) {
         await until(H.late, (x) => x.ward?.encounter === 'idle', 20000, 250);
-        go = await wardGo(H, sp[0], sp[2], 90000, 0.45);
+        go = await wardGo(H, sp[0], sp[2], 90000, 0.45, sp[1]);
       }
       const s1 = await until(H.state, (x) => x.me?.canCall === true, 6000, 100);
       const outH = await routeOut(H, door[0] - 0.3, door[2] + 2.2);

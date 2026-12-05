@@ -5243,8 +5243,9 @@ func _command(c: String) -> String:
 						best = {"mid": [mid.x, y, mid.z], "side": [off.x, off.y]}
 			return JSON.stringify(best)
 		"wardroute":
+			# PLAY2: wardroute x z [radius] [y]: with y, the route ends on a spot within a step or so of that height (client/ward/route.gd goal_y).
 			# PL1: wardroute x z [radius]: a walkable route from this player's feet to within radius (0.45 m) of (x, z) through the Ward's walk model
-			# (the one this screen walks with), as waypoints [x, y, z]; empty when none within the search.
+			# (the one this screen walks with), as waypoints [x, y, z, near a drop 0/1]; empty when none within the search.
 			if not automated or _ward_floor == null or link == null or link.body == null:
 				return "[]"
 			var from := Vector3(link.body.x, link.body.y, link.body.z)
@@ -5254,8 +5255,11 @@ func _command(c: String) -> String:
 			# (client/ward/route.gd), so a long way home is found well inside that.
 			var give_up := Time.get_ticks_msec() + 12000
 			var route: Array = []
-			for wp: Vector3 in WardRoute.find(_ward_floor.model, from, goal, float(p[3]) if p.size() > 3 else 0.45, 40000, give_up):
-				route.append(_late_plain(wp))
+			for wp: Vector3 in WardRoute.find(_ward_floor.model, from, goal, float(p[3]) if p.size() > 3 else 0.45, 40000, give_up, null, float(p[4]) if p.size() > 4 else INF):
+				# PLAY3: a fourth number, 1 where the waypoint is within reach of an open drop (WardRoute.near_drop): the script creeps there.
+				var row: Array = _late_plain(wp)
+				row.append(1 if WardRoute.near_drop(_ward_floor.model, wp) else 0)
+				route.append(row)
 			return JSON.stringify(route)
 		"split":
 			# PL2: this screen's own body against the host's row for it in the newest snapshot, small enough to poll
