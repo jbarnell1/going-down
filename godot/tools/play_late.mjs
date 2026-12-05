@@ -433,7 +433,29 @@ async function wardGo(c, x, z, ms = 60000, radius = 0.45, y = null) {
  * asking again is a second inside his reach. Falls back to wardGo when no route was found beforehand. */
 async function routeOut(c, x, z) {
   const r = JSON.parse(await c.cmd(`wardroute ${x} ${z} 0.45`));
-  return r.length ? r : null;
+  return r.length ? await noDetour(c, r) : null;
+}
+// FALL5: the route search is greedy (client/ward/route.gd GREED), and which way it takes out of the station's house
+// depends on where in the button's 0.45 m circle the caller stands: from some spots (seed 183025961, house 2) it climbs
+// the stair, wanders the upper storey for some 85 waypoints and comes back down, where from others it walks out of the
+// ground floor's front door in about 40. Up there the search the press drew held Hal at the stair top until the car had
+// gone, call after call, and on the fourth he was caught (b44-run3). A caller who means to leave goes out the way he
+// came in: when the way out climbs off his storey and comes back to it, he asks for a way on his own storey to the
+// first waypoint past that detour and takes it when it stays on the storey (it is no longer than the detour), then the
+// rest of the route as it was. Nothing in the game changes: both are routes through the game's own walk model.
+async function noDetour(c, r) {
+  const y0 = r[0][1];
+  const up = r.findIndex((q) => q[1] > y0 + 1.5);
+  if (up < 0) return r;
+  let back = -1;
+  for (let i = r.length - 1; i > up; i--) if (r[i][1] > y0 + 1.5) { back = i; break; }
+  const join = Math.min(r.length - 1, (back < 0 ? up : back) + 6);
+  if (back < 0 || Math.abs(r[join][1] - y0) > 0.6) return r;
+  const leg = JSON.parse(await c.cmd(`wardroute ${r[join][0]} ${r[join][2]} 0.3 ${r[join][1]}`));
+  const stays = leg.length > 0 && leg.every((q) => Math.abs(q[1] - y0) < 1.5);
+  log(`  way out: ${r.length} steps climbed a storey at step ${up} and came back at ${back}; on the storey instead: ${leg.length ? leg.length + ' steps' + (stays ? '' : ' (also climbs: kept the first)') : 'no route (kept the first)'}`);
+  if (!stays || leg.length >= join) return r;
+  return [...leg, ...r.slice(join + 1)];
 }
 function leaveBy(c, route, x, z, ms = 60000) {
   if (!route) return wardGo(c, x, z, ms);
@@ -1347,6 +1369,8 @@ async function hungScenario() {
         go = await wardGo(H, sp[0], sp[2], 90000, 0.45, sp[1]);
       }
       const s1 = await until(H.state, (x) => x.me?.canCall === true, 6000, 100);
+      // FALL5: a careful caller presses only once the Rigger is idle again (not still busy at, or near, this house).
+      await until(H.late, (x) => x.ward?.encounter === 'idle' || !x.ward, 30000, 250);
       const outH = await routeOut(H, door[0] - 0.3, door[2] + 2.2);
       await H.cmd('call');
       let back = await leaveBy(H, outH, door[0] - 0.3, door[2] + 2.2);

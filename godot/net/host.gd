@@ -1143,6 +1143,11 @@ func _step_ward_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> Run.R
 	# MOVE2: those struggling in the web are not out yet (sim/run.gd _wipe_if_out).
 	if not _ward_review.struggles.is_empty():
 		opts["struggling"] = _ward_review.struggles.duplicate()
+	# FALL5 (the owner, 5 Dec: a failed solo struggle "should end the run"): a struggle lost this tick ends the run for the
+	# crew, the same wipe as when everyone is out (sim/run.gd _wipe_if_out).
+	for k in range(before, ward_events.size()):
+		if StringName(str(ward_events[k].kind)) == &"struggle_lost":
+			opts["struggle_lost"] = true
 	if called:
 		opts["car"] = _ward_car
 		opts["call_at"] = _ward_review.station

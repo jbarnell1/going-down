@@ -5267,7 +5267,9 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 	return res
 
 ## A wipe (step_run; WC1: also the Ward with its call, step_ward): nobody left who can call or board.
-static func _wipe_if_out(s: RunState, players: Array[RunPlayer], t: float, events: Array[Dictionary]) -> void:
+## FALL5: `struggle_lost`, a struggle in the Ward's web lost this tick (net/host.gd): nobody could cut them down, so the
+## crew is lost now, downed or not, unless another crewmate is still struggling (they may yet tear free).
+static func _wipe_if_out(s: RunState, players: Array[RunPlayer], t: float, events: Array[Dictionary], struggle_lost := false) -> void:
 	var everyone_out := true
 	for p in players:
 		# A downed player is not out yet: the wipe waits for their ten seconds.
@@ -5276,6 +5278,8 @@ static func _wipe_if_out(s: RunState, players: Array[RunPlayer], t: float, event
 		# MOVE2: nor is one struggling in the Ward's web.
 		if p.status == &"caught" and s.struggling.has(p.id):
 			everyone_out = false
+	if struggle_lost and s.struggling.is_empty():
+		everyone_out = true
 	if s.phase != &"riding" and everyone_out and not at_home(s):
 		var no_tapes: Array[TapeLib.Tape] = []
 		var summary := _summarize(s, no_tapes, true)
@@ -5730,7 +5734,7 @@ static func _step_ward_lift(s: RunState, players: Array[RunPlayer], input_of: Di
 		_step_lift(s, players, input_of, opts["car"], t, dt, events, opts)
 	s.players = players
 	if s.phase in [&"unloading", &"away", &"coming", &"boarding"]:
-		_wipe_if_out(s, players, t, events)
+		_wipe_if_out(s, players, t, events, bool(opts.get("struggle_lost", false)))
 
 ## WC1: the Ward's car (sim/ward/state.gd lift_door, in_lift) as the run's car geometry: its doors at the lift door,
 ## the car behind them to world -z, BANK on the left walking in and DOWN on the right, as every car.

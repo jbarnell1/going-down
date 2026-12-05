@@ -93,6 +93,7 @@ const FILES: Array[String] = [
 	"test_ward_route_storey",
 	"test_ward_route_creep",
 	"prop_struggle",
+	"prop_struggle_ends",
 	"prop_ward_homes",
 	"prop_ward_home_clear",
 	"prop_ward_arm_guides",

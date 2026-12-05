@@ -2654,9 +2654,10 @@ func _active_reel(s: Dictionary) -> Variant:
 ## MOVE2: struggling in the Ward's web this frame (E is the struggle's).
 var _struggling := false
 
-## MOVE2: the struggle's one line: the key as this keyboard prints it, one verb, the seconds left.
+## MOVE2: the struggle's one line: the key as this keyboard prints it, one verb, the seconds left. FALL5: losing it
+## ends the run, so it says it is the last chance.
 static func struggle_line(key: String, left: float) -> String:
-	return "%s  TEAR FREE  %d" % [key, maxi(0, ceili(left))]
+	return "%s  TEAR FREE  LAST CHANCE  %d" % [key, maxi(0, ceili(left))]
 
 ## The label of the key at a physical position on this keyboard's layout (E on QWERTY).
 static func key_label(physical: Key) -> String:
