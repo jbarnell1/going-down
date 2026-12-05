@@ -152,3 +152,50 @@ func test_every_walkway_lantern_hangs_from_its_bar(t: T) -> void:
 		t.check(lanterns.size() >= 4, "homes %s: the walkways have their lanterns (%d)" % [homes, lanterns.size()])
 		t.check(faults.is_empty(), "homes %s: every walkway lantern hangs on a chain you can see from a bar on two poles standing on the deck: %s" % [homes, str(faults.slice(0, 4))])
 		view.queue_free()
+
+## ROUGH1: the walkway lantern's chain was a 4.5 by 1.4 cm iron link, near black: from 6 m under a pixel of the
+## game's 480 x 270 picture, lost in the Ward's dark. Each link is now at least 1.5 pixels across its face and
+## 0.9 across its edge at 8 m (the game's 70 degree view), and its steel shows without any light on it: it glows
+## faintly with the lantern's warmth, most at the hood. Nothing else on the Ward is brighter for it.
+func test_the_walkway_lantern_chain_reads_from_8_m(t: T) -> void:
+	var px_at_8 := 2.0 * 8.0 * tan(deg_to_rad(70.0 * 0.5)) / 270.0
+	var ward := Ward.new(8143, Layout.options(null))
+	var view: Node3D = GustsView.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var rec := {"id": 0, "kind": "gusts", "x": 0.0, "y": 0.0, "z": 0.0, "level": 0, "yaw": 0.0, "state": "calm", "since": 0.0, "n": [40.0, 2.5, 3.0, 0, 1.0]}
+	view.call("build", rec, {"ward": ward, "place": "ward"})
+	var faults: Array[String] = []
+	var links := 0
+	var lanterns: Array = view.get("_lanterns")
+	for l: Dictionary in lanterns:
+		var pivot: Node3D = l.pivot
+		var low := INF
+		var high := -INF
+		for mi: Node in pivot.get_children():
+			# The links: the pivot's boxes one CHAIN_LINK long (Godot renames all but the first "ChainLink").
+			var m := mi as MeshInstance3D
+			if m == null or not (m.mesh is BoxMesh) or not is_equal_approx((m.mesh as BoxMesh).size.y, GustsView.CHAIN_LINK):
+				continue
+			links += 1
+			var size := (m.mesh as BoxMesh).size
+			var face := maxf(size.x, size.z) / px_at_8
+			var edge := minf(size.x, size.z) / px_at_8
+			if face < 1.5 or edge < 0.9:
+				faults.append("%s: a link %.1f by %.1f px at 8 m" % [pivot.name, face, edge])
+			var mat := m.material_override as StandardMaterial3D
+			var glow := 0.0
+			if mat != null and mat.emission_enabled:
+				glow = mat.emission.get_luminance() * mat.emission_energy_multiplier
+			if glow < 0.35:
+				faults.append("%s: a link glows %.2f unlit" % [pivot.name, glow])
+			if mat == null or mat.albedo_color.get_luminance() < Color("#6e5546").get_luminance():
+				faults.append("%s: a link darker than the gantry's rust" % pivot.name)
+			elif m.position.y < -0.4:
+				low = minf(low, glow)
+			else:
+				high = maxf(high, glow)
+		if is_finite(low) and is_finite(high) and low <= high:
+			faults.append("%s: the chain is not brightest by the lantern (%.2f low, %.2f high)" % [pivot.name, low, high])
+	t.check(lanterns.size() >= 4 and links >= 4 * lanterns.size(), "the walkways' lanterns have their chains (%d lanterns, %d links)" % [lanterns.size(), links])
+	t.check(faults.is_empty(), "every link reads at 8 m: %s" % str(faults.slice(0, 4)))
+	view.queue_free()

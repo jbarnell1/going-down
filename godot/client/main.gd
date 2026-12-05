@@ -5243,6 +5243,22 @@ func _command(c: String) -> String:
 						best_d = mid.distance_to(me3)
 						best = {"mid": [mid.x, y, mid.z], "side": [off.x, off.y]}
 			return JSON.stringify(best)
+		"lanterns":
+			# ROUGH1: lanterns: every walkway storm lantern drawn here (client/dangers/gusts_view.gd), as
+			# {"glass": [x, y, z], "deck": [x, y, z], "heading": [x, z]} (looks only).
+			var lout: Array = []
+			if automated and dangers_view != null:
+				for lv: Variant in dangers_view._views.values():
+					if not (lv is Node) or not ("_lanterns" in lv):
+						continue
+					for ll: Dictionary in lv.get("_lanterns"):
+						var lpv := ll["pivot"] as Node3D
+						var lconsts: Dictionary = ((lv as Node).get_script() as Script).get_script_constant_map()
+						var lg := lpv.global_position - Vector3.UP * float(lconsts.get("GLASS_DROP", 0.95))
+						var ld := lpv.global_position - Vector3.UP * float(lconsts.get("LANTERN_TOP", 3.4))
+						var lh := -lpv.global_transform.basis.z
+						lout.append({"glass": [lg.x, lg.y, lg.z], "deck": [ld.x, ld.y, ld.z], "heading": [lh.x, lh.z]})
+			return JSON.stringify(lout)
 		"wardroute":
 			# PLAY2: wardroute x z [radius] [y]: with y, the route ends on a spot within a step or so of that height (client/ward/route.gd goal_y).
 			# PL1: wardroute x z [radius]: a walkable route from this player's feet to within radius (0.45 m) of (x, z) through the Ward's walk model

@@ -394,7 +394,7 @@ func _draw() -> void:
 	if not black and not wheel_on and not out_on:   # the wheel's labels sit where the tags would
 		_draw_tags(px)
 	if note != "" and not black:
-		PixelFont.draw_shadowed(self, note, Vector2((size.x - PixelFont.width(note) * px) * 0.5, size.y * 0.7), px, Color("#ffd27a"))
+		PixelFont.draw_shadowed(self, note, note_rect().position, px, Color("#ffd27a"))
 	if center_note != "":
 		PixelFont.draw_shadowed(self, center_note, Vector2((size.x - PixelFont.width(center_note) * px) * 0.5, size.y * 0.3), px, Color("#ffd27a"))
 	if move_note != "" and not black:
@@ -895,7 +895,26 @@ static func menu_scale_for(dims: Dictionary, at_size: Vector2) -> float:
 ## ES1b/ES1c: the controls card in a window of `at_size`: one column, or two when two read larger (at 1280x720 one
 ## column only fits at scale 1, too small to read). The largest whole scale that fits with MENU_MARGIN clear, never
 ## under 1. {w, h, sc, origin, rect, cols, note_rows, per} (the drawing and tests/test_esc_card.gd use these).
-func menu_card(at_size: Vector2) -> Dictionary:
+## ROUGH1: `avoid` (window pixels; empty for none) is the caption up now: when the card at its best size would cover it,
+## the card takes the space above the caption instead (or below, when that fits larger), never the caption's; only when
+## it fits in neither at scale 1 does it keep the whole window.
+func menu_card(at_size: Vector2, avoid := Rect2()) -> Dictionary:
+	var d := _menu_card_in(Rect2(Vector2.ZERO, at_size))
+	if avoid.size.y <= 0.0 or not (d["rect"] as Rect2).intersects(avoid):
+		return d
+	var best: Dictionary = {}
+	for area: Rect2 in [Rect2(0.0, 0.0, at_size.x, avoid.position.y), Rect2(0.0, avoid.end.y, at_size.x, at_size.y - avoid.end.y)]:
+		if area.size.y <= 2.0 * MENU_MARGIN:
+			continue
+		var c := _menu_card_in(area)
+		if bool(c["fits"]) and (best.is_empty() or float(c["sc"]) > float(best["sc"])):
+			best = c
+	return d if best.is_empty() else best
+
+## The card at the largest whole scale that fits `area` with MENU_MARGIN clear (never under 1; "fits" false when even
+## scale 1 does not), centred in it.
+func _menu_card_in(area: Rect2) -> Dictionary:
+	var at_size := area.size
 	var one := menu_card_dims(1)
 	var two := menu_card_dims(2)
 	var s1 := menu_scale_for(one, at_size)
@@ -909,14 +928,31 @@ func menu_card(at_size: Vector2) -> Dictionary:
 		sc = s2b
 	var w: int = d["w"]
 	var h: int = d["h"]
-	var origin := Vector2(floorf((at_size.x - w * sc) * 0.5), floorf((at_size.y - h * sc) * 0.5))
+	var origin := area.position + Vector2(floorf((at_size.x - w * sc) * 0.5), floorf((at_size.y - h * sc) * 0.5))
 	d["sc"] = sc
 	d["origin"] = origin
 	d["rect"] = Rect2(origin, Vector2(w, h) * sc)
+	d["fits"] = maxf(s1, maxf(s2, s2b)) >= 1.0
 	return d
 
+## ROUGH1: the card as _draw_menu draws it now: clear of the caption when one is up.
+func menu_card_now() -> Dictionary:
+	return menu_card(size, subtitle_rect() if subtitle != "" else Rect2())
+
+## ROUGH1: the one-line note's box (window pixels; the host's F6/F8 line as a run starts): at seven tenths of the
+## height, or, when the caption up now would reach it, just above the caption (the caption keeps its size and place).
+func note_rect() -> Rect2:
+	var px := _scale()
+	var w := PixelFont.width(note) * px
+	var r := Rect2((size.x - w) * 0.5, size.y * 0.7, w, 9.0 * px)
+	if subtitle != "":
+		var sr := subtitle_rect()
+		if r.grow(2.0 * px).intersects(sr):
+			r.position.y = floorf(sr.position.y - 12.0 * px)
+	return r
+
 func _draw_menu() -> void:
-	var card := menu_card(size)
+	var card := menu_card_now()
 	var title := "CONTROLS"
 	var foot := menu_foot
 	var gap := 10

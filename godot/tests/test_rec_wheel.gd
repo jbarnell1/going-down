@@ -720,6 +720,26 @@ func test_the_wheel_keeps_clear_of_the_plate_and_inside_its_bay(t: T) -> void:
 	t.eq(v.find_children("*", "OmniLight3D", true, false).size() + v.find_children("*", "SpotLight3D", true, false).size(), 0, "no light of its own")
 	v.free()
 
+## ROUGH1: from the room's door the wheel was a dartboard seen side-on. Its face turns towards the door and the room's
+## middle, and still faces the staking spot at the rail.
+func test_the_wheel_faces_the_door_and_the_rail(t: T) -> void:
+	var v := _view()
+	var z_back := float(Prison.REC_ROOM.position.y + Prison.REC_ROOM.size.y) * 2.0 - 0.07
+	var bx: float = Prison.REC_BAY_X_M[2]
+	var door := Vector3((Prison.REC_DOOR_X + 0.5) * 2.0 - bx, 1.6, float(Prison.REC_ROOM.position.y) * 2.0 + 0.9 - z_back)
+	var middle := Vector3((Prison.REC_ROOM.position.x + Prison.REC_ROOM.size.x * 0.5) * 2.0 - bx, 1.6, (Prison.REC_ROOM.position.y + Prison.REC_ROOM.size.y * 0.5) * 2.0 - z_back)
+	var rail := Vector3(0.0, 1.6, 23.25 - z_back)
+	var centre := _in_frame(v.wheel, v).origin
+	# The wheel's painted side is seen from its -Z.
+	var normal := (_in_frame(v.wheel, v).basis * Vector3(0, 0, -1)).normalized()
+	for spot: Array in [["the door", door, 30.0], ["the room's middle", middle, 30.0], ["the rail's staking spot", rail, 25.0]]:
+		var to := (spot[1] as Vector3) - centre
+		to.y = 0.0
+		var off := rad_to_deg(normal.angle_to(to.normalized()))
+		t.check(off <= float(spot[2]), "the wheel's face is within %d degrees of %s (%.1f)" % [int(spot[2]), spot[0], off])
+	t.check(absf(normal.y) < 0.01, "and it hangs upright")
+	v.free()
+
 func test_the_prompt_the_keys_and_the_coins(t: T) -> void:
 	var v := _view()
 	var mine := [_row(1, "p0", 10, Wheel.BACK_CREAM, "", 0, -1.0)]

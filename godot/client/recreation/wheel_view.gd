@@ -36,6 +36,14 @@ const R_NUM := 0.76
 const R_PEG := R_OUT - 0.025
 ## Number labels, painted along the radius (reading out from the hub): 9 rows of pixels across the segment, 15 cm.
 const NUM_H := 0.15
+## ROUGH1: the wheel, its backboard and clacker turn on a hinge at the backboard's -X edge (against the wall) by FACE_YAW
+## so the face looks towards -X, where the room's door and middle are: someone coming in sees a round wheel, not a
+## dartboard side-on. Two steel struts hold the backboard's free (+X) edge off the wall. Only the view turns: the bay,
+## the rail and the rules stay.
+const FACE_YAW := 28.0
+const HINGE_X := WHEEL_X - R_OUT - 0.1
+## The hinge stands this far +X of the unturned backboard's edge, so the turned wheel keeps clear of the plate.
+const HINGE_SHIFT := 0.25
 ## The rail and its board (G4B: wider and deeper, its middle right of the wheel's so it keeps clear of the plate).
 const RAIL_Z := -1.36
 const RAIL_Y := 0.98
@@ -89,6 +97,8 @@ var _labels: Array[MeshInstance3D] = []
 var _label_mat: Array[Material] = []
 var _label_dim: Array[Material] = []
 var clacker: Node3D
+## ROUGH1: the turned part (backboard, wheel, clacker, lamps, pointer); its basis is the face's turn in the bay's frame.
+var face: Node3D
 var lamps: Array[MeshInstance3D] = []
 var _lamp_off: Material
 var _lamp_on: Material
@@ -124,6 +134,11 @@ func build(bay_rec: Array, ctx: Dictionary) -> void:
 	step = TAU / float(segs)
 	var bn: Array = bay_rec[4] if bay_rec.size() > 4 else []
 	rest = int(bn[Wheel.B_SEG]) if bn.size() > Wheel.B_SEG else 0
+	face = Node3D.new()
+	face.name = "Face"
+	var hinge := Vector3(HINGE_X, 0, 0)
+	face.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(FACE_YAW)), hinge + Vector3(HINGE_SHIFT, 0, 0)) * Transform3D(Basis.IDENTITY, -hinge)
+	add_child(face)
 	_build_mount()
 	_build_wheel()
 	_build_clacker()
@@ -173,14 +188,18 @@ func _build_mount() -> void:
 	var steel := Level.prop_material(STEEL)
 	# A green-painted backboard on the wall, a steel cross bracket and the axle out to the wheel.
 	var side := 2.0 * R_OUT + 0.2
-	_box(Level.prop_material(GREEN.darkened(0.25)), Vector3(WHEEL_X, WHEEL_Y, -0.03), Vector3(side, side, 0.04), null, "Backboard")
-	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(2.0 * R_OUT, 0.08, 0.05))
-	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(0.08, 2.0 * R_OUT, 0.05))
-	_disc(steel, Vector3(WHEEL_X, WHEEL_Y, (WHEEL_Z - 0.1) * 0.5), 0.05, absf(WHEEL_Z) - 0.08)
+	_box(Level.prop_material(GREEN.darkened(0.25)), Vector3(WHEEL_X, WHEEL_Y, -0.03), Vector3(side, side, 0.04), face, "Backboard")
+	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(2.0 * R_OUT, 0.08, 0.05), face)
+	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(0.08, 2.0 * R_OUT, 0.05), face)
+	_disc(steel, Vector3(WHEEL_X, WHEEL_Y, (WHEEL_Z - 0.1) * 0.5), 0.05, absf(WHEEL_Z) - 0.08, face)
 	var bolt := side * 0.5 - 0.06
 	for sx: float in [-bolt, bolt]:
 		for sy: float in [-bolt, bolt]:
-			_box(dark, Vector3(WHEEL_X + sx, WHEEL_Y + sy, -0.055), Vector3(0.03, 0.03, 0.01))
+			_box(dark, Vector3(WHEEL_X + sx, WHEEL_Y + sy, -0.055), Vector3(0.03, 0.03, 0.01), face)
+	# ROUGH1: two struts from the wall to the backboard's free (+X) edge, near its top and bottom.
+	var free_edge := face.transform * Vector3(WHEEL_X + side * 0.5 - 0.03, 0, -0.01)
+	for sy: float in [-bolt, bolt]:
+		_box(dark, Vector3(free_edge.x, WHEEL_Y + sy, free_edge.z * 0.5 - 0.005), Vector3(0.05, 0.05, absf(free_edge.z) - 0.01), null, "Strut")
 
 ## One flat ring sector (inner r0, outer r1) centred on the top (+Y), seen from -Z (both faces, so no cull hides it).
 func _sector(r0: float, r1: float, half: float, n := 6) -> ArrayMesh:
@@ -223,7 +242,7 @@ func _build_wheel() -> void:
 	wheel = Node3D.new()
 	wheel.name = "Wheel"
 	wheel.position = Vector3(WHEEL_X, WHEEL_Y, WHEEL_Z)
-	add_child(wheel)
+	face.add_child(wheel)
 	var lay := Wheel.layout(cfg)
 	# The wheel's body: a dark steel disc behind the paint, a brass rim band, a brass hub.
 	_disc(Level.prop_material(STEEL_DARK), Vector3(0, 0, 0.035), R_OUT + 0.035, 0.06, wheel, 48)
@@ -294,20 +313,20 @@ func _build_clacker() -> void:
 	var top := WHEEL_Y + R_OUT
 	# The clacker's block on a stalk from the backboard, the leather flap hanging into the pegs, the red pointer.
 	# G4B: 4 cm lower than G4's, so the bigger wheel and all of this stay under the bay's top.
-	_box(dark, Vector3(WHEEL_X, top + 0.09, (WHEEL_Z - 0.06) * 0.5 - 0.02), Vector3(0.05, 0.05, absf(WHEEL_Z) + 0.02))
-	_box(dark, Vector3(WHEEL_X, top + 0.08, WHEEL_Z - 0.06), Vector3(0.12, 0.08, 0.06), null, "ClackerBlock")
+	_box(dark, Vector3(WHEEL_X, top + 0.09, (WHEEL_Z - 0.06) * 0.5 - 0.02), Vector3(0.05, 0.05, absf(WHEEL_Z) + 0.02), face)
+	_box(dark, Vector3(WHEEL_X, top + 0.08, WHEEL_Z - 0.06), Vector3(0.12, 0.08, 0.06), face, "ClackerBlock")
 	# G4B: the call lamps, two amber bulbs in the backboard's top corners, blinking with the clacker's tick while the
 	# call runs.
 	_lamp_off = Level.prop_material(LAMP_OFF)
 	_lamp_on = Level.prop_material(LAMP_ON, null, false, 0.0, 1.0)
 	for sx: float in [-1.0, 1.0]:
-		var l := _disc(_lamp_off, Vector3(WHEEL_X + sx * (R_OUT - 0.1), WHEEL_Y + R_OUT - 0.1, -0.09), 0.055, 0.06, null, 16)
+		var l := _disc(_lamp_off, Vector3(WHEEL_X + sx * (R_OUT - 0.1), WHEEL_Y + R_OUT - 0.1, -0.09), 0.055, 0.06, face, 16)
 		l.name = "CallLamp"
 		lamps.append(l)
 	clacker = Node3D.new()
 	clacker.name = "Clacker"
 	clacker.position = Vector3(WHEEL_X, top + 0.04, WHEEL_Z - 0.06)
-	add_child(clacker)
+	face.add_child(clacker)
 	_box(Level.prop_material(LEATHER), Vector3(0, -0.06, 0), Vector3(0.035, 0.13, 0.008), clacker)
 	var tri := MeshInstance3D.new()
 	var pm := PrismMesh.new()
@@ -318,7 +337,7 @@ func _build_clacker() -> void:
 	tri.position = Vector3(WHEEL_X, top + 0.02, WHEEL_Z - 0.1)
 	tri.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	tri.name = "Pointer"
-	add_child(tri)
+	face.add_child(tri)
 
 func _build_rail() -> void:
 	var dark := Level.prop_material(STEEL_DARK)
@@ -499,7 +518,7 @@ func frame(bay_rec: Array, plays: Array, ht: float, _delta: float) -> void:
 		if l.material_override != lm2:
 			l.material_override = lm2
 	if calling and tick_n != _ticks:
-		var here := to_global(Vector3(WHEEL_X, WHEEL_Y + R_OUT, WHEEL_Z)) if is_inside_tree() else Vector3.ZERO
+		var here := to_global(face.transform * Vector3(WHEEL_X, WHEEL_Y + R_OUT, WHEEL_Z)) if is_inside_tree() else Vector3.ZERO
 		if tick_n == 0:
 			_cue("ding", here, -6.0)
 		else:

@@ -57,6 +57,14 @@ const HANGER := 0.75
 const GLASS_DROP := HANGER + 0.2
 ## WARD1: one link of a lantern's chain (m).
 const CHAIN_LINK := 0.1
+## ROUGH1: a link's width and thickness (m; were 0.045 and 0.014, under a pixel of the game's 480 x 270 picture at 6 m),
+## and the chain's paint: worn steel a shade lighter than the gantry's rust, catching the lantern's glow from below
+## (CHAIN_GLOW at the hood, fading to CHAIN_GLOW_TOP at the bar). It lights nothing round it.
+const CHAIN_W := 0.07
+const CHAIN_T := 0.04
+const CHAIN_STEEL := Color("#8c7866")
+const CHAIN_GLOW := 0.9
+const CHAIN_GLOW_TOP := 0.45
 ## The sign over the first walkway: the middle of its plate, metres above the deck (its foot about 2.1 m up).
 const SIGN_HEIGHT := 2.5
 const SIGN_SIZE := Vector2(1.3, 0.74)
@@ -211,6 +219,21 @@ func _mat(color: Color, emit := 0.0) -> StandardMaterial3D:
 		m.emission_energy_multiplier = emit
 	return m
 
+## ROUGH1: the chain's steel at `down` (0 at the bar, 1 at the hood), its glow the lantern's warm light; one material
+## per tenth, shared.
+func _chain_mat(down: float) -> StandardMaterial3D:
+	var k := "chain%d" % roundi(down * 10.0)
+	if _cache.has(k):
+		return _cache[k]
+	var m := _mat(CHAIN_STEEL)
+	m.metallic = 0.35
+	m.roughness = 0.6
+	m.emission_enabled = true
+	m.emission = Color("#ffd09a")
+	m.emission_energy_multiplier = lerpf(CHAIN_GLOW_TOP, CHAIN_GLOW, float(roundi(down * 10.0)) / 10.0)
+	_cache[k] = m
+	return m
+
 ## The gantries' iron: rust-worn and a shade lighter than the Ward's dark iron, so a pole and its bar read against the
 ## shaft (the Ward's own iron is near black there).
 func _rust() -> StandardMaterial3D:
@@ -351,8 +374,8 @@ func _lantern(group: Node3D, mid: Vector3, heading: Vector3, side: Vector3, iron
 	while y > -HANGER - 0.01:
 		var link := MeshInstance3D.new()
 		link.name = "ChainLink"
-		link.mesh = _box(Vector3(0.045, CHAIN_LINK, 0.014))
-		link.material_override = iron
+		link.mesh = _box(Vector3(CHAIN_W, CHAIN_LINK, CHAIN_T))
+		link.material_override = _chain_mat(clampf((y - CHAIN_LINK * 0.5) / -HANGER, 0.0, 1.0))
 		link.position = Vector3(0, y - CHAIN_LINK * 0.5, 0)
 		link.rotation.y = PI * 0.5 if turn else 0.0
 		pivot.add_child(link)

@@ -102,6 +102,42 @@ func test_the_card_fits_at_every_size(t: T) -> void:
 					t.check(sc >= 2.0, "%s: readable at 1280x720 (scale %d, %d column(s))" % [tag, int(sc), cols.size()])
 			hud.free()
 
+## ROUGH1: as a run starts the opening caption is up while a player opens the card (and the host's F6/F8 line shows).
+## The card and that line keep clear of the caption at 1280 and 960 wide and the other sizes; the caption keeps its size.
+func test_the_card_and_the_note_keep_clear_of_the_opening_caption(t: T) -> void:
+	var opening := "Good morning, crew! Today's descent is brought to you by the court's decision. Enjoy your stay."
+	var sizes: Array[Vector2] = [Vector2(1280, 720), Vector2(960, 540)]
+	sizes.append_array(SIZES)
+	for host: bool in [true, false]:
+		var hud: Variant = HudScript.new()
+		hud.f6_row = host
+		hud.f8_row = "host" if host else "guest"
+		hud.hop_row = true
+		hud.menu_on = true
+		hud.menu_foot = "ESC: BACK"
+		hud.note = "F6 JUMP TO A FLOOR   F8 SETTINGS" if host else "YOU ARE THE HOST. F6 MOVES THE CREW, F8 CHANGES SETTINGS"
+		for s: Vector2 in sizes:
+			hud.size = s
+			hud.subtitle = opening
+			var cap: Rect2 = hud.subtitle_rect()
+			var tag := "%dx%d%s" % [int(s.x), int(s.y), " host" if host else ""]
+			t.check(cap.size.y > 0.0 and cap.position.y > s.y * 0.5, "%s: the caption is up, low on the screen (%s)" % [tag, str(cap)])
+			var c: Dictionary = hud.menu_card_now()
+			var r: Rect2 = c["rect"]
+			var mg: float = HudScript.MENU_MARGIN
+			t.check(not r.intersects(cap), "%s: the card %s keeps clear of the caption %s" % [tag, str(r), str(cap)])
+			t.check(Rect2(Vector2(mg, mg), s - Vector2(mg, mg) * 2.0).encloses(r), "%s: the card is inside the window" % tag)
+			t.check(float(c["sc"]) >= 1.0 and float(c["sc"]) == floorf(float(c["sc"])), "%s: whole-pixel scale" % tag)
+			if s.x >= 1280.0 and s.y >= 720.0:
+				t.check(float(c["sc"]) >= 2.0, "%s: still readable (scale %d)" % [tag, int(c["sc"])])
+			var n: Rect2 = hud.note_rect()
+			t.check(not n.grow(2.0).intersects(cap), "%s: the host's line %s keeps clear of the caption" % [tag, str(n)])
+			t.check(n.position.y > s.y * 0.4, "%s: and stays in the lower half" % tag)
+			t.check(hud.subtitle_rect() == cap, "%s: the caption did not move or shrink for them" % tag)
+			hud.subtitle = ""
+			t.eq(hud.menu_card_now()["rect"], hud.menu_card(s)["rect"], "%s: with no caption the card is where it always was" % tag)
+		hud.free()
+
 ## A sound page with every row it can have: the sliders, CAUGHT SCENES, ANNOUNCER VOICE and the microphone (the layout
 ## only asks whether a microphone is there).
 static func _sound_panel() -> Control:
