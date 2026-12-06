@@ -52,6 +52,7 @@ const PRISON_VIEW := preload("res://client/prison_view.gd")
 const ANNEX_VIEW := preload("res://client/annex_view.gd")
 const DOOR_FRAMES := preload("res://client/door_frames.gd")
 const CLINIC_DRESS := preload("res://client/clinic_dress.gd")
+const CLINIC_FLOOR_DRESS := preload("res://client/clinic_floor_dress.gd")
 const Hides = preload("res://sim/hides.gd")
 const ClinicPlan = preload("res://sim/clinic.gd")
 const PlayroomLib = preload("res://sim/playroom.gd")
@@ -230,6 +231,9 @@ func _build_place(p: Dictionary, seed_text: String, source_plan: FloorLib.FloorP
 	CLINIC_DRESS.build(self)
 	_commit_chunks()
 	_build_lights()
+	# T14: the guide line, the atrium's inlay and the far side's fallen tiles, flat on the floor or flush in the ceiling
+	# (client/clinic_floor_dress.gd).
+	CLINIC_FLOOR_DRESS.build(self)
 	_build_signs_and_decals()
 
 # --- data helpers ---------------------------------------------------------------------------
