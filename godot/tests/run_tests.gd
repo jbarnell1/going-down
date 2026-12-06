@@ -87,6 +87,7 @@ const FILES: Array[String] = [
 	"prop_ward_layout",
 	"prop_ward_lift_clear",
 	"prop_all_aboard",
+	"prop_door_time",
 	"prop_hop",
 	"prop_fall",
 	"prop_fall_net",

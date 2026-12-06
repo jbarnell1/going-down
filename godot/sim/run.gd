@@ -331,6 +331,14 @@
 #    boarding time (`rush`). The normal time left goes on behind it (`board_left`); a hold pauses both. Anyone stepping
 #    out drops the count and puts the bell back to the normal time left, never later. Nobody who could still have made
 #    the car under the normal time is ever left sooner. Never with less normal time left than the count.
+#  - The doors take time (T6C, `door_time`, with_door_time; net/host_rules.gd turns it on for the game's rooms unless
+#    started with doortime=0): when the boarding time runs out (not the orientation car) the bell rings and the doors
+#    start to close ("doorsClosing" {shutIn}), and they are shut door_close_time seconds later (live setting
+#    lift.close; 0 is off). Meanwhile the phase stays "boarding", the doorway stays open both ways, bell_left runs on
+#    below zero to -door_close_time, the votes are as they were at the bell (`closing`), and a hold does nothing. At
+#    the shut the bell's count, "bell", "doorsClosed" and the departure happen exactly as before, except that anyone
+#    on their feet in the doorway (overlapping the door line) is taken in, never shut out: their body is moved just
+#    inside, they count as aboard, and "doorsClosed" lists them in "pulledIn" {id: body} for the host to place.
 #
 # The Playroom tuned from the owner's first play (T15m, `playroom_tuned`, with_playroom_tuned: net/host_rules.gd
 # turns it on for the game's rooms; tests and every stored result leave it off, and then nothing below happens).
@@ -579,6 +587,8 @@ const HOLD_LIMIT := 15.0
 ## DOOR1 (all aboard; see the header): the bell this many seconds after everyone still in the run is aboard. The owner,
 ## 2 Dec: "We also need a way to close the elevator doors quicker when everyone is on the elevator".
 const ALL_ABOARD_COUNT := 5.0
+## T6C (the doors take time; see the header): seconds from the bell to the doors shut (live setting lift.close).
+const DOOR_CLOSE_TIME := 1.5
 ## Seconds the ride down takes, doors shut.
 const RIDE_TIME := 6.0
 ## Pay multiplier per floor of depth: readings closed at depth d are worth DEPTH_PAY_STEP^(d-1).
@@ -1158,6 +1168,10 @@ class RunState:
 	## behind it, where stepping out puts the bell back.
 	var rush: bool = false
 	var board_left: float = 0.0
+	## T6C, the doors take time (see the header). Off: never set, never read. `closing`: the bell has rung and the
+	## doors are closing (bell_left runs on below zero to the shut).
+	var door_time: bool = false
+	var closing: bool = false
 	## Set when the run ends (banked or wiped). With days on: the last bank or wipe, until the next morning.
 	var summary: RunSummary = null
 	## The day loop (see the header). Off: everything below stays as it is made and is never read.
@@ -1512,6 +1526,8 @@ class RunState:
 		s.leaps = leaps
 		s.rush = rush
 		s.board_left = board_left
+		s.door_time = door_time
+		s.closing = closing
 		s.summary = summary
 		s.days = days
 		s.base_seed = base_seed
@@ -1830,6 +1846,13 @@ static func with_all_aboard(s0: RunState) -> RunState:
 	s.all_aboard = true
 	s.rush = false
 	s.board_left = 0.0
+	return s
+
+## Turns the doors' closing time on (T6C, see the header): no doors closing.
+static func with_door_time(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.door_time = true
+	s.closing = false
 	return s
 
 ## Turns the day quota's lock on (FD2, see the header) for a run with days: nothing earned yet today.
@@ -2613,6 +2636,39 @@ static func hold_limit(s: RunState) -> float:
 ## DOOR1: the short count once everyone is aboard (live settings: lift.all_aboard; 0 is off).
 static func all_aboard_count(s: RunState) -> float:
 	return Settings.f(s.tuning, &"lift.all_aboard", ALL_ABOARD_COUNT)
+
+## T6C: seconds from the bell to the doors shut in this run; 0 with the flag off, on the orientation car, or with
+## lift.close 0 (the doors shut with the bell, as before).
+static func door_close_time(s: RunState) -> float:
+	if not s.door_time or s.orientation:
+		return 0.0
+	return maxf(0.0, Settings.f(s.tuning, &"lift.close", DOOR_CLOSE_TIME))
+
+## T6C: whether a body is in the car's doorway: on the car's level, overlapping the door line from the landing side,
+## within the door's width.
+static func in_doorway(car: CarGeometry, b: Move.Body) -> bool:
+	if b.level != car.level:
+		return false
+	var l := car_local(car, b.x, b.z)
+	return l[0] <= 0.0 and l[0] > -(CRAWL_RADIUS + DOOR_ZONE_SLACK) and absf(l[1]) <= car.door_width / 2.0 + EPS
+
+## T6C: the doors shut. Anyone on their feet with an input in the doorway is moved just inside and counts as aboard
+## (never shut out). Returns {id: body} of those taken in.
+static func _take_in_doorway(car: CarGeometry, players: Array[RunPlayer], input_of: Dictionary) -> Dictionary:
+	var pulled := {}
+	for k in players.size():
+		var p := players[k]
+		if p.aboard or not _is_active(p, input_of) or not in_doorway(car, p.body):
+			continue
+		var l := car_local(car, p.body.x, p.body.z)
+		var half := car.width / 2.0 - CRAWL_RADIUS
+		var np := p.copy()
+		var at := car_body(car, CRAWL_RADIUS + 0.01, _clamp(l[1], -half, half))
+		np.body = Move.Body.make(at.x, at.z, p.body.level, p.body.y)
+		np.aboard = true
+		players[k] = np
+		pulled[p.id] = np.body
+	return pulled
 
 ## DOOR1: whether everyone still in the run on this floor is aboard: on their feet, with an input, in the car. Anyone
 ## on their feet outside, down, held (caught) or without a connection keeps it false; only those already out for the
@@ -4858,6 +4914,9 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 						return s.orientation_resume != null
 					return car_side(car, p.body) != &"bank")
 				s.bell_left = board_time(s) if waiting else s.bell_left - dt
+			elif s.closing:
+				# T6C: the bell has rung and the doors are closing: no hold, no count, on to the shut.
+				s.bell_left -= dt
 			else:
 				var any_hold := false
 				for p in aboard:
@@ -4884,7 +4943,7 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 	_step_blink(s, t, events)
 
 	# Votes: the half of the car each active player stands on, while boarding and before the bell.
-	if s.phase == &"boarding":
+	if s.phase == &"boarding" and not s.closing:
 		for i in players.size():
 			var p := players[i]
 			var side: Variant = car_side(car, p.body) if _is_active(p, input_of) else null
@@ -4896,7 +4955,16 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 
 	# The bell: count, close the doors, and go (or not).
 	var departing := &""
-	if s.phase == &"boarding" and s.bell_left <= EPS:
+	# T6C: with the doors taking time, the bell starts them closing; the count and the going wait for the shut.
+	var close := door_close_time(s) if s.phase == &"boarding" else 0.0
+	if close > EPS and not s.closing and s.bell_left <= EPS:
+		s.closing = true
+		events.append({"type": "doorsClosing", "t": t, "shutIn": close})
+	var pulled := {}
+	if s.phase == &"boarding" and s.bell_left <= EPS and (not s.closing or s.bell_left <= -close + EPS):
+		if s.closing:
+			pulled = _take_in_doorway(car, players, input_of)
+			s.closing = false
 		var aboard := _active_aboard(players, input_of)
 		var bank := 0
 		var down := 0
@@ -4922,7 +4990,10 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 		var ids: Array = []
 		for p in aboard:
 			ids.append(p.id)
-		events.append({"type": "doorsClosed", "t": t, "aboard": ids, "pushedOut": {}})
+		var closed := {"type": "doorsClosed", "t": t, "aboard": ids, "pushedOut": {}}
+		if not pulled.is_empty():
+			closed["pulledIn"] = pulled
+		events.append(closed)
 		s.held = false
 		s.rush = false
 		if outcome == "empty":

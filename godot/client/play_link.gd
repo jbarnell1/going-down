@@ -340,7 +340,7 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 					fall_lip = wo.get("fall_lip_new")
 					wo.set("fall_lip_new", null)
 			else:
-				body = Session.move_local(plan, phase, body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, PLAYER_RADIUS, solid, furniture_layout, latest.get("dangers"))
+				body = Session.move_local(plan, Session.walk_phase(plan, phase, latest.get("bellLeft"), body), body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, PLAYER_RADIUS, solid, furniture_layout, latest.get("dangers"))
 			# RN3: standing or sprinting, the crawl's mouth stops you (the host refuses the same step).
 			var from: Move.Body = before
 			if from != null and not Station.crawl_step_ok(plan, body.level, from.x, from.z, body.x, body.z, gait == &"creep"):

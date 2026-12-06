@@ -193,6 +193,9 @@
 #    still does nothing until the host's live setting move.leaps is 1 (default 0), so the game is unchanged unless the
 #    host switches it on at the desk. The game's rooms ask for the flag unless started with `leaps=0` (leaps_by_arg).
 #    Off: nothing changes.
+#  - T6C, `door_time`, the last parameter, after `leaps_`: off unless asked. The bell starts the lift's doors closing
+#    and they shut lift.close seconds later; anyone in the doorway then is taken in (sim/run.gd "The doors take
+#    time"). The game's rooms ask for it unless started with `doortime=0` (door_time_by_arg). Off: nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -351,6 +354,8 @@ var rec_secret := ""
 var terminal: bool
 ## DOOR1, all aboard (the last parameter, after terminal_; see the header).
 var all_aboard: bool
+## T6C: the lift's doors take time to close (sim/run.gd "The doors take time").
+var door_time: bool
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -387,7 +392,9 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		deal_: bool = false, split_: bool = false, economy_fix_: bool = false, voice_: bool = false,
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
 		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false,
-		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false) -> void:
+		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false, door_time_: bool = false) -> void:
+	# T6C: the doors take time to close.
+	door_time = door_time_
 	# MOVE1: the hop, gated again by the live setting move.leaps.
 	leaps = leaps_
 	# DOOR1: the short count once everyone is aboard.
@@ -629,6 +636,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	# MOVE1: the hop (it waits for move.leaps 1 as well).
 	if leaps and not s.leaps:
 		s = Run.with_leaps(s)
+	# T6C: the doors take time to close.
+	if door_time and not s.door_time:
+		s = Run.with_door_time(s)
 	# K1: the lift's terminal, beside the card.
 	if terminal and s.deal != null and s.terminal == null:
 		s = Run.with_terminal(s, terminal_record)
@@ -819,6 +829,11 @@ static func all_aboard_by_arg() -> bool:
 ## live setting move.leaps (default 0) still keeps it off until the host turns it on.
 static func leaps_by_arg() -> bool:
 	return not _arg_off("leaps")
+
+## T6C: the doors take time to close in the game's rooms unless started with `doortime=0` (or `?doortime=0` on the web
+## page).
+static func door_time_by_arg() -> bool:
+	return not _arg_off("doortime")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

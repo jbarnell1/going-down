@@ -300,6 +300,7 @@ const ROWS: Array = [
 	[&"lift.board", &"lift", "BOARDING LASTS", "doors open to the bell", "s", 30.0, 10.0, 90.0, 5.0, &"next", &"LS4", F],
 	[&"lift.hold", &"lift", "DOORS CAN BE HELD FOR", "the most a crew can hold the doors at one stop", "s", 15.0, 0.0, 60.0, 5.0, &"next", &"LS4", F],
 	[&"lift.all_aboard", &"lift", "ALL ABOARD, BELL IN", "once everyone still in the run is aboard, the bell this soon instead (0: off)", "s", 5.0, 0.0, 15.0, 1.0, &"next", &"DOOR1", W],
+	[&"lift.close", &"lift", "DOORS TAKE TO SHUT", "from the bell to the doors shut; anyone in the doorway then is taken in (0: shut with the bell)", "s", 1.5, 0.0, 4.0, 0.5, &"next", &"T6C", F],
 	[&"lift.ride", &"lift", "THE RIDE DOWN TAKES", "doors shut, between floors", "s", 6.0, 3.0, 15.0, 1.0, &"next", &"LS4", F],
 	[&"dark.min", &"lift", "BLACKOUT, SHORTEST", "the dark before the car arrives, from floor 2 down", "s", 20.0, 5.0, 40.0, 1.0, &"next", &"LS4", F],
 	[&"dark.max", &"lift", "BLACKOUT, LONGEST", "the dark before the car arrives, from floor 2 down", "s", 24.0, 5.0, 40.0, 1.0, &"next", &"LS4", F],
@@ -642,6 +643,8 @@ const WIRED_IDS: Array[StringName] = [
 	&"lift.false_stop", &"lift.board", &"lift.hold", &"lift.ride",
 	# DOOR1: all aboard.
 	&"lift.all_aboard",
+	# T6C: the doors take time.
+	&"lift.close",
 	&"dark.min", &"dark.max", &"dark.first_min", &"dark.first_max", &"dark.warning",
 	# PL2: the Ward's lift.
 	&"ward.lift_minutes",

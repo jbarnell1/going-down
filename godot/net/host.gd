@@ -1512,9 +1512,9 @@ func _step(now: float) -> void:
 	for e in r.events:
 		var ty: String = e["type"]
 		if ty == "doorsClosed":
-			var pushed: Dictionary = e["pushedOut"]
-			for id: String in pushed:
-				_place(id, pushed[id], st.depth, st)
+			var moved := door_placements(e)
+			for id: String in moved:
+				_place(id, moved[id], st.depth, st)
 		elif ty == "rodeDown" or ty == "rodeUp" or ty == "newDay" or ty == "wokeUp":
 			var bodies: Dictionary = e["bodies"]
 			for id: String in bodies:
@@ -1696,6 +1696,13 @@ func _second_reports(s0: Run.RunState, q: Array, ht: float, t_next: float, extra
 	return out
 
 ## `s`: the run the placement is on (its day index goes with it when it has days).
+## The bodies a "doorsClosed" event moves: those pushed out of the car, and (T6C) those taken in from the doorway as
+## the doors shut (sim/run.gd "The doors take time"). {id: body}.
+static func door_placements(e: Dictionary) -> Dictionary:
+	var out: Dictionary = (e.get("pushedOut", {}) as Dictionary).duplicate()
+	out.merge(e.get("pulledIn", {}) as Dictionary, true)
+	return out
+
 func _place(id: String, body: Move.Body, depth: int, s: Run.RunState) -> void:
 	var p: HostPlayer = _players.get(id)
 	if p == null:

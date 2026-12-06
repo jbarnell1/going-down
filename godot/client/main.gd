@@ -482,6 +482,8 @@ var end_shown_at := -1
 var left_at := -1
 var ride_started := -1
 var prev_bell_left := BOARD_TIME
+## T6C: the bell already rang as the doors started to close ("doorsClosing"); the shut's "bell" stays quiet.
+var _doors_rang := false
 ## The car waits (FD4): what the call panel says while the car waits for someone aboard ("" for nothing),
 ## and when (msec) the arrival doors were first seen open (-1 while they are not).
 var car_waiting := ""
@@ -3010,7 +3012,8 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var practice := _resident_kind == "orientation"
 	if practice:
 		OrientationView.show_standees(level, s.get("orientationStandees"), float(s["hostNow"]))
-	lift.set_doors(bool(s["doorsOpen"]))
+	# T6C: drawn shutting from the bell while the rules' doors close (Session.doors_drawn_open).
+	lift.set_doors(bool(s["doorsOpen"]) and Session.doors_drawn_open(phase, s.get("bellLeft")))
 	# LS1: the wipe's scene opens and closes the empty car's doors on its own clock.
 	if wipe_on and wipe_scene != null:
 		lift.set_doors(WipeScene.doors_open(float(s.get("hostNow", 0.0)) - _wipe_at))
@@ -4201,8 +4204,14 @@ func _present(events: Array, now: int) -> void:
 			"secondWind":
 				if client != null and int(e.depth) == client.local_depth and int(e.day) == client.day_index:
 					sfx.play_at("second_wind", Vector3(float(e.x), float(e.y) + 1.45, float(e.z)))
-			"doorsOpened", "doorsClosed":
+			"doorsClosing":
+				# T6C: the bell rings as the doors start to close; the shut that follows makes no second bell or slide.
+				sfx.play("bell")
 				sfx.play("doors")
+				_doors_rang = true
+			"doorsOpened", "doorsClosed":
+				if not (ty == "doorsClosed" and _doors_rang):
+					sfx.play("doors")
 				# DF1: the first floor of cycle 2 with the pressures on says, once on arrival, that the floors below are harder.
 				if ty == "doorsOpened" and str(e.get("reason", "")) == "arrival" and int(e.get("depth", 0)) == Places.cycle_start(1) and _pressure() != null:
 					inv_view.say(PRESSURE_NOTICE, now)
@@ -4243,8 +4252,11 @@ func _present(events: Array, now: int) -> void:
 				sfx.play("blink", -8.0)
 			"carArrived":
 				prev_bell_left = BOARD_TIME
+				_doors_rang = false
 			"bell":
-				sfx.play("bell")
+				if not _doors_rang:
+					sfx.play("bell")
+				_doors_rang = false
 			"rodeDown":
 				sfx.ride(false)
 				ride_started = -1
@@ -5256,7 +5268,7 @@ func _command(c: String) -> String:
 				var ty := str(e.get("type", ""))
 				if ty.begins_with("ward_") or ty in ["powerHold", "powerCut", "stationStir", "bodyStands", "fuseTaken", "fuseDropped", "powerRestored",
 						"tapeTaken", "tapeDropped", "tapeExtracted", "caught", "down", "downed", "healed", "out", "readingClosed", "rodeDown", "rodeUp", "wokeUp", "newDay",
-						"called", "callRefused", "carArrived", "carLeft", "bell", "doorsClosed", "banked", "holdChanged"]:
+						"called", "callRefused", "carArrived", "carLeft", "bell", "doorsClosing", "doorsClosed", "banked", "holdChanged"]:
 					evs.append(_late_plain(e))
 			var out := {"tick": int(lw.get("tick", -1)), "hostNow": snap.get("hostNow"), "depth": lw.get("depth"), "phase": str(lw.get("phase", "")),
 				"place": link.plan_dict.get("place", ""), "seed": lw.get("seed"), "me": link.my_id(), "ward": _late_plain(lw.get("ward")), "reactor": _late_plain(lw.get("reactor")),

@@ -958,11 +958,12 @@ async function mainSession() {
         const gone = await until(free.late, (x) => bellOf(x) != null || x.depth === 7, 40000, 100);
         const bell = bellOf(gone);
         const shut = evW(gone, 'doorsClosed').at(-1);
+        // T6C: the bell rings as the doors start to close ("doorsClosing"); its count ("bell") comes at the shut.
         // FIX41: if Bob was holding the doors for Ann when she was taken, the bell is late by exactly the time held
         // (sim/run.gd: the boarding clock stands while the doors are held); counted from the host's holdChanged events.
         const held = heldSeconds(evW(gone, 'holdChanged'), arr[0]?.t ?? 0, bell?.t ?? 0);
         check('Ward (PY1): a crewmate still hung when the car leaves is left: the bell 30 s after the car came, without them',
-          bell && arr[0] && Math.abs(bell.t - arr[0].t - 30 - held) < 1.0 && shut && !(shut.aboard ?? []).includes(hung[0]) && (shut.aboard ?? []).includes(freeL.me),
+          bell && arr[0] && Math.abs((evW(gone, 'doorsClosing').filter((e) => e.t > (arr[0]?.t ?? 0)).at(0) ?? bell).t - arr[0].t - 30 - held) < 1.0 && shut && !(shut.aboard ?? []).includes(hung[0]) && (shut.aboard ?? []).includes(freeL.me),
           `hung ${hung[0]}; arrived ${arr[0]?.t}, bell ${J(bell)}, doors held ${r2(held)} s, doors ${J(shut)}`);
         // (The screens' event lists do not keep "leftBehind"; the hung player's own status on floor 7 is the check.)
         const down = await until(free.late, (x) => x.depth === 7, 75000, 150);
@@ -1415,9 +1416,11 @@ async function hungScenario() {
     const gone = await until(H.late, (x) => evOf(x, 'bell').some((e) => e.t > (arrived?.t ?? 0)) || x.depth === 7, 45000, 100);
     const bell = evOf(gone, 'bell').filter((e) => e.t > (arrived?.t ?? 0))[0];
     const shut = evOf(gone, 'doorsClosed').filter((e) => e.t > (arrived?.t ?? 0)).at(-1);
+    // T6C: with the doors taking time the bell rings as they start to close ("doorsClosing"); its count comes at the shut.
+    const rang = evOf(gone, 'doorsClosing').filter((e) => e.t > (arrived?.t ?? 0))[0] ?? bell;
     check('hung (PY1): Ivy still hangs when the car leaves: the bell 30 s after the car came, with Hal alone aboard',
-      bell && arrived && Math.abs(bell.t - arrived.t - 30) < 1.0 && bell.outcome === 'ride' && shut && J(shut.aboard ?? []) === J([hal]),
-      `arrived ${J(arrived)}, bell ${J(bell)}, doors ${J(shut)}`);
+      bell && rang && arrived && Math.abs(rang.t - arrived.t - 30) < 1.0 && bell.outcome === 'ride' && shut && J(shut.aboard ?? []) === J([hal]),
+      `arrived ${J(arrived)}, rang ${J(rang)}, bell ${J(bell)}, doors ${J(shut)}`);
     const down = await until(H.late, (x) => x.depth === 7, 75000, 150);
     const is = await until(I.state, (x) => x.depth === 7, 60000, 150);
     check('hung (PY1): on floor 7 Hal rides on and Ivy is left behind as anyone not aboard (her own screen)',

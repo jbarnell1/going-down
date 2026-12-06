@@ -6,6 +6,7 @@
 #    the short count, the normal time when it was already shorter, or the full time with the rule off: always
 #    the real time left), or "ALL ABOARD. DOORS HELD" while someone aboard holds them.
 #  - Anyone outside, down, held or without a connection: "" (nothing new on screen).
+#  - Nothing once the bell has rung and the doors are closing (T6C: bellLeft at or below zero while boarding).
 #  - Not on the orientation car (it waits for BANK) or the Hanging Ward (its own line counts the doors).
 extends RefCounted
 
@@ -28,4 +29,7 @@ static func text(latest: Variant, orientation: bool = false) -> String:
 		return ""
 	if bool(w.get("held", false)):
 		return "ALL ABOARD. DOORS HELD"
+	# T6C: the bell has rung and the doors are closing: nothing more to say.
+	if float(w.get("bellLeft", 0.0)) <= 0.0:
+		return ""
 	return "ALL ABOARD. DOORS CLOSE IN %d" % maxi(0, ceili(float(w.get("bellLeft", 0.0)) - 1e-6))

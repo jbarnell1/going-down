@@ -1301,7 +1301,7 @@ func test_the_words_never_name_a_rule(t: T) -> void:
 
 func test_the_tail_and_the_rooms(t: T) -> void:
 	var names := init_names()
-	t.eq(names.slice(names.size() - 5), ["minder_instr_", "recreation_", "terminal_", "all_aboard_", "leaps_"] as Array[String], "the agreed tail: ..., minder_instr_, recreation_, terminal_, then DOOR1's all_aboard_ and MOVE1's leaps_")
+	t.eq(names.slice(names.size() - 6), ["minder_instr_", "recreation_", "terminal_", "all_aboard_", "leaps_", "door_time_"] as Array[String], "the agreed tail: ..., minder_instr_, recreation_, terminal_, then DOOR1's all_aboard_, MOVE1's leaps_ and T6C's door_time_")
 	# SHIP-ON (owner, 30 Nov): the rooms now switch it on; terminal=0 switches it off (no such argument here).
 	t.check(HostRules.terminal_by_arg(), "the rooms switch it on unless started with terminal=0")
 	var hr := FileAccess.get_file_as_string("res://net/host_rules.gd")

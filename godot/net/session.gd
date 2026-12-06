@@ -84,6 +84,27 @@ static func car_for(plan: Floor.FloorPlan) -> Run.CarGeometry:
 static func doors_open_in(phase: Variant) -> bool:
 	return phase == "unloading" or phase == "boarding"
 
+## T6C: whether the lift's doors are drawn open. The bell has rung and the doors are closing (sim/run.gd "The doors take
+## time") while the phase is still "boarding" with the host's bellLeft at or below zero: drawn shutting from then, so
+## on every screen they meet before the rules shut them (lift.close, longer than the drawn slide). With the rule off a
+## snapshot never shows that, and this is doors_open_in.
+static func doors_drawn_open(phase: Variant, bell_left: Variant) -> bool:
+	if phase == "boarding" and bell_left != null and float(bell_left) <= 0.0:
+		return false
+	return doors_open_in(phase)
+
+## T6C: the phase this player walks by. Once the doors are drawn shut (DRAWN_SHUT seconds after the bell), a player
+## outside the doorway walks into shut doors, as they see them, and one inside stays in; a body already in the doorway
+## keeps it open (the rules take it in at the shut). The rules' own doors stay open longer (lift.close), so nothing that
+## was let through on this screen is refused by the host.
+const DRAWN_SHUT := 0.9
+static func walk_phase(plan: Floor.FloorPlan, phase: Variant, bell_left: Variant, body: Move.Body) -> Variant:
+	if phase != "boarding" or bell_left == null or float(bell_left) > -DRAWN_SHUT or body == null:
+		return phase
+	if Run.in_doorway(car_for(plan), body):
+		return phase
+	return "riding"
+
 ## Moves the local player the way the run does (move_in_run: walls, stairs, the car's doorway while
 ## the doors are open). move_in_run takes a whole RunState but reads only the plan, the car, the phase and
 ## which furniture layout the host selected (the world's "solid" code, Protocol).

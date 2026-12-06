@@ -198,7 +198,10 @@ func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> vo
 		_set_solid(lift_gate, close_gate)
 	if lift_car != null:
 		# WL1: the car's doors as on every floor: open while the lift waits for the crew, shut while it is away.
-		lift_car.set_doors(not close_gate, local_phase == "")
+		# T6C: drawn shutting from the bell while the rules' doors close (net/session.gd doors_drawn_open).
+		var lift_w: Dictionary = ward.get("lift", {}) if ward.get("lift") is Dictionary else {}
+		var closing := str(lift_w.get("phase", "")) == "boarding" and lift_w.get("bellLeft") != null and float(lift_w["bellLeft"]) <= 0.0
+		lift_car.set_doors(not close_gate and not closing, local_phase == "")
 	local_phase = phase
 	caught = ward.caught.has(id)
 	var extras: Dictionary = ward.get("extras", {})
