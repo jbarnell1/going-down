@@ -141,6 +141,12 @@ const STAFF_TAKEN := ["taken_4"]
 var _taken_not_staff := false
 ## The Ward's colleagues on hold now (ward_hung / ward_cut): "please cut them down" goes when nobody is.
 var _ward_hung := 0
+## RUN1: "please cut them down" is said only while someone could. A struggle in the web (sim/ward/state.gd
+## step_struggles: a lone faller with no crewmate able, by the host's own "able") arrives in the same tick as the hang,
+## so its start drops the queued line before it is heard; its stop (a helper able again) says the line once for them.
+## By id: struggling now, and those whose stop has had its line (once a floor).
+var _ward_alone := {}
+var _ward_stop_said := {}
 
 ## While the ride-up reel or the prison's cassette plays (hold_chatter), only these may speak.
 const HOLD_EXEMPT := ["taken", "hint_down_crew", "hint_down_you", "wipe"]
@@ -356,6 +362,8 @@ func start_run(new_night := true, night_key := "") -> void:
 	_places_today = {}
 	_down.clear()
 	_ward_hung = 0
+	_ward_alone.clear()
+	_ward_stop_said.clear()
 	request("board", EXPIRE_BOARD_MS)
 
 ## POL-C: drops every queued line of `moments`, and cuts the one being said when it is one of them and in STALE_CUT
@@ -586,6 +594,8 @@ func _new_floor() -> void:
 	# POL-C: the floor left behind: its downs, its clock, its quota and its lift are not this floor's.
 	_down.clear()
 	_ward_hung = 0
+	_ward_alone.clear()
+	_ward_stop_said.clear()
 	var ward_lines: Array = WARD_LINES.keys()
 	drop_stale(FLOOR_BOUND + ward_lines, true)
 	hints.new_floor()
@@ -908,23 +918,47 @@ func bell_soon() -> void:
 
 ## One of the Ward's lift lines (WARD_LINES; client/ward/view.gd play_event): queued like any other line, with its
 ## words as the subtitle, its recording from the Ward's folder.
-func ward_line(cue: String) -> void:
+func ward_line(cue: String, who := "") -> void:
+	# RUN1: a struggle starts: nobody can cut them down, so the line asking for it goes unsaid (and stops if it plays).
+	if cue == "ward_struggle_start":
+		_ward_alone[who] = true
+		drop_stale(["ward_hung"])
+		return
+	# RUN1: a struggle stops while they still hang (a helper able again): the line may be said, once for them.
+	if cue == "ward_struggle_stop":
+		_ward_alone.erase(who)
+		if _ward_stop_said.has(who):
+			return
+		_ward_stop_said[who] = true
+		_ward_entry("ward_hung")
+		request("ward_hung", EXPIRE_LONG_MS)
+		return
 	if not WARD_LINES.has(cue):
 		return
-	if not lines.has(cue) or not lines[cue].has("path"):
-		lines[cue] = {"id": cue, "moment": cue, "plain": WARD_LINES[cue], "dir": "res://assets/ward/voice", "path": voice_path(cue, "res://assets/ward/voice")}
-		by_moment[cue] = [cue]
-		priority[cue] = WARD_PRIORITY
+	# RUN1: a hang while someone already struggles alone (nobody able): not asked either.
+	if cue == "ward_hung" and not _ward_alone.is_empty():
+		_ward_hung += 1
+		return
+	_ward_entry(cue)
 	# POL-C: a later lift line makes the earlier ones false; "please cut them down" goes once nobody is on hold.
 	if WARD_STALE.has(cue):
 		drop_stale(WARD_STALE[cue])
 	if cue == "ward_hung":
 		_ward_hung += 1
 	elif cue == "ward_cut":
+		# RUN1: cut down or torn free: no longer struggling (a torn-free struggle ends with no stop).
+		_ward_alone.erase(who)
 		_ward_hung = maxi(0, _ward_hung - 1)
 		if _ward_hung == 0:
 			drop_stale(["ward_hung"])
 	request(cue, EXPIRE_LONG_MS)
+
+## One of the Ward's lift lines, made known to the queue (its words, its recording in the Ward's folder).
+func _ward_entry(cue: String) -> void:
+	if not lines.has(cue) or not lines[cue].has("path"):
+		lines[cue] = {"id": cue, "moment": cue, "plain": WARD_LINES[cue], "dir": "res://assets/ward/voice", "path": voice_path(cue, "res://assets/ward/voice")}
+		by_moment[cue] = [cue]
+		priority[cue] = WARD_PRIORITY
 
 ## HUD1: one of the Tenant clock's moments (TENANT_BEAT_LINES); `minutes`: the floor's clock in whole minutes (the
 ## host's setting). Returns the words shown.

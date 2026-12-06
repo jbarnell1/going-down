@@ -175,7 +175,12 @@ func _ready() -> void:
 	_build_rigger()
 	_build_hud()
 
+## RUN1: the newest host block's struggles in the web (extras.struggles), for the voice (web_voice).
+var struggling := {}
+
 func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> void:
+	var fights: Variant = (ward.get("extras", {}) as Dictionary).get("struggles", {})
+	struggling = fights if fights is Dictionary else {}
 	walk_model.bridge_lowered = bool(ward.bridgeLowered)
 	walk_model.phase = StringName(ward.phase)
 	if bridge_is_open != ward.bridgeLowered:
@@ -804,6 +809,22 @@ func _show_crew(crew: Array, my_id: String) -> void:
 		ghost.position = Vector3(body.x, body.y + 0.81, body.z)
 		ghost.visible = not (watching and id == watch_id)
 
+## RUN1: what the voice (client/announcer.gd ward_line) is told of one of the web's events, as calls [cue, id]: a hang
+## and a cut, and a struggle's start and stop (a struggle means nobody can cut them down, by the host's "able").
+## `struggling`: the newest host block's struggles (extras.struggles). A hang's events can reach this screen a
+## round trip before its struggle's start does (the host sends events within a byte budget), while the block already
+## shows the struggle: a hang of one struggling is told as the start of the struggle too, so the line asking for them
+## to be cut down is never begun.
+static func web_voice(event: Dictionary, struggling: Dictionary) -> Array:
+	var ty := str(event.get("type", ""))
+	var id := str(event.get("id", ""))
+	if not ty in ["ward_hung", "ward_cut", "ward_struggle_start", "ward_struggle_stop"]:
+		return []
+	var calls: Array = [[ty, id]]
+	if ty == "ward_hung" and struggling.has(id):
+		calls.append(["ward_struggle_start", id])
+	return calls
+
 func play_event(event: Dictionary) -> void:
 	# RR1: his weight where it is (the crawling Rigger's cues carry their place).
 	if event.type == "ward_weight" or event.type == "ward_rear" or (event.type == "ward_line_loaded" and event.has("x")):
@@ -826,7 +847,13 @@ func play_event(event: Dictionary) -> void:
 		creak.finished.connect(creak.queue_free)
 		creak.play()
 		if say.is_valid():
-			say.call("ward_hung" if event.type == "ward_hung" else "ward_cut")
+			for c: Array in web_voice(event, struggling):
+				say.callv(c)
+		return
+	if event.type == "ward_struggle_start" or event.type == "ward_struggle_stop":
+		if say.is_valid():
+			for c: Array in web_voice(event, struggling):
+				say.callv(c)
 		return
 	if event.type == "ward_door_rattle":
 		_door_rattle(event)
