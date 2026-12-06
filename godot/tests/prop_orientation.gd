@@ -70,7 +70,7 @@ func test_route_sign_faces_the_crew_at_the_first_open_corridor(t: T) -> void:
 	var cue: Label3D = null
 	for child: Node in room.find_children("*", "Label3D", true, false):
 		var label := child as Label3D
-		if label.text.begins_with("FOLLOW THE YELLOW TAPE"):
+		if label.text == "FOLLOW THE TAPE":
 			cue = label
 			break
 	t.check(cue != null, "the first practice sign directly connects the controls with the floor tape")
