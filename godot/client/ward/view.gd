@@ -682,7 +682,8 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 		return
 	var at := Vector3(r.at[0], r.at[1], r.at[2])
 	var q := Quaternion(r.rot[0], r.rot[1], r.rot[2], r.rot[3]).normalized()
-	rigger.global_transform = Transform3D(Basis(q), at)
+	drawn_shift = clear_of_posts(at, q)
+	rigger.global_transform = Transform3D(Basis(q), at + drawn_shift)
 	var encounter := str(ward.encounter)
 	if animation != null and hold_animation != &"":
 		var want: StringName = &"climb"
@@ -698,11 +699,20 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 	var packed := PackedVector3Array()
 	if points.size() > 1 and encounter == "searching":
 		# From his own wrist to the host's arm at the opening (the reach pose puts the wrist on it, or within 1 m).
-		packed.append(fixture.to_local(rigger.global_transform * rigger_wrist))
+		var wrist := rigger.global_transform * rigger_wrist
+		packed.append(fixture.to_local(wrist))
+		# RW1: the tube leaves the wrist the way his forearm points (no kink where the figure's arm meets it).
+		var lead := forearm_way()
+		var first := Vector3(points[0][0], points[0][1], points[0][2])
+		if lead != Vector3.ZERO and wrist.distance_to(first) > ARM_LEAD * 2.0 and lead.dot(first - wrist) > 0.0:
+			packed.append(fixture.to_local(wrist + lead * ARM_LEAD))
 	if points.size() > 1:
 		for raw: Array in points:
 			packed.append(fixture.to_local(Vector3(raw[0], raw[1], raw[2])))
 	_draw_arm(fixture, packed)
+
+## RW1: how far the drawn figure stands from the rules' place this frame (clear_of_posts; zero away from the shaft).
+var drawn_shift := Vector3.ZERO
 
 ## The walk model on this screen keeps his body solid where the host has him (sim/ward/roam.gd blocks).
 func walk_model_rigger(r: Dictionary) -> void:
@@ -1506,6 +1516,148 @@ func _build_crew() -> void:
 	watch_camera.fov = Main.VFOV
 	player.rotation.y = PI
 	add_child(watch_camera)
+## RW1: the lift shaft's four timber posts (client/ward/skin.gd lift_shaft: 0.14 m square, from SHAFT_BOTTOM under the
+## car up to the roof) as holds for his feet only. The rules' graph (sim/ward/rigger_graph.gd _solids) has the car but
+## not the posts, so a leg reaching past the shaft was drawn through a post; with them a leg stops on the post and grips
+## it. Screen only: added to the feet's own copy of the solids, never to the host's.
+const SHAFT_POST_HALF := 0.07
+const SHAFT_BOTTOM := -9.0
+static func add_shaft_holds(solids: Graph, car: Lift, roof: float) -> void:
+	var bottom := car.global_position.y + SHAFT_BOTTOM
+	var axes := car.global_transform.basis.orthonormalized()
+	for corner: Vector3 in WardSkin.shaft_corners(car):
+		solids._box(Vector3(corner.x, (bottom + roof) * 0.5, corner.z), axes,
+			Vector3(SHAFT_POST_HALF, (roof - bottom) * 0.5, SHAFT_POST_HALF), ["shaft", 0])
+
+## RW1: his drawn body is nudged round the shaft's posts. The rules' graph has the car but not the posts, so where the
+## rules take his body past the shaft it would be drawn through a post. On screen only, the figure is moved clear of
+## any post its body touches (each of the graph's body spheres pushed out of each post's column, a few passes), by at
+## most POST_SHIFT_MAX, so it leans round the post; the rules' place, his reach and what he can catch are unchanged (the
+## arm is drawn from the figure's wrist to the rules' arm, whose end is the rules' hand). How much he still overlaps a
+## post after this is measured in tests/test_rigger_legs.gd.
+const POST_SHIFT_MAX := 0.8
+func clear_of_posts(at: Vector3, q: Quaternion) -> Vector3:
+	if lift_car == null:
+		return Vector3.ZERO
+	var b := Basis(q)
+	var bottom := lift_car.global_position.y + SHAFT_BOTTOM
+	var shift := Vector3.ZERO
+	var corners := WardSkin.shaft_corners(lift_car)
+	for _pass in 4:
+		var push := Vector3.ZERO
+		for sphere: Array in Graph.BODY:
+			var c: Vector3 = at + shift + b * (sphere[0] as Vector3)
+			var r := float(sphere[1])
+			if c.y - r > roof_y or c.y + r < bottom:
+				continue
+			for post: Vector3 in corners:
+				var v := Vector2(c.x - post.x, c.z - post.z)
+				var off := Vector2(signf(v.x) * maxf(absf(v.x) - SHAFT_POST_HALF, 0.0), signf(v.y) * maxf(absf(v.y) - SHAFT_POST_HALF, 0.0))
+				var d := off.length()
+				if d >= r:
+					continue
+				var dir := off / d if d > 1e-4 else Vector2(at.x - post.x, at.z - post.z).normalized()
+				push += Vector3(dir.x, 0.0, dir.y) * (r - d)
+		if push.length() < 1e-4:
+			break
+		shift = (shift + push * 0.5).limit_length(POST_SHIFT_MAX)
+	return shift
+
+## RW1: the paid-out arm leaves his wrist along his forearm for ARM_LEAD metres, and its corners are rounded (rounded:
+## each corner cut by a quarter of its shorter side, at most ARM_ROUND, twice), so it bends like a limb instead of
+## kinking like a hose; the ends stay where they are (the hand is the rules' hand).
+const ARM_LEAD := 0.35
+const ARM_ROUND := 0.25
+static func rounded(points: PackedVector3Array) -> PackedVector3Array:
+	var out := points
+	for _pass in 2:
+		if out.size() < 3:
+			return out
+		var next := PackedVector3Array([out[0]])
+		for i in range(1, out.size() - 1):
+			var before := out[i - 1] - out[i]
+			var after := out[i + 1] - out[i]
+			var cut := minf(minf(before.length(), after.length()) * 0.25, ARM_ROUND)
+			next.append(out[i] + before.normalized() * cut)
+			next.append(out[i] + after.normalized() * cut)
+		next.append(out[-1])
+		out = next
+	return out
+
+## The way his posed forearm points (world, the hand bone's parent to the hand), or zero without the new figure.
+func forearm_way() -> Vector3:
+	var found := rigger.find_children("*", "Skeleton3D", true, false)
+	if found.is_empty():
+		return Vector3.ZERO
+	var sk := found[0] as Skeleton3D
+	var bone := sk.find_bone("hand")
+	if bone < 0 or sk.get_bone_parent(bone) < 0:
+		return Vector3.ZERO
+	var way := sk.global_transform.basis * (sk.get_bone_global_pose(bone).origin - sk.get_bone_global_pose(sk.get_bone_parent(bone)).origin)
+	return way.normalized() if way.length() > 1e-4 else Vector3.ZERO
+
+## RW1: the paid-out arm wears the new figure's own skin: its material (the albedo atlas, its roughness, the same light)
+## and a small patch of that atlas from his forearm just above the wrist, so the tube goes on in the forearm's colour and
+## mottling. In a real window the flat-colour tube read as a smooth pale hose stuck on his wrist. The patch is the
+## middle and the middle half of the UVs of the mesh's vertices within ARM_PATCH_R of a point ARM_PATCH_UP of the way
+## from the wrist to the forearm's root (rest pose), at most ARM_PATCH_MAX across so it stays on that skin.
+const ARM_PATCH_R := 0.18
+const ARM_PATCH_UP := 0.35
+const ARM_PATCH_MAX := 0.03
+## Metres of tube per repeat of the patch along it.
+const ARM_PATCH_LENGTH := 0.7
+var arm_uv := Vector2.ZERO
+var arm_uv_span := Vector2.ZERO
+func wear_skin() -> void:
+	var skeletons := rigger.find_children("*", "Skeleton3D", true, false)
+	var meshes := rigger.find_children("*", "MeshInstance3D", true, false)
+	if skeletons.is_empty() or meshes.is_empty():
+		return
+	var skeleton := skeletons[0] as Skeleton3D
+	var mi := meshes[0] as MeshInstance3D
+	var skin := mi.get_active_material(0) as StandardMaterial3D
+	var hand_bone := skeleton.find_bone("hand")
+	if skin == null or skin.albedo_texture == null or hand_bone < 0:
+		return
+	var root := skeleton.get_bone_parent(hand_bone)
+	while root >= 0 and skeleton.get_bone_name(root).begins_with("arm_fore") and skeleton.get_bone_name(skeleton.get_bone_parent(root)).begins_with("arm_fore"):
+		root = skeleton.get_bone_parent(root)
+	var wrist := skeleton.get_bone_global_rest(hand_bone).origin
+	var at := wrist.lerp(skeleton.get_bone_global_rest(root).origin, ARM_PATCH_UP)
+	# The mesh's own space to the skeleton's (identity for this glb; kept general).
+	var to_skel := skeleton.global_transform.affine_inverse() * mi.global_transform
+	var arrays := mi.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var us := PackedFloat32Array()
+	var vs := PackedFloat32Array()
+	for i in verts.size():
+		if (to_skel * verts[i]).distance_to(at) < ARM_PATCH_R:
+			us.append(uvs[i].x)
+			vs.append(uvs[i].y)
+	if us.size() < 4:
+		return
+	us.sort()
+	vs.sort()
+	var n := us.size()
+	arm_uv = Vector2(us[n / 2], vs[n / 2])
+	arm_uv_span = Vector2(minf(us[n * 3 / 4] - us[n / 4], ARM_PATCH_MAX), minf(vs[n * 3 / 4] - vs[n / 4], ARM_PATCH_MAX))
+	var worn := skin.duplicate() as StandardMaterial3D
+	worn.cull_mode = BaseMaterial3D.CULL_BACK
+	colors["arm_v2"] = worn
+	# The search hand (made for today's figure: warm beige skin, flat colour) takes the new figure's skin tone and
+	# roughness on its skin; its claws keep theirs.
+	for part: MeshInstance3D in hand.find_children("*", "MeshInstance3D", true, false):
+		if part.mesh.get_surface_count() > 0 and part.get_active_material(0) is StandardMaterial3D:
+			var tone := (part.get_active_material(0) as StandardMaterial3D).duplicate() as StandardMaterial3D
+			tone.albedo_color = Color(ARM_COLOR_V2)
+			tone.roughness = skin.roughness
+			part.set_surface_override_material(0, tone)
+
+## A triangle wave 0..1..0 over one unit (a patch read forth and back has no seam).
+static func _fold(x: float) -> float:
+	return absf(fposmod(x, 2.0) - 1.0)
+
 func _build_rigger() -> void:
 	var path := RIGGER_PATH
 	if figures_new and ResourceLoader.exists(RIGGER_V2_PATH):
@@ -1540,6 +1692,8 @@ func _build_rigger() -> void:
 		feet.active = false
 		(skeletons[0] as Skeleton3D).add_child(feet)
 		feet.setup(skeletons[0] as Skeleton3D, Graph.solids_only(walk_model.layout, walk_model.houses, walk_model.lift_door()))
+		if lift_car != null:
+			add_shaft_holds(feet.solids, lift_car, roof_y)
 	var lamp := rigger.find_child("Lamp", true, false) as Node3D
 	if path == RIGGER_V2_PATH and lamp != null:
 		lamp_light = OmniLight3D.new()
@@ -1563,6 +1717,8 @@ func _build_rigger() -> void:
 	hand = (load(HAND_PATH) as PackedScene).instantiate()
 	add_child(hand)
 	hand.hide()
+	if path == RIGGER_V2_PATH:
+		wear_skin()
 	rope.mesh = ribbon
 	add_child(rope)
 	load_sound.stream = load(WARNING_PATH) as AudioStream
@@ -1683,6 +1839,8 @@ func _draw_arm(fixture: House, local_points: PackedVector3Array) -> void:
 	var points := PackedVector3Array()
 	for point: Vector3 in local_points:
 		points.append(fixture.to_world(point))
+	if figures_new:
+		points = rounded(points)
 	hand.position = points[-1]
 	var final := (points[-1] - points[-2]).normalized()
 	if absf(final.dot(Vector3.UP)) < 0.98 and not final.is_zero_approx():
@@ -1691,7 +1849,7 @@ func _draw_arm(fixture: House, local_points: PackedVector3Array) -> void:
 		# RW1: straight up the line (his grip while he climbs): the palm faces the house, not a stale way.
 		hand.look_at(hand.position + final, rigger.basis.z, true)
 	var rings: Array[PackedVector3Array] = []
-	const SIDES := 8
+	var sides := 12 if figures_new else 8
 	for i in points.size():
 		var tangent := (points[mini(i + 1, points.size() - 1)] - points[maxi(0, i - 1)]).normalized()
 		var side := tangent.cross(Vector3.UP).normalized()
@@ -1699,16 +1857,25 @@ func _draw_arm(fixture: House, local_points: PackedVector3Array) -> void:
 			side = Vector3.RIGHT
 		var up := tangent.cross(side).normalized()
 		var ring := PackedVector3Array()
-		for j in SIDES:
-			var angle := TAU * j / SIDES
+		for j in sides:
+			var angle := TAU * j / sides
 			ring.append(points[i] + lerpf(arm_radii.x, arm_radii.y, float(i) / (points.size() - 1)) * (side * cos(angle) + up * sin(angle)))
 		rings.append(ring)
 	ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLES, colors[arm_material])
+	# RW1: with the figure's skin worn (wear_skin), each vertex reads the forearm's patch: round the tube across it,
+	# along the tube forth and back over it.
+	var along := PackedFloat32Array([0.0])
+	for i in range(1, points.size()):
+		along.append(along[i - 1] + points[i].distance_to(points[i - 1]))
+	var worn := arm_material == "arm_v2" and arm_uv_span != Vector2.ZERO
 	for i in range(points.size() - 1):
-		for j in SIDES:
-			var k := (j + 1) % SIDES
+		for j in sides:
+			var k := (j + 1) % sides
 			for vertex: Vector2i in [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i, k), Vector2i(i, k), Vector2i(i + 1, j), Vector2i(i + 1, k)]:
 				var surface_point := rings[vertex.x][vertex.y]
 				ribbon.surface_set_normal((surface_point - points[vertex.x]).normalized())
+				if worn:
+					ribbon.surface_set_uv(arm_uv + arm_uv_span * Vector2(_fold(2.0 * vertex.y / sides) - 0.5,
+						_fold(along[vertex.x] / ARM_PATCH_LENGTH) - 0.5))
 				ribbon.surface_add_vertex(surface_point)
 	ribbon.surface_end()

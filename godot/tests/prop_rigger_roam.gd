@@ -657,7 +657,9 @@ func test_his_feet_land_on_the_surface_he_crawls(t: T) -> void:
 			var ids: PackedInt32Array = view.feet.chains[i]
 			var lens: Array = view.feet.lengths[i]
 			var hip: Vector3 = sk.global_transform * sk.get_bone_global_pose(ids[1]).origin
-			var want: Vector3 = foot + view.rigger.global_transform.basis.y.normalized() * float(view.feet.TARSUS)
+			# RW1: the ankle is TARSUS from the hold along his back's up, or leaning back to the hip where up cannot reach
+			# (client/ward/rigger_feet.gd ankle_way): the modifier says which.
+			var want: Vector3 = view.feet.ankles[i]
 			var ankle: Vector3 = sk.global_transform * sk.get_bone_global_pose(ids[3]).origin
 			if hip.distance_to(want) < float(lens[0]) + float(lens[1]) - 0.01 and hip.distance_to(want) > absf(float(lens[0]) - float(lens[1])) + 0.01:
 				worst = maxf(worst, ankle.distance_to(want))

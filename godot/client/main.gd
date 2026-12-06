@@ -61,6 +61,8 @@ const WardFloor = preload("res://client/ward/floor.gd")
 const WardRoute = preload("res://client/ward/route.gd")
 ## WH1d: the homes' hides (the test commands wardhide and warddoor).
 const WardHidesView = preload("res://client/ward/hides_view.gd")
+## RW1: a walkway's path points (the test command wardat).
+const WardFooting = preload("res://sim/ward/footing.gd")
 const RoomClient = preload("res://net/room_client.gd")
 const LocalRoom = preload("res://net/local_room.gd")
 const SoloDiagnostics = preload("res://client/solo_diagnostics.gd")
@@ -5302,7 +5304,7 @@ func _command(c: String) -> String:
 					mine["status"] = str(row.get("status", ""))
 					mine["aboard"] = row.get("aboard", false)
 			return JSON.stringify(mine)
-		"wardhouse", "wardbring", "wardlook", "wardhide", "warddoor", "wardroom":
+		"wardhouse", "wardbring", "wardlook", "wardhide", "warddoor", "wardroom", "wardat":
 			return _ward_test_command(p)
 		"cams":
 			# CAM1: cams [next | back | <index>]: the camera feeds (client/cam_feed.gd), stepped or set; what they show.
@@ -5460,6 +5462,37 @@ func _ward_test_command(p: PackedStringArray) -> String:
 	var room := link.rc as LocalRoom
 	if p[0] == "wardhide" or p[0] == "warddoor" or p[0] == "wardroom":
 		return _ward_homes_test_command(p, model, room)
+	if p[0] == "wardat":
+		# RW1: wardat <x> <y> <z>: the player's feet there (world); wardat standin <x> <y> <z> [yaw]: the stand-in
+		# crewmate (start with bots=1) stands still there. Alone, testport= only, as wardhouse.
+		# wardat: the walkways' paths (world points), to choose a spot from; wardat bridge <b> [0..1]: the player on
+		# walkway b that far along it.
+		if p.size() == 1:
+			var paths := []
+			for edge: Dictionary in model.layout.bridges:
+				var pts := []
+				for raw: Array in edge.path:
+					var w := WardFooting.path_point(raw)
+					pts.append([w.x, w.y, w.z])
+				paths.append({"kind": str(edge.kind), "path": pts})
+			return JSON.stringify({"ok": true, "bridges": paths})
+		var who := 1 if p.size() > 1 and p[1] == "standin" else 0
+		if p.size() > 2 and p[1] == "bridge":
+			var path: Array = model.layout.bridges[int(p[2])].path
+			var k := clampf(float(p[3]) if p.size() > 3 else 0.5, 0.0, 1.0) * float(path.size() - 1)
+			var i0 := mini(int(k), path.size() - 2)
+			var on := WardFooting.path_point(path[i0]).lerp(WardFooting.path_point(path[i0 + 1]), k - float(i0))
+			p = PackedStringArray(["wardat", str(on.x), str(on.y), str(on.z)])
+		if p.size() < 4 + who:
+			return JSON.stringify({"ok": false, "error": "wardat [standin] <x> <y> <z> [yaw] | wardat bridge <b> [0..1]"})
+		var at_feet := Vector3(float(p[1 + who]), float(p[2 + who]), float(p[3 + who]))
+		var put := Move.Body.make(at_feet.x, at_feet.z, link.body.level, at_feet.y)
+		if who == 1:
+			var sid := room.test_standin(put, float(p[5]) if p.size() > 5 else 0.0)
+			return JSON.stringify({"ok": sid != "", "id": sid, "clear": model.walk_clear(at_feet, at_feet)})
+		room.place(put)
+		link.body = put
+		return JSON.stringify({"ok": true, "feet": [at_feet.x, at_feet.y, at_feet.z], "clear": model.walk_clear(at_feet, at_feet)})
 	var house := -1
 	if p.size() > 1:
 		house = int(p[1]) if p[1].is_valid_int() else -1

@@ -60,6 +60,8 @@ const FILES: Array[String] = [
 	"test_floor_media",
 	"test_rigger_v2",
 	"test_rigger_look",
+	"test_rigger_posts",
+	"test_rigger_legs",
 	"prop_rigger_graph",
 	"test_rigger_graph_steps",
 	"prop_rigger_roam",
