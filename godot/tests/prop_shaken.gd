@@ -9,6 +9,7 @@ const Entity = preload("res://sim/entity.gd")
 const Seek = preload("res://sim/seek.gd")
 const Places = preload("res://sim/places.gd")
 const Stamina = preload("res://sim/stamina.gd")
+const Settings = preload("res://sim/settings.gd")
 const Search = preload("res://tests/prop_search.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
 const Protocol = preload("res://net/protocol.gd")
@@ -93,15 +94,17 @@ func test_exact_threshold_and_real_sprint_duration(t: T) -> void:
 	t.eq(Run.sprint_seconds(s, "A"), Stamina.PACED_SPRINT_SECONDS, "at the boundary, the paced campaign tank stays the normal seven seconds")
 	s.paced = false
 	t.eq(Run.sprint_seconds(s, "A"), Stamina.SPRINT_SECONDS, "at the boundary, the reference tank stays five seconds")
-	s.paced = true
 	s.nerve_readings["A"] = 24.9999
-	for medic: bool in [false, true]:
+	# Shaken keeps three fifths of the room's tank: 3 s of the reference 5, 4.2 s of the paced 7 (the owner, 6 Dec).
+	for case: Array in [[false, false, 3.0], [false, true, 3.3], [true, false, 4.2], [true, true, 4.62]]:
+		s.paced = case[0]
+		var medic: bool = case[1]
 		s.field_dressing = medic
 		var wallet := Upgrades.UpgradeState.make()
 		wallet.owned.assign(["second_wind", "field_dressing"])
 		s.wallets = {"A": wallet}
 		var dur := Run.sprint_seconds(s, "A")
-		var want := 3.3 if medic else 3.0
+		var want: float = case[2]
 		t.check(is_equal_approx(dur, want), "the confirmed tank has the expected full sprint duration")
 		var tank := Stamina.Stamina.make(1.0, false, dur)
 		tank = Stamina.step_stamina(tank, &"sprint", Stamina.SPRINT_SPEED, want - 0.001)
@@ -110,7 +113,14 @@ func test_exact_threshold_and_real_sprint_duration(t: T) -> void:
 		t.check(tank.winded and tank.level == 0.0, "ordinary stamina actually expires at the confirmed duration")
 		var gait := Stamina.gait_for(Stamina.Stamina.make(1.0, false, dur), true, false, true, INF)
 		t.eq(Stamina.speed_for(gait, INF), Stamina.SPRINT_SPEED, "top speed and gait stay the normal sprint")
-		t.note("Shaken full sprint %.3f s, Medic %s" % [dur, medic])
+		t.note("Shaken full sprint %.3f s, paced %s, Medic %s" % [dur, s.paced, medic])
+	# A host who sets the live tank to 10 s gives a shaken player 6 s: the cut follows the setting.
+	s.paced = true
+	s.field_dressing = false
+	s.tuning = Settings.make({&"stamina.tank": 10.0})
+	t.check(is_equal_approx(Run.sprint_seconds(s, "A"), 6.0), "shaken follows the host's live tank (10 s gives 6 s)")
+	s.tuning = null
+	s.field_dressing = true
 	s.nerve_readings["A"] = 0.0
 	t.check(Run.shaken(s, "A") and s.players[0].status == &"ok", "zero applies the same effect as just below 25")
 	s.nerve_passive = false

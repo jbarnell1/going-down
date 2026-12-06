@@ -26,6 +26,7 @@ const Protocol = preload("res://net/protocol.gd")
 const PropCabinet = preload("res://tests/prop_cabinet.gd")
 const PropShop = preload("res://tests/prop_shop.gd")
 const PropShaken = preload("res://tests/prop_shaken.gd")
+const ContractBench = preload("res://tests/contract_bench.gd")
 
 const Nerve = preload("res://sim/nerve.gd")
 
@@ -262,3 +263,99 @@ func test_carton_in_hand_says_how_to_drink_and_fits(t: T) -> void:
 		t.check(v.held_line().ends_with("CLICK: DRINK"), "%s: bar on: the key to drink (%s)" % [sz, v.held_line()])
 		t.check(v.held_line_end() <= sz.x, "%s: the line ends on the screen (%.0f)" % [sz, v.held_line_end()])
 		v.free()
+
+## NERVE2 (owner, 6 Dec; the lead's reading): the game's rooms switch the bar on unless started with nerve_passive=0,
+## and nerve_passive=0 gives exactly the rules the rooms had before. The run flag itself stays off when not asked.
+static func _room_with(seed: String, given: Dictionary) -> Array:
+	var say := func(_l: String) -> void: pass
+	var room := ContractBench.Room.new(ContractBench.WsServer.new("nerve2-bench", false, say), say)
+	room.configure_campaign_trades(given)
+	room.fixed_seed = seed
+	room.first_depth = 2
+	for i in 2:
+		room.people["p%d" % i] = "P%d" % i
+		room.ready["p%d" % i] = 0.0
+	room._start(0.0)
+	var out := [room.rules, room.host.state]
+	room.host.close()
+	return out
+
+static func _steps(rules: HostRules, s0: Run.RunState, ticks: int) -> Array:
+	var s := s0
+	var crew := ContractBench.make_crew(&"careful")
+	var text := ""
+	for i in ticks:
+		var r := rules.step(s, ContractBench.inputs(crew, s, ContractBench.DT), ContractBench.DT)
+		s = r.state
+		text += "%s|%d|" % [s.phase, r.events.size()]
+		for p in s.players:
+			text += "%.4f,%.4f,%s;" % [p.body.x, p.body.z, p.status]
+	return [text.sha256_text(), s]
+
+func test_rooms_switch_it_on_unless_nerve_passive_0(t: T) -> void:
+	t.check(not HostRules.new(true, 1).nerve_passive, "the run flag nerve_passive is off by default")
+	t.check(HostRules.nerve_passive_on_by_arg(), "no nerve_passive=0 on this command line: the rooms ask for it")
+	HostRules.test_off = ["nerve_passive"] as Array[String]
+	t.check(not HostRules.nerve_passive_on_by_arg(), "nerve_passive=0: off")
+	HostRules.test_off = [] as Array[String]
+	var on := _room_with("nerve2-room", {})
+	t.check((on[0] as HostRules).nerve_passive and (on[1] as Run.RunState).nerve_passive, "a server room with no argument has the bar")
+	var off := _room_with("nerve2-room", {"nerve_passive": "0"})
+	t.check(not (off[0] as HostRules).nerve_passive and not (off[1] as Run.RunState).nerve_passive, "nerve_passive=0: a server room without it")
+	# Off is today's rules exactly: the off room steps identically to the on room's own start with the flag taken away.
+	var bare: HostRules = on[0]
+	bare.nerve_passive = false
+	var start := (on[1] as Run.RunState).copy()
+	start.nerve_passive = false
+	var a := _steps(off[0], off[1], 600)
+	var b := _steps(bare, start, 600)
+	t.eq(a[0], b[0], "600 ticks of the off room equal the same room's start with no bar")
+	t.check((a[1] as Run.RunState).nerve_readings.is_empty(), "off: no reading is ever kept")
+	var c := _steps(on[0], on[1], 600)
+	t.check(not (c[1] as Run.RunState).nerve_readings.is_empty(), "on: the floor keeps a reading for the crew")
+	var room := FileAccess.get_file_as_string("res://server/room.gd")
+	t.check(room.contains("nerve_passive = args.get(\"nerve_passive\", \"1\") == \"1\"") and room.contains("var nerve_passive := true"), "server/room.gd: on unless nerve_passive=0")
+	t.check(room.contains("		nerve_passive and not (ward_review or reactor_review or orientation_review),"), "server/room.gd passes it")
+	var local := FileAccess.get_file_as_string("res://net/local_room.gd")
+	t.check(local.contains("		HostRules.nerve_passive_on_by_arg() and not _orientation_playtest,"), "net/local_room.gd passes the rooms' switch")
+	var hr := FileAccess.get_file_as_string("res://net/host_rules.gd")
+	t.check(hr.contains("static func nerve_passive_on_by_arg() -> bool:
+	return not _arg_off(\"nerve_passive\")"), "nerve_passive=0 is the switch that turns it off")
+
+## NERVE2 (judge's shoulds; owner 2 Dec: "too much text"): the hint shows for Hud.NERVE_HINT_MS from becoming shaken,
+## then only the bar and SHAKEN stay; it offers only what is true here (CREW with a crewmate on their feet, JUICE where
+## a carton can be drunk), nothing when neither; the bar pulses while a carton is drunk.
+func test_shaken_hint_is_brief_and_true(t: T) -> void:
+	const Hud = preload("res://client/hud.gd")
+	var hud := Hud.new()
+	hud.size = Vector2(1280, 720)
+	hud.nerve = [18.0, -3.0, -2.0, -1.0, 1.0, -15.0, 1.0]
+	t.check(hud.visible_lines(10000).has(Hud.NERVE_HINT), "becoming shaken: the hint shows")
+	t.check(hud.visible_lines(10000 + Hud.NERVE_HINT_MS - 100).has(Hud.NERVE_HINT), "still there just before its time")
+	var later := hud.visible_lines(10000 + Hud.NERVE_HINT_MS + 100)
+	t.check(not later.has(Hud.NERVE_HINT) and later.has("NERVE 18/100  SHAKEN"), "after its time the hint goes, the bar and SHAKEN stay (%s)" % str(later))
+	t.eq(hud.nerve_drawn_lines().size(), 1, "the drawn block is the level line alone")
+	hud.nerve = [60.0, -3.0, -2.0, -1.0, 1.0, -15.0, 0.0]
+	hud.visible_lines(30000)
+	hud.nerve = [18.0, -3.0, -2.0, -1.0, 1.0, -15.0, 1.0]
+	t.check(hud.visible_lines(31000).has(Hud.NERVE_HINT), "shaken again after a calm spell: the hint shows again")
+	for c: Array in [[true, false, Hud.NERVE_HINT_CREW], [false, true, Hud.NERVE_HINT_JUICE], [false, false, ""]]:
+		hud.nerve_crew = c[0]
+		hud.nerve_juice = c[1]
+		var lines := hud.visible_lines(31500)
+		t.eq(hud.nerve_hint(), c[2], "crew %s, juice %s: the hint is only the true half" % [c[0], c[1]])
+		t.check(not lines.has(Hud.NERVE_HINT) and (c[2] == "" or lines.has(c[2])), "crew %s, juice %s: the screen agrees (%s)" % [c[0], c[1], str(lines)])
+	t.check(not hud.nerve_drawn_lines().has(Hud.NERVE_HINT), "nothing offered: no hint line drawn")
+	hud.nerve_drinking = false
+	t.eq(hud.nerve_fill(1000), hud.nerve_fill(1150), "not drinking: the bar is steady")
+	hud.nerve_drinking = true
+	t.check(hud.nerve_fill(1000) != hud.nerve_fill(1150), "drinking: the bar pulses")
+	hud.nerve = [95.0, -3.0, -2.0, -1.0, 1.0, -15.0, 0.0]
+	hud.visible_lines(200000)
+	t.check(hud.visible_lines(260000).has("NERVE 95/100"), "drinking: the bar shows even when unchanged for a minute")
+	hud.nerve_drinking = false
+	t.check(not hud.visible_lines(400000).has("NERVE 95/100"), "after the drink, unchanged: it fades as before")
+	hud.free()
+	var main := FileAccess.get_file_as_string("res://client/main.gd")
+	t.check(main.contains("var juice_here: bool = not hud.nerve.is_empty() and s.get(\"shop\") != null and s.get(\"inv\") != null"), "main.gd: JUICE only where the room can drink one")
+	t.check(main.contains("hud.nerve_crew = crew_up") and main.contains("str(x.get(\"status\", \"\")) == \"ok\""), "main.gd: CREW only while a crewmate is on their feet")

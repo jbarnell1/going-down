@@ -220,7 +220,7 @@ try {
   a = await A.state();
   check('boarding, short: the monitor says BANK LOCKED with what is left, the paint reads LOCKED', (dl(a).monitor ?? [])[1] === `BANK LOCKED. ${e1.quota - 500} TO GO.` && dl(a).bankLocked === true && (dl(a).monitor ?? []).length === 3,
     `${JSON.stringify(dl(a).monitor)}, paint locked ${dl(a).bankLocked}`);
-  check('the HUD\'s corner line: DAY 500/Q, not met', dl(a).hudLine === `DAY 500/${e1.quota}` && dl(a).hudMet === false, `"${dl(a).hudLine}"`);
+  check('the HUD\'s corner line: DAY EARNED 500/Q, not met', dl(a).hudLine === `DAY EARNED 500/${e1.quota}` && dl(a).hudMet === false, `"${dl(a).hudLine}"`);
   await A.shot('1-monitor-bank-locked.png');
   await A.cmd(`look ${(Math.atan2(car.inX, car.inZ) * 180) / Math.PI + 180} 0`);
   await sleep(300);

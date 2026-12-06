@@ -905,8 +905,9 @@ static func lamp_on_by_arg() -> bool:
 static func annex_drag_on_by_arg() -> bool:
 	return OS.get_cmdline_user_args().has("annex_drag=1")
 
+## NERVE2: the nerve bar in the game's rooms unless started with `nerve_passive=0` (or `?nerve_passive=0` on the web page).
 static func nerve_passive_on_by_arg() -> bool:
-	return OS.get_cmdline_user_args().has("nerve_passive=1")
+	return not _arg_off("nerve_passive")
 
 ## Test-only: `quota=N` (a whole number above 0, as a desktop or server argument after `--` or the web
 ## page's ?quota=N), honoured only together with `auto=1`: every floor's quota is at most N credits, so a

@@ -170,7 +170,7 @@ var long_burn := false
 var field_dressing := false
 var steady_gaze := false
 var throwing_arm := false
-var nerve_passive := false
+var nerve_passive := true
 var ward_review := false
 ## The day loop in the next run (the game's; tests may turn it off).
 var days := true
@@ -266,7 +266,7 @@ func configure_campaign_trades(args: Dictionary) -> void:
 	field_dressing = args.get("field_dressing", "1") == "1"
 	steady_gaze = args.get("steady_gaze", "1") == "1"
 	throwing_arm = args.get("throwing_arm", "1") == "1"
-	nerve_passive = args.get("nerve_passive", "0") == "1"
+	nerve_passive = args.get("nerve_passive", "1") == "1"
 	late_floors = args.get("late_floors", "1") == "1"
 	cycles = args.get("cycles", "1") == "1"
 	ward_place = args.get("ward_place", "1") == "1"

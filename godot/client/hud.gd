@@ -222,7 +222,15 @@ func plan(now: int) -> Dictionary:
 	if nerve.is_empty():
 		_a["nerve"] = 0.0
 	else:
-		_a["nerve"] = fades.see("nerve", ceili(float(nerve[0])) / 10, now, nerve_shaken(), display)
+		_a["nerve"] = fades.see("nerve", ceili(float(nerve[0])) / 10, now, nerve_shaken() or nerve_drinking, display)
+	# NERVE2: the hint shows for NERVE_HINT_MS from the moment you become shaken; the bar and SHAKEN stay.
+	if not nerve.is_empty() and nerve_shaken():
+		if _shaken_at < 0:
+			_shaken_at = now
+		_hint_on = now - _shaken_at < NERVE_HINT_MS
+	else:
+		_shaken_at = -1
+		_hint_on = false
 	if anger < 0.0:
 		_a["anger"] = 0.0
 	else:
@@ -260,8 +268,8 @@ func visible_lines(now: int) -> PackedStringArray:
 		out.append(nl[0])
 		if display:
 			out.append_array(nl.slice(1))
-		elif nerve_shaken():
-			out.append(NERVE_HINT)
+		elif nerve_hint() != "":
+			out.append(nerve_hint())
 	if anger >= 0.0 and float(_a["anger"]) > 0.01:
 		out.append("ANGER")
 		if display and anger_rates != "":
@@ -638,7 +646,37 @@ func nerve_lines() -> PackedStringArray:
 	return lines
 
 ## T21b: what steadies a shaken player, under the bar while SHAKEN (not on Tab, whose rate lines say it in numbers).
+## NERVE2: only for NERVE_HINT_MS after you become shaken, and only the half that is true here: CREW while another
+## crewmate is on their feet, JUICE where a carton can be drunk (main.gd sets both each frame); nothing when neither.
 const NERVE_HINT := "CREW OR JUICE STEADIES YOU"
+const NERVE_HINT_CREW := "CREW STEADIES YOU"
+const NERVE_HINT_JUICE := "JUICE STEADIES YOU"
+const NERVE_HINT_MS := 6000
+var nerve_crew := true
+var nerve_juice := true
+## NERVE2: my carton is being drunk (main.gd from play_link's drink_until): the bar shows and pulses.
+var nerve_drinking := false
+var _shaken_at := -1
+var _hint_on := false
+
+## The hint as it shows now ("" for none): needs plan() to have run this frame.
+func nerve_hint() -> String:
+	if not _hint_on or not nerve_shaken():
+		return ""
+	if nerve_crew and nerve_juice:
+		return NERVE_HINT
+	if nerve_crew:
+		return NERVE_HINT_CREW
+	if nerve_juice:
+		return NERVE_HINT_JUICE
+	return ""
+
+## The bar's fill at `now` (ms): red while shaken, amber otherwise; while a carton is drunk it pulses brighter.
+func nerve_fill(now: int) -> Color:
+	var c := NERVE_LOW if nerve_shaken() else Color("#ffd27a")
+	if nerve_drinking:
+		c = c.lerp(Color.WHITE, 0.25 + 0.25 * sin(now / 90.0))
+	return c
 const NERVE_LOW := Color("#ff7a6a")
 
 func nerve_shaken() -> bool:
@@ -649,8 +687,8 @@ func nerve_drawn_lines() -> PackedStringArray:
 	var lines := nerve_lines()
 	if not display:
 		lines = lines.slice(0, 1)
-		if nerve_shaken():
-			lines.append(NERVE_HINT)
+		if nerve_hint() != "":
+			lines.append(nerve_hint())
 	return lines
 
 ## T21b: the nerve block's box, bottom left; moved up clear of a caption that would cover it (the caption band's
@@ -684,9 +722,9 @@ func _draw_nerve(px: float) -> void:
 	var bar := Rect2(Vector2(x, y + 9 * px), Vector2(80 * px, 3 * px))
 	draw_rect(bar, _fa(Color("#59584d"), na))
 	# Shaken: the bar turns the health bar's low red, so low reads before the words do.
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(nerve[0]) / 100.0, bar.size.y)), _fa(NERVE_LOW if nerve_shaken() else Color("#ffd27a"), na))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(nerve[0]) / 100.0, bar.size.y)), _fa(nerve_fill(Time.get_ticks_msec()), na))
 	for i in range(1, lines.size()):
-		var hint := lines[i] == NERVE_HINT
+		var hint := not display and i == lines.size() - 1 and lines[i] == nerve_hint()
 		PixelFont.draw_shadowed(self, lines[i], Vector2(x, y + (6 + i * 9) * px), px, _fa(NERVE_LOW, na) if hint else Color("#d8ddd9"))
 
 ## PL1: where the anger bar's label starts: 6 % of the screen in from the top left, and never higher than ANGER_BELOW

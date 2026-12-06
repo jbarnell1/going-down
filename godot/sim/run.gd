@@ -2616,7 +2616,9 @@ static func sprint_seconds(s: RunState, id: String = "") -> float:
 	# The host resizes the tank to the active setting, plus the player's earned Medic seniority.
 	var base := Settings.f(s.tuning, &"stamina.tank", today) if s != null else today
 	if s != null and not id.is_empty() and shaken(s, id):
-		base = Nerve.SHAKEN_SPRINT
+		# Shaken keeps SHAKEN_SPRINT of a reference tank's SPRINT_SECONDS: 3 s of 5, 4.2 s of the paced 7, and it
+		# follows the host's live stamina.tank.
+		base = base * Nerve.SHAKEN_SPRINT / Stamina.SPRINT_SECONDS
 	if s != null and s.field_dressing and not id.is_empty():
 		var wallet: Upgrades.UpgradeState = s.wallets.get(id)
 		if wallet != null:

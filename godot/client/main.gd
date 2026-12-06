@@ -3073,7 +3073,17 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var lc := link.client()
 	var nerve: Variant = lc.latest.get("nerve") if lc != null and lc.latest is Dictionary else null
 	hud.nerve = nerve if nerve is Array else []
-	inv_view.can_drink = not hud.nerve.is_empty()
+	# NERVE2: a carton is drunk only where the bar shows and the room has its shop and inventory (sim/run.gd "use");
+	# the shaken hint offers CREW only while another crewmate is on their feet.
+	var juice_here: bool = not hud.nerve.is_empty() and s.get("shop") != null and s.get("inv") != null
+	inv_view.can_drink = juice_here
+	hud.nerve_juice = juice_here
+	var crew_up := false
+	for x: Dictionary in s.get("others", []):
+		if bool(x.get("active", true)) and str(x.get("status", "")) == "ok":
+			crew_up = true
+	hud.nerve_crew = crew_up
+	hud.nerve_drinking = link.drink_until > float(s.get("hostNow", 0.0))
 	var shaken: bool = hud.nerve_shaken() and not still and me["status"] == "ok"
 	var exertion := float(me["exertion"]) if not still else 0.0
 	sfx.update(dt, o["squeak"] if _resident_kind in ["orderly", "orientation"] and not _no_resident else {}, o.get("pose"), tick_hz, loud, 1.0 if shaken else exertion, bool(me["winded"]), machine,
@@ -5084,7 +5094,8 @@ func _command(c: String) -> String:
 				return JSON.stringify({"error": "no run"})
 			return JSON.stringify(link.debug_info())
 		"nerve":
-			return JSON.stringify({"meter": hud.nerve, "lines": hud.nerve_lines(), "shaken": hud.nerve_shaken(),
+			return JSON.stringify({"meter": hud.nerve, "lines": hud.nerve_lines(), "shaken": hud.nerve_shaken(), "hint": hud.nerve_hint(),
+				"drawn": hud.nerve_drawn_lines(), "crew": hud.nerve_crew, "juice": hud.nerve_juice, "drinking": hud.nerve_drinking,
 				"grain": tape_mat.get_shader_parameter("shaken") if tape_mat != null else 0.0,
 				"breathing": sfx.breath.playing if sfx.breath != null else false})
 		"cassette":
