@@ -65,6 +65,7 @@ const WardHidesView = preload("res://client/ward/hides_view.gd")
 const WardFooting = preload("res://sim/ward/footing.gd")
 const RoomClient = preload("res://net/room_client.gd")
 const LocalRoom = preload("res://net/local_room.gd")
+const PlanDump = preload("res://client/plan_dump.gd")
 const SoloDiagnostics = preload("res://client/solo_diagnostics.gd")
 ## The two floors drawn by their own scenes (FL1): the snapshot block that marks each, and the picker's name for it.
 const FLOOR_PLACE_LABELS := {"ward": "HANGING WARD", "reactor": "REACTOR"}
@@ -5270,6 +5271,19 @@ func _command(c: String) -> String:
 					"bridgeLowered": wm.bridge_lowered, "houses": wm.houses.size(), "layoutHouses": _late_plain(wm.layout.houses), "media": _ward_floor.view != null,
 					"layoutWire": _ward_floor.layout_wire, "layoutVersion": int(wm.layout.version)}
 			return JSON.stringify(out)
+		"crewfloor":
+			# RUN1 (tools/play_run.mjs): every player's floor alone with crew bots: the host's, and each screen's (this
+			# one's and each bot's) from its own newest snapshot, with a digest of the plan it builds from it.
+			if not automated or link == null or not (link.local and link.rc is LocalRoom) or (link.rc as LocalRoom).host == null:
+				return JSON.stringify({"error": "crewfloor is for playing alone with bots, auto=1"})
+			var lr := link.rc as LocalRoom
+			var hs: Run.RunState = lr.host.state
+			var screens := {link.my_id(): _floor_of(link.client())}
+			var peers := lr.crew_peers()
+			for bid: String in peers:
+				screens[bid] = _floor_of(peers[bid])
+			return JSON.stringify({"host": {"seed": hs.seed, "depth": hs.depth, "place": str(hs.plan.place) if hs.plan != null else "",
+				"plan": _plan_digest(hs.plan)}, "screens": screens})
 		"wardedge":
 			# MOVE1 stage 2: wardedge: the walkway span whose middle is nearest this player with nothing under its side a
 			# metre out: {"mid": [x, y, z], "side": [x, z]} (the way off), or {} (looks and tests only).
@@ -5380,6 +5394,25 @@ func _command(c: String) -> String:
 ##   result; answers the night seed, the day and the player's next play number at each machine for the search
 ##   (godot/tools/../.local look scripts). Never in a real room: only this test channel (testport=) and only the
 ##   player's own LocalRoom have it (tests/test_rec_payroll.gd says so).
+## RUN1: a short digest of a floor plan (its dump as the screens hold it), or "" for none.
+static func _plan_digest(p: Variant) -> String:
+	if p == null:
+		return ""
+	return JSON.stringify(PlanDump.dump(p, Session.car_for(p), false)).sha256_text().substr(0, 16)
+
+## RUN1: one screen's floor from its own newest snapshot: the run seed and depth it builds its plan from (as
+## client/play_link.gd _use_floor does), the plan's place and digest, and the Ward's and the Reactor's own seeds.
+static func _floor_of(c: Variant) -> Dictionary:
+	if c == null or not c.latest is Dictionary:
+		return {}
+	var lw: Dictionary = c.latest
+	var p := Session.plan_for(str(c.seed), int(c.local_depth), c.placed_deck(), bool(c.garden_dense))
+	var ward: Variant = lw.get("ward")
+	var reactor: Variant = lw.get("reactor")
+	return {"seed": str(c.seed), "depth": int(c.local_depth), "place": str(p.place) if p != null else "", "plan": _plan_digest(p),
+		"ward": ward.get("seed") if ward is Dictionary else null, "reactor": reactor.get("seed") if reactor is Dictionary else null,
+		"tick": int(lw.get("tick", -1))}
+
 func _danger_test_command(p: PackedStringArray) -> String:
 	if _test_port <= 0:
 		return "unknown command"

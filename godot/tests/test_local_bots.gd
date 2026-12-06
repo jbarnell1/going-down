@@ -8,6 +8,7 @@ const Move = preload("res://sim/move.gd")
 const Places = preload("res://sim/places.gd")
 const Run = preload("res://sim/run.gd")
 const Session = preload("res://net/session.gd")
+const Main = preload("res://client/main.gd")
 
 func test_local_crew_is_opt_in(t: T) -> void:
 	var room := LocalRoom.new()
@@ -111,3 +112,68 @@ func test_local_companions_leave_practice_recording_to_the_player(t: T) -> void:
 	t.check(closed, "the human can look away to record a payable practice tape with all three companions present")
 	room.leave()
 	Session.deck = old_deck
+
+## RUN1: on the Hanging Ward the car leaves only once nobody is in it (sim/run.gd _step_ward_lift). The companions
+## walk out of it on the Ward's own walk model and wait by the doors, so the car leaves once the human is out too
+## (before, they stayed aboard and the Ward's car never left: the call was refused for ever).
+func test_local_companions_leave_the_ward_car(t: T) -> void:
+	var old_deck := Session.deck
+	Session.deck = Places.FULL
+	var room := LocalRoom.new()
+	room.open_local("bots-w", "Player", true, "", 3)
+	t.check(room.start_playtest(6), "the sandbox goes to the Hanging Ward")
+	var local: Move.Body = null
+	var left := false
+	var bots_out := false
+	for tick in 1800:
+		var now := tick * Session.TICK
+		room.poll(now)
+		var w: Variant = room.host._ward_review if room.host != null else null
+		if w == null or not room.host.ward_native():
+			continue
+		if local == null:
+			local = room.host.state.players[0].body
+		# The human walks out too, straight to the parlour, on the Ward's own model.
+		var door: Vector3 = w.lift_door()
+		var goal := door + Vector3(-0.9, 0.0, 2.6)
+		var from := Vector3(local.x, local.y, local.z)
+		var step := Vector2(goal.x - from.x, goal.z - from.z).limit_length(2.0 * Session.TICK)
+		var to: Vector3 = w.walk(from, step)
+		local = Move.Body.make(to.x, to.z, local.level, to.y)
+		var input := Client.LocalFrame.new()
+		input.body = local
+		var frame := room.frame(now, input)
+		if frame != null and frame.placed != null:
+			local = frame.placed
+		bots_out = room.host.state.players.slice(1).all(func(p: Run.RunPlayer) -> bool:
+			return not w.in_lift(Vector3(p.body.x, p.body.y, p.body.z)))
+		if w.phase == &"away":
+			left = true
+			break
+	t.check(bots_out, "all three companions are out of the Ward's car")
+	t.check(left, "and the Ward's car leaves with nobody in it")
+	room.leave()
+	Session.deck = old_deck
+
+## RUN1 (client/main.gd `crewfloor`, tools/play_run.mjs): every screen's floor read from its own client is the host's:
+## the same run seed and depth, and the plan each builds from them has the host plan's digest.
+func test_crewfloor_reads_every_screen(t: T) -> void:
+	var room := LocalRoom.new()
+	room.open_local("bots-c", "Player", true, "", 3)
+	room.set_ready(true)
+	var local: Move.Body = room.host.state.players[0].body
+	for tick in 120:
+		room.poll(tick * Session.TICK)
+		var input := Client.LocalFrame.new()
+		input.body = local
+		room.frame(tick * Session.TICK, input)
+	var host_plan := Main._plan_digest(room.host.state.plan)
+	t.check(host_plan.length() == 16, "the host's plan has a digest (%s)" % host_plan)
+	var screens := {"me": room.client}
+	screens.merge(room.crew_peers())
+	t.eq(screens.size(), 4, "the human's screen and three bots'")
+	for id: String in screens:
+		var f: Dictionary = Main._floor_of(screens[id])
+		t.check(f.get("seed") == room.host.state.seed and int(f.get("depth", -1)) == room.host.state.depth and f.get("plan") == host_plan,
+			"%s has the host's floor (%s)" % [id, f])
+	room.leave()

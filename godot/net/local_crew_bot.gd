@@ -46,6 +46,14 @@ var stand_arg := 0
 ## DG0R4, test only: on the Hanging Ward the Ward's own walk model (sim/ward/state.gd, the host's), set by
 ## net/local_room.gd each poll while a stand-in is asked for; null on every other place.
 var stand_ward: RefCounted = null
+## RUN1: on the Hanging Ward the Ward's own walk model (sim/ward/state.gd, the host's), set by net/local_room.gd each
+## poll (null on every other place). The Ward's car leaves only once nobody is in it (sim/run.gd _step_ward_lift), and
+## the floor's grid is not the Ward's, so a bot there walks out of the car on the Ward's own model and waits outside
+## the doors; when the car is back it walks in on the human's side. It plays nothing else on the Ward.
+var ward: RefCounted = null
+## How far in front of the doors a bot waits on the Ward, and how deep in the car it stands (metres).
+const WARD_OUT := 2.6
+const WARD_IN := 1.3
 
 func poll(s: Run.RunState, now: float, dt: float, human_id: String) -> void:
 	var own: Run.RunPlayer
@@ -85,6 +93,8 @@ func poll(s: Run.RunState, now: float, dt: float, human_id: String) -> void:
 			input.inv_op = stand_op
 			input.inv_arg = stand_arg
 			stand_op = ""
+	elif own.status == &"ok" and ward != null and s.phase != &"riding":
+		_ward_decide(s, dt, human)
 	elif own.status == &"ok" and s.phase != &"riding":
 		_decide(s, dt, human, input)
 	input.body = _walker.body
@@ -120,6 +130,25 @@ func _stand_walk(s: Run.RunState, dt: float) -> void:
 		if Vector2(_walker.body.x - before.x, _walker.body.z - before.z).length() > 1e-6:
 			return
 	_walker.body = Run.move_in_run(s, _walker.body, step.x, step.y, Bot.BOT_RADIUS)
+
+## RUN1: the Ward (see `ward`): out of the car and wait by the doors; in again on the human's side when it boards.
+func _ward_decide(s: Run.RunState, dt: float, human: Run.RunPlayer) -> void:
+	var door: Vector3 = ward.call("lift_door")
+	var across := (float(number) - 1.0) * 0.4
+	var goal := door + Vector3(across, 0.0, WARD_OUT)
+	if s.phase == &"boarding":
+		var side := 1.0
+		if human != null and human.status == &"ok" and bool(ward.call("in_lift", Vector3(human.body.x, human.body.y, human.body.z))):
+			side = 1.0 if human.body.x >= door.x else -1.0
+		goal = door + Vector3(side * (0.3 + 0.1 * float(number)), 0.0, -WARD_IN - 0.4 * float(number))
+	var from := Vector3(_walker.body.x, _walker.body.y, _walker.body.z)
+	var to := Vector2(goal.x - from.x, goal.z - from.z)
+	var step := to.limit_length(Stamina.WALK_SPEED * dt)
+	if step.length() <= 1e-4:
+		return
+	var w: Vector3 = ward.call("walk", from, step)
+	_walker.body = Move.Body.make(w.x, w.z, _walker.body.level, w.y)
+	_walker.yaw = atan2(-step.x, -step.y)
 
 func _decide(s: Run.RunState, dt: float, human: Run.RunPlayer, input: Client.LocalFrame) -> void:
 	if s.phase == &"arriving":

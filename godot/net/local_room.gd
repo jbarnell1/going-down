@@ -510,6 +510,8 @@ func poll(now: float) -> void:
 			for bot in _crew_bots:
 				# DG0R4 (test channel `standin` only): the Ward's walk model for a stand-in walking there.
 				bot.stand_ward = host._ward_review if bot.stand_at != null and host._ward_review != null and host.ward_native() else null
+				# RUN1: on the Ward every bot walks by the Ward's own model (net/local_crew_bot.gd ward).
+				bot.ward = host._ward_review if host._ward_review != null and host.ward_native() else null
 				bot.poll(host.state, _vt, dt, ME)
 		host.update(_vt)
 		host_us += Time.get_ticks_usec() - t0
@@ -565,6 +567,13 @@ func test_standin(body: Move.Body, yaw: float, walk := false) -> String:
 
 ## DG0, test hook (`residentto`): stand the floor's resident at `body` (the Orderly or the Temp; on the Playroom the
 ## Minder, on the Arboretum the Groundskeeper). Its own rules carry on from there. False with no run.
+## RUN1 (client/main.gd `crewfloor`, tools/play_run.mjs): each crew bot's id and its own client, read only.
+func crew_peers() -> Dictionary:
+	var out := {}
+	for bot in _crew_bots:
+		out[bot.id] = bot.peer
+	return out
+
 func test_resident_to(body: Move.Body) -> bool:
 	if host == null or host.state == null:
 		return false
