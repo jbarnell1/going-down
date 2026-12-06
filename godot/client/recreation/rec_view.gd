@@ -67,6 +67,22 @@ var wants_hold := false
 ## player's own snapshot row ({x, z, level}); `my_id`; `ht`: host time now; `names`: id -> name.
 ## G2F: `savings`: the player's credits (-1: not known), so no stake past them is offered; `look`: [eye, forward] of
 ## the camera (empty: not known), so the plate can be read on the HUD when looked at.
+## PERF1: each machine's plate, made once for its data. Recreation.plate_of is a pure function of the machine and its
+## data (the payroll's counts every stop of its three reels to make it, about 4 ms in the prison every frame when it
+## was made twice a frame); this is read every frame for every bay. Keyed by the machine's data too, so new data
+## makes a new plate. Callers only read it.
+static var _plates := {}
+
+static func plate_for(name: StringName) -> Dictionary:
+	var cfg := Recreation.cfg(name)
+	var key := [name, cfg.hash()]
+	var got: Variant = _plates.get(name)
+	if got is Array and (got as Array)[0] == key:
+		return (got as Array)[1]
+	var plate := Recreation.plate_of(name)
+	_plates[name] = [key, plate]
+	return plate
+
 func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: String, ht: float, delta: float, names: Dictionary = {}, savings: int = -1, look: Array = []) -> void:
 	_forget_freed()
 	if level != _level:
@@ -107,7 +123,7 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 			(views[i] as Node3D).call("set_me", my_id)
 		(views[i] as Node3D).call("frame", row, plays, ht, delta)
 		# The odds plate, printed by the base for every machine: the plate's words, then who is playing and for what.
-		var plate := Recreation.plate_of(name)
+		var plate := plate_for(name)
 		# G4B: a machine whose own board shows who is in (the wheel's coins) prints no IN PLAY lines.
 		var who: Array[String] = ([] as Array[String]) if (views[i] as Node3D).has_method("shows_riders") else playing_lines(plays, names, ht)
 		pv.call("print_plate", i, Recreation.plate_rows(plate), plate_footer(plate, who))
@@ -154,7 +170,7 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		return
 	# The stakes the allowance still allows, then those the savings cover (G2F: never offer what the host refuses).
 	var by_allow: Array[int] = []
-	for st: Variant in Recreation.plate_of(name_here).get("stakes", []):
+	for st: Variant in plate_for(name_here).get("stakes", []):
 		if al.is_empty() or int(st) <= left:
 			by_allow.append(int(st))
 	for st in by_allow:

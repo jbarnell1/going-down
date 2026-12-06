@@ -126,6 +126,21 @@ var _duck_next := 0.0
 
 static var _cache := {}
 
+## PERF1: make this kind's sounds for a rise and a sway now (the Ward's scene is made behind the shut doors,
+## client/main.gd _enter_ward_floor), so build() at the doors finds them made. The same arithmetic, the same
+## streams: build() only reads them from the cache. Rise and sway as the rules send them (Gusts.rise_secs and
+## sway_secs of the room's settings); other values are simply made at build() as before.
+static func prewarm(rise: float, sway: float) -> void:
+	wind(rise, sway)
+	muffled(rise, sway)
+	walkway(rise, sway)
+	stumble()
+	own_stumble()
+
+## Tests: whether the sounds for this rise and sway are made already.
+static func prewarmed(rise: float, sway: float) -> bool:
+	return _cache.has("wind:%.2f:%.2f" % [rise, sway]) and _cache.has("muffled:%.2f:%.2f" % [rise, sway]) 		and _cache.has("walkway:%.2f:%.2f" % [rise, sway]) and _cache.has("stumble") and _cache.has("own")
+
 func build(rec: Dictionary, ctx: Dictionary) -> void:
 	_ward = ctx.get("ward")
 	var n: Array = rec.get("n", [])
@@ -864,10 +879,12 @@ static func _to_wav(a: PackedFloat32Array) -> AudioStreamWAV:
 	return w
 
 static func _from_wav(w: AudioStreamWAV) -> PackedFloat32Array:
+	# PERF1: the samples read from one copy (w.data hands out a fresh copy of the whole buffer at every read).
+	var data := w.data
 	var a := PackedFloat32Array()
-	a.resize(w.data.size() / 2)
+	a.resize(data.size() / 2)
 	for i in a.size():
-		a[i] = w.data.decode_s16(i * 2) / 32767.0
+		a[i] = data.decode_s16(i * 2) / 32767.0
 	return a
 
 ## One-pole low-pass coefficient for a cutoff.

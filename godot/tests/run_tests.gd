@@ -117,7 +117,7 @@ const FILES: Array[String] = [
 	"prop_split",
 	"test_split_view",
 	"prop_economy_fix",
-	"test_reactor_look",
+	"test_reactor_look", "test_perf_budgets",
 	"prop_voice_off",
 	"prop_voice_noise",
 	"prop_voice_residents",

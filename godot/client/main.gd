@@ -162,6 +162,8 @@ const MicHud = preload("res://client/mic_hud.gd")
 ## LOAD1: a new floor's materials drawn once while it is hidden, and the stand-by card.
 const WarmUpScript = preload("res://client/warm_up.gd")
 const LoadCover = preload("res://client/load_cover.gd")
+const GustsViewScript = preload("res://client/dangers/gusts_view.gd")
+const GustsSim = preload("res://sim/dangers/gusts.gd")
 
 const VFOV := 70.0
 const SENS := 0.0022
@@ -406,6 +408,12 @@ var _frame_trace_t0 := 0
 var _frame_tags: Array = []
 var _frame_phase := ""
 var _frame_script_ms := 0.0
+## PERF1 (test channel `perf`): while on, every frame's real interval (usec between two _process calls, not the
+## engine's smoothed delta), its draw calls and primitives, main's own script ms and every node's process and physics
+## ms (tools/perf_floors.mjs).
+var _perf_on := false
+var _perf_last_us := 0
+var _perf_rows: Array = []
 var _mark_us := 0
 var _host_us_seen := 0
 var t_raise: Variant = null
@@ -2523,6 +2531,14 @@ func _poll_test() -> void:
 func _process(delta: float) -> void:
 	if _frame_trace_on and _frame_trace.size() < 30000:
 		_frame_trace_row(delta)
+	if _perf_on and _perf_rows.size() < 60000:
+		var now_us := Time.get_ticks_usec()
+		_perf_rows.append([snappedf((now_us - _perf_last_us) / 1000.0, 0.001), snappedf(_frame_script_ms, 0.01),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+			str(snap.get("phase", "")) if not snap.is_empty() else "",
+			snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01), snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.01)])
+		_perf_last_us = now_us
 	var us := Time.get_ticks_usec()
 	_mark_us = us
 	_frame(delta)
@@ -3642,6 +3658,9 @@ func _enter_ward_floor(seed_value: int, c: Variant, layout_wire: Array = []) -> 
 	_floor_media_missing = "" if media else "ward"
 	if not media:
 		_show_floor_media_line()
+	# PERF1: the Ward's wind is made here, behind the shut doors, not on the frame the doors open (it was 1.8 s there).
+	var tuning: Variant = c.tuning if c != null else null
+	GustsViewScript.prewarm(GustsSim.rise_secs(tuning), GustsSim.sway_secs(tuning))
 	_frame_tag("ward:%d" % ((Time.get_ticks_usec() - ward_us) / 1000))
 	_load_begin(int(snap.get("depth", 0)), "ward")
 	print("FLOOR NATIVE ward seed=%d media=%s" % [seed_value, media])
@@ -4584,6 +4603,22 @@ func _bus_peaks() -> Dictionary:
 func _n4(v: float) -> String:
 	return "%04d" % int(floorf(v))
 
+## PERF1: the engine's own counters now (Godot's Performance monitors): nodes in the tree, objects, orphan nodes,
+## what the last frame drew, and memory (bytes; video memory is 0 under the headless dummy renderer).
+static func perf_monitors() -> Dictionary:
+	return {"nodes": int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+		"objects": int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+		"resources": int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)),
+		"orphans": int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)),
+		"draw_calls": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		"prims": int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+		"drawn_objects": int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		"video_mem": int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)),
+		"texture_mem": int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)),
+		"static_mem": int(Performance.get_monitor(Performance.MEMORY_STATIC)),
+		"process_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		"physics_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0}
+
 func _reset_stats() -> void:
 	_reset_eye_stats()
 	_ft_sum = 0.0
@@ -4841,6 +4876,19 @@ func _command(c: String) -> String:
 				"phase": snap.get("phase"), "built": built_depth, "screen": start.screen,
 				"cover": load_cover.state, "coverShown": load_cover.is_visible_in_tree(), "coverRect": [load_cover.global_position.x, load_cover.size.x, load_cover.size.y],
 				"coverIndex": load_cover.get_index(), "warmLeft": warm_up.left(), "warmDone": warm_up.done})
+		"perf":
+			# PERF1: perf start | stop (every frame since start: [real ms, main's script ms in that time, draw calls,
+			# primitives, the run's phase, every node's process ms and physics ms as the engine last reported them]) |
+			# mon (the engine's monitors now). Looks only: reads, changes nothing in the game.
+			if p.size() > 1 and p[1] == "start":
+				_perf_rows = []
+				_perf_last_us = Time.get_ticks_usec()
+				_perf_on = true
+				return "ok"
+			if p.size() > 1 and p[1] == "mon":
+				return JSON.stringify(perf_monitors())
+			_perf_on = false
+			return JSON.stringify(_perf_rows)
 		"frametrace":
 			# LOAD1: frametrace start | stop (returns every frame since start, _frame_trace_row's rows).
 			if p.size() > 1 and p[1] == "start":
