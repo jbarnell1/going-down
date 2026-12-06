@@ -613,6 +613,24 @@ func test_credits(n: int, who: String = ME) -> bool:
 	host.state = ns
 	return true
 
+## T21b, TEST ONLY (client/main.gd `nerveset`, behind testport= only): the player's Nerve becomes `v`, and with
+## `juice` a found carton goes into the first free slot, so a look run can picture the shaken state and the drink. Only
+## this room, the player's own, has it. False with no run or with the nerve bar off.
+func test_nerve(v: float, juice := false, who: String = ME) -> bool:
+	if host == null or host.state == null or not Run.shows_nerve(host.state):
+		return false
+	var ns := host.state.copy()
+	var r := ns.nerve_readings.duplicate()
+	r[who] = clampf(v, 0.0, Run.Nerve.FULL)
+	ns.nerve_readings = r
+	if juice and ns.inventory:
+		const Inventory = preload("res://sim/inventory.gd")
+		var bags := ns.bags.duplicate()
+		bags[who] = Inventory.add(Inventory.bag_of(ns.bags, who), "juice", 1, Run.inventory_limit(ns, who)).bag
+		ns.bags = bags
+	host.state = ns
+	return true
+
 ## G2F, TEST ONLY (client/main.gd `recsecret`, behind testport= only): the house secret of this room, the player's
 ## own, becomes `secret`, so a look run can picture a chosen result (a secret found by a headless search). Answers what
 ## that search needs: {ok, night (the run's seed), day, next: {"<player>|<machine>": the next play number}}. A real

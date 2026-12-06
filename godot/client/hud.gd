@@ -260,6 +260,8 @@ func visible_lines(now: int) -> PackedStringArray:
 		out.append(nl[0])
 		if display:
 			out.append_array(nl.slice(1))
+		elif nerve_shaken():
+			out.append(NERVE_HINT)
 	if anger >= 0.0 and float(_a["anger"]) > 0.01:
 		out.append("ANGER")
 		if display and anger_rates != "":
@@ -635,30 +637,57 @@ func nerve_lines() -> PackedStringArray:
 		lines.append("SEE A CATCH %s" % rates[4])
 	return lines
 
+## T21b: what steadies a shaken player, under the bar while SHAKEN (not on Tab, whose rate lines say it in numbers).
+const NERVE_HINT := "CREW OR JUICE STEADIES YOU"
+const NERVE_LOW := Color("#ff7a6a")
+
 func nerve_shaken() -> bool:
 	return nerve.size() == 7 and nerve[6] == 1.0
 
-func _draw_nerve(px: float) -> void:
-	# HUD1: the level and its bar show on change (each ten points), stay while SHAKEN; the rates only on Tab.
-	var na := float(_a.get("nerve", 0.0))
-	if na <= 0.01:
-		return
+## The nerve block's lines as drawn: the level; on Tab the rates; while SHAKEN (not on Tab) the hint.
+func nerve_drawn_lines() -> PackedStringArray:
 	var lines := nerve_lines()
 	if not display:
 		lines = lines.slice(0, 1)
+		if nerve_shaken():
+			lines.append(NERVE_HINT)
+	return lines
+
+## T21b: the nerve block's box, bottom left; moved up clear of a caption that would cover it (the caption band's
+## own rule keeps it off the prompts; this keeps it off the bar).
+func nerve_box(px: float) -> Rect2:
+	var lines := nerve_drawn_lines()
 	var x := maxf(size.x * 0.06, 16.0)
 	var extra := (lines.size() - 3) * 9.0
 	var y := size.y - maxf(size.y * 0.06, 12.0) - ((79.0 if health >= 0.0 else 50.0) + extra) * px
 	var width := 80 * px
 	for l in lines:
 		width = maxf(width, PixelFont.width(l) * px)
-	draw_rect(Rect2(Vector2(x - 3 * px, y - 2 * px), Vector2(width + 6 * px, (35 + extra) * px)), Color(0, 0, 0, 0.52 * na))
+	var box := Rect2(Vector2(x - 3 * px, y - 2 * px), Vector2(width + 6 * px, (35 + extra) * px))
+	if subtitle != "":
+		var sr := subtitle_rect()
+		if sr.intersects(box):
+			box.position.y -= box.end.y - sr.position.y + 2 * px
+	return box
+
+func _draw_nerve(px: float) -> void:
+	# HUD1: the level and its bar show on change (each ten points), stay while SHAKEN; the rates only on Tab.
+	var na := float(_a.get("nerve", 0.0))
+	if na <= 0.01:
+		return
+	var lines := nerve_drawn_lines()
+	var box := nerve_box(px)
+	var x := box.position.x + 3 * px
+	var y := box.position.y + 2 * px
+	draw_rect(box, Color(0, 0, 0, 0.52 * na))
 	PixelFont.draw_shadowed(self, lines[0], Vector2(x, y), px, _fa(Color("#f4f4ec"), na), _fa(Color(0, 0, 0, 0.55), na))
 	var bar := Rect2(Vector2(x, y + 9 * px), Vector2(80 * px, 3 * px))
 	draw_rect(bar, _fa(Color("#59584d"), na))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(nerve[0]) / 100.0, bar.size.y)), _fa(Color("#ffd27a"), na))
+	# Shaken: the bar turns the health bar's low red, so low reads before the words do.
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(nerve[0]) / 100.0, bar.size.y)), _fa(NERVE_LOW if nerve_shaken() else Color("#ffd27a"), na))
 	for i in range(1, lines.size()):
-		PixelFont.draw_shadowed(self, lines[i], Vector2(x, y + (6 + i * 9) * px), px, Color("#d8ddd9"))
+		var hint := lines[i] == NERVE_HINT
+		PixelFont.draw_shadowed(self, lines[i], Vector2(x, y + (6 + i * 9) * px), px, _fa(NERVE_LOW, na) if hint else Color("#d8ddd9"))
 
 ## PL1: where the anger bar's label starts: 6 % of the screen in from the top left, and never higher than ANGER_BELOW
 ## pixel-font rows, so the noise meter's row above it (client/mic_hud.gd: 5 rows down, 11 tall with its marks, so its

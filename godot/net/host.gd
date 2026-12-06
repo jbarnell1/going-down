@@ -944,6 +944,12 @@ static func ward_reach(w: Ward, from: Vector3, to: Vector3) -> bool:
 	var replay := w.walk(from, Vector2(to.x - from.x, to.z - from.z))
 	return replay.distance_to(to) <= 0.12 and w.walk_clear(replay, to)
 
+## The nerve bar's carton drunk to the end (sim/run.gd _step_shop "drank"): the drinker's tank full, not winded.
+func _drank(id: String) -> void:
+	var dp: HostPlayer = _players.get(id)
+	if dp != null and dp.stamina != null:
+		dp.stamina = Stamina.Stamina.make(1.0, false, dp.stamina.tank)
+
 ## The tank, stepped on a new input over the client time since the previous one.
 func _step_gait(p: HostPlayer, m: Dictionary) -> void:
 	var ct: float = m["ct"]
@@ -953,6 +959,9 @@ func _step_gait(p: HostPlayer, m: Dictionary) -> void:
 	var ground := M.hypot2(mb.x - from.x, mb.z - from.z) / dt if (dt > 0.0 and from != null and from.level == mb.level) else 0.0
 	var want := String(m.get("gait", "walk"))
 	var cap := Instr.max_walk_speed(m["raised"], INF)
+	# The nerve bar's carton (sim/nerve.gd): no sprinting while it is drunk.
+	if state.shop and Shop.drinking_now(state.shop_state, p.id, state.t):
+		cap = minf(cap, Stamina.WALK_SPEED)
 	# The run's tank size (bigger in a paced run: sim/run.gd sprint_seconds).
 	var tank := Run.sprint_seconds(state, p.id)
 	if p.stamina.tank != tank:
@@ -1535,6 +1544,8 @@ func _step(now: float) -> void:
 				var fp := _find_run_player(st, str(fid))
 				if fp != null:
 					_place(fp.id, fp.body, st.depth, st)
+		elif ty == "drank":
+			_drank(str(e["playerId"]))
 		elif ty == "juiceOut":
 			# The shop's speed juice ran out (S2): winded, as a tank run dry is.
 			var jp: HostPlayer = _players.get(str(e["playerId"]))

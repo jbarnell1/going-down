@@ -23,3 +23,12 @@ static func view(value: float) -> Array[float]:
 
 static func shaken(value: float) -> bool:
 	return value < SHAKEN_BELOW
+
+## A found carton, drunk from the hand (only while this bar is on): it takes DRINK_SECONDS, then gives JUICE back (up
+## to FULL), fills the stamina tank, and in the Playroom gives JUICE_HEALTH health. Nothing else.
+const JUICE := 50.0
+const DRINK_SECONDS := 1.0
+const JUICE_HEALTH := 40.0
+
+static func drink(value: float) -> float:
+	return minf(FULL, value + JUICE)

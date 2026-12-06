@@ -3070,6 +3070,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var lc := link.client()
 	var nerve: Variant = lc.latest.get("nerve") if lc != null and lc.latest is Dictionary else null
 	hud.nerve = nerve if nerve is Array else []
+	inv_view.can_drink = not hud.nerve.is_empty()
 	var shaken: bool = hud.nerve_shaken() and not still and me["status"] == "ok"
 	var exertion := float(me["exertion"]) if not still else 0.0
 	sfx.update(dt, o["squeak"] if _resident_kind in ["orderly", "orientation"] and not _no_resident else {}, o.get("pose"), tick_hz, loud, 1.0 if shaken else exertion, bool(me["winded"]), machine,
@@ -5046,7 +5047,7 @@ func _command(c: String) -> String:
 			if not in_game:
 				return JSON.stringify({"ok": false, "error": "no run"})
 			return JSON.stringify(link.teleport(int(p[1]), int(p[2]), int(p[3])))
-		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto", "credits", "standme", "recsecret":
+		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto", "credits", "standme", "recsecret", "nerveset":
 			return _danger_test_command(p)
 		"walkto":
 			if not in_game:
@@ -5487,6 +5488,11 @@ func _danger_test_command(p: PackedStringArray) -> String:
 			if p.size() < 2 or not (link.local and link.rc is LocalRoom):
 				return JSON.stringify({"ok": false, "error": "credits <n>, alone only"})
 			return JSON.stringify({"ok": (link.rc as LocalRoom).test_credits(int(p[1]), p[2] if p.size() > 2 else LocalRoom.ME)})
+		"nerveset":
+			# T21b: `nerveset <v> [juice]`: alone only, with nerve_passive=1: my Nerve becomes v (and a carton in a slot).
+			if p.size() < 2 or not (link.local and link.rc is LocalRoom):
+				return JSON.stringify({"ok": false, "error": "nerveset <v> [juice], alone only"})
+			return JSON.stringify({"ok": (link.rc as LocalRoom).test_nerve(float(p[1]), p.size() > 2 and p[2] == "juice")})
 		"standin":
 			if not (link.local and link.rc is LocalRoom):
 				return JSON.stringify({"ok": false, "error": "standin is for playing alone (start with bots=1)"})

@@ -4396,6 +4396,26 @@ static func _step_downs(s: RunState, players: Array[RunPlayer], input_of: Dictio
 	return outs
 
 ## The Playroom: a healed player is back in the seek on their feet, with HEAL_HEALTH, where they lie.
+## The Playroom: a carton drunk to the end gives back Nerve.JUICE_HEALTH health to a player on their feet there.
+static func _seek_juice(s: RunState, id: String) -> void:
+	if s.seek == null:
+		return
+	var ss: Seek.SeekState = s.seek
+	var sp := Seek.player_of(ss, id)
+	if sp == null or sp.status != &"ok":
+		return
+	var ns := ss.copy()
+	var list: Array[Seek.SeekPlayer] = []
+	for q in ss.players:
+		if q.id != id:
+			list.append(q)
+			continue
+		var nq := q.copy()
+		nq.health = minf(Seek.HEALTH_MAX, nq.health + Nerve.JUICE_HEALTH)
+		list.append(nq)
+	ns.players = list
+	s.seek = ns
+
 static func _seek_heal(s: RunState, p: RunPlayer) -> void:
 	if s.seek == null:
 		return
@@ -4455,7 +4475,9 @@ static func shaken(s: RunState, id: String) -> bool:
 static func _nerve_near(a: Move.Body, b: Move.Body) -> bool:
 	return b != null and M.hypot3(a.x - b.x, a.y - b.y, a.z - b.z) <= Nerve.NEAR_METRES
 
-static func _catch_in_view(s: RunState, watcher: RunPlayer, i: PlayerInput, victim: RunPlayer) -> bool:
+## `input_of`: every player's input this tick. In a blink or the blackout the catch counts when it is lit by any crewmate's
+## lamp whose beam reaches the victim (the owner's answer of 19 Nov), not only the watcher's own; a blocked beam does not.
+static func _catch_in_view(s: RunState, watcher: RunPlayer, i: PlayerInput, victim: RunPlayer, input_of: Dictionary = {}) -> bool:
 	const SightModel = preload("res://sim/sight.gd")
 	if flare_blinded(s, watcher.id, s.t) or (watcher.aboard and not doors_open(s)):
 		return false
@@ -4475,10 +4497,19 @@ static func _catch_in_view(s: RunState, watcher: RunPlayer, i: PlayerInput, vict
 		view = _threshold_view(s.car, i) if watcher.aboard else _view_of(i, true, false)
 	var radius := Furniture.PLAYER_R / 100.0
 	if blinking(s) and not (s.shop and Shop.flashing(s.shop_state, watcher.id, s.t)):
-		if not bool(lamp_of(s, watcher.id).get("on", false)):
-			return false
-		var beam := Lamp.beam(s.tuning, watcher.body, view.eye, view.yaw, view.pitch)
-		if not Seek.lights(s.plan, beam, victim.body, i.eye, radius):
+		var lit := false
+		if bool(lamp_of(s, watcher.id).get("on", false)):
+			var beam := Lamp.beam(s.tuning, watcher.body, view.eye, view.yaw, view.pitch)
+			lit = Seek.lights(s.plan, beam, victim.body, i.eye, radius)
+		for q in s.players:
+			if lit:
+				break
+			var qi: PlayerInput = input_of.get(q.id)
+			if q.id == watcher.id or q.id == victim.id or qi == null or q.body == null or not bool(lamp_of(s, q.id).get("on", false)):
+				continue
+			var qv := _view_of(qi, true, false)
+			lit = Seek.lights(s.plan, Lamp.beam(s.tuning, q.body, qv.eye, qv.yaw, qv.pitch), victim.body, i.eye, radius)
+		if not lit:
 			return false
 	return SightModel.can_see(s.plan, view, victim.body, 0.0, SightModel.SIGHT_FAR, i.eye, radius)
 
@@ -4500,9 +4531,12 @@ static func _step_nerve(prev: RunState, s: RunState, input_of: Dictionary, dt: f
 		apart = Lonely.lonely_ids(s.plan, lonely_people(s, s.players, input_of))
 	var dark := blinking(s)
 	var catches := {}
+	var drank := {}
 	for e in events:
 		if e["type"] in ["caught", "found"] and is_equal_approx(float(e["t"]), s.t):
 			catches[str(e["playerId"])] = true
+		elif e["type"] == "drank" and is_equal_approx(float(e["t"]), s.t):
+			drank[str(e["playerId"])] = true
 	var readings := {}
 	for i in s.players.size():
 		var p := s.players[i]
@@ -4518,8 +4552,10 @@ static func _step_nerve(prev: RunState, s: RunState, input_of: Dictionary, dt: f
 			value = Nerve.step(value, dt, dark, _nerve_near(p.body, resident) or _nerve_near(p.body, resident2), apart.has(p.id), with_crew)
 			if not catches.is_empty():
 				for victim in s.players:
-					if victim.id != p.id and catches.has(victim.id) and _catch_in_view(s, p, input, victim):
+					if victim.id != p.id and catches.has(victim.id) and _catch_in_view(s, p, input, victim, input_of):
 						value = maxf(0.0, value - Nerve.WITNESSED_CATCH)
+		if drank.has(p.id):
+			value = Nerve.drink(value)
 		readings[p.id] = value
 	s.nerve_readings = readings
 
@@ -6910,12 +6946,23 @@ static func _step_shop(s: RunState, players: Array[RunPlayer], input_of: Diction
 	for id: String in sh.flashes:
 		if float(sh.flashes[id]) > t + EPS:
 			fl[id] = sh.flashes[id]
-	if live_g.size() != sh.glows.size() or live_t.size() != sh.toys.size() or ju.size() != sh.juiced.size() or fl.size() != sh.flashes.size():
+	# A carton drunk to the end (the nerve bar's, see _use_item): "drank" for a drinker still on their feet.
+	var dk := {}
+	for id: String in sh.drinking:
+		if float(sh.drinking[id]) > t + EPS:
+			dk[id] = sh.drinking[id]
+			continue
+		for q in players:
+			if q.id == id and q.status == &"ok":
+				events.append({"type": "drank", "t": t, "playerId": id})
+				_seek_juice(s, id)
+	if live_g.size() != sh.glows.size() or live_t.size() != sh.toys.size() or ju.size() != sh.juiced.size() or fl.size() != sh.flashes.size() or dk.size() != sh.drinking.size():
 		sh = sh.copy() if sh == sh0 else sh
 		sh.glows = live_g
 		sh.toys = live_t
 		sh.juiced = ju
 		sh.flashes = fl
+		sh.drinking = dk
 	var ids := _ids_of(players)
 	for p in players:
 		var i: PlayerInput = input_of.get(p.id)
@@ -7013,7 +7060,7 @@ static func _step_shop(s: RunState, players: Array[RunPlayer], input_of: Diction
 					refuse.call("empty")
 					continue
 				var item := b.item(k)
-				if not Shop.usable(item):
+				if not Shop.usable(item) and not (item == "juice" and shows_nerve(s)):
 					refuse.call("unusable")
 					continue
 				var used: Array = _use_item(s, sh, sh0, players, p, i, item, t, events)
@@ -7114,6 +7161,15 @@ static func _use_item(s: RunState, sh: Shop.ShopState, sh0: Shop.ShopState, play
 			events.append(used)
 			events.append({"type": "markPlaced", "t": t, "playerId": p.id, "mark": mark_plain(m), "pad": ms.pad, "radius": Marks.NOISE_RADIUS, "own": true})
 			return ["", n]
+		"juice":
+			# A found carton, only while the nerve bar is on (the "use" branch checks; sim/nerve.gd): drunk silently over DRINK_SECONDS, no
+			# sprint meanwhile (net/host.gd); its effect comes as it ends ("drank": _step_shop, _step_nerve).
+			if Shop.drinking_now(n, p.id, t):
+				return ["busy", sh]
+			var dr := n.drinking.duplicate()
+			dr[p.id] = t + Nerve.DRINK_SECONDS
+			n.drinking = dr
+			used["until"] = dr[p.id]
 		_:
 			return ["unusable", sh]
 	events.append(used)

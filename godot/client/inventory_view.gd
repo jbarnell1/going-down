@@ -73,12 +73,35 @@ func row_alpha(now: int) -> float:
 	return maxf(IDLE_ALPHA, _fade.see("row", str(drawn_slots()) + "|" + str(drawn_sel()), now, false, display))
 
 ## The IN HAND line's words ("" for none), and how visible it is at `now` (ms).
+## T21b: the nerve bar is on (client/main.gd), so a carton in the hand can be drunk with the use button.
+var can_drink := false
+
 func held_text() -> String:
 	var list := drawn_slots()
 	var hand := drawn_sel()
 	if hand >= 0 and hand < list.size() and int(list[hand][1]) > 0:
 		return "IN HAND: " + Inventory.long_name(str(list[hand][0]))
 	return ""
+
+## The line drawn beside the row: what is in the hand and, for some items, the key that uses it.
+func held_line() -> String:
+	var held := held_text()
+	if held == "":
+		return ""
+	var item := str(drawn_slots()[drawn_sel()][0])
+	if item == "pinecone":
+		held += "  [MIDDLE MOUSE: THROW]"
+	elif item == "juice" and can_drink:
+		held += "  CLICK: DRINK"
+	return held
+
+## Where the line beside the row ends (pixels from the left), at this size.
+func held_line_end() -> float:
+	var px := maxf(2.0, floor(size.y / 320.0))
+	var box := 18.0 * px
+	var gap := 3.0 * px
+	var total := Inventory.SLOTS * box + (Inventory.SLOTS - 1) * gap
+	return floorf((size.x - total) * 0.5) + total + 6.0 * px + PixelFont.width(held_line()) * px
 
 func held_alpha(now: int) -> float:
 	var held := held_text()
@@ -317,11 +340,9 @@ func _draw() -> void:
 			var cx := r.position.x + box * 0.5
 			draw_colored_polygon(PackedVector2Array([Vector2(cx - 3.0 * px, y0 - 4.0 * px), Vector2(cx + 3.0 * px, y0 - 4.0 * px), Vector2(cx, y0 - 1.0 * px)]), Color(AMBER, ra))
 	# What is in the hand, over the row: for HELD_MS after a change (HUD1b), and on Tab.
-	var held := held_text()
+	var held := held_line()
 	var ha := held_alpha(now_ms)
 	if held != "" and ha > 0.01:
-		if str(list[hand][0]) == "pinecone":
-			held += "  [MIDDLE MOUSE: THROW]"
 		PixelFont.draw_shadowed(self, held, Vector2(x0 + total + 6.0 * px, floorf(y0 + box * 0.5 - 3.0 * px)), px, Color(PALE, ha), Color(0, 0, 0, 0.55 * ha))
 	var line_y := y0 - 16.0 * px
 	var msg := message_now(now_ms)

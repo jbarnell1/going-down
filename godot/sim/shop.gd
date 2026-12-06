@@ -76,6 +76,8 @@ class ShopState:
 	var juiced: Dictionary = {}
 	## {id: host time it ends}.
 	var flashes: Dictionary = {}
+	## A found carton being drunk (only with the nerve bar on, sim/nerve.gd): {id: host time the drink ends}.
+	var drinking: Dictionary = {}
 	## Marks placed with a bought marker (the Annex): {mark id: true}. Peeling one never adds to the crew's pad.
 	var own_marks: Dictionary = {}
 	## The next glow or toy id.
@@ -91,6 +93,7 @@ class ShopState:
 		s.plan = plan
 		s.juiced = juiced
 		s.flashes = flashes
+		s.drinking = drinking
 		s.own_marks = own_marks
 		s.seq = seq
 		s.wake_until = wake_until
@@ -236,6 +239,10 @@ static func flashing(sh: ShopState, id: String, t: float) -> bool:
 ## How many watchers a flash counts as (one; the deliberate break makes it two).
 static func flash_watchers() -> int:
 	return 2 if test_break == "two_flash" else 1
+
+## Whether player `id` is drinking a found carton at host time t (no sprint meanwhile; net/host.gd).
+static func drinking_now(sh: ShopState, id: String, t: float) -> bool:
+	return sh != null and t < float(sh.drinking.get(id, -INF))
 
 ## Whether player `id` is on speed juice at host time t.
 static func juiced(sh: ShopState, id: String, t: float) -> bool:

@@ -107,6 +107,8 @@ var walker := Callable()
 ## each frame from the Ward's block; null everywhere else, where the call is at the car's doors.
 var call_spot: Variant = null
 var tank: Stamina.Stamina = Stamina.fresh_stamina()
+## The nerve bar's carton (sim/nerve.gd): the host time my drink ends (-INF for none). No sprint until then, as the host.
+var drink_until := -INF
 var gait: StringName = &"walk"
 ## Seconds left on the crawl's "creep to crawl in" prompt (RN3); 0 when the mouth has not stopped you lately.
 var crawl_refused := 0.0
@@ -312,6 +314,8 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 		var rt := clampf(float(inp.get("r", 0.0)), -1.0, 1.0) if free else 0.0
 		var moving := fw != 0.0 or rt != 0.0
 		var cap := Instr.max_walk_speed(true, Stamina.WALK_SPEED) if want_raised else INF
+		if c.clock.host_time(rc._now) < drink_until:
+			cap = minf(cap, Stamina.WALK_SPEED)
 		# RN3: under the gallery's cable trays a body creeps whatever is asked (sim/station.gd in_crawl).
 		var tray := Station.in_crawl(plan, body.level, body.x, body.z)
 		gait = Stamina.gait_for(tank, inp.get("sprint") == true and not crawling and not tray, inp.get("creep") == true or crawling or tray, moving, cap)
@@ -706,6 +710,14 @@ func _snapshot(c: Client, f: Client.Frame, latest: Dictionary, me_row: Variant, 
 		match str(e.get("type", "")):
 			"secondWind":
 				if str(e.playerId) == mid and int(e.depth) == c.local_depth and int(e.day) == c.day_index:
+					tank = Stamina.Stamina.make(1.0, false, tank.tank)
+			"itemUsed":
+				if str(e.playerId) == mid and str(e.get("item", "")) == "juice":
+					drink_until = float(e.get("until", -INF))
+			"drank":
+				# The carton drunk to the end fills the tank (net/host.gd does the same).
+				if str(e.playerId) == mid:
+					drink_until = -INF
 					tank = Stamina.Stamina.make(1.0, false, tank.tank)
 			"called":
 				_call_floors = int(e.get("floorsAway", 0))
