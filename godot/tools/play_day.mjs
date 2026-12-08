@@ -27,6 +27,10 @@ const project = resolve(here, '..');
 const root = resolve(project, '..');
 const arg = (k, d) => (process.argv.find((a) => a.startsWith(`--${k}=`)) ?? `--${k}=${d}`).split('=')[1];
 const port = Number(arg('port', 4470));
+// OC1, one Clinic floor per descent (sim/run.gd "OC1", on in the game's rooms): the ride down from floor 1 passes the
+// second Clinic and stops on the Annex, floor 3. CLINIC_ONCE=0 starts the server with clinic_once=0, the old descent.
+const CLINIC_ONCE = process.env.CLINIC_ONCE !== '0';
+const NEXT_FLOOR = CLINIC_ONCE ? 3 : 2;
 const seed = arg('seed', 'day-1');
 const headless = arg('headless', '0') === '1';
 const godot = process.env.GODOT || join(root, 'tools', 'godot', 'Godot_v4.7.2-stable_win64_console.exe');
@@ -95,7 +99,7 @@ const inGame = (s) => s.phase !== undefined;
 const dl = (s) => s.dayLock ?? {};
 
 // ---- The server.
-const server = launch(['--headless', '--path', project, '-s', 'res://tools/day_server.gd', '--', `port=${port}`, `ctl=${ctlPort}`, `seed=${seed}`], { env: { GD_JOIN_SECRET: SECRET }, echo: 'server' });
+const server = launch(['--headless', '--path', project, '-s', 'res://tools/day_server.gd', '--', `port=${port}`, `ctl=${ctlPort}`, `seed=${seed}`, ...(CLINIC_ONCE ? [] : ['clinic_once=0'])], { env: { GD_JOIN_SECRET: SECRET }, echo: 'server' });
 await until(async () => server.lines.join('\n'), (t) => t.includes('listening on') || server.exited, 30000);
 if (!server.lines.join('\n').includes('listening on')) { console.log('the server did not start'); process.exit(1); }
 const ctl = await line(ctlPort, 'server control', () => !server.exited);
@@ -233,10 +237,10 @@ try {
     `refused A ${a.events.bankRefused} B ${b1.events.bankRefused}, banked ${a.events.banked ?? 0}`);
   const said1 = (dl(a).said ?? []).filter((h) => h.moment === 'bank_refused');
   check('a bank_refused line plays, with its caption EARNED 500 OF Q', said1.length === 1 && caption.endsWith(`\nDAY EARNED 500 OF ${e1.quota}`), `${JSON.stringify(said1.map((h) => h.id))}, caption "${caption.replace('\n', ' / ')}"`);
-  a = await until(A.state, (s) => s.depth === 2 && s.phase === 'unloading', 75000, 200);
-  check('the car went down: floor 2', a.depth === 2, `depth ${a.depth}, phase ${a.phase}`);
+  a = await until(A.state, (s) => s.depth === NEXT_FLOOR && s.phase === 'unloading', 75000, 200);
+  check(`the car went down: floor ${NEXT_FLOOR}`, a.depth === NEXT_FLOOR, `depth ${a.depth}, phase ${a.phase}`);
 
-  // ---- 2. Floor 2: the rest of the day.
+  // ---- 2. The next floor (the Annex with one Clinic per descent): the rest of the day.
   const e2 = await callFrom(e1.quota);
   check('2. recorded the rest: the day is earned', e2.ok && e2.earned >= e2.quota, JSON.stringify(e2));
   const metCap = `\nDAY EARNED ${e2.earned} OF ${e2.quota}`;

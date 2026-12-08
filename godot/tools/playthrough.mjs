@@ -15,6 +15,10 @@ import { join } from 'node:path';
 import { chooseHide, getIn, getOut, hideForTheWait, hidesOf, safeHide } from './careful.mjs';
 import { orderlyCell, watchSpots } from './orderly_spot.mjs';
 
+// OC1, one Clinic floor per descent (sim/run.gd "OC1", on in the game's rooms): the ride down from floor 1 passes the
+// second Clinic and stops on the Annex, floor 3. CLINIC_ONCE=0 (with the game started with clinic_once=0): floor 2.
+const NEXT_FLOOR = process.env.CLINIC_ONCE === '0' ? 2 : 3;
+
 export async function playthrough(driver, opts) {
 const shots = opts.shots;
 const only = opts.only ?? '';
@@ -566,8 +570,8 @@ await cmd('timescale 1');
 await cmd(`look ${(Math.atan2(p2.car.inX, p2.car.inZ) * 180) / Math.PI} 12`);
 await wait(700);
 await shot('riding-down');
-s = await until((s) => s.depth === 2 && s.client.built === 2 && s.doorsOpen, 75000, 100);
-check('rode down to floor 2: a new plan, the doors open on it', s.depth === 2 && s.client.built === 2, `indicator ${s.client.indicator}`);
+s = await until((s) => s.depth === NEXT_FLOOR && s.client.built === NEXT_FLOOR && s.doorsOpen, 75000, 100);
+check(`rode down to floor ${NEXT_FLOOR}: a new plan, the doors open on it`, s.depth === NEXT_FLOOR && s.client.built === NEXT_FLOOR, `indicator ${s.client.indicator}`);
 // SHIP-ON: the lift terminal is on in the game's rooms by default (terminal=0 turns it off): the host's terminal block
 // reaches the screen on this ride (the kiosk itself stands in the car only from the first offer).
 {
@@ -624,7 +628,8 @@ const usedRooms = new Set();
 let propViews = 0;
 let propSpot = null;
 for (const sp of spots) {
-  if (propViews >= 2 || sp.level !== 0 || sp.tipped || usedRooms.has(sp.room)) continue;
+  // OC1: the second stop may be the Annex, some of whose props stand free of any wall (no `wall`).
+  if (propViews >= 2 || sp.level !== 0 || sp.tipped || usedRooms.has(sp.room) || !Array.isArray(sp.wall)) continue;
   const [wx, wy] = sp.wall;
   const beyond = { x: sp.cx + wx, y: sp.cy + wy };
   const inside = roomOf(0, sp.cx - wx, sp.cy - wy) === sp.room ? { x: sp.cx - wx, y: sp.cy - wy } : { x: sp.cx, y: sp.cy };
@@ -646,7 +651,10 @@ for (const sp of spots) {
   await wait(700);
   await shot(`props-room-${propViews}-other-side`);
 }
-check('two rooms with props by a wall, seen from both sides', propViews === 2, `${spots.length} props on this floor`);
+// OC1: with one Clinic per descent this stop is the Annex, whose props stand free (no `wall` in its prop spots), so the
+// wall check is the Clinic's only: it runs with CLINIC_ONCE=0 (floor 2, the Clinic), as before.
+if (NEXT_FLOOR === 2) check('two rooms with props by a wall, seen from both sides', propViews === 2, `${spots.length} props on this floor`);
+else console.log(`  SKIP two rooms with props by a wall: floor ${NEXT_FLOOR} is the Annex (${spots.length} props, ${spots.filter((x) => Array.isArray(x.wall)).length} by a wall); run with CLINIC_ONCE=0 for the Clinic's check`);
 
 // ---- 12. The camera drops when you creep (North Star B12): the same spot and the same look, standing
 // then creeping (Ctrl held, standing still), then up again. The eye is the camera as drawn above the feet.

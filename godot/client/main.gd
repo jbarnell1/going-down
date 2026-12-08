@@ -481,6 +481,9 @@ var ending: Dictionary = {}
 var end_shown_at := -1
 var left_at := -1
 var ride_started := -1
+## OC1: the ride's time left (the host's phase timer, s) when the car the terminal held moved on (-1 while it is held or
+## before a ride): the indicator counts past the floor it does not stop at over the rest of the ride.
+var _ride_moved_left := -1.0
 var prev_bell_left := BOARD_TIME
 ## T6C: the bell already rang as the doors started to close ("doorsClosing"); the shut's "bell" stays quiet.
 var _doors_rang := false
@@ -3850,7 +3853,8 @@ func _ride_rows(s: Dictionary, rows: PackedStringArray) -> PackedStringArray:
 	var c := link.client()
 	if c == null or c.seed == null or not c.latest is Dictionary:
 		return rows
-	var next := int(s["depth"]) + 1
+	# OC1 (Protocol "next"): the host's floor the ride stops at where it is not the next one (one Clinic per descent).
+	var next := ride_next(c.latest as Dictionary, int(s["depth"]))
 	var plan := Session.plan_for(str(c.seed), next, c.floor_deck, c.garden_dense)
 	if not FindablesRules.place_on(plan.place):
 		return rows
@@ -4135,6 +4139,29 @@ static func _floor_label(floor_n: int) -> String:
 		return "B%d" % floor_n if floor_n < 10 else str(floor_n)
 	return "G" if floor_n == 0 else str(-floor_n)
 
+## OC1 (Protocol "next"): the floor the ride down stops at, from the host's newest snapshot: its "next" where it sent
+## one (the ride from the Clinic passes the second Clinic), else depth + 1.
+static func ride_next(latest: Variant, depth: int) -> int:
+	if latest is Dictionary and (latest as Dictionary).get("next") != null:
+		return int((latest as Dictionary)["next"])
+	return depth + 1
+
+## What the indicator shows `k` (0 to 1) of the way through a ride down from `depth` to `next`: the floor left for the
+## first part, then each floor passed for an equal part (one floor: the floor left for the first half, as before).
+static func ride_floor(depth: int, next: int, k: float) -> int:
+	var floors := maxi(1, next - depth)
+	return depth + clampi(int(floorf(clampf(k, 0.0, 1.0) * float(floors + 1))), 0, floors)
+
+## What the indicator shows while the terminal holds the car (K2): the floor left while it is held; once it moves, the
+## next floor at once when that is depth + 1 (as before), else (OC1) each floor passed for its part of the time left, `k`
+## (0 to 1), then the floor the car stops at.
+static func held_ride_floor(depth: int, next: int, halted: bool, k: float) -> int:
+	if halted:
+		return depth
+	if next == depth + 1:
+		return next
+	return ride_floor(depth, next, k)
+
 # The indicator over the doors (src/main.ts showIndicator).
 func _show_indicator(now: int) -> void:
 	var depth := int(snap["depth"])
@@ -4164,10 +4191,26 @@ func _show_indicator(now: int) -> void:
 			elif terminal_view != null and terminal_view.on and terminal_view.contract_offer() != null:
 				# K2: held between floors the counter stops on the floor left; once the car moves it shows the next.
 				var tb: Dictionary = _terminal_block()
-				lift.show_indicator(_floor_label(depth + (0 if bool(tb["halted"]) else 1)), true, 0 if bool(tb["halted"]) else -1)
+				var lc_t := link.client()
+				var to_t := ride_next(lc_t.latest if lc_t != null else null, depth)
+				var halted := bool(tb["halted"])
+				var left_s := float(snap.get("timer", 0.0))
+				if halted:
+					_ride_moved_left = -1.0
+				elif _ride_moved_left < 0.0:
+					_ride_moved_left = left_s
+				var k_t := 0.0 if halted else 1.0 - left_s / maxf(0.001, _ride_moved_left)
+				lift.show_indicator(_floor_label(held_ride_floor(depth, to_t, halted, k_t)), true, 0 if halted else -1)
 			else:
-				var half := ride_started >= 0 and now - ride_started > RIDE_TIME * 1000.0 / 2.0
-				lift.show_indicator(_floor_label(depth + (1 if half else 0)), true, -1)
+				var lc := link.client()
+				var to := ride_next(lc.latest if lc != null else null, depth)
+				if to == depth + 1:
+					var half := ride_started >= 0 and now - ride_started > RIDE_TIME * 1000.0 / 2.0
+					lift.show_indicator(_floor_label(depth + (1 if half else 0)), true, -1)
+				else:
+					# OC1: the floor passed shows for its part of the ride, then the floor the car stops at.
+					var k := 0.0 if ride_started < 0 else (now - ride_started) / (RIDE_TIME * 1000.0)
+					lift.show_indicator(_floor_label(ride_floor(depth, to, k)), true, -1)
 		_:
 			lift.show_indicator("", false, 0)
 
@@ -4229,6 +4272,7 @@ func _present(events: Array, now: int) -> void:
 			"carLeft":
 				if str(e["reason"]) == "ride" or str(e["reason"]) == "up":
 					ride_started = now
+					_ride_moved_left = -1.0
 					sfx.ride(true)
 				else:
 					left_at = now

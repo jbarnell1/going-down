@@ -131,8 +131,12 @@ func info() -> Dictionary:
 	var players: Array = []
 	for p in st.players:
 		players.append({"id": p.id, "name": str(people.get(p.id, "")), "status": String(p.status), "aboard": p.aboard, "side": String(p.side) if p.side != null else ""})
+	# OC1's look: where the floor's Orderlies stand ([x, z, level], the second null when there is none).
+	var o1: Variant = [st.orderly.body.x, st.orderly.body.z, st.orderly.body.level] if st.orderly != null and st.orderly.body != null else null
+	var o2: Variant = [st.orderly2.body.x, st.orderly2.body.z, st.orderly2.body.level] if st.orderly2 != null and st.orderly2.body != null else null
 	return {"run": true, "phase": String(st.phase), "depth": st.depth, "tick": host.tick, "lock": st.day_lock,
-		"day": Protocol.plain(Host.day_block(st)) if st.days else null, "players": players}
+		"day": Protocol.plain(Host.day_block(st)) if st.days else null, "players": players, "dayIndex": st.day_index,
+		"place": String(st.plan.place) if st.plan != null else "", "o1": o1, "o2": o2}
 
 func day_at(k: int) -> Dictionary:
 	if host == null:

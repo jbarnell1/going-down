@@ -250,6 +250,19 @@
 #  - Soft Shoes shortens the Reactor's four's hearing of a walk (StationRules.Crew.soft) and the Rigger's (net/host.gd
 #    sets the Ward row's "soft"), by Noises.SOFT_SHOES as for the Groundskeeper.
 #
+# OC1, one Clinic floor per descent (the owner, 21 Nov, after a game night: "I'm thinking we only do the clinic level
+# once, not twice with two different orderlies the second time. So, we would do level one, then the clinic level two
+# would immediately jump to the annex, and after the next day, they would start at the clinic again, but this time it
+# would be two all orderlies"), on only for a run made with it (with_clinic_once(): net/host_rules.gd turns it on for
+# the game's rooms unless started with clinic_once=0; tests and every stored result leave it off, and then nothing
+# below happens). With it on:
+#  - The ride down from a cycle's Clinic passes the second Clinic (Places.next_depth): floor 1 stops at floor 3, the
+#    Annex (and 8 at 10). Floor numbers do not move, so every floor's place, pay and quota, the Ward at 6, the Reactor
+#    at 7 and the pressures from floor 8 are what they were. Express is dealt only where sim/deal.gd's rule still
+#    holds after that skip (in the game's deck: never). The terminal's offer is for the floor the ride stops at.
+#  - From day orderly2.first_day (live setting, default SECOND_ORDERLY_DAY, 2) the Clinic has a second Orderly
+#    (second_here), as a Clinic on floor 2 or deeper always does; day 1's Clinic keeps one.
+#
 # VC1, the microphone (North Star B5 "Your real voice counts"; B1 hearing "comes to footsteps, noise and your real
 # voice"), on only for a run made with it (with_voice(): net/host_rules.gd voice turns it on for the game's rooms;
 # tests and every stored result leave it off, and then nothing below happens). Each player's machine sends how loud
@@ -1172,6 +1185,8 @@ class RunState:
 	## doors are closing (bell_left runs on below zero to the shut).
 	var door_time: bool = false
 	var closing: bool = false
+	## OC1, one Clinic floor per descent (with_clinic_once; see "OC1" in the header). Off: never read.
+	var clinic_once: bool = false
 	## Set when the run ends (banked or wiped). With days on: the last bank or wipe, until the next morning.
 	var summary: RunSummary = null
 	## The day loop (see the header). Off: everything below stays as it is made and is never read.
@@ -1528,6 +1543,7 @@ class RunState:
 		s.board_left = board_left
 		s.door_time = door_time
 		s.closing = closing
+		s.clinic_once = clinic_once
 		s.summary = summary
 		s.days = days
 		s.base_seed = base_seed
@@ -1848,6 +1864,23 @@ static func with_all_aboard(s0: RunState) -> RunState:
 	s.board_left = 0.0
 	return s
 
+## Turns OC1 on (see "OC1" in the header): one Clinic floor per descent, and from day orderly2.first_day the Clinic
+## has two Orderlies. The floor the run is on gets its second now if it qualifies.
+static func with_clinic_once(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.clinic_once = true
+	if s.second_orderly and s.orderly2 == null and second_here(s):
+		_spawn_second(s)
+		_fix_starts(s)
+	return s
+
+## The floor the car stops at when it rides down from this one: Places.next_depth (OC1 passes the second Clinic), and
+## an Express landed on top (sim/deal.gd arrival_depth). With OC1 off and no Express: depth + 1.
+static func next_depth(s: RunState) -> int:
+	if s.deal != null:
+		return Deal.arrival_depth(s.deal, s.depth, s.deck, s.clinic_once)
+	return Places.next_depth(s.depth, s.deck, s.clinic_once)
+
 ## Turns the doors' closing time on (T6C, see the header): no doors closing.
 static func with_door_time(s0: RunState) -> RunState:
 	var s := s0.copy()
@@ -2067,7 +2100,7 @@ static func with_deal_answers(s: RunState, crew: Array[String], answers: Diction
 	var d: Deal.DealState = s.deal
 	var nd := d
 	if s.phase == &"riding" and not s.going_up:
-		nd = Deal.answer(d, s.tuning, s.seed, s.deck, crew, answers, flares_left(s), s.t, events)
+		nd = Deal.answer(d, s.tuning, s.seed, s.deck, crew, answers, flares_left(s), s.t, events, s.clinic_once)
 	elif not at_home(s) and s.phase != &"riding" and d.second_by == "" and Deal.holds(d, &"second", s.depth, s.day_index):
 		var seq := -1
 		for a: Dictionary in d.active:
@@ -2110,11 +2143,11 @@ static func _deal_ride(s: RunState, t: float, events: Array[Dictionary]) -> void
 	# PT4-LIFT (deal_read): the card's reading time first, then the time to answer; the crew's names one word each.
 	var read := -1.0
 	if s.deal_read:
-		var card := Deal.draw(s.tuning, s.seed, s.day_index, s.depth, s.deck)
+		var card := Deal.draw(s.tuning, s.seed, s.day_index, s.depth, s.deck, s.clinic_once)
 		if card != &"":
 			read = Deal.read_time(s.tuning, card, s.players.size())
 			ride = maxf(ride, read + Deal.answer_time(s.tuning))
-	var nd := Deal.open(d, s.tuning, s.seed, s.day_index, s.depth, s.deck, t, ride, read)
+	var nd := Deal.open(d, s.tuning, s.seed, s.day_index, s.depth, s.deck, t, ride, read, s.clinic_once)
 	s.deal = nd
 	if nd.offer != null:
 		s.timer = ride
@@ -2161,7 +2194,9 @@ static func terminal_pot(s: RunState) -> int:
 static func _terminal_ride(s: RunState, players: Array[RunPlayer], t: float, events: Array[Dictionary]) -> void:
 	if s.going_up or at_home(s) or s.orientation or not Deal.deals_on(s.depth):
 		return
-	var place := Places.place_at(s.seed, s.depth + 1, s.deck)
+	# OC1: the floor the ride stops at (depth + 1 with it off).
+	var to := Places.next_depth(s.depth, s.deck, s.clinic_once)
+	var place := Places.place_at(s.seed, to, s.deck)
 	var up := 0
 	for p in players:
 		if p.status == &"ok":
@@ -2171,13 +2206,13 @@ static func _terminal_ride(s: RunState, players: Array[RunPlayer], t: float, eve
 	if Contract.least_stake(s.tuning, pot) < 1:
 		return
 	var ts: Contract.TerminalState = s.terminal
-	var facts := {"crew": up, "lights": s.lamp or s.flare, "quota": s.quota, "depth": s.depth + 1}
+	var facts := {"crew": up, "lights": s.lamp or s.flare, "quota": s.quota, "depth": to}
 	var kind := Contract.draw(s.seed, s.day_index, s.depth, place, facts)
 	if kind == &"":
 		return
 	# What is printed is paid: the stakes scaled together so the largest one's win fits the day's room under
 	# terminal.net_cap; no offer when they would be under 1 or not three different numbers (round two, MUST 2).
-	var o := Contract.with_room(Contract.preview(s.tuning, ts.record, kind, place, pot, up, s.depth + 1), Contract.room_of(s.tuning, pot, ts.net))
+	var o := Contract.with_room(Contract.preview(s.tuning, ts.record, kind, place, pot, up, to), Contract.room_of(s.tuning, pot, ts.net))
 	if o == null:
 		return
 	var d: Deal.DealState = s.deal
@@ -2714,6 +2749,8 @@ static func _leave_out(s: RunState, players: Array[RunPlayer], aboard: Dictionar
 	s.left_out = out
 ## A second Orderly (T9b; see the header): from this depth on a Clinic floor has two.
 const SECOND_ORDERLY_DEPTH := 2
+## OC1 (see the header): with one Clinic floor per descent, from this day on the Clinic has two (orderly2.first_day).
+const SECOND_ORDERLY_DAY := 2
 
 ## The run with a second Orderly on (T9b; see the header). The floor the run is on gets its second now if it
 ## qualifies.
@@ -2726,7 +2763,9 @@ static func with_second_orderly(s0: RunState) -> RunState:
 ## Whether this floor has a second Orderly by the rule (see the header).
 static func second_here(s: RunState) -> bool:
 	return s.second_orderly and not s.orientation and s.plan != null and s.plan.place == Places.CLINIC \
-		and s.depth >= Settings.i(s.tuning, &"orderly2.first_floor", SECOND_ORDERLY_DEPTH) and not at_home(s)
+		and (s.depth >= Settings.i(s.tuning, &"orderly2.first_floor", SECOND_ORDERLY_DEPTH) \
+			or (s.clinic_once and s.day_index >= Settings.i(s.tuning, &"orderly2.first_day", SECOND_ORDERLY_DAY))) \
+		and not at_home(s)
 
 ## The second Orderly of the floor `s` is on (or none), as it starts: waiting at Relocate.second_start, facing
 ## the landing, settled clear of furniture. Updates `s`.
@@ -5292,9 +5331,10 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 	# ---- Arriving on the next floor.
 	elif s.phase == &"riding" and s.timer <= EPS:
 		var depth := s.depth + 1
-		if s.deal != null:
-			# ED1: an Express landed on this ride stops two floors down (sim/deal.gd arrival_depth).
-			depth = Deal.arrival_depth(s.deal, s.depth)
+		if s.deal != null or s.clinic_once:
+			# ED1: an Express landed on this ride stops two floors down (sim/deal.gd arrival_depth). OC1: the ride from
+			# the Clinic passes the second Clinic (Places.next_depth).
+			depth = next_depth(s)
 		var f := _floor_for(s.seed, depth, s.deck, s.garden_search)
 		var bodies := {}
 		var outside := 0

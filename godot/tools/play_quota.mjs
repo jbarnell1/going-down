@@ -27,6 +27,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const project = resolve(here, '..');
 const arg = (k, d) => (process.argv.find((a) => a.startsWith(`--${k}=`)) ?? `--${k}=${d}`).split('=')[1];
 const port = Number(arg('port', 4462));
+// OC1, one Clinic floor per descent (sim/run.gd "OC1", on in the game's rooms): the ride down from floor 1 stops on the
+// Annex, floor 3. CLINIC_ONCE=0 starts the game with clinic_once=0, the old descent (floor 2).
+const CLINIC_ONCE = process.env.CLINIC_ONCE !== '0';
+const NEXT_FLOOR = CLINIC_ONCE ? 3 : 2;
 const cap = Number(arg('quota', 20));
 const headless = process.argv.includes('--headless'); // the engine on the project with no window (pictures are then empty)
 const editor = headless || process.argv.includes('--editor');
@@ -46,7 +50,7 @@ if (editor) {
   if (!existsSync(exe)) { console.log(`no build at ${exe}: run node godot/tools/godot.mjs export, or pass --editor`); process.exit(1); }
 }
 const consoleLines = [];
-const game = spawn(exe, [...pre, '--resolution', '960x540', '--position', '40,40', '--', 'auto=1', `quota=${cap}`, 'quality=full', `testport=${port}`], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+const game = spawn(exe, [...pre, '--resolution', '960x540', '--position', '40,40', '--', 'auto=1', `quota=${cap}`, 'quality=full', `testport=${port}`, ...(CLINIC_ONCE ? [] : ['clinic_once=0'])], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
 const keep = (b) => { for (const l of b.toString().split(/\r?\n/)) if (l.trim()) consoleLines.push(l); };
 game.stdout.on('data', keep);
 game.stderr.on('data', keep);
@@ -278,11 +282,11 @@ await cmd('move 0 1 0 0');
 s = await until((s) => s.me.side === 'down', 3000, 30);
 await cmd('stopmove');
 await cmd('timescale 4');
-s = await until((s) => s.depth === 2 && s.client.built === 2 && s.doorsOpen, 60000, 100);
+s = await until((s) => s.depth === NEXT_FLOOR && s.client.built === 2 && s.doorsOpen, 60000, 100);
 await cmd('timescale 1');
 s = await until((s) => s.quota?.host?.earned === 0 && s.quota.host.needed > 0, 3000, 50);
-check('floor 2: the panel reads the host\'s quota for this floor, RECORDED 0 OF N, though a tape is still held',
-  s.depth === 2 && s.quota.panel === `RECORDED 0 OF ${s.quota.host.needed}` && s.quota.host.earned === 0 && s.tapes.value > 0,
+check(`floor ${NEXT_FLOOR}: the panel reads the host's quota for this floor, RECORDED 0 OF N, though a tape is still held`,
+  s.depth === NEXT_FLOOR && s.quota.panel === `RECORDED 0 OF ${s.quota.host.needed}` && s.quota.host.earned === 0 && s.tapes.value > 0,
   `depth ${s.depth}, panel "${s.quota.panel}", host ${JSON.stringify(s.quota.host)}, tapes held ${s.tapes.value.toFixed(1)} (floor 1 recorded ${held.toFixed(1)})`);
 
 await finish();

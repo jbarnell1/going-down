@@ -50,15 +50,16 @@ func test_flag_off_by_default_and_asked_for_by_the_rooms(t: T) -> void:
 	t.check(not HostRules.new(true, 1).leaps, "HostRules: off unless asked")
 	t.check(not Run.create_run("move1", ["a"] as Array[String]).leaps, "a run made as before: off")
 	var a := init_args()
-	t.eq(a[1], "door_time_", "T6C's door_time_ is HostRules._init's last parameter, leaps_ just before it")
+	t.eq(a[1], "clinic_once_", "OC1's clinic_once_ is HostRules._init's last parameter, T6C's door_time_ before it and leaps_ before that")
 	var args: Array = [true, 1, Places.FULL]
-	while args.size() < int(a[0]) - 2:
+	while args.size() < int(a[0]) - 3:
 		args.append(false)
 	args.append(true)
 	args.append(false)
+	args.append(false)
 	var rules: HostRules = Callable(HostRules, "new").callv(args)
 	var s := rules.prepare(Run.create_run("move1", ["a"] as Array[String], Places.FULL))
-	t.check(rules.leaps and s.leaps, "passed by position, the last but one: the prepared run has it")
+	t.check(rules.leaps and s.leaps, "passed by position, the last but two: the prepared run has it")
 	t.check(not s.door_time, "and only it: the doors' closing time stays off")
 	t.check(s.copy().leaps, "copy() keeps it")
 	t.check(HostRules.leaps_by_arg(), "no leaps=0 on this command line: the rooms ask for it")
@@ -338,10 +339,11 @@ func test_two_screens_agree_after_a_hop(t: T) -> void:
 	var net := Transport.MemoryNetwork.new("%s:net" % seed)
 	var args: Array = [true, 1, [] as Array]
 	var a0 := init_args()
-	# leaps_ is the last but one (T6C's door_time_ follows it, left off here).
-	while args.size() < int(a0[0]) - 2:
+	# leaps_ is the last but two (T6C's door_time_ and OC1's clinic_once_ follow it, left off here).
+	while args.size() < int(a0[0]) - 3:
 		args.append(false)
 	args.append(true)
+	args.append(false)
 	args.append(false)
 	var rules: HostRules = Callable(HostRules, "new").callv(args)
 	var host := Host.new(net.connect_peer("host"), seed, ids, 0.0, Callable(rules, "prepare"), Callable(rules, "step"))

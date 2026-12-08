@@ -9,6 +9,7 @@
 #   place_at(seed, depth, deck)  prison at 0; Clinic at 1 and 2, Annex at 3, Playroom at 4, Arboretum at 5;
 #                                from 6 a seeded draw from the deck, never the place of the floor above.
 #   generate(seed, depth, deck)  THE way a plan is made: the generator of place_at's place.
+#   next_depth(depth, deck, once) the floor a ride down stops at; with OC1 (one Clinic per descent) floor 2 is passed.
 #   resident(place)              who lives there: name, whether Stillness rules it, its instrument trait.
 #
 # Cycles (FL2; docs/floors/difficulty.md section 1, the owner's words of 19 Nov): a deck may carry the marker
@@ -119,6 +120,20 @@ static func local_depth(depth: int, deck: Array) -> int:
 ## The first floor of the cycle after `cycles_done` finished ones: 1, 8, 15, ...
 static func cycle_start(cycles_done: int) -> int:
 	return 1 + CYCLE_FLOORS * maxi(0, cycles_done)
+
+## OC1, one Clinic floor per descent (sim/run.gd "OC1"): the second Clinic of the fixed floors, by its floor in a cycle.
+const SECOND_CLINIC := 2
+
+## The floor the car stops at when it rides down from `depth`. Without `clinic_once`: depth + 1, always. With it, and
+## a deck holding both the Clinic and the Annex (the game's), the second Clinic of a cycle (floor 2, 9, 16, ...) is
+## passed, so the ride from the Clinic stops at the Annex. Floor numbers never move: place_at, every floor's pay and
+## quota, the Ward at 6 and the Reactor at 7 are what they were.
+static func next_depth(depth: int, deck: Array, clinic_once: bool) -> int:
+	var d := depth + 1
+	if clinic_once and d >= 1 and local_depth(d, deck) == SECOND_CLINIC and FIXED[SECOND_CLINIC] == CLINIC \
+			and deck.has(CLINIC) and deck.has(ANNEX):
+		d += 1
+	return d
 
 ## The Minder's stroll outside a count (seek.gd WANDER_SPEED).
 const WANDER_SPEED := 1.2

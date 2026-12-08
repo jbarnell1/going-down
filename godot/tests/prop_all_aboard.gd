@@ -171,7 +171,7 @@ func test_off_by_default_and_on_in_the_rooms(t: T) -> void:
 	t.check(not Run.create_run("door1", ids(2)).all_aboard, "a run made as before: off")
 	var a := init_args()
 	t.eq(a[1], "all_aboard_", "all_aboard_ is a parameter of HostRules._init")
-	t.eq(a[2], "door_time_", "followed by MOVE1's leaps_ and T6C's door_time_, the last")
+	t.eq(a[2], "clinic_once_", "followed by MOVE1's leaps_, T6C's door_time_ and OC1's clinic_once_, the last")
 	var args: Array = [true, 1, Places.FULL]
 	while args.size() < int(a[0]) - 1:
 		args.append(false)

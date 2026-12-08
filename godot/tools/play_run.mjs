@@ -35,7 +35,9 @@
 // Prints `N passed, M failed` last; exit code 1 on any failure. Headless only: no window opens.
 //   node godot/tools/play_run.mjs [--port=5110] [--seed=run-1] [--quick=1] [--timescale=1] [--budget=45]
 //        [--save-logs=DIR] [--floor=N (debugging: start on floor N, 1 to 5)]
-//   --quick=1: the Clinic, floor 2 and the Annex, then BANK, the prison, bed and the next morning.
+//   --quick=1: the Clinic and the Annex (with one Clinic floor per descent the ride from floor 1 passes floor 2; with
+//   CLINIC_ONCE=0 the game is started with clinic_once=0 and floor 2 is played), then BANK, the prison, bed and the next
+//   morning. Every floor checks that the car's next stop is the one the descent should stop at.
 // Ports 5110-5119 only (the test channel on --port). Stops every process it starts, also on failure.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -61,6 +63,10 @@ const godot = process.env.GODOT || join(root, 'tools', 'godot', 'Godot_v4.7.2-st
 if (!existsSync(godot)) throw new Error(`no engine at ${godot}: set GODOT`);
 if (!(port >= 5110 && port <= 5119)) throw new Error(`port ${port} is outside 5110-5119`);
 const LAST = quick ? 3 : 7;
+// OC1, one Clinic floor per descent (sim/run.gd "OC1"; sim/places.gd next_depth): the ride from a cycle's Clinic (1, 8)
+// stops two floors down, on the Annex.
+const CLINIC_ONCE = process.env.CLINIC_ONCE !== '0';
+const nextStop = (d) => (CLINIC_ONCE && d % 7 === 1 ? d + 2 : d + 1);
 const BOARD_S = 60;
 // Out of a hide for the car with at least this much of the boarding left (s).
 const BELL_SPARE = 18;
@@ -96,7 +102,7 @@ process.on('exit', () => { stopAll(); try { rmSync(userDir, { recursive: true, f
 process.on('SIGINT', () => { stopAll(); process.exit(1); });
 
 function launch() {
-  const args = ['--headless', '--path', 'godot', '--', 'auto=1', `testport=${port}`, `seed=${seed}`, 'bots=3', 'quota=0', 'name=ANA', ...(first > 1 ? [`floor=${first}`] : [])];
+  const args = ['--headless', '--path', 'godot', '--', 'auto=1', `testport=${port}`, `seed=${seed}`, 'bots=3', 'quota=0', 'name=ANA', ...(first > 1 ? [`floor=${first}`] : []), ...(CLINIC_ONCE ? [] : ['clinic_once=0'])];
   const p = spawn(godot, args, { cwd: root, env: { ...process.env, APPDATA: userDir, XDG_DATA_HOME: userDir }, stdio: ['ignore', 'pipe', 'pipe'] });
   procs.add(p);
   const keep = (b) => { for (const l of String(b).split(/\r?\n/)) if (l.trim()) out.push(l); };
@@ -130,7 +136,7 @@ async function until(read, pred, ms = 30000, every = 120, what = 'a state') {
 }
 
 // ---- the expected deck (sim/places.gd FIXED and the North Star A2: the Clinic, the Annex on 3, the Playroom, the
-// Arboretum fifth, the Hanging Ward sixth, the Reactor seventh; floor 2 the Clinic again)
+// Arboretum fifth, the Hanging Ward sixth, the Reactor seventh; floor 2 the Clinic again, passed with one Clinic per descent)
 const EXPECT = { 1: 'clinic', 2: 'clinic', 3: 'annex', 4: 'playroom', 5: 'arboretum', 6: 'ward', 7: 'reactor' };
 
 // ---- what every floor checks
@@ -627,7 +633,7 @@ async function main() {
   const day0 = s.day?.index ?? 1;
   let reached = 0;
   let since = -1;
-  for (let depth = first; depth <= LAST; depth++) {
+  for (let depth = first; depth <= LAST; depth = nextStop(depth)) {
     const cf = await floorAlike(depth);
     log(`floor ${depth}: ${cf.host?.place}, every screen ${Object.keys(cf.screens ?? {}).join(', ')}`);
     const place = EXPECT[depth];
@@ -660,6 +666,7 @@ async function main() {
     leftBehind(depth, evs, s, arrivedOut);
     reached = depth;
     if (s.depth === 0 || s.place === 'prison') break;
+    check(`floor ${depth}: the car's next stop is floor ${nextStop(depth)}`, s.depth === nextStop(depth), `depth ${s.depth} (${s.place})`);
   }
   check(`the descent reached floor ${LAST} (${EXPECT[LAST]}) and came home`, reached === LAST, `last floor played ${reached}`);
   // The prison: the day settled, then bed and the next morning.

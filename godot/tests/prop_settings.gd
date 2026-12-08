@@ -72,6 +72,7 @@ const StationCrews = preload("res://tests/prop_station_crews.gd")
 const Flare = preload("res://sim/flare.gd")
 const Lamp = preload("res://sim/lamp.gd")
 const PropO2 = preload("res://tests/prop_second_orderly.gd")
+const ClinicOnce = preload("res://tests/prop_clinic_once.gd")
 const PropParty = preload("res://tests/prop_party_table.gd")
 const PropWardNetRig = preload("res://tests/prop_ward_net.gd")
 const PropWardCall = preload("res://tests/prop_ward_call.gd")
@@ -253,6 +254,7 @@ const PROOFS := {
 	&"reactor.board": "test_reactor_senses_numbers",
 	# T22b.
 	&"orderly2.first_floor": "test_second_orderly_first_floor",
+	&"orderly2.first_day": "test_second_orderly_first_day",
 	&"flare.throw": "test_flare_settings",
 	&"flare.reach": "test_flare_settings",
 	&"flare.stun": "test_flare_settings",
@@ -404,7 +406,7 @@ const MORE: Array[StringName] = [
 	&"reactor.alone_scale", &"reactor.pair_scale", &"reactor.crawl_keep", &"reactor.feed", &"reactor.stand_off",
 	&"reactor.senses", &"reactor.sight_dark", &"reactor.sight_lit", &"reactor.sight_glow", &"reactor.sight_creep", &"reactor.lamp_glow", &"reactor.hear_walk", &"reactor.hear_sprint", &"reactor.hear_socket", &"reactor.search_time", &"reactor.seek_time", &"reactor.search_speed", &"reactor.noise_draws",
 	&"reactor.hear_wall", &"reactor.lunge_range", &"reactor.lunge_speed", &"reactor.wake_alone", &"reactor.wake_pair", &"reactor.wake_late", &"reactor.flinch", &"reactor.board",
-	&"orderly2.first_floor", &"flare.throw", &"flare.reach", &"flare.stun", &"flare.blind", &"flare.noise", &"lamp.seconds", &"lamp.range",
+	&"orderly2.first_floor", &"orderly2.first_day", &"flare.throw", &"flare.reach", &"flare.stun", &"flare.blind", &"flare.noise", &"lamp.seconds", &"lamp.range",
 	&"quota.step", &"record.reach", &"record.rate", &"marks.pad",
 	&"party.free_time", &"party.free_anger", &"party.reach",
 	&"minder.after_hunt", &"minder.anger_hide", &"minder.anger_open", &"minder.stalk", &"down.ring",
@@ -451,6 +453,8 @@ static func game_values() -> Dictionary:
 		&"orderly.reach_walk": float(Entity.REACH_WALK),
 		&"orderly.dirty_from": float(OrderlyFix.DIRTY_FROM),
 		&"orderly2.first_floor": float(Run.SECOND_ORDERLY_DEPTH),
+		# OC1: one Clinic floor per descent (on in the game's rooms).
+		&"orderly2.first_day": float(Run.SECOND_ORDERLY_DAY),
 		&"party.free_time": Seek.FETCH_TIME,
 		&"party.free_anger": Seek.FETCH_ANGER * 100.0,
 		&"party.reach": Seek.FETCH_REACH,
@@ -764,7 +768,7 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 278, "rows in the registry (VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time)")
+	t.eq(rows.size(), 279, "rows in the registry (OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -812,7 +816,7 @@ func test_registry_rows(t: T) -> void:
 		if TEN.has(s.id) or MORE.has(s.id) or KEEPER_SIX.has(s.id):
 			want.append(s.id)
 	t.check(wired == want and want.size() == TEN.size() + MORE.size() + KEEPER_SIX.size(), "the wired rows are exactly those of LS1 and the groups wired since, in order: %s" % str(wired))
-	t.eq(by_group.get(&"residents", 0), 125, "residents (WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
+	t.eq(by_group.get(&"residents", 0), 126, "residents (OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
 	t.eq(by_group.get(&"lift", 0), 20, "the lift and the dark (and the Ward's lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
 	t.eq(by_group.get(&"players", 0), 44, "players (DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
 	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
@@ -2800,6 +2804,22 @@ func test_second_orderly_first_floor(t: T) -> void:
 	var s2: Run.RunState = Run.with_tuning(st2[1], {&"orderly2.first_floor": 9.0})
 	s2 = (st2[0] as HostRules).step(s2, none, DT).state
 	t.check(s2.depth == 2 and s2.orderly2 != null, "a second Orderly already on the floor is not taken away mid-floor")
+
+## OC1: orderly2.first_day, with one Clinic floor per descent: from this day on the Clinic (floor 1) has a second Orderly,
+## decided as the car arrives; at least (1) day 1 already has two, at today's (2) day 1 has one and day 2 two, at most
+## (20) neither. Without OC1 the setting does nothing (floor 1 keeps one Orderly every day).
+func test_second_orderly_first_day(t: T) -> void:
+	var row := Settings.row(&"orderly2.first_day")
+	for v: float in [row.lo, row.today, row.hi]:
+		var seen: Array = []
+		for day: int in [1, 2]:
+			seen.append(ClinicOnce.orderlies_on_floor_one("ls-o2d-%d" % day, day, true, {&"orderly2.first_day": v}))
+		var want: Array = [1 if v > 1.0 else 2, 2 if v <= 2.0 else 1]
+		t.eq(seen, want, "orderly2.first_day = %.0f: Orderlies on floor 1 on days 1 and 2" % v)
+		var off: Array = []
+		for day: int in [1, 2]:
+			off.append(ClinicOnce.orderlies_on_floor_one("ls-o2d-%d" % day, day, false, {&"orderly2.first_day": v}))
+		t.eq(off, [1, 1], "orderly2.first_day = %.0f without one Clinic per descent: one Orderly on floor 1 every day" % v)
 
 ## OR2, the Orderly fix (tests/prop_orderly_fix.gd). orderly.reach_walk: the Orderly's pace while it reaches for a walker
 ## follows the setting in 100 of its hunt speed (0: it stands, as before the fix), read by the run (Run.reach_walk_of);

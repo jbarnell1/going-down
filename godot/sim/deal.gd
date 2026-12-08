@@ -40,7 +40,9 @@
 #   express_awake EXPRESS, AND IT'S UP: the same, and the floor's resident is awake as the doors open
 # Express is dealt only where skipping is safe: the floor skipped is the 2nd to the 4th of its cycle and the floor
 # reached is a Clinic or the Annex (a resident that waits, then hunts), never the Ward or the Reactor (in the game's
-# deck: only on the ride from floor 1, 8, 15).
+# deck: only on the ride from floor 1, 8, 15). With OC1, one Clinic floor per descent (sim/run.gd "OC1"), that ride
+# already passes the second Clinic, so Express would skip the Annex into the Playroom: the rule then never deals it in
+# the game's deck (`skip`, read through Places.next_depth).
 # No face downs, catches, strands or ends anyone: the effects are a pay multiplier, a sound, a light, a look, a skip
 # and a resident already hunting (tests/prop_deal.gd test_no_card_downs_anyone).
 #
@@ -264,22 +266,23 @@ static func deals_on(from_depth: int) -> bool:
 	return from_depth >= 1 and cycle_pos(to) >= 2 and cycle_pos(to) <= 5
 
 ## Whether Express may be dealt on the ride from `from_depth`: the floor skipped is the 2nd to the 4th of its
-## cycle and the floor reached a Clinic or the Annex (see the header).
-static func express_safe(seed: String, from_depth: int, deck: Array) -> bool:
-	var skipped := from_depth + 1
-	var reached := from_depth + 2
+## cycle and the floor reached a Clinic or the Annex (see the header). `skip` (OC1): the ride already passes the second
+## Clinic (Places.next_depth), so the floor Express skips is the one the ride would stop at.
+static func express_safe(seed: String, from_depth: int, deck: Array, skip := false) -> bool:
+	var skipped := Places.next_depth(from_depth, deck, skip)
+	var reached := Places.next_depth(skipped, deck, skip)
 	if cycle_pos(skipped) < 2 or cycle_pos(skipped) > 4 or cycle_pos(reached) < 3 or cycle_pos(reached) > 5:
 		return false
 	var place := Places.place_at(seed, reached, deck)
 	return place == Places.CLINIC or place == Places.ANNEX
 
 ## The cards this ride may deal, in deck order.
-static func eligible(tuning: Settings.Values, seed: String, from_depth: int, deck: Array) -> Array[StringName]:
+static func eligible(tuning: Settings.Values, seed: String, from_depth: int, deck: Array, skip := false) -> Array[StringName]:
 	var out: Array[StringName] = []
 	for c in CARDS:
 		if not in_deck(tuning, c):
 			continue
-		if c == &"express" and not express_safe(seed, from_depth, deck):
+		if c == &"express" and not express_safe(seed, from_depth, deck, skip):
 			continue
 		out.append(c)
 	return out
@@ -288,15 +291,15 @@ static func eligible(tuning: Settings.Values, seed: String, from_depth: int, dec
 # Dealing, voting, rolling.
 
 ## The card for the ride from `from_depth` on day `day` (a pure function of the seed), or &"" for none.
-static func draw(tuning: Settings.Values, seed: String, day: int, from_depth: int, deck: Array) -> StringName:
-	var cards := eligible(tuning, seed, from_depth, deck)
+static func draw(tuning: Settings.Values, seed: String, day: int, from_depth: int, deck: Array, skip := false) -> StringName:
+	var cards := eligible(tuning, seed, from_depth, deck, skip)
 	if cards.is_empty():
 		return &""
 	return Rng.make_rng("deal:%s:%d:%d" % [seed, day, from_depth]).pick(cards)
 
 ## The second card of a double or nothing: from the same cards, never the first (&"" when none is left).
-static func draw_double(tuning: Settings.Values, seed: String, day: int, from_depth: int, deck: Array, first: StringName) -> StringName:
-	var cards := eligible(tuning, seed, from_depth, deck)
+static func draw_double(tuning: Settings.Values, seed: String, day: int, from_depth: int, deck: Array, first: StringName, skip := false) -> StringName:
+	var cards := eligible(tuning, seed, from_depth, deck, skip)
 	cards.erase(first)
 	if cards.is_empty():
 		return &""
@@ -308,12 +311,12 @@ static func roll_of(label: String, seed: String, day: int, from_depth: int) -> i
 
 ## A new card on this ride, or the state unchanged when the ride deals none.
 ## `read`: the card's reading time with deal_read on (-1: off, no wait).
-static func open(st: DealState, tuning: Settings.Values, seed: String, day: int, from_depth: int, deck: Array, t: float, ride: float, read := -1.0) -> DealState:
+static func open(st: DealState, tuning: Settings.Values, seed: String, day: int, from_depth: int, deck: Array, t: float, ride: float, read := -1.0, skip := false) -> DealState:
 	var out := st.copy()
 	out.offer = null
 	if not deals_on(from_depth):
 		return out
-	var card := draw(tuning, seed, day, from_depth, deck)
+	var card := draw(tuning, seed, day, from_depth, deck, skip)
 	if card == &"":
 		return out
 	var o := Offer.new()
@@ -334,7 +337,7 @@ static func open(st: DealState, tuning: Settings.Values, seed: String, day: int,
 ## The crew's answers this tick. `crew`: the living players in the car, in seat order. `answers`: {player id:
 ## [offer seq, choice (0 none, TAKE, PASS), picked player id or "", double (0 none, 1 draw, 2 keep), use seq]}.
 ## `flares`: {player id: flares left}. Returns the new state and appends what happened to `events`.
-static func answer(st: DealState, tuning: Settings.Values, seed: String, deck: Array, crew: Array[String], answers: Dictionary, flares: Dictionary, t: float, events: Array[Dictionary]) -> DealState:
+static func answer(st: DealState, tuning: Settings.Values, seed: String, deck: Array, crew: Array[String], answers: Dictionary, flares: Dictionary, t: float, events: Array[Dictionary], skip := false) -> DealState:
 	if st.offer == null:
 		return st
 	var o := st.offer
@@ -393,7 +396,7 @@ static func answer(st: DealState, tuning: Settings.Values, seed: String, deck: A
 			no.outcome = &"boon" if no.roll < no.n else &"curse"
 			events.append({"type": "dealTaken", "t": t, "seq": no.seq, "card": String(no.card), "carrier": no.carrier, "roll": no.roll, "outcome": String(no.outcome)})
 			if no.outcome == &"boon" and double_on(tuning):
-				var second := draw_double(tuning, seed, no.day, no.from_depth, deck, no.card)
+				var second := draw_double(tuning, seed, no.day, no.from_depth, deck, no.card, skip)
 				if second != &"":
 					no.dbl_card = second
 					no.dbl_n = double_odds(tuning, second)
@@ -477,14 +480,16 @@ static func faces_of(o: Offer) -> Array:
 		return first + [[c2["boon"], o.carrier]]
 	return [[c2["curse"], o.carrier]]
 
-## The floor the car stops at after the ride from `from_depth`: one more, or two with an Express landed.
-static func arrival_depth(st: DealState, from_depth: int) -> int:
+## The floor the car stops at after the ride from `from_depth`: one more, or two with an Express landed. `skip` (OC1):
+## "one more" is Places.next_depth, which passes the second Clinic.
+static func arrival_depth(st: DealState, from_depth: int, deck: Array = [], skip := false) -> int:
+	var next := Places.next_depth(from_depth, deck, skip)
 	if st == null or st.offer == null:
-		return from_depth + 1
+		return next
 	for f: Array in faces_of(st.offer):
 		if f[0] == &"express" or f[0] == &"express_awake":
-			return from_depth + 2
-	return from_depth + 1
+			return Places.next_depth(next, deck, skip)
+	return next
 
 ## The ride is over: an open card is passed, a double not drawn is kept, and what landed holds on floor
 ## `depth` of day `day` (and nowhere else).

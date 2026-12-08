@@ -279,16 +279,30 @@ static func _stop(r: Ride) -> Dictionary:
 		"host": Floor.hash_plan(host_plan), "client": Floor.hash_plan(client_plan), "entity": r.room.host.state.entity_id}
 
 func test_host_and_client_ride_to_the_annex_and_the_playroom(t: T) -> void:
+	_ride_the_deck(t, false)
+
+## OC1 off (clinic_once=0): the ride still stops on floor 2, the second Clinic, and its client build matches the host's
+## over the network, as before one Clinic per descent.
+func test_with_one_clinic_off_the_ride_stops_on_floor_2(t: T) -> void:
+	HostRules.test_off = ["clinic_once"] as Array[String]
+	_ride_the_deck(t, true)
+	HostRules.test_off = [] as Array[String]
+
+func _ride_the_deck(t: T, off: bool) -> void:
 	var was := Session.deck
 	Session.deck = Places.FULL  # as the game sets it (client/main.gd)
 	var r := Ride.new()
 	r.room = LocalRoom.new()
 	r.room.open_local("deck-ride", "rider", false)
 	r.room.start_run()
+	t.eq(r.room.rules.clinic_once, not off, "one Clinic per descent is %s in this room" % ("off" if off else "on"))
 	for _k in 40:
 		_frame(r, false)
 	r.floors.append(_stop(r))
-	for depth in range(2, 5):
+	# OC1 (one Clinic floor per descent, on in the game's rooms unless clinic_once=0): the ride from floor 1 passes
+	# floor 2, so the stops are 1, 3 and 4; with it off 1, 2, 3 and 4 (as far as the Playroom either way).
+	var want: Array = [1, 3, 4] if r.room.rules.clinic_once else [1, 2, 3, 4]
+	for depth: int in want.slice(1):
 		if not t.check(_ride_one(r), "the run did not reach depth %d (phase %s)" % [depth, r.room.host.state.phase]):
 			break
 		for _k in 4:
@@ -296,7 +310,10 @@ func test_host_and_client_ride_to_the_annex_and_the_playroom(t: T) -> void:
 		r.floors.append(_stop(r))
 	r.room.leave()
 	Session.deck = was
-	t.eq(r.floors.size(), 4, "stops recorded")
+	var got: Array = []
+	for f: Dictionary in r.floors:
+		got.append(int(f["depth"]))
+	t.eq(got, want, "stops recorded (one Clinic floor per descent: %s)" % r.room.rules.clinic_once)
 	for f: Dictionary in r.floors:
 		var d: int = f["depth"]
 		t.eq(f["clientDepth"], d, "depth %d: the client is on the host's floor" % d)

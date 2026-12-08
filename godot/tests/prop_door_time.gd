@@ -140,8 +140,8 @@ static func init_args() -> Array:
 	for m: Dictionary in (HostRules as Script).get_script_method_list():
 		if m["name"] == "_init":
 			var args: Array = m["args"]
-			return [args.size(), str((args[args.size() - 1] as Dictionary)["name"]), str((args[args.size() - 2] as Dictionary)["name"])]
-	return [0, "", ""]
+			return [args.size(), str((args[args.size() - 1] as Dictionary)["name"]), str((args[args.size() - 2] as Dictionary)["name"]), str((args[args.size() - 3] as Dictionary)["name"])]
+	return [0, "", "", ""]
 
 # ---------------------------------------------------------------------------------------------
 # 1. The flag.
@@ -150,17 +150,19 @@ func test_off_by_default_and_on_in_the_rooms(t: T) -> void:
 	t.check(not HostRules.new(true, 1).door_time, "HostRules: off unless asked")
 	t.check(not Run.create_run("t6c", AllAboard.ids(2)).door_time, "a run made as before: off")
 	var a := init_args()
-	t.eq(a[1], "door_time_", "door_time_ is HostRules._init's last parameter")
-	t.eq(a[2], "leaps_", "right after MOVE1's leaps_")
+	t.eq(a[1], "clinic_once_", "OC1's clinic_once_ is HostRules._init's last parameter")
+	t.eq(a[2], "door_time_", "door_time_ right before it")
+	t.eq(a[3], "leaps_", "right after MOVE1's leaps_")
 	var args: Array = [true, 1, Places.FULL]
-	while args.size() < int(a[0]) - 1:
+	while args.size() < int(a[0]) - 2:
 		args.append(false)
 	args.append(true)
+	args.append(false)
 	var rules: HostRules = Callable(HostRules, "new").callv(args)
 	var s := rules.prepare(Run.create_run("t6c", AllAboard.ids(2), Places.FULL))
-	t.check(rules.door_time and s.door_time, "passed by position as the last parameter: the prepared run has it")
+	t.check(rules.door_time and s.door_time, "passed by position, the last but one: the prepared run has it")
 	t.check(not s.closing, "and no doors closing yet")
-	args[args.size() - 1] = false
+	args[args.size() - 2] = false
 	t.check(not (Callable(HostRules, "new").callv(args) as HostRules).door_time, "false in the same place: off")
 	var c := Run.with_door_time(Run.create_run("t6c", AllAboard.ids(2)))
 	c.closing = true
@@ -172,7 +174,7 @@ func test_off_by_default_and_on_in_the_rooms(t: T) -> void:
 	for f: String in ["res://server/room.gd", "res://net/local_room.gd"]:
 		var src := FileAccess.get_file_as_string(f)
 		var at := src.find("HostRules.door_time_by_arg()")
-		t.check(at > 0 and at > src.find("HostRules.leaps_by_arg()"), "%s passes it, last, after the hop" % f)
+		t.check(at > 0 and at > src.find("HostRules.leaps_by_arg()"), "%s passes it, after the hop" % f)
 
 # ---------------------------------------------------------------------------------------------
 # 2. Off, nothing changes.

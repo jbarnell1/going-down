@@ -543,7 +543,9 @@ func _start(now: float) -> void:
 		# MOVE1: the hop's flag (leaps=0 switches it off); the live setting move.leaps (default 0) gates it again.
 		HostRules.leaps_by_arg(),
 		# T6C: the doors take time to close (doortime=0 switches it off).
-		HostRules.door_time_by_arg())
+		HostRules.door_time_by_arg(),
+		# OC1: one Clinic floor per descent (clinic_once=0 switches it off).
+		not (ward_review or reactor_review or orientation_review) and HostRules.clinic_once_by_arg())
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:

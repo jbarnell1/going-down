@@ -141,6 +141,9 @@ const ROWS: Array = [
 	# The second Orderly (T9b, sim/run.gd second_here): a Clinic floor this deep or deeper has two. Decided as the car
 	# arrives, so a change waits for the next floor. Today's is Run.SECOND_ORDERLY_DEPTH.
 	[&"orderly2.first_floor", &"orderly", "SECOND ORDERLY FROM FLOOR", "a Clinic floor this deep or deeper has a second Orderly", "", 2.0, 1.0, 20.0, 1.0, &"floor", &"T22b", W],
+	# OC1, one Clinic floor per descent (sim/run.gd with_clinic_once, on in the game's rooms): from this day on the
+	# Clinic has a second Orderly. Decided as the car arrives. Today's is Run.SECOND_ORDERLY_DAY. Off, nothing reads it.
+	[&"orderly2.first_day", &"orderly", "SECOND ORDERLY FROM DAY", "from this day on the Clinic has a second Orderly", "", 2.0, 1.0, 20.0, 1.0, &"floor", &"OC1", W],
 	[&"orderly.catch_dance", &"orderly", "BELLY DANCE AFTER A CATCH", "dance after bending over a downed crewmate", "on/off", 0.0, 0.0, 1.0, 1.0, &"now", &"T20i", W],
 	# OR2, the Orderly fix (sim/run.gd with_orderly_fix, on in the game's rooms). Today's are Entity.REACH_WALK and
 	# OrderlyFix.DIRTY_FROM. Off (tests only) nothing reads them.
@@ -679,6 +682,8 @@ const WIRED_IDS: Array[StringName] = [
 	# T22b: the second Orderly's first floor, the flare and the lamp (already read by the rules), recording, the
 	# quota's growth and the Annex's pad.
 	&"orderly2.first_floor",
+	# OC1: the second Orderly's first day, with one Clinic floor per descent.
+	&"orderly2.first_day",
 	&"flare.throw", &"flare.reach", &"flare.stun", &"flare.blind", &"flare.noise", &"lamp.seconds", &"lamp.range",
 	&"record.reach", &"record.rate", &"quota.step", &"marks.pad",
 	# T22c: the party table, now that client/hide_view.gd's table prompt prints the tuned numbers too.

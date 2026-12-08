@@ -193,9 +193,13 @@
 #    still does nothing until the host's live setting move.leaps is 1 (default 0), so the game is unchanged unless the
 #    host switches it on at the desk. The game's rooms ask for the flag unless started with `leaps=0` (leaps_by_arg).
 #    Off: nothing changes.
-#  - T6C, `door_time`, the last parameter, after `leaps_`: off unless asked. The bell starts the lift's doors closing
+#  - T6C, `door_time`, the parameter after `leaps_`: off unless asked. The bell starts the lift's doors closing
 #    and they shut lift.close seconds later; anyone in the doorway then is taken in (sim/run.gd "The doors take
 #    time"). The game's rooms ask for it unless started with `doortime=0` (door_time_by_arg). Off: nothing changes.
+#  - OC1, `clinic_once`, the last parameter, after `door_time_`: off unless asked. One Clinic floor per descent: the ride
+#    from the Clinic passes the second Clinic (floor 1 stops at the Annex on 3), and from day orderly2.first_day the
+#    Clinic has two Orderlies (sim/run.gd "OC1"). The game's rooms ask for it with the full deck unless started with
+#    `clinic_once=0` (clinic_once_by_arg). Off: nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -356,6 +360,8 @@ var terminal: bool
 var all_aboard: bool
 ## T6C: the lift's doors take time to close (sim/run.gd "The doors take time").
 var door_time: bool
+## OC1: one Clinic floor per descent (the last parameter, after door_time_; sim/run.gd "OC1").
+var clinic_once: bool
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -392,7 +398,10 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		deal_: bool = false, split_: bool = false, economy_fix_: bool = false, voice_: bool = false,
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
 		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false,
-		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false, door_time_: bool = false) -> void:
+		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false, door_time_: bool = false,
+		clinic_once_: bool = false) -> void:
+	# OC1: one Clinic floor per descent.
+	clinic_once = clinic_once_
 	# T6C: the doors take time to close.
 	door_time = door_time_
 	# MOVE1: the hop, gated again by the live setting move.leaps.
@@ -697,6 +706,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 		s = Run.with_flare(s)
 	if lamp:
 		s = Run.with_lamp(s)
+	# OC1: before the second Orderly, so its day rule is known as the first floor's second is decided.
+	if clinic_once and not s.clinic_once:
+		s = Run.with_clinic_once(s)
 	# A second Orderly (T9b): last, so its start settles with every other rule already on. Never with the resident off.
 	if second_orderly and _entity_on and not s.second_orderly:
 		s = Run.with_second_orderly(s)
@@ -834,6 +846,11 @@ static func leaps_by_arg() -> bool:
 ## page).
 static func door_time_by_arg() -> bool:
 	return not _arg_off("doortime")
+
+## OC1: one Clinic floor per descent in the game's rooms unless started with `clinic_once=0` (or `?clinic_once=0` on
+## the web page).
+static func clinic_once_by_arg() -> bool:
+	return not _arg_off("clinic_once")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

@@ -296,6 +296,9 @@ const EMOTES: Array[String] = ["wave", "look_behind", "pray", "dance_spin", "dan
 ##    "cycle" (an int); absent means cycle 1.
 ## PY1 (sim/run.gd "PY1"): with the fix on, from cycle 2, the floor extensions gain "economy": 1 (pay and quota grow by
 ##    the floor's place in its cycle times the cycle's multiplier). Decoded as "economy" (1); absent means the old rule.
+## OC1 (sim/run.gd "OC1"): with one Clinic floor per descent, the floor extensions gain "next": the floor the ride down
+##    stops at (Run.next_depth), only where it is not depth + 1 (the ride from a cycle's Clinic). Decoded as "next" (an
+##    int); absent means depth + 1.
 ## The pressures (DF1; sim/run.gd "Pressures", net/host.gd pressure_block). Only in a run with them, on a floor of cycle
 ## 2 or deeper, so cycle 1 and a run without them send exactly what they did before:
 ##  - the world's floor extensions gain "pressure": [near light (metres, the reach every screen draws), heals left to
@@ -705,7 +708,7 @@ static func enc_world(w: Dictionary) -> Array:
 		while out.size() < WORLD_SHOP_INDEX:
 			out.append(null)
 		out.append(enc_shop(w["shop"]))
-	if w.get("leaps") == true or w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null or w.get("rec") != null or w.get("terminal") != null:
+	if w.get("leaps") == true or w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null or w.get("rec") != null or w.get("terminal") != null or w.get("next") != null:
 		var extensions := {}
 		# MOVE2: the run's jumping and falling flag (Leap.on's first half), only when on: the screens predict hops and
 		# open edges only then (the live setting move.leaps, default 1, is the second half).
@@ -749,6 +752,8 @@ static func enc_world(w: Dictionary) -> Array:
 			extensions["cycle"] = int(w["cycle"])
 		if w.get("economy") != null:
 			extensions["economy"] = 1
+		if w.get("next") != null:
+			extensions["next"] = int(w["next"])
 		if w.get("pressure") != null:
 			var pr: Dictionary = w["pressure"]
 			extensions["pressure"] = [q3(pr["light"]), int(pr["heals"]), (pr["free"] as Array).duplicate()]
@@ -1524,6 +1529,8 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 				return {}
 		if extensions.has("economy"):
 			out["economy"] = _i(c, extensions["economy"], 1, 1)
+		if extensions.has("next"):
+			out["next"] = _i(c, extensions["next"], 1, 100000)
 		if extensions.has("pressure"):
 			var pr := _a(c, extensions["pressure"], 3, 3)
 			if c.bad:

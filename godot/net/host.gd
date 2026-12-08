@@ -2160,6 +2160,13 @@ func world(full: bool = false) -> Dictionary:
 		# works it out the host's way. Absent in cycle 1, where both rules agree, and with the fix off.
 		if s.economy_fix:
 			out["economy"] = 1
+	# OC1 (Protocol "next"): the floor the ride down stops at where it is not the next one (the ride from the Clinic
+	# passes the second Clinic), so the indicator and the monitor's sheet show where the car really goes. Absent
+	# with the flag off and on every other floor.
+	if s.clinic_once and s.depth >= 1 and not s.going_up:
+		var next := Run.next_depth(s)
+		if next != s.depth + 1:
+			out["next"] = next
 	# VC1 (Protocol "mic"): whose microphone is listening, for the NO MIC marks; only in a run with the voice.
 	if s.voice:
 		var mic_ids: Array = []
