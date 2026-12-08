@@ -470,6 +470,13 @@ func _atrium(r: Dictionary, slots: Array[Dictionary], high_ok: bool) -> void:
 	_board(_take(slots, false), "directory", 0.9)
 	for i in 2:
 		_planter(_take(slots, false))
+	# T14B: the big hall's walls carry more: a large clock and two air vents high, and two notice boards with nothing
+	# written on them at eye height (each only where a slot is free).
+	_clock(_take(high, true), 1.5)
+	for i in 2:
+		_vent(_take(high, true))
+	for i in 2:
+		_cork(_take(slots, false))
 
 ## Whether no cell of the upper storey within `reach` cells of c is an opening.
 func _no_hole_near(c: Vector2i, reach: int) -> bool:
@@ -621,17 +628,31 @@ func _cork(s: Dictionary) -> void:
 	_part(s, 0.0, EYE_LO + 0.4, Vector3(0.95, 0.67, 0.025), uv("white"), Color(0.4, 0.32, 0.24) * (wear.tint as Color), tilt, "cork")
 	_part(s, 0.0, EYE_LO + 0.4, Vector3(0.9, 0.62, 0.03), uv("cork"), wear.tint, tilt, "cork")
 
-## A wall clock high up (its face round: the atlas leaves the corners clear). Far from the lift it has stopped.
-func _clock(s: Dictionary) -> void:
+## A wall clock high up (its face round: the atlas leaves the corners clear), `scale` times the usual size. Far from
+## the lift it has stopped.
+func _clock(s: Dictionary, scale := 1.0) -> void:
 	_pid += 1
 	if s.is_empty():
 		return
-	var y := HIGH_Y + 0.22
+	var e := 0.3 * scale
+	var y := HIGH_Y + 0.07 + e * 0.5
 	var wear := _wear(s.key + ":clock", float(s.corr))
 	if bool(wear.gone):
-		_part(s, 0.0, y, Vector3(0.3, 0.3, 0.002), uv("white"), GHOST, 0.0, "clock", true)
+		_part(s, 0.0, y, Vector3(e, e, 0.002), uv("white"), GHOST, 0.0, "clock", true)
 		return
-	_part(s, 0.0, y, Vector3(0.3, 0.3, 0.03), uv("clock_stopped" if float(s.corr) > 0.6 else "clock"), wear.tint, float(wear.tilt) * 0.5, "clock")
+	_part(s, 0.0, y, Vector3(e, e, 0.03), uv("clock_stopped" if float(s.corr) > 0.6 else "clock"), wear.tint, float(wear.tilt) * 0.5, "clock")
+
+## T14B: an air vent high on the wall: a grey frame and five dark slats, 2 cm proud. Far out it hangs crooked.
+func _vent(s: Dictionary) -> void:
+	_pid += 1
+	if s.is_empty():
+		return
+	var wear := _wear(s.key + ":vent", float(s.corr), false)
+	var y := HIGH_Y + 0.25
+	var tilt := float(wear.tilt) * 0.3
+	_part(s, 0.0, y, Vector3(0.8, 0.36, 0.012), uv("white"), Color(0.66, 0.68, 0.67) * (wear.tint as Color), tilt, "vent")
+	for i in 5:
+		_part(s, 0.0, y - 0.12 + 0.06 * i, Vector3(0.72, 0.022, 0.02), uv("white"), Color(0.32, 0.34, 0.33) * (wear.tint as Color), tilt, "vent")
 
 ## A planter on the wall: a trough and a few leaves, at most 10 cm proud.
 func _planter(s: Dictionary) -> void:

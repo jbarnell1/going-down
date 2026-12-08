@@ -8,6 +8,7 @@ extends Node3D
 const Registry = preload("res://client/dangers/registry.gd")
 const DownView = preload("res://client/down_view.gd")
 const Run = preload("res://sim/run.gd")
+const FloorDress = preload("res://client/clinic_floor_dress.gd")
 
 ## Set by client/main.gd each frame: the local player's id and whether the lift's blink or blackout darkens the floor.
 var me := ""
@@ -72,11 +73,13 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 	ht = host_now
 	block = b if b is Dictionary else {}
 	var seen := {}
+	var first := false
 	for r: Dictionary in block.get("r", []):
 		var id := int(r["id"])
 		seen[id] = true
 		var v: Node = _views.get(id)
 		if v == null and not _recs.has(id):
+			first = true
 			var script := Registry.script_of(StringName(str(r["kind"])))
 			_recs[id] = r
 			if script == null:
@@ -95,6 +98,10 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 		if v != null and (str(before.get("state")) != str(r["state"]) or float(before.get("since", 0.0)) != float(r["since"]) or before.get("n") != r["n"]):
 			v.call("changed", r, before, ht)
 		_recs[id] = r
+	# T14B: a record shown for the first time: the Clinic's floor dressing is drawn again clear of every danger's spot
+	# and marks (client/clinic_floor_dress.gd keep_clear; nothing on other floors). Only when one first shows.
+	if first:
+		FloorDress.keep_clear(_ctx.get("level"), block)
 	for id: int in _views.keys():
 		if not seen.has(id) and block.has("r"):
 			pass  # a record never disappears mid-floor; the next floor makes a new base
