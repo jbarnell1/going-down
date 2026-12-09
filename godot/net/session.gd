@@ -110,6 +110,11 @@ static func walk_phase(plan: Floor.FloorPlan, phase: Variant, bell_left: Variant
 ## which furniture layout the host selected (the world's "solid" code, Protocol).
 ## `dangers` (DG0): the world's "dangers" block, or null: its closed doors and solids are boxes in the walk, as on the host.
 static func move_local(plan: Floor.FloorPlan, phase: Variant, body: Move.Body, dx: float, dz: float, radius: float = PLAYER_RADIUS, solid: bool = false, furniture_layout: bool = false, dangers: Variant = null) -> Move.Body:
+	return Run.move_in_run(walk_view(plan, phase, solid, furniture_layout, dangers), body, dx, dz, radius)
+
+## The little RunState a screen walks in (move_local): the plan, the car, the phase, the furniture layout and the
+## dangers block. Run.solids_in of it is the screen's walk model (tests/prop_furniture_layout.gd compares it with the host's).
+static func walk_view(plan: Floor.FloorPlan, phase: Variant, solid: bool, furniture_layout: bool, dangers: Variant) -> Run.RunState:
 	var view := Run.RunState.new()
 	view.plan = plan
 	view.car = car_for(plan)
@@ -121,7 +126,7 @@ static func move_local(plan: Floor.FloorPlan, phase: Variant, body: Move.Body, d
 			_danger_block = dangers
 			_danger_floor = Run.DangerFx.from_block(dangers)
 		view.dangers = _danger_floor
-	return Run.move_in_run(view, body, dx, dz, radius)
+	return view
 
 static var _danger_block: Variant = null
 static var _danger_floor: RefCounted = null

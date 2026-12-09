@@ -64,6 +64,24 @@ func test_off_unless_asked(t: T) -> void:
 	t.eq(Dangers.resolve(["0"]), [] as Array[StringName], "0 is none")
 	t.eq(Dangers.resolve(["nonsense", "test_tile"]), [&"test_tile"] as Array[StringName], "unknown names are dropped")
 
+## CI49: a floor's dangers are drawn from the seed by their place in the kinds list, so the list must be in the same
+## order on every start of the engine and every machine: alphabetical by the names' text (Godot's own sort() puts
+## StringNames in memory order, which is not).
+func test_kinds_sort_by_their_text(t: T) -> void:
+	var all := Dangers.all_kinds()
+	var text: Array[String] = []
+	for k in all:
+		text.append(String(k))
+	var sorted := text.duplicate()
+	sorted.sort()
+	t.eq(text, sorted, "every kind, alphabetical by name")
+	var backwards: Array = text.duplicate()
+	backwards.reverse()
+	t.eq(Dangers.resolve(backwards), all, "the list asked for in any order comes back alphabetical")
+	var chosen: Array = [&"trapdoor", &"grabber", &"badge_doors"]
+	Dangers.sort_names(chosen)
+	t.eq(chosen, [&"badge_doors", &"grabber", &"trapdoor"], "a floor's drawn kinds, alphabetical")
+
 ## One line per tick: phase, every event but the dangers' own, every player and the resident.
 static func _line(s: Run.RunState, events: Array[Dictionary]) -> String:
 	var parts: Array[String] = ["%.3f %s %d" % [s.t, s.phase, s.depth]]

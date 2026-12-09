@@ -107,11 +107,17 @@ static func kind_of(kind: StringName) -> RefCounted:
 	_instances[kind] = inst
 	return inst
 
+## Sorts kind names alphabetically. Godot's own sort() orders StringNames by where they sit in memory, which changes
+## from one start of the engine to the next and between machines, so a floor's dangers drawn from the seed would too
+## (CI49: the same seed drew the badge doors on one run and the trapdoor on the next).
+static func sort_names(names: Array) -> void:
+	names.sort_custom(func(a: Variant, b: Variant) -> bool: return String(a) < String(b))
+
 ## Every kind `all` turns on: those with a file, not test_only, alphabetical.
 static func all_kinds() -> Array[StringName]:
 	var out: Array[StringName] = []
 	var names: Array = KINDS.keys()
-	names.sort()
+	sort_names(names)
 	for k: StringName in names:
 		if exists(k) and not bool(info(k).get("test_only", false)):
 			out.append(k)
@@ -128,7 +134,7 @@ static func resolve(asked: Array) -> Array[StringName]:
 					out.append(k)
 		elif name != &"" and name != &"0" and exists(name) and not out.has(name):
 			out.append(name)
-	out.sort()
+	sort_names(out)
 	return out
 
 ## The enabled list from data/dangers.json (ships empty).
@@ -276,7 +282,7 @@ static func _new_floor(c: Ctx, key: String) -> void:
 		var i := int(floor(pick.next() * float(pool.size())))
 		chosen.append(pool[i])
 		pool.remove_at(i)
-	chosen.sort()
+	sort_names(chosen)
 	var clear := keep_clear_of(s, c.ward)
 	var steps := PackedInt32Array()
 	if s.plan != null and c.ward == null:

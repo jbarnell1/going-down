@@ -157,16 +157,19 @@ func test_dedicated_host_wire_prediction_and_geometry_agree(t: T) -> void:
 	for depth: int in [1, 3]:
 		for enabled: bool in [false, true]:
 			_check_network_layout(t, depth, enabled)
+	# CI49: a seed whose Annex draws the badge doors (sim/dangers/badge_doors.gd), so shut doors are in the host's walk
+	# model as the floor opens and the screen's must carry the same boxes from the dangers block.
+	_check_network_layout(t, 3, true, "layout-4", true)
 	Session.deck = previous
 
-static func _check_network_layout(t: T, depth: int, enabled: bool) -> void:
+static func _check_network_layout(t: T, depth: int, enabled: bool, seed := "layout-0", shut_doors := false) -> void:
 	var say := func(_line: String) -> void: pass
 	var ws := WsServer.new(TEST_PASSPHRASE, false, say)
 	if not t.check(ws.listen(0, "127.0.0.1") == OK, "start loopback server on a free port"):
 		return
 	var room := Room.new(ws, say)
 	room.first_depth = depth
-	room.fixed_seed = "layout-0"
+	room.fixed_seed = seed
 	room.days = false
 	room.quota = false
 	if not enabled:
@@ -187,17 +190,57 @@ static func _check_network_layout(t: T, depth: int, enabled: bool) -> void:
 				break
 			OS.delay_msec(1)
 		if t.check(snap.has("plan") and room.host != null, "client received the seeded floor from the dedicated host (room running %s, client %s)" % [room.running(), client.status]):
-			_check_shared_geometry(t, room.host.state, link, snap["plan"], enabled)
+			var state: Run.RunState = room.host.state
+			if shut_doors:
+				t.check(state.dangers != null and not state.dangers.doors.is_empty(), "the %s sample opens with badge doors shut" % seed)
+			_check_shared_geometry(t, state, link, snap["plan"], enabled)
 	client.leave()
 	ws.stop()
+
+## What differs between the host's and the client's solids, so a failure explains itself: the floor each side is on,
+## the box counts per level and the first box that differs.
+static func _solid_difference(state: Run.RunState, latest: Dictionary, host: Move.Solids, client: Move.Solids) -> String:
+	var kinds: Array = []
+	if state.dangers != null:
+		for rec: Dictionary in state.dangers.records:
+			if not kinds.has(String(rec["kind"])):
+				kinds.append(String(rec["kind"]))
+	var block: Variant = latest.get("dangers")
+	var where := "host depth %d %s phase %s t %.2f, client depth %s phase %s, host dangers %s with %d shut doors, client block %d shut doors" % [
+		state.depth, state.plan.place, state.phase, state.t, latest.get("depth"), latest.get("phase"), kinds,
+		state.dangers.doors.size() if state.dangers != null else 0, (block["doors"] as Array).size() if block is Dictionary else 0]
+	if host == null or client == null:
+		return "%s; host solids %s, client solids %s" % [where, host != null, client != null]
+	for level in 2:
+		var a: PackedFloat64Array = host.boxes[level]
+		var b: PackedFloat64Array = client.boxes[level]
+		if a == b:
+			continue
+		var first := -1
+		for i in mini(a.size(), b.size()):
+			if a[i] != b[i]:
+				first = i / 4
+				break
+		var shown := ""
+		if first >= 0:
+			shown = ", first differing box %d host %s client %s" % [first, a.slice(first * 4, first * 4 + 4), b.slice(first * 4, first * 4 + 4)]
+		return "%s; level %d host %d boxes, client %d boxes%s" % [where, level, a.size() / 4, b.size() / 4, shown]
+	return "%s; same boxes" % where
 
 static func _check_shared_geometry(t: T, state: Run.RunState, link: PlayLink, plan_dict: Dictionary, enabled: bool) -> void:
 	var code := Protocol.SOLID_RESTORED if enabled else Protocol.SOLID_BASELINE
 	t.eq(link.rc.client.latest.get("solid"), code, "solid layout code over the wire")
 	t.eq(plan_dict.get("furnitureLayout", false), enabled, "wire selects the drawn layout")
 	var host_solids := Run.solids_in(state)
-	var client_solids := Furniture.solids_of(link.plan, bool(plan_dict.get("furnitureLayout", false)))
-	t.check(host_solids.boxes == client_solids.boxes, "host and client have the same solid geometry")
+	var latest: Dictionary = link.rc.client.latest
+	var layout := bool(plan_dict.get("furnitureLayout", false))
+	# The furniture alone, then the whole walk model the screen moves in (net/session.gd walk_view: the furniture
+	# and the dangers block's shut doors and boxes, CI49), each the same as the host's.
+	var host_furniture := Furniture.solids_of(state.plan, state.furniture_layout)
+	var client_furniture := Furniture.solids_of(link.plan, layout)
+	t.check(host_furniture.boxes == client_furniture.boxes, "host and client have the same solid furniture (%s)" % _solid_difference(state, latest, host_furniture, client_furniture))
+	var client_solids := Run.solids_in(Session.walk_view(link.plan, latest["phase"], latest.get("solid") != null, layout, latest.get("dangers")))
+	t.check(host_solids != null and client_solids != null and host_solids.boxes == client_solids.boxes, "host and client have the same solid geometry (%s)" % _solid_difference(state, latest, host_solids, client_solids))
 	var plan := state.plan
 	var baseline := Furniture.pieces_for(plan)
 	var restored := Furniture.pieces_for(plan, "", -1, true)
