@@ -9,6 +9,7 @@ const Registry = preload("res://client/dangers/registry.gd")
 const DownView = preload("res://client/down_view.gd")
 const Run = preload("res://sim/run.gd")
 const FloorDress = preload("res://client/clinic_floor_dress.gd")
+const AnnexFloorDress = preload("res://client/annex_floor_dress.gd")
 
 ## Set by client/main.gd each frame: the local player's id and whether the lift's blink or blackout darkens the floor.
 var me := ""
@@ -102,6 +103,8 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 	# and marks (client/clinic_floor_dress.gd keep_clear; nothing on other floors). Only when one first shows.
 	if first:
 		FloorDress.keep_clear(_ctx.get("level"), block)
+		# DR3: the Annex's clocks and sprinklers likewise (client/annex_floor_dress.gd keep_clear; nothing elsewhere).
+		AnnexFloorDress.keep_clear(_ctx.get("level"), block)
 	for id: int in _views.keys():
 		if not seen.has(id) and block.has("r"):
 			pass  # a record never disappears mid-floor; the next floor makes a new base

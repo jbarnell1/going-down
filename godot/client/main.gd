@@ -4995,6 +4995,9 @@ func _command(c: String) -> String:
 			ek.pressed = true
 			_input(ek)
 			return JSON.stringify({"struggling": _struggling, "prompt": hud.prompt, "fill": hud.prompt_fill})
+		"mark":
+			# DR3: Q in the Annex, a crew mark at this player's feet where they face (the host checks the pad as for Q).
+			pending_mark = true
 		"hide":
 			# F for a hide (into the one in reach, or out); `hide fast`: with sprint held.
 			pending_hide = true

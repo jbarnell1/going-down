@@ -71,6 +71,8 @@ const AnnexPlan = preload("res://sim/annex.gd")
 const FloorLib = preload("res://sim/floor.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const Dress = preload("res://client/annex_dress.gd")
+## DR3: the wall's paint, the fittings' grids, the clocks at the T-junctions and the sprinkler heads.
+const FloorDress = preload("res://client/annex_floor_dress.gd")
 
 var lv: Level
 var W := 0
@@ -93,6 +95,8 @@ var layouts := {}
 var dressing: Array[Dictionary] = []
 ## Each storey's hides as drawn (world x, z), which the dressing keeps out of.
 var hide_rects := [[], []]
+## DR3: every ceiling panel drawn: [level, its middle (Vector3), whether its length runs along x].
+var panel_spots: Array = []
 var _records_by_room := {}
 
 var mat_wall: ShaderMaterial
@@ -142,6 +146,8 @@ static func dress(level: Level, source_plan: FloorLib.FloorPlan = null, source_h
 		# LA2: skirting, sockets, switches, hanging signs, cable trays and the atrium (client/annex_dress.gd).
 		if Dress.enabled:
 			Dress.dress(v)
+		# DR3: the fittings' grids (into the panels' chunks, so before they are committed), clocks and sprinklers.
+		FloorDress.build(v)
 	v._commit()
 	return v
 
@@ -156,9 +162,12 @@ static func carpet_tex() -> Texture2D:
 	return preload("res://assets/textures/annex_carpet.png")
 
 ## Wallpaper: 2 m across, the whole storey high (Level's wall UVs), skirting at the bottom.
+## DR3: with client/annex_floor_dress.gd on, painted over with its scheme (a chair rail, darker paint under it, a
+## yellowed line under the ceiling), the same on every wall.
 static func wall_tex() -> Texture2D:
-	if _tex.has("wall"):
-		return _tex["wall"]
+	var key := "wall_dr3" if FloorDress.enabled else "wall"
+	if _tex.has(key):
+		return _tex[key]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3102
 	var img := Image.create(64, 128, false, Image.FORMAT_RGB8)
@@ -175,8 +184,10 @@ static func wall_tex() -> Texture2D:
 			elif y == 122:
 				c = Color(0.36, 0.32, 0.24)
 			img.set_pixel(x, y, c)
-	_tex["wall"] = _finish(img)
-	return _tex["wall"]
+	if FloorDress.enabled:
+		FloorDress.paint_wall(img)
+	_tex[key] = _finish(img)
+	return _tex[key]
 
 ## Suspended ceiling: three by three grey tiles to a 2 m cell.
 static func ceiling_tex() -> Texture2D:
@@ -675,6 +686,7 @@ static func spread(length: float, spacing: float) -> Array[float]:
 func _panel(level: int, pos: Vector3, along_x: bool) -> void:
 	var st := lv._st(level, pos.x, pos.z, "apanel")
 	box(st, Transform3D.IDENTITY, Vector3(1.2, 0.03, 0.6) if along_x else Vector3(0.6, 0.03, 1.2), pos, Color.WHITE)
+	panel_spots.append([level, pos, along_x])
 
 ## A real light. `kind`: "spot", a small room's one fitting (the spot every light used to be, dimmer);
 ## "corridor", a wide spot reaching far along a corridor run; "room", an omni reaching `reach` metres,
