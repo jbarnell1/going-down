@@ -29,6 +29,8 @@ const CrewFour = preload("res://client/station_crew_view.gd")
 const Point = preload("res://client/station_point.gd")
 const Dress = preload("res://client/station_dress.gd")
 const Rooms = preload("res://client/station_rooms.gd")
+## DR6: the hall's crane and the gallery's boards (client/station_floor_dress.gd).
+const FloorDress = preload("res://client/station_floor_dress.gd")
 
 const S := 2.0
 const LH := 3.2
@@ -216,6 +218,7 @@ func _dress(level: Level, source_plan: RefCounted) -> void:
 	crew.call(&"set_bodies", anchors.get("bodies", []))
 	level.props_placed = placed.size()
 	_apply()
+	FloorDress.build(self)
 
 # --- anchors -----------------------------------------------------------------------------------------
 
@@ -754,6 +757,7 @@ func _apply() -> void:
 		(d["globe"] as ShaderMaterial).set_shader_parameter("energy", 1.4 if on else (0.7 if em else 0.06))
 	for m: ShaderMaterial in [mat_wall_c, mat_wall_g, mat_floor, mat_ceil]:
 		m.set_shader_parameter("self_light", SELF_LIT if on else SELF_CUT)
+	FloorDress.set_lit(lv, on)
 	if dresser != null:
 		dresser.set_lit(on)
 	lv.ambient_lit = AMBIENT_LIT if on else AMBIENT_CUT
