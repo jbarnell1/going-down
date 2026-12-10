@@ -28,6 +28,8 @@ const GardenSound = preload("res://client/garden_sound.gd")
 const Ferns = preload("res://client/arboretum_ferns.gd")
 ## LA4: the landmarks' shapes and the thicket's cards (client/arboretum_dress.gd).
 const Dress = preload("res://client/arboretum_dress.gd")
+## DR5: the hall round the garden (client/arboretum_floor_dress.gd).
+const FloorDress = preload("res://client/arboretum_floor_dress.gd")
 const BARK_MAP = preload("res://assets/arboretum/willow_bark.png")
 const LITTER_MAP = preload("res://assets/arboretum/leaf_litter.png")
 const IRON_MAP = preload("res://assets/arboretum/painted_iron.webp")
@@ -182,6 +184,8 @@ func _dress(level: Level, rules_plan: Floor.FloorPlan) -> void:
 	_pavilion()
 	_sky()
 	_commit()
+	# DR5: the hall round the garden: the roof frame, sprinkler mains, wall columns, the pavilion's gutter (looks only).
+	FloorDress.build(self)
 	_sounds()
 	level.props_placed = int(drawn.get("trunk", 0)) + int(drawn.get("landmark", 0))
 	_apply(1.0)
