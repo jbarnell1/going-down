@@ -128,9 +128,10 @@ static func solid(i: int) -> Vector2:
 	var r := rect("solid%d" % i)
 	return Vector2((r.position.x + r.size.x * 0.5) / ATLAS, (r.position.y + r.size.y * 0.5) / ATLAS)
 
-## Solid blocks: 0-3 the palette, 4 white, 5 cord grey, 6 ink, 7-10 the palette's darker piping.
+## Solid blocks: 0-3 the palette, 4 white, 5 cord grey, 6 ink, 7-10 the palette's darker piping, 11-12 the ceiling
+## fittings' light and middle grey (DR4, client/playroom_floor_dress.gd).
 static func _solid_cols() -> Array[Color]:
-	return [RED, YELLOW, BLUE, GREEN, WHITE, CORD, INK, RED * 0.78, YELLOW * 0.8, BLUE * 0.78, GREEN * 0.78]
+	return [RED, YELLOW, BLUE, GREEN, WHITE, CORD, INK, RED * 0.78, YELLOW * 0.8, BLUE * 0.78, GREEN * 0.78, Color(0.8, 0.8, 0.78), Color(0.66, 0.66, 0.65)]
 
 static func atlas() -> ImageTexture:
 	if _tex != null:

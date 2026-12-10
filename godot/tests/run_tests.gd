@@ -142,6 +142,7 @@ const FILES: Array[String] = [
 	"test_clinic_ceiling",
 	"test_annex_dress",
 	"test_annex_floor_dress",
+	"test_playroom_floor_dress",
 	"prop_ward_stairs",
 	"test_clinic_dress",
 	"test_clinic_floor_dress",

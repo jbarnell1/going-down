@@ -626,7 +626,9 @@ func test_the_dressing_adds_no_light_glows_not_and_goes_dark(t: T) -> void:
 					var nm := String(mi.name)
 					if i == 0 and nm.contains("_pld") and mi.mesh.get_surface_count() > 0:
 						dress.append(mi)
-					elif not nm.ends_with("_pprops") and not nm.ends_with("_pnet") and not nm.begins_with("@"):
+					# DR4's ceiling pieces (_pdr4) keep off this dressing's hanging pieces, so they move with it by design
+					# (tests/test_playroom_floor_dress.gd checks them).
+					elif not nm.ends_with("_pprops") and not nm.ends_with("_pnet") and not nm.ends_with("_pdr4") and not nm.begins_with("@"):
 						others[i][nm] = "%s %s" % [mi.get_aabb(), mi.layers]
 		t.eq(lights[0], lights[1], "the Playroom %s: lights with and without the dressing" % sd)
 		var diff := PackedStringArray()

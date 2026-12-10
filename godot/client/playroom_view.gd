@@ -28,6 +28,8 @@ const Floor = preload("res://sim/floor.gd")
 const AnnexView = preload("res://client/annex_view.gd")
 ## LA6: the walls, the upper deck and the soft shapes dressed (looks only).
 const PlayroomDress = preload("res://client/playroom_dress.gd")
+## DR4: the ceilings dressed (looks only).
+const PlayroomFloorDress = preload("res://client/playroom_floor_dress.gd")
 
 const S := 2.0
 const LH := 3.2
@@ -171,6 +173,8 @@ var words: Array[Dictionary] = []
 var junctions: Array[Dictionary] = []
 ## The ceiling's glowing stars, where they are stuck (the dressing keeps clear of them).
 var stars: Array[Vector3] = []
+## DR4: every strip light as drawn, [level, middle (Vector3), along_x (bool)] (client/playroom_floor_dress.gd fits them).
+var strip_spots: Array = []
 ## LA6's dressing (client/playroom_dress.gd) and its material.
 var dressing: RefCounted
 var mat_dress: ShaderMaterial
@@ -246,6 +250,8 @@ func _dress(level: Level, source_plan: Floor.FloorPlan, source_hides: Array[Play
 		_dress_rooms()
 		dressing = PlayroomDress.build(self)
 		mat_dress = PlayroomDress.material(self)
+		# DR4: speakers, fittings over the strip lights and air grilles in the ceilings (looks only).
+		PlayroomFloorDress.build(self)
 	_commit()
 	level.props_placed = furniture.size() + words.size()
 	_apply(1.0, 0.0)
@@ -826,6 +832,7 @@ func _strip_lights() -> void:
 						continue
 				var st := lv._st(level, p.x, p.z, "pstrip")
 				AnnexView.box(st, Transform3D.IDENTITY, Vector3(1.7, 0.04, 0.16) if along_x else Vector3(0.16, 0.04, 1.7), p, Color.WHITE)
+				strip_spots.append([level, p, along_x])
 
 ## Glow-in-the-dark stars stuck on the ceilings, seeded from the floor so every screen has the same.
 func _stars() -> void:
