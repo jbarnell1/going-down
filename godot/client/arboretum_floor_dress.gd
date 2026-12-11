@@ -3,8 +3,8 @@
 # landmarks and their lamps, the hides, the snare and the roost), so the ground and the clearings are left alone.
 # What was bare is the building round the garden: the painted sky was a flat glowing sheet and the hall's walls were
 # more sky. Four pieces, all dark, in one plain lit material:
-#  - The roof frame (_frame): a deep steel beam under every north-south seam of the painted sky and a lighter one under
-#    every east-west seam, up against the sky. Seen from below they are black lines against the dusk.
+#  - The roof frame (_frame): a steel beam under every seam of the painted sky, the same depth and flange both ways, up
+#    against the sky, so the roof gives no direction. Seen from below they are black lines against the dusk.
 #  - Sprinkler mains (_sprinklers): a thin pipe across the middle of every row of sky panels, hung on rods from the
 #    beams, with small pendant heads at even spacing (the garden is kept alive by sprinklers).
 #  - Wall columns (_columns): a steel column against the painted wall under every beam end, standing inside the hedge
@@ -44,9 +44,10 @@ const MAIN_DEPTH := 0.55
 const MAIN_FLANGE := 0.36
 const FLANGE_T := 0.05
 const WEB := 0.09
-## Cross beams (east-west), between the main beams.
-const CROSS_DEPTH := 0.32
-const CROSS_FLANGE := 0.24
+## Cross beams (east-west), between the main beams: the same size as the main beams, so the two directions cannot be
+## told apart from below (an unequal grid would point along the hall).
+const CROSS_DEPTH := 0.55
+const CROSS_FLANGE := 0.36
 ## Sprinkler mains: the pipe's middle height and radius, hanger rod radius, heads per panel, drop length, head radius.
 const PIPE_Y := 11.2
 const PIPE_R := 0.06

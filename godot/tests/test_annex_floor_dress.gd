@@ -7,6 +7,8 @@
 #   2. nothing added is solid or stands out: no collision, no light; every vertex flat under a ceiling or on a wall face;
 #   3. nothing lies on or near a danger's tell (the trapdoor, the grabber, the badge doors, placed by the host's own
 #      rules on many seeds), and the screen's dangers view keeps it so by itself; the grids never reach past a panel;
+#      every corridor cell away from the tells keeps exactly its dressing (a gap in the pattern never points at a danger);
+#      every clock is the same size, big enough to read down a corridor, with a dark rim;
 #   4. the same seed draws the same twice; the Clinic is drawn exactly as without this file;
 #   5. a stated budget of meshes and triangles.
 extends RefCounted
@@ -23,9 +25,17 @@ const Dangers = preload("res://sim/dangers.gd")
 const Move = preload("res://sim/move.gd")
 const Floor = preload("res://sim/floor.gd")
 const AnnexDressTest = preload("res://tests/test_annex_dress.gd")
+const GrabberView = preload("res://client/dangers/grabber_view.gd")
+const TrapdoorView = preload("res://client/dangers/trapdoor_view.gd")
 
 const S := 2.0
 const LH := 3.2
+## The grabber's shade: half its rim's width (assets_src/blender/dangers/grabber.py SHADE_RADIUS).
+const GRABBER_SHADE_R := 0.4
+## A drawn wall's half thickness (client/annex_view.gd WALL_T / 2).
+const WALL_HALF := 0.07
+## A clock reads as a clock from down a corridor (about 4 m) at this radius and over.
+const CLOCK_READS := 0.25
 ## Budget: this file's own meshes on a floor (one material, each storey in quarters), and triangles it adds in all.
 const MESH_BUDGET := 8
 const TRI_BUDGET := 30000
@@ -238,7 +248,9 @@ func test_every_t_junction_has_its_clock_and_nothing_else_has_one(t: T) -> void:
 			var ps: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 			for i in ps.size():
 				var clock := ps[i].y - _storey(ps[i]) * LH < 2.6
-				if clock and not rect.grow(0.0001).has_point(uvs[i]):
+				# A clock's vertex is its face (the rooms' clock picture) or its rim (the plain spot, dark).
+				var rim := uvs[i].distance_to(FD.WHITE_UV) < 0.0001 and (arr[Mesh.ARRAY_COLOR][i] as Color).get_luminance() < 0.15
+				if clock and not rect.grow(0.0001).has_point(uvs[i]) and not rim:
 					bad.append("a clock vertex off the clock's picture (%s)" % uvs[i])
 					break
 				if not clock and uvs[i].distance_to(FD.WHITE_UV) > 0.0001:
@@ -300,7 +312,7 @@ static func _lights(lv: Level) -> Array[String]:
 	return out
 
 ## Nothing to walk into, climb or hide behind: no collision and no light added; every vertex of the clocks within 2 cm
-## of a wall's face, between 1.8 and 2.2 m up (over the notes' band, 1.33 to 1.65 m); every sprinkler vertex within
+## of a wall's face, between 1.7 and 2.3 m up (over the notes' band, 1.33 to 1.65 m); every sprinkler vertex within
 ## SPRINKLER_DROP under its ceiling; every grid vertex 4 cm under its ceiling at most.
 func test_nothing_added_is_solid_or_stands_out(t: T) -> void:
 	var bad: Array[String] = []
@@ -331,7 +343,7 @@ func test_nothing_added_is_solid_or_stands_out(t: T) -> void:
 				var clock := h < 2.6
 				if clock:
 					var off_wall := minf(absf(p.x - roundf(p.x / S) * S), absf(p.z - roundf(p.z / S) * S))
-					if off_wall > FD.FACE + 0.02 or h < 1.8 or h > 2.2:
+					if off_wall > FD.FACE + 0.02 or h < 1.7 or h > 2.3:
 						bad.append("a clock vertex %.3f m off a wall line, %.2f m up" % [off_wall, h])
 				else:
 					var ceil := v._ceiling_y(l, floori(p.x / S), floori(p.z / S)) + 0.02 - l * LH
@@ -363,10 +375,12 @@ static func _with_dangers(seed: String, depth: int) -> Array:
 		s = r.step(s, ins, 0.05).state
 	return [s.plan, Dangers.block(s)]
 
-## Where each danger shows itself, measured here without the dressing's numbers, per storey: the trapdoor's 2 m cell and
-## a hand past it (and its underside on the storey below), the grabber's rose and its pool (its reach and a hand), a
-## badge door's frame, reader and lamp on both faces (the doorway's middle, the door's half width and 0.9 m along the
-## wall, 0.4 m either side of it).
+## Where each danger shows itself, measured here without the dressing's numbers, per storey: the trapdoor's 2 m cell
+## inside its walls (past the wall is another place), and on the storey below its underside, the middle ceiling tile of
+## the cell (client/dangers/trapdoor_view.gd annex_ceiling_tile) and a hand; the grabber's rose and its shade at the full
+## swing toward a target, and a hand (its pool of light is on the floor, where nothing of this file is); a badge door's
+## frame, reader, notice and lamp on both faces (the doorway's middle, the door's half width and 0.9 m along the wall,
+## 0.4 m either side of it).
 static func _tells(lv: Level, block: Dictionary) -> Array:
 	var out: Array = [[], []]
 	for r: Dictionary in block.get("r", []):
@@ -380,14 +394,17 @@ static func _tells(lv: Level, block: Dictionary) -> Array:
 				var half := along * (Level.DOOR_W * 0.5 + 0.9) + Vector2(along.y, along.x) * 0.4
 				box = Rect2(at - half, half * 2.0)
 			"grabber":
-				var n: Array = r.n
-				var reach := (float(n[6]) if n.size() > 6 and float(n[6]) > 0.0 else 1.0) + 0.15
+				var reach := GrabberView.SWING + GRABBER_SHADE_R + 0.1
 				box = Rect2(at - Vector2(reach, reach), Vector2(reach, reach) * 2.0)
 			_:
-				box = Rect2(at - Vector2(1.15, 1.15), Vector2(2.3, 2.3))
+				var inside := S * 0.5 - WALL_HALF
+				box = Rect2(at - Vector2(inside, inside), Vector2(inside, inside) * 2.0)
 		(out[level] as Array).append([str(r.kind), box])
 		if level == 1 and str(r.kind) == "trapdoor":
-			(out[0] as Array).append(["trapdoor (underside)", box])
+			var tile := TrapdoorView.annex_ceiling_tile(S)
+			var half := tile.y * 0.5 + 0.15
+			var mid := at + Vector2(tile.x, tile.x)
+			(out[0] as Array).append(["trapdoor (underside)", Rect2(mid - Vector2(half, half), Vector2(half, half) * 2.0)])
 	return out
 
 ## On many seeds, with the floor's dangers placed by the host's own rules, once the screen has the dangers' records no
@@ -397,6 +414,8 @@ func test_nothing_lies_on_or_near_a_danger(t: T) -> void:
 	var kinds := {}
 	var floors := 0
 	var removed := 0
+	var kept_cells := 0
+	var changed: Array[String] = []
 	for j in (12 if t.quick else 32):
 		var i := j / 2
 		var got := _with_dangers("dr3-dg-%d" % i, 1 + 2 * (j % 2))
@@ -429,10 +448,161 @@ func test_nothing_lies_on_or_near_a_danger(t: T) -> void:
 		var b := _built(fp)
 		FD.keep_clear(b, block)
 		t.eq(str(_records(b)).md5_text(), str(_records(a)).md5_text(), "dr3-dg-%d: two screens keep the same clear" % i)
+		# Away from the tells nothing is taken: every corridor cell whose square meets no tell is dressed exactly as on the
+		# same floor before any danger showed (which test 1 proves is dressed like every other cell of its make).
+		var plain := _built(fp)
+		var got_a := _by_cell(a)
+		var got_p := _by_cell(plain)
+		var v := _view(a)
+		for level in 2:
+			for y in v.H:
+				for x in v.W:
+					if a.kind(level, x, y) != "corridor":
+						continue
+					var sq := Rect2(x * S, y * S, S, S)
+					var near := false
+					for z: Array in tells[level]:
+						if (z[1] as Rect2).intersects(sq):
+							near = true
+					if near:
+						continue
+					kept_cells += 1
+					var key := Vector3i(level, x, y)
+					if got_a.get(key, []) != got_p.get(key, []):
+						changed.append("dr3-dg-%d: corridor %s, away from every tell, lost %d of %d vertices" % [i, key, (got_p.get(key, []) as Array).size() - (got_a.get(key, []) as Array).size(), (got_p.get(key, []) as Array).size()])
 		a.free()
 		b.free()
+		plain.free()
 	t.check(floors >= 3 and kinds.has("trapdoor") and kinds.has("grabber") and kinds.has("badge_doors"), "floors with dangers: %d, kinds %s" % [floors, kinds.keys()])
-	t.check(removed > 0, "pieces near a danger were left out (%d)" % removed)
+	# With each zone the size of what its danger shows, the host's placements rarely put a danger by a clock or a
+	# sprinkler at all; test_each_kind_clears_what_stands_on_its_tell proves the clearing itself, kind by kind.
+	t.note("pieces left out by the placed dangers: %d" % removed)
+	t.check(kept_cells > 300, "corridor cells away from the tells compared: %d" % kept_cells)
+	t.check(changed.is_empty(), "every corridor cell away from the tells keeps its dressing (%d lost some: %s)" % [changed.size(), "; ".join(changed.slice(0, 3))])
+
+## Each kind of danger the Annex has, set down on a sprinkler and on a clock, has that piece cleared when its record first
+## shows (so the clearing works for every kind, whatever the host's placements happened to meet); every corridor cell
+## whose square meets none of its tell (_tells) keeps exactly its dressing, so no gap reaches past the tell; and a
+## trapdoor on the storey above a sprinkler or a clock leaves it where it is.
+func test_each_kind_clears_what_stands_on_its_tell(t: T) -> void:
+	var fp := AnnexPlan.generate_annex("dr3-a", 3)
+	var spots: Array[Dictionary] = []
+	var lv0 := _built(fp)
+	for want: String in ["sprinkler", "clock"]:
+		for r: Dictionary in _records(lv0):
+			if str(r.kind) == want:
+				spots.append(r)
+				break
+	lv0.free()
+	t.check(spots.size() == 2, "a sprinkler and a clock to stand dangers on")
+	for kind: String in ["trapdoor", "grabber", "badge_doors"]:
+		for spot: Dictionary in spots:
+			var lv := _built(fp)
+			var at: Vector3 = spot.at
+			var level := int(spot.level)
+			var near := func() -> int:
+				var n := 0
+				for mi in _mine(lv):
+					for p: Vector3 in _verts(mi):
+						if _storey(p) == level and Vector2(p.x - at.x, p.z - at.z).length() < 0.3:
+							n += 1
+				return n
+			var before: int = near.call()
+			var rec := {"id": 1, "kind": kind, "x": at.x, "y": level * LH, "z": at.z, "level": level, "yaw": 0.0, "state": "idle", "since": 0.0, "n": [0, 0, 1, 0, 0.0, 0.0, 1.0, 0.0]}
+			FD.keep_clear(lv, {"r": [rec]})
+			var after: int = near.call()
+			t.check(before > 0 and after == 0, "a %s on a %s: %d vertices by it before, %d after" % [kind, spot.kind, before, after])
+			var plain := _built(fp)
+			var got_a := _by_cell(lv)
+			var got_p := _by_cell(plain)
+			var tells := _tells(lv, {"r": [rec]})
+			var lost: Array[String] = []
+			for key: Vector3i in got_p:
+				var sq := Rect2(key.y * S, key.z * S, S, S)
+				var hit := false
+				for z: Array in tells[key.x]:
+					if (z[1] as Rect2).intersects(sq):
+						hit = true
+				if not hit and got_a.get(key, []) != got_p[key]:
+					lost.append(str(key))
+			t.check(lost.is_empty(), "a %s on a %s: nothing taken from a cell away from its tell (%s)" % [kind, spot.kind, ", ".join(lost)])
+			plain.free()
+			lv.free()
+	# A trapdoor overhead: its underside is one ceiling tile in the middle of the cell below; the clocks and sprinklers of
+	# the storey below stay.
+	for spot: Dictionary in spots:
+		if int(spot.level) != 0:
+			continue
+		var lv := _built(fp)
+		var at: Vector3 = spot.at
+		var below := func() -> String:
+			var out := {}
+			var cells := _by_cell(lv)
+			for key: Vector3i in cells:
+				if key.x == 0:
+					out[key] = cells[key]
+			return str(out)
+		var before: String = below.call()
+		var rec := {"id": 1, "kind": "trapdoor", "x": at.x, "y": LH, "z": at.z, "level": 1, "yaw": 0.0, "state": "idle", "since": 0.0, "n": []}
+		FD.keep_clear(lv, {"r": [rec]})
+		t.check(below.call() == before, "a trapdoor over a %s on the storey below leaves that storey's pieces as they were" % spot.kind)
+		lv.free()
+
+## This file's vertices by the corridor cell they lie in (a vertex on a cell's edge counts for both), each list sorted.
+static func _by_cell(lv: Level) -> Dictionary:
+	var out := {}
+	for mi in _mine(lv):
+		for p: Vector3 in _verts(mi):
+			var l := _storey(p)
+			for cz in range(floori((p.z - 0.002) / S), floori((p.z + 0.002) / S) + 1):
+				for cx in range(floori((p.x - 0.002) / S), floori((p.x + 0.002) / S) + 1):
+					var key := Vector3i(l, cx, cz)
+					if not out.has(key):
+						out[key] = []
+					(out[key] as Array).append("%d %d %d" % [roundi(p.x * 1000.0), roundi(p.y * 1000.0), roundi(p.z * 1000.0)])
+	for key: Vector3i in out:
+		(out[key] as Array).sort()
+	return out
+
+## Every clock reads as a clock from down a corridor: the same size everywhere, at least CLOCK_READS across its half
+## (measured from its drawn vertices), the rooms' clock picture on its face, and a dark rim round its edge.
+func test_every_clock_reads_down_a_corridor(t: T) -> void:
+	var lv := _built(AnnexPlan.generate_annex("dr3-a", 3))
+	var clocks := 0
+	var radii := {}
+	var bad: Array[String] = []
+	var rect: Rect2 = AV.atlas_uv(AV.ATLAS["clock"])
+	for r: Dictionary in _records(lv):
+		if str(r.kind) != "clock":
+			continue
+		clocks += 1
+		var at: Vector3 = r.at
+		var far := 0.0
+		var pts: Array = []
+		for mi in _mine(lv):
+			var arr: Array = mi.mesh.surface_get_arrays(0)
+			var ps: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			for k in ps.size():
+				var p := mi.transform * ps[k]
+				if p.distance_to(at) < 0.4:
+					pts.append([p.distance_to(at), arr[Mesh.ARRAY_COLOR][k], arr[Mesh.ARRAY_TEX_UV][k]])
+					far = maxf(far, p.distance_to(at))
+		radii[snappedf(far, 0.001)] = true
+		var face := 0
+		for q: Array in pts:
+			if float(q[0]) > far - 0.005 and (q[1] as Color).get_luminance() > 0.15:
+				bad.append("a clock's edge is not dark at %s (%s)" % [at, q[1]])
+				break
+			if rect.grow(0.0001).has_point(q[2]):
+				face += 1
+		if face == 0:
+			bad.append("a clock with no face at %s" % at)
+	t.check(clocks > 5, "clocks checked: %d" % clocks)
+	t.check(radii.size() == 1, "every clock is the same size (%s)" % str(radii.keys()))
+	var rr: float = radii.keys()[0] if radii.size() > 0 else 0.0
+	t.check(rr >= CLOCK_READS and rr <= 0.3, "a clock is %.3f m across its half (at least %.2f, so it reads at 4 m)" % [rr, CLOCK_READS])
+	t.check(bad.is_empty(), "every clock has its face and a dark rim (%d: %s)" % [bad.size(), "; ".join(bad.slice(0, 3))])
+	lv.free()
 
 ## The screen's dangers view keeps the dressing clear by itself: the first time a record shows in the "dangers" block
 ## the clocks and sprinklers by it are gone (here a record of a kind with no view, set down on a sprinkler).

@@ -4,7 +4,8 @@
 #    height over each storey's floor, so every wall in the building wears it alike.
 #  - The light fittings (_louvers): the same metal grid under every ceiling panel, drawn into the panels' own meshes
 #    (client/annex_view.gd "apanel" chunks), so it glows and dims with them and costs no draw call.
-#  - Clocks (_clocks): one on the wall facing the way in at every T-junction, all showing the rooms' one wrong time.
+#  - Clocks (_clocks): one on the wall facing the way in at every T-junction, all showing the rooms' one wrong time,
+#    each the same size with the same dark rim, big enough to read as a clock from down the corridor.
 #  - Sprinkler heads (_sprinklers): a small chrome head in the ceiling at every join between two corridor cells.
 #
 # The Annex's rule is that nothing in the building helps you find your way: only the crew's marks do. So nothing here is
@@ -13,19 +14,21 @@
 # its turning (tests/test_annex_floor_dress.gd checks it). Nothing tells one corridor, junction or room from another.
 #
 # Nothing here is a rule and nothing can be walked into, climbed or hidden behind: the paint is the wall's own picture;
-# the grids lie flat 2 mm under their panels; the clocks are flat discs 1.2 cm off a wall face, 1.81 to 2.19 m up
+# the grids lie flat 2 mm under their panels; the clocks are flat discs 1.2 cm off a wall face, 1.74 to 2.26 m up
 # (over the band where the resident's notes go, under the LIFT signs); the sprinklers stand at most SPRINKLER_DROP
 # under the ceiling. No collision, no light, no shadow. The floor is left alone on purpose: it is the crew's, for their
 # marks, and the trapdoor's tell in the Annex is the one carpet tile that looks wrong.
 #
 # Kept clear of the floor's dangers (keep_clear(), called by client/dangers/dangers_view.gd when a record first shows,
-# with the zones client/clinic_floor_dress.gd danger_zones() makes): the clocks and sprinklers are drawn again without
-# any inside a danger's zone. The grids are part of the fittings already drawn there and stay (a panel without its grid
-# would point at the danger); they never reach past their panel.
+# with the zones danger_zones() makes): the clocks and sprinklers are drawn again without any inside a danger's zone.
+# Each zone is only as big as what the danger itself shows (the trapdoor's cell inside its walls, the grabber's rose and
+# its shade at full swing, a badge door's frame, lamps and notice), and only on the danger's own storey (a trapdoor's
+# underside is one ceiling tile in the middle of the cell below, which no sprinkler or clock reaches), so a missing clock
+# or sprinkler in the regular pattern never points at a danger from further off. The grids are part of the fittings
+# already drawn there and stay (a panel without its grid would point at the danger); they never reach past their panel.
 extends RefCounted
 
 const AV = preload("res://client/annex_view.gd")
-const ClinicFlush = preload("res://client/clinic_floor_dress.gd")
 
 ## Off for the tests that compare the Annex with and without this dressing.
 static var enabled := true
@@ -64,11 +67,16 @@ const LOUVER := Color(0.6, 0.62, 0.6)
 
 # --- clocks and sprinklers ---------------------------------------------------------------------------------------
 const CLOCK_Y := 2.0
-const CLOCK_R := 0.19
+## The clock's whole radius, its dark rim's width (the face, the rooms' clock picture, fills the rest).
+const CLOCK_R := 0.26
+const CLOCK_RIM := 0.035
 const CLOCK_OFF := 0.012
 const CLOCK_SEGMENTS := 20
-## The clocks' brightness (the rooms' lit clock is about this), the sprinklers' (vertex colour: one material for both).
-const CLOCK_BRIGHT := 0.7
+## The rim's colour (vertex colour on the plain spot): a dark painted bezel round the face.
+const CLOCK_RIM_COL := Color(0.09, 0.085, 0.08)
+## The clocks' brightness (a little under the rooms' lit clock, so the face is not a white dot), the sprinklers' (vertex
+## colour: one material for both).
+const CLOCK_BRIGHT := 0.62
 const SPRINKLER_BRIGHT := 0.8
 ## A plain white spot of client/annex_view.gd's atlas (inside the whiteboard), for the sprinklers' faces.
 const WHITE_UV := Vector2(245.5 / 256.0, 120.5 / 256.0)
@@ -81,6 +89,19 @@ const SPRINKLER_DROP := 0.045
 const SPRINKLER_PLATE := Color(0.86, 0.86, 0.84)
 const SPRINKLER_HEAD := Color(0.7, 0.66, 0.5)
 const SPRINKLER_SEGMENTS := 8
+
+# --- kept clear of the dangers (m, half the side of a box round a record's spot, on its own storey only) -------------
+## The trapdoor: its cell inside the walls (the rules take the whole cell; past the wall is another place).
+const KEEP_TRAPDOOR := 0.93
+## The grabber: its rose, and its shade (0.4 m the rim's half width) at its full swing toward a target (0.55 m), and a
+## hand (client/dangers/grabber_view.gd SWING, assets_src/blender/dangers/grabber.py SHADE_RADIUS).
+const KEEP_GRABBER := 1.05
+## A badge door: along its wall, the opening, the jambs and the notice beside it, and a hand; across, its lamps on their
+## arms either face, and a hand (client/dangers/badge_doors_view.gd).
+const KEEP_BADGE_ALONG := 1.45
+const KEEP_BADGE_ACROSS := 0.6
+## A kind this file does not know: a wide box, as before.
+const KEEP_OTHER := 2.0
 
 ## The pieces placed: {kind, level, cell, at (Vector3), aabb}; kept as the level's "annex_dr3" meta.
 var records: Array[Dictionary] = []
@@ -140,14 +161,41 @@ static func build(view: AV, zones: Array = [[], []], louvers := true) -> Array[D
 	view.lv.set_meta(&"annex_dr3", k.records)
 	return k.records
 
+## The floor rectangles kept clear for a "dangers" block's records, per storey: a box round each record's spot sized to
+## what that danger shows, on the record's own storey only. Only the records' kind, spot, storey and doorway are read,
+## which every screen is sent alike.
+static func danger_zones(block: Variant) -> Array:
+	var out: Array = [[], []]
+	if not block is Dictionary:
+		return out
+	for r: Variant in (block as Dictionary).get("r", []):
+		if not r is Dictionary:
+			continue
+		var half := Vector2(KEEP_OTHER, KEEP_OTHER)
+		match str(r.get("kind", "")):
+			"trapdoor":
+				half = Vector2(KEEP_TRAPDOOR, KEEP_TRAPDOOR)
+			"grabber":
+				half = Vector2(KEEP_GRABBER, KEEP_GRABBER)
+			"badge_doors":
+				# Its doorway (n: from cell a to cell b): the wall runs across that step.
+				var n: Array = r.get("n", [])
+				var across_x := n.size() > 3 and absf(float(n[2]) - float(n[0])) > absf(float(n[3]) - float(n[1]))
+				half = Vector2(KEEP_BADGE_ACROSS, KEEP_BADGE_ALONG) if across_x else Vector2(KEEP_BADGE_ALONG, KEEP_BADGE_ACROSS)
+		var at := Vector2(float(r.get("x", 0.0)), float(r.get("z", 0.0)))
+		var storeys: Array[int] = [clampi(int(r.get("level", 0)), 0, 1)]
+		for level: int in storeys:
+			(out[level] as Array).append(Rect2(at - half, half * 2.0))
+	return out
+
 ## Keeps the clocks and sprinklers off the floor's dangers: called with the "dangers" block whenever a record first shows
-## (client/dangers/dangers_view.gd). Draws them again without any inside client/clinic_floor_dress.gd danger_zones();
-## nothing when those zones are the ones already kept clear, or the level has no such dressing.
+## (client/dangers/dangers_view.gd). Draws them again without any inside danger_zones(); nothing when those zones are
+## the ones already kept clear, or the level has no such dressing.
 static func keep_clear(level: Variant, block: Variant) -> void:
 	if not level is Level or not (level as Level).has_meta(&"annex_dr3"):
 		return
 	var lv := level as Level
-	var zones := ClinicFlush.danger_zones(block)
+	var zones := danger_zones(block)
 	var sig := str(zones)
 	if str(lv.get_meta(&"annex_dr3_zones", str([[], []]))) == sig:
 		return
@@ -237,7 +285,8 @@ func _clocks() -> void:
 				var foot := Rect2(Vector2(at.x, at.z) - Vector2(along.x, along.z) * CLOCK_R - Vector2(0.02, 0.02), Vector2(along.x, along.z) * CLOCK_R * 2.0 + Vector2(0.04, 0.04))
 				if not _clear(level, foot) or held(lv, level, Vector2i(x, y)):
 					continue
-				_disc(level, at, -out, CLOCK_R, CLOCK_SEGMENTS, Color(CLOCK_BRIGHT, CLOCK_BRIGHT, CLOCK_BRIGHT), uv)
+				_disc(level, at, -out, CLOCK_R - CLOCK_RIM, CLOCK_SEGMENTS, Color(CLOCK_BRIGHT, CLOCK_BRIGHT, CLOCK_BRIGHT), uv)
+				_ring(level, at, -out, CLOCK_R - CLOCK_RIM, CLOCK_R, CLOCK_SEGMENTS, CLOCK_RIM_COL)
 				var r3 := Vector3(along.x, 1, along.z) * CLOCK_R
 				_record("clock", level, Vector2i(x, y), at, AABB(at - r3, r3 * 2.0))
 
@@ -317,6 +366,26 @@ func _disc(level: int, at: Vector3, face: Vector3, r: float, n: int, col: Color,
 			st.set_color(col)
 			st.set_uv(uvs[k])
 			st.add_vertex(pts[k])
+
+## A flat ring between radii `r0` and `r1` round `at`, facing `face`, one plain colour (the atlas's plain spot).
+func _ring(level: int, at: Vector3, face: Vector3, r0: float, r1: float, n: int, col: Color) -> void:
+	var st := _st(level, at)
+	var a := Vector3.UP if absf(face.y) < 0.5 else Vector3.BACK
+	var right := (-face).cross(a).normalized()
+	var up := face.cross(right).normalized()
+	for i in n:
+		var a0 := TAU * float(i) / n
+		var a1 := TAU * float(i + 1) / n
+		var d0 := right * cos(a0) + up * sin(a0)
+		var d1 := right * cos(a1) + up * sin(a1)
+		var q: Array[Vector3] = [at + d0 * r0, at + d0 * r1, at + d1 * r1, at + d1 * r0]
+		if (q[1] - q[0]).cross(q[2] - q[0]).dot(face) > 0.0:
+			q = [q[0], q[3], q[2], q[1]]
+		for k: int in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(face)
+			st.set_color(col)
+			st.set_uv(WHITE_UV)
+			st.add_vertex(q[k])
 
 func _st(level: int, at: Vector3) -> SurfaceTool:
 	var side := float(maxi(v.W, v.H)) * S / QUARTERS

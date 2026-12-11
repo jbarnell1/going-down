@@ -9,12 +9,14 @@
 #      screen's dangers view keeps it so by itself;
 #   5. the same seed draws the same twice; far from the lift only, some speakers have lost their grille; the Clinic and
 #      the Annex are drawn as without it;
-#   6. a stated budget of meshes and triangles.
+#   6. a stated budget of meshes and triangles;
+#   7. every speaker is big enough to read at eye height, its grille clearly darker than its rim.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
 const Playroom = preload("res://sim/playroom.gd")
 const FD = preload("res://client/playroom_floor_dress.gd")
+const PlayroomDress = preload("res://client/playroom_dress.gd")
 const Clinic = preload("res://sim/clinic.gd")
 const AnnexPlan = preload("res://sim/annex.gd")
 const PlanDump = preload("res://client/plan_dump.gd")
@@ -33,6 +35,10 @@ const FIGURE_TOP := 2.6
 ## Budget: this file's own meshes on a floor (one per 24 m square per storey) and the triangles it adds in all.
 const MESH_BUDGET := 36
 const TRI_BUDGET := 34000
+## A speaker reads at eye height at this radius and over, with its grille at least this much darker than its rim
+## (luminance of the atlas colours drawn).
+const SPEAKER_READS := 0.24
+const GRILLE_DARKER := 0.15
 ## Measured here without the file's numbers: a speaker or grille is "near" a toy within this many metres.
 const TOY_NEAR := 4.0
 
@@ -415,3 +421,51 @@ func test_it_costs_few_meshes_and_triangles(t: T) -> void:
 			t.note("%s/%d: %d meshes, %d triangles, %s" % [sd, depth, meshes, added, kinds])
 			on.free()
 			off.free()
+
+# --- 7 ----------------------------------------------------------------------------------------------------------------
+
+## Every speaker reads at eye height: measured from its drawn vertices, its rim is at least SPEAKER_READS across its half,
+## and the grille inside the rim (a ring of it clear of the holes) is drawn at least GRILLE_DARKER darker than the rim.
+func test_every_speaker_reads_at_eye_height(t: T) -> void:
+	var img: Image = PlayroomDress.atlas().get_image()
+	var lum := func(uv: Vector2) -> float:
+		return img.get_pixel(clampi(int(uv.x * img.get_width()), 0, img.get_width() - 1), clampi(int(uv.y * img.get_height()), 0, img.get_height() - 1)).get_luminance()
+	var speakers := 0
+	var bad: Array[String] = []
+	for sd: String in QUICK_SEEDS:
+		var lv := _built(Playroom.generate_playroom(sd, 4))
+		var pts: Array = []
+		for mi in _mine(lv):
+			var arr: Array = mi.mesh.surface_get_arrays(0)
+			var ps: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			for k in ps.size():
+				pts.append([mi.transform * ps[k], uvs[k]])
+		for r: Dictionary in _records(lv):
+			if str(r.kind) != "speaker":
+				continue
+			speakers += 1
+			var at: Vector3 = r.at
+			var mine: Array = []
+			var far := 0.0
+			for q: Array in pts:
+				var p: Vector3 = q[0]
+				var d := Vector2(p.x - at.x, p.z - at.z).length()
+				if d < 0.32 and absf(p.y - at.y) < 0.02:
+					mine.append([d, q[1]])
+					far = maxf(far, d)
+			var rim := 1.0
+			var grille := 1.0
+			for q: Array in mine:
+				var d: float = q[0]
+				if d > far - 0.002:
+					rim = minf(rim, lum.call(q[1]))
+				elif d > 0.17 and d < far - 0.01:
+					grille = minf(grille, lum.call(q[1]))
+			if far < SPEAKER_READS:
+				bad.append("%s: a speaker %.3f m across its half at %s" % [sd, far, at])
+			elif grille > rim - GRILLE_DARKER:
+				bad.append("%s: a grille %.2f against its rim %.2f at %s" % [sd, grille, rim, at])
+		lv.free()
+	t.check(speakers > 20, "speakers checked: %d" % speakers)
+	t.check(bad.is_empty(), "every speaker reads at eye height, its grille darker than its rim (%d: %s)" % [bad.size(), "; ".join(bad.slice(0, 3))])

@@ -49,8 +49,8 @@ const FIT_DEPTH := 0.028
 const CAP := 0.06
 ## Speakers: the rim's radius, the grille's, the holes' half size; along the walkways one in every SPEAKER_EVERY cells
 ## (by x + y), SPEAKER_OFF m off the cell's middle across the strip.
-const SPEAKER_R := 0.2
-const GRILLE_R := 0.16
+const SPEAKER_R := 0.25
+const GRILLE_R := 0.2
 const HOLE := 0.014
 const SPEAKER_EVERY := 4
 const SPEAKER_OFF := 0.5
@@ -307,13 +307,14 @@ func _speaker(level: int, at: Vector3, top: float, key: String) -> bool:
 	if bare:
 		_disc(st, p - Vector3(0, 0.008, 0), GRILLE_R, 12, PlayroomDress.solid(6), col)
 	else:
-		_disc(st, p - Vector3(0, 0.008, 0), GRILLE_R, 12, PlayroomDress.solid(12), col)
+		# The grille a clear step darker than the rim (cord grey against light grey), so it reads at eye height.
+		_disc(st, p - Vector3(0, 0.008, 0), GRILLE_R, 12, PlayroomDress.solid(5), col)
 		var ink := PlayroomDress.solid(6)
 		var holes: Array[Vector2] = [Vector2.ZERO]
 		for i in 6:
-			holes.append(Vector2.from_angle(TAU * i / 6.0) * 0.055)
+			holes.append(Vector2.from_angle(TAU * i / 6.0) * 0.07)
 		for i in 8:
-			holes.append(Vector2.from_angle(TAU * (i + 0.5) / 8.0) * 0.11)
+			holes.append(Vector2.from_angle(TAU * (i + 0.5) / 8.0) * 0.14)
 		for hv: Vector2 in holes:
 			var hc := p + Vector3(hv.x, -0.0095, hv.y)
 			AnnexView.quad(st, hc + Vector3(-HOLE, 0, -HOLE), hc + Vector3(HOLE, 0, -HOLE), hc + Vector3(HOLE, 0, HOLE), hc + Vector3(-HOLE, 0, HOLE), ink, ink, ink, ink, Vector3.DOWN, col)

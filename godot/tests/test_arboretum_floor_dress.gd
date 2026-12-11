@@ -10,7 +10,9 @@
 #   3. placed snares and roosts (the host's own rules) never have a piece near them, and the birds never reach one;
 #   4. the frame follows the painted sky's own seams (read from the sky's texture);
 #   5. the same seed draws the same twice;
-#   6. a stated budget of meshes and triangles.
+#   6. a stated budget of meshes and triangles;
+#   7. the roof frame is the same size both ways (no compass overhead); nothing in the pavilion's doorway or lobby; the
+#      lowest piece overhead is over the tallest thing drawn in the garden.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -255,6 +257,72 @@ func test_placed_snares_and_roosts_never_meet_a_piece(t: T) -> void:
 	t.check(bad.is_empty(), "no piece below the birds stands near a placed danger (%d: %s)" % [bad.size(), "; ".join(bad.slice(0, 3))])
 	t.check(lowest > low_ceiling, "everything overhead is over the circling birds (lowest %.2f m, birds under %.2f m)" % [lowest, low_ceiling])
 
+## The world box of every triangle under `n` that is not this file's (meshes nested in the view read through their
+## parents' transforms; the level is not in a tree here).
+static func _other_points(n: Node, xf: Transform3D, out: PackedVector3Array, names: PackedStringArray) -> void:
+	for c in n.get_children():
+		var cx := xf
+		if c is Node3D:
+			cx = xf * (c as Node3D).transform
+		if c is MeshInstance3D and not String(c.name).ends_with("_adr5"):
+			var mi := c as MeshInstance3D
+			if mi.mesh != null:
+				for si in mi.mesh.get_surface_count():
+					for p: Vector3 in mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
+						out.append(cx * p)
+						names.append(String(c.name))
+		_other_points(c, cx, out, names)
+
+## The pavilion's doorway and lobby are left clear: no triangle of this file reaches into the front door's opening (its
+## width and height, through the wall and half a metre out in front, where the crew steps out) or into the room inside
+## the walls. And the lowest piece overhead is over the tallest thing drawn in the garden (trees and all), measured here
+## from the drawn vertices, not from this file's numbers.
+func test_the_doorway_and_lobby_are_clear_and_overhead_is_over_every_tree(t: T) -> void:
+	var bad: Array[String] = []
+	var tri_seen := 0
+	for sd: String in (QUICK_SEEDS if t.quick else SEEDS):
+		var fp := _plan(sd)
+		var lv := _built(fp)
+		var x0 := (fp.landing.x - 1) * S
+		var x1 := (fp.landing.x + 2) * S
+		var z0 := Arboretum.Y0 * S
+		var z1 := (Arboretum.Y0 + 2) * S
+		var mid := (fp.landing.x + 0.5) * S
+		var door := AABB(Vector3(mid - ArbView.DOOR_W * 0.5, 0.0, z1 - WALL_T * 0.5), Vector3(ArbView.DOOR_W, ArbView.DOOR_H, WALL_T + 0.5))
+		var lobby := AABB(Vector3(x0 + WALL_T * 0.5, 0.0, z0 + WALL_T * 0.5), Vector3(x1 - x0 - WALL_T, WALL_H, z1 - z0 - WALL_T))
+		for mi in _mine(lv):
+			var tr := _triangles(mi)
+			for k in range(0, tr.size(), 3):
+				var box := AABB(tr[k], Vector3.ZERO).expand(tr[k + 1]).expand(tr[k + 2])
+				tri_seen += 1
+				for z: Array in [["the doorway", door], ["the lobby", lobby]]:
+					var zb: AABB = (z[1] as AABB).grow(-0.001)
+					if box.intersects(zb) or zb.encloses(box):
+						bad.append("%s: a triangle in %s at %s" % [sd, z[0], box.get_center()])
+		# The tallest thing in the garden: every other vertex under the sky, over a metre in from the painted walls.
+		var pts := PackedVector3Array()
+		var names := PackedStringArray()
+		_other_points(lv, Transform3D.IDENTITY, pts, names)
+		var tallest := 0.0
+		var what := ""
+		for i in pts.size():
+			var p := pts[i]
+			if p.y < FD.SKY_H - 0.05 and _wall_gap(p) > 1.0 and p.y > tallest:
+				tallest = p.y
+				what = names[i]
+		var lowest := INF
+		for mi in _mine(lv):
+			for p: Vector3 in _verts(mi):
+				# Over the garden: higher than the pavilion, over a metre in from the painted walls (not a column).
+				if p.y > WALL_H + 0.5 and _wall_gap(p) > 1.0:
+					lowest = minf(lowest, p.y)
+		t.note("%s: lowest overhead %.2f m, tallest in the garden %.2f m (%s)" % [sd, lowest, tallest, what])
+		t.check(tallest > 6.0 and lowest - tallest > 0.3,
+			"%s: the lowest piece overhead (%.2f m) is over the tallest thing in the garden (%.2f m, %s)" % [sd, lowest, tallest, what])
+		lv.free()
+	t.check(tri_seen > 1000, "triangles checked: %d" % tri_seen)
+	t.check(bad.is_empty(), "nothing in the pavilion's doorway or lobby (%d: %s)" % [bad.size(), "; ".join(bad.slice(0, 3))])
+
 # --- 4 ----------------------------------------------------------------------------------------------------------------
 
 func test_the_frame_follows_the_painted_seams(t: T) -> void:
@@ -283,6 +351,60 @@ func test_the_frame_follows_the_painted_seams(t: T) -> void:
 				off.append("%.2f (seam at %.2f)" % [list[i], want])
 	t.check(beams.size() == seam_px.size() and cross.size() == seam_px.size(), "one main and one cross beam a seam (%d, %d)" % [beams.size(), cross.size()])
 	t.check(off.is_empty(), "every beam is under its seam, within a texel (%s)" % ", ".join(off))
+	lv.free()
+
+## Every triangle of a mesh, three world points each (the index read through when the mesh has one).
+static func _triangles(mi: MeshInstance3D) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if mi.mesh == null or mi.mesh.get_surface_count() == 0:
+		return out
+	var a: Array = mi.mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	if idx.is_empty():
+		for p in vs:
+			out.append(mi.transform * p)
+	else:
+		for k in idx:
+			out.append(mi.transform * vs[k])
+	return out
+
+## The beams' size under one seam, measured from the drawn triangles: [depth under the sky, bottom flange width].
+## `along_x`: a beam under a seam at x = `at` (it runs north-south), else under a seam at z = `at`. Only triangles within
+## 0.5 m of the seam, over the sprinkler mains and their rods' feet, whose middle is over a metre from every wall count
+## (so the pipes, the heads, the columns and the ring beam are left out).
+static func _beam_size(lv: Level, at: float, along_x: bool) -> Vector2:
+	var pts: Array[Vector3] = []
+	for mi in _mine(lv):
+		var tr := _triangles(mi)
+		for k in range(0, tr.size(), 3):
+			var ok := _wall_gap((tr[k] + tr[k + 1] + tr[k + 2]) / 3.0) > 1.0
+			for p: Vector3 in [tr[k], tr[k + 1], tr[k + 2]]:
+				if absf((p.x if along_x else p.z) - at) > 0.5 or p.y < FD.PIPE_Y + FD.PIPE_R + 0.05:
+					ok = false
+			if ok:
+				pts.append_array([tr[k], tr[k + 1], tr[k + 2]])
+	var low := INF
+	for p in pts:
+		low = minf(low, p.y)
+	var half := 0.0
+	for p in pts:
+		if p.y < low + 0.001:
+			half = maxf(half, absf((p.x if along_x else p.z) - at))
+	return Vector2(FD.SKY_H - low, half * 2.0)
+
+## The roof gives no direction: the beams under the north-south seams and those under the east-west seams are the same
+## depth and the same flange width, measured from the vertices, so looking up cannot tell the hall's axes apart.
+func test_the_roof_frame_is_the_same_both_ways(t: T) -> void:
+	var lv := _built(_plan("dr5-a"))
+	var hd := FD.hall()
+	for i: int in [0, 3]:
+		var a := _beam_size(lv, FD.seams(float(hd["w"]))[i], true)
+		var b := _beam_size(lv, FD.seams(float(hd["h"]))[i], false)
+		t.note("seam %d: north-south %s, east-west %s (depth, flange)" % [i, a, b])
+		t.check(a.x > 0.2 and a.y > 0.1, "a north-south beam is measured (depth %.3f, flange %.3f)" % [a.x, a.y])
+		t.check(absf(a.x - b.x) < 0.005 and absf(a.y - b.y) < 0.005,
+			"the north-south and east-west beams are the same size (depth %.3f against %.3f, flange %.3f against %.3f)" % [a.x, b.x, a.y, b.y])
 	lv.free()
 
 # --- 5 ----------------------------------------------------------------------------------------------------------------
