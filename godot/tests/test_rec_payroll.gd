@@ -721,42 +721,74 @@ func test_the_plate_is_a_table_read_from_the_spot(t: T) -> void:
 	t.check(c.x > CLEAR_X.x and c.x < CLEAR_X.y and c.z > CLEAR_Z.x and c.z < CLEAR_Z.y, "the plate hangs inside the contract's keep-clear box (%s)" % str(c))
 	lv.free()
 
-func test_the_plate_reads_crisp_on_the_hud_when_looked_at(t: T) -> void:
+## PN1 (owner, 11 Dec: "we don't need the extra floating thing showing the gambling machine's posters, they're
+## readable"): replaces G2F's test that the plate was copied crisp onto the HUD when looked at. There is no such copy
+## now: the HUD has no plate to draw, the bay's view hands it none, and the game passes none.
+func test_the_plate_is_never_copied_onto_the_hud(t: T) -> void:
+	var h := Hud.new()
+	for name: String in ["plate_rows", "plate_shown_now", "plate_rect", "_draw_plate"]:
+		t.check(not (name in h) and not h.has_method(name), "the HUD has no %s" % name)
+	h.free()
+	var rv := RecView.new()
+	t.check(not ("plate_shown" in rv) and not rv.has_method("plate_aimed"), "the bay's view hands the HUD no plate")
+	var main := FileAccess.get_file_as_string("res://client/main.gd")
+	t.check(not main.contains("plate_rows =") and not main.contains("plate_shown"), "main.gd passes no plate to the HUD")
+	var hud_src := FileAccess.get_file_as_string("res://client/hud.gd")
+	t.check(hud_src.contains("\tif count_text != \"\" and not black:\n") and hud_src.contains("\tif rec_line != \"\" and osd_on:\n"),
+		"the bed count and the allowance line are never held back for a plate")
+
+## PN1: with no copy on the HUD the world plate alone prints the odds before a stake (a rule that never bends), so at
+## every bay, with each machine's own plate: a capital covers at least READ_PX rows of the 480 x 270 tape from the
+## staking spot, and the whole plate is inside the picture from the spot, with the machine's middle, after a small turn
+## of the head (at most TURN_DEG) from facing the machine.
+const TURN_DEG := 10.0
+func test_every_bay_reads_its_plate_from_the_staking_spot(t: T) -> void:
 	var rm := _room()
 	var lv: Level = rm[0]
 	var pv: PrisonView = rm[1]
-	var rv: RecView = rm[2]
-	var sp := PrisonView.rec_stake_spot(0)
-	var me := {"x": sp.x, "z": sp.y, "level": 0}
-	var eye := _spot_eye()
-	rv.update(lv, pv, rm[3], me, "p0", 1.0, 0.016)
-	rv.update(lv, pv, rm[3], me, "p0", 1.0, 0.016, {}, 300, [eye, ((pv.rec_plates[0] as Node3D).global_position - eye).normalized()])
-	t.eq(rv.plate_shown, pv.rec_plate_rows[0], "looking at the plate: the HUD gets the world plate's own rows")
-	var base: Vector3 = (rv.views[0] as Node3D).global_position
-	var drums := base + Vector3(PayrollView.CAB_X, PayrollView.DRUM_Y, PayrollView.CAB_FRONT_Z)
-	rv.update(lv, pv, rm[3], me, "p0", 1.0, 0.016, {}, 300, [eye, (drums - eye).normalized()])
-	t.eq(rv.plate_shown, [], "looking at the drums: nothing on the HUD")
-	var card := base + Vector3(PayrollView.CAB_X, PayrollView.CARD_Y, PayrollView.CAB_FRONT_Z)
-	rv.update(lv, pv, rm[3], me, "p0", 1.0, 0.016, {}, 300, [eye, (card - eye).normalized()])
-	t.eq(rv.plate_shown, [], "looking at the result card: nothing on the HUD")
-	for res: Vector2 in [Vector2(1280, 720), Vector2(960, 540)]:
-		var h := Hud.new()
-		h.size = res
-		h.plate_rows = pv.rec_plate_rows[0]
-		h.prompt = RecView.stake_prompt(20, true)
-		h.prompt_low = true
-		h.rec_line = "ALLOWANCE LEFT 40 OF 40"
-		t.check(h.plate_shown_now(), "%s: the crisp plate shows" % str(res))
-		var r := h.plate_rect()
-		t.check(Rect2(Vector2.ZERO, res).encloses(r), "%s: every row of it is on the screen (%s)" % [str(res), str(r)])
-		var px := h._scale()
-		var pw := PixelFont.width(h.prompt) * px
-		var prompt_r := Rect2((res.x - pw) * 0.5 - 4.0 * px, h._prompt_y(px) - 3.0 * px, pw + 8.0 * px, 16.0 * px)
-		var line_r := Rect2(h.rec_line_at(px), Vector2(PixelFont.width(h.rec_line), 7) * px)
-		t.check(not r.intersects(prompt_r) and not r.intersects(line_r), "%s: clear of the prompt and the allowance line" % str(res))
-		h.subtitle = "A LONG CAPTION THAT RISES ABOVE THE PROMPTS WHEN IT CANNOT FIT BELOW THEM AT ALL, ON AND ON AND ON"
-		t.check(not h.plate_shown_now() or not h.subtitle_rect().intersects(r), "%s: never over a caption" % str(res))
-		h.free()
+	var machines: Array[StringName] = [&"payroll", &"twenty_one", &"wheel"]
+	var px_per := PayrollView.TAPE_ROWS / (2.0 * tan(deg_to_rad(PayrollView.VFOV_DEG) * 0.5))
+	var half_v := deg_to_rad(PayrollView.VFOV_DEG) * 0.5
+	var half_h := atan(tan(half_v) * 16.0 / 9.0)
+	for i in 3:
+		var plate_cfg := Recreation.plate_of(machines[i])
+		pv.print_plate(i, Recreation.plate_rows(plate_cfg), RecView.plate_footer(plate_cfg, [] as Array[String]))
+		var plate: MeshInstance3D = pv.rec_plates[i]
+		var size := (plate.mesh as QuadMesh).size
+		t.check(size.x > 0.8 + 1e-6, "bay %d (%s): its plate is a full plate, not the empty bay's card (%.2f m)" % [i + 1, machines[i], size.x])
+		var sp := PrisonView.rec_stake_spot(i)
+		var eye := Vector3(sp.x, PrisonView.REC_EYE, sp.y)
+		var glyph := 7.0 * size.x / float(PrisonView.REC_PLATE_CHARS * 6 - 1 + PrisonView.REC_PLATE_PAD * 2)
+		var dist := eye.distance_to(plate.global_position)
+		var rows := glyph / dist * px_per
+		t.note("bay %d (%s): plate %.2f x %.2f m, %.2f m away, a capital %.2f tape rows" % [i + 1, machines[i], size.x, size.y, dist, rows])
+		t.check(rows >= PayrollView.READ_PX, "bay %d (%s): a capital covers at least %d tape rows from the spot (%.2f)" % [i + 1, machines[i], int(PayrollView.READ_PX), rows])
+		# The camera at the spot, level, facing the bay's middle; then turned toward the plate by up to TURN_DEG. Facing
+		# the machine square on, the plate's outer edge is a few degrees past the picture's edge (measured: 55.8 of 51.2);
+		# a small turn of the head brings all of it in, with the machine still in the picture.
+		var ahead := Vector3(Prison.REC_BAY_X_M[i], PrisonView.REC_EYE, Prison.REC_BAY_FRONT_Z_M + Prison.REC_BAY_D_M * 0.5) - eye
+		var corners: Array[Vector3] = []
+		for c: Vector2 in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(-0.5, 0.5), Vector2(0.5, 0.5)]:
+			corners.append(plate.global_transform * Vector3(c.x * size.x, c.y * size.y, 0.0))
+		var to_plate := plate.global_position - eye
+		var side := signf(ahead.cross(to_plate).y)
+		var need := -1.0
+		for step in int(TURN_DEG) + 1:
+			var dir := ahead.normalized().rotated(Vector3.UP, deg_to_rad(step) * side)
+			var cam := Basis.looking_at(dir, Vector3.UP)
+			var inside := true
+			for corner in corners:
+				var local := cam.inverse() * (corner - eye)
+				var depth := -local.z
+				inside = inside and depth > 0.0 and absf(atan(local.x / depth)) < half_h and absf(atan(local.y / depth)) < half_v
+			var machine := cam.inverse() * ahead
+			inside = inside and absf(atan(machine.x / -machine.z)) < half_h
+			if inside:
+				need = step
+				break
+		t.note("bay %d (%s): the whole plate is in the picture after a %.0f degree turn from the machine" % [i + 1, machines[i], need])
+		t.check(need >= 0.0, "bay %d (%s): from the spot the whole plate and the machine's middle are in one picture, turning at most %d degrees toward the plate" % [
+			i + 1, machines[i], int(TURN_DEG)])
 	lv.free()
 
 func test_no_prompt_covers_the_drums_the_card_or_the_plate(t: T) -> void:

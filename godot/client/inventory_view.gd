@@ -218,9 +218,43 @@ func on_events(events: Array, my_id: String, names: Dictionary, now: int, sfx: O
 			var at: Dictionary = e["at"]
 			sfx.call("play_at", "item_drop", Vector3(float(at["x"]), float(at["y"]) + 0.1, float(at["z"])))
 
-func say(text: String, now: int) -> void:
+func say(text: String, now: int, ms: int = MESSAGE_MS) -> void:
 	message = text
-	message_until = now + MESSAGE_MS
+	message_until = now + ms
+
+## PN1 (owner, 11 Dec: "I bought speed from the store, it was not there when I woke up the next day"): what is carried
+## is cleared overnight and only the cabinet keeps things (the rules: sim/run.gd _wake_in_cells; unchanged). The
+## screen says so at the bunk while anything is carried, and names what went on waking, from this screen's own bag.
+const SLEEP_PROMPT := "HOLD F TO SLEEP"
+const SLEEP_WARNING := "HANDS EMPTY BY MORNING"
+const CLEARED := "CLEARED OVERNIGHT: "
+const CLEARED_MS := 5000
+
+## The items in `slots` ([item, count] each), in slot order.
+static func carried(slots: Array) -> Array[String]:
+	var out: Array[String] = []
+	for sl: Variant in slots:
+		if sl is Array and (sl as Array).size() >= 2 and str(sl[0]) != "" and int(sl[1]) > 0:
+			out.append(str(sl[0]))
+	return out
+
+## The bunk's prompt: plain with empty hands; with the warning while anything is carried.
+static func sleep_prompt(slots: Array) -> String:
+	return SLEEP_PROMPT if carried(slots).is_empty() else "%s. %s" % [SLEEP_PROMPT, SLEEP_WARNING]
+
+## The morning's line: the short names of what was carried at lights out and is no longer in the hands ("" if none).
+static func cleared_line(before: Array[String], slots_now: Array) -> String:
+	var left := carried(slots_now)
+	var gone: Array[String] = []
+	for item in before:
+		var k := left.find(item)
+		if k >= 0:
+			left.remove_at(k)
+		else:
+			var short := Inventory.short_name(item)
+			if not gone.has(short):
+				gone.append(short)
+	return "" if gone.is_empty() else CLEARED + ", ".join(gone)
 
 func message_now(now: int) -> String:
 	return message if now < message_until else ""

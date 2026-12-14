@@ -24,9 +24,6 @@ const POOR_TEXT := "YOU HAVE %d SAVED."
 ## G2F (the UX judge): after the player's own play lands, the stake prompt waits this long, so the landed result and
 ## the machine's card are seen clear of it.
 const HOLD_AFTER := 1.5
-## G2F (the G1 judge's N1): the plate is read crisp on the HUD while the player, at a bay with no play open, looks
-## within this angle (degrees) of the plate's middle.
-const PLATE_AIM_DEG := 16.0
 
 ## What a refusal says, by the host's why (the inventory's note style). "closed" is said by when it happened.
 const REFUSED := {
@@ -57,16 +54,13 @@ var _pick := {}
 var _can_stake: Array = []
 ## True while the player has a play open at the bay they stand at: the machine's keys, not the base's.
 var playing := false
-## G2F: the plate's rows exactly as the bay's plate in the world prints them (PrisonView.rec_plate_rows), while the
-## player at a bay with no play open looks at that plate; [] otherwise. The HUD draws them crisp (hud.gd plate_rows).
-var plate_shown: Array = []
 ## The machine at the bay wants F held (its view's `uses_hold`): the HUD shows a fill while F is down.
 var wants_hold := false
 
 ## One frame. `level`: the prison's Level node; `pv`: its PrisonView; `block`: the host's rec block or null; `me`: the
 ## player's own snapshot row ({x, z, level}); `my_id`; `ht`: host time now; `names`: id -> name.
-## G2F: `savings`: the player's credits (-1: not known), so no stake past them is offered; `look`: [eye, forward] of
-## the camera (empty: not known), so the plate can be read on the HUD when looked at.
+## G2F: `savings`: the player's credits (-1: not known), so no stake past them is offered.
+## PN1 (owner, 11 Dec: the plates are readable): the plate is read in the world only; no copy of it on the HUD.
 ## PERF1: each machine's plate, made once for its data. Recreation.plate_of is a pure function of the machine and its
 ## data (the payroll's counts every stop of its three reels to make it, about 4 ms in the prison every frame when it
 ## was made twice a frame); this is read every frame for every bay. Keyed by the machine's data too, so new data
@@ -83,12 +77,11 @@ static func plate_for(name: StringName) -> Dictionary:
 	_plates[name] = [key, plate]
 	return plate
 
-func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: String, ht: float, delta: float, names: Dictionary = {}, savings: int = -1, look: Array = []) -> void:
+func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: String, ht: float, delta: float, names: Dictionary = {}, savings: int = -1) -> void:
 	_forget_freed()
 	if level != _level:
 		views = {}
 		_level = level
-	plate_shown = []
 	prompt = ""
 	bay_here = -1
 	_plays_here = []
@@ -144,9 +137,6 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		wants_hold = bool(view.call("uses_hold"))
 		_pick_to(view, 0)
 		return
-	if plate_aimed(pv, bay_here, look):
-		var rows: Array = pv.get("rec_plate_rows")
-		plate_shown = (rows[bay_here] as Array).duplicate() if bay_here < rows.size() else []
 	# Just landed: the result is seen first, the next stake after HOLD_AFTER.
 	if landed_since(_plays_here, my_id, ht) < HOLD_AFTER:
 		_pick_to(view, 0)
@@ -201,19 +191,6 @@ static func landed_since(plays: Array, me: String, ht: float) -> float:
 			best = minf(best, ht - float(p[10]))
 	return best
 
-## Whether the camera (`look`: [eye, forward]) points within PLATE_AIM_DEG of bay `bay`'s plate.
-static func plate_aimed(pv: Object, bay: int, look: Array) -> bool:
-	if look.size() < 2 or pv == null:
-		return false
-	var plates: Array = pv.get("rec_plates")
-	if bay < 0 or bay >= plates.size() or not is_instance_valid(plates[bay]) or not (plates[bay] as Node3D).is_inside_tree():
-		return false
-	var to: Vector3 = (plates[bay] as Node3D).global_position - (look[0] as Vector3)
-	var fwd: Vector3 = look[1]
-	if to.length() < 0.01 or fwd.length() < 0.01:
-		return false
-	return rad_to_deg(to.angle_to(fwd)) <= PLATE_AIM_DEG
-
 ## The plate's footer: who is playing; a table plate keeps one row for it always, so it never changes size.
 static func plate_footer(plate: Dictionary, playing: Array[String]) -> Array[String]:
 	if playing.is_empty() and not Recreation.plate_table(plate).is_empty():
@@ -223,7 +200,7 @@ static func plate_footer(plate: Dictionary, playing: Array[String]) -> Array[Str
 ## G2F, for the tests' state command: the bay here and every bay's view as it stands (card, drums on the line, turning).
 func describe() -> Dictionary:
 	_forget_freed()
-	var out := {"bay": bay_here, "prompt": prompt, "playing": playing, "plateShown": plate_shown.size(), "views": {}}
+	var out := {"bay": bay_here, "prompt": prompt, "playing": playing, "views": {}}
 	for i: int in views:
 		var v: Node3D = views[i]
 		var d := {}

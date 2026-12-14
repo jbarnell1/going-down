@@ -497,8 +497,8 @@ check('F closes the skill card so the player can walk to their bunk', closedCard
 const bunk = s.bed.bunk;
 s = await walk(0, bunk[0], bunk[1], 6);
 await cmd(`face ${bunk[0] * 2 + 1} ${bunk[1] < 8 ? bunk[1] * 2 + 0.2 : bunk[1] * 2 + 1.8} 0.5`);
-s = await until((s) => s.client.prompt === 'HOLD F TO SLEEP', 3000, 50);
-check('at your bunk: HOLD F TO SLEEP', s.client.prompt === 'HOLD F TO SLEEP' && s.bed.atBunk === true, `bunk (${bunk}), at (${s.me.cell.x},${s.me.cell.y}), "${s.client.prompt}"`);
+s = await until((s) => String(s.client.prompt).startsWith('HOLD F TO SLEEP'), 3000, 50);
+check('at your bunk: HOLD F TO SLEEP', String(s.client.prompt).startsWith('HOLD F TO SLEEP') && s.bed.atBunk === true, `bunk (${bunk}), at (${s.me.cell.x},${s.me.cell.y}), "${s.client.prompt}"`);
 await cmd('use 1');
 await wait(450);
 s = await state();

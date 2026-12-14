@@ -534,9 +534,9 @@ try {
   a = await until(A.state, (s) => s.auto !== 'walking', 25000);
   b = await until(B.state, (s) => s.auto !== 'walking', 25000);
   for (const [c, bk] of [[A, bunkA], [B, bunkB]]) await c.cmd(`face ${bk[0] * 2 + 1} ${bk[1] < 8 ? bk[1] * 2 + 0.2 : bk[1] * 2 + 1.8} 0.5`);
-  a = await until(A.state, (s) => s.client.prompt === 'HOLD F TO SLEEP', 4000);
-  b = await until(B.state, (s) => s.client.prompt === 'HOLD F TO SLEEP', 4000);
-  check('each at their own bunk: HOLD F TO SLEEP', a.client.prompt === 'HOLD F TO SLEEP' && b.client.prompt === 'HOLD F TO SLEEP' && bunkA.join() !== bunkB.join(), `Ann's bunk (${bunkA}), Bob's (${bunkB})`);
+  a = await until(A.state, (s) => String(s.client.prompt).startsWith('HOLD F TO SLEEP'), 4000);
+  b = await until(B.state, (s) => String(s.client.prompt).startsWith('HOLD F TO SLEEP'), 4000);
+  check('each at their own bunk: HOLD F TO SLEEP', String(a.client.prompt).startsWith('HOLD F TO SLEEP') && String(b.client.prompt).startsWith('HOLD F TO SLEEP') && bunkA.join() !== bunkB.join(), `Ann's bunk (${bunkA}), Bob's (${bunkB})`);
   await A.cmd('use 1');
   await sleep(450);
   await A.shot('20-ann-hold-f-to-sleep.png');

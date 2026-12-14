@@ -23,6 +23,9 @@ const USE_CUES := {"glow": "shop_glow", "flash": "shop_flash", "speed": "shop_ju
 	"salts": "shop_salts", "toy": "shop_toy_wind"}
 const CARD_WIDTH := 284.0
 const KEYS := "1-6 PICK   ENTER BUY   F CLOSE"
+## PN1: the card's one line about the night, as bright as the item rows (PALE).
+const KEEP_LINE := "KEEP IT IN YOUR CABINET OVERNIGHT."
+const KEEP_INK := PALE
 
 var open := false
 var sel := 0
@@ -275,8 +278,9 @@ func _draw() -> void:
 	PixelFont.draw_shadowed(self, "THE SHOP", p0 + Vector2(6, 5) * px, px, AMBER)
 	var bal := balance_label()
 	PixelFont.draw_shadowed(self, bal, Vector2(p0.x + w - PixelFont.width(bal) * px - 6.0 * px, p0.y + 5.0 * px), px, PALE)
-	# TEXT2: one line under the title (the item bought appears in the hand).
-	PixelFont.draw(self, "KEEP IT IN YOUR CABINET OVERNIGHT.", p0 + Vector2(6, 15) * px, px, DIM)
+	# TEXT2: one line under the title (the item bought appears in the hand). PN1: in the item rows' own colour, not
+	# dim grey: what is not in the cabinet at night is gone in the morning.
+	PixelFont.draw_shadowed(self, KEEP_LINE, p0 + Vector2(6, 15) * px, px, KEEP_INK)
 	var y := p0.y + 26.0 * px
 	for k in Shop.ITEMS.size():
 		var item: String = Shop.ITEMS[k]

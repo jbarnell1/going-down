@@ -79,8 +79,10 @@ func test_the_plate_faces_the_staking_spot(t: T) -> void:
 		var plate: MeshInstance3D = pv.rec_plates[i]
 		var to := plate.position - eye
 		var off := rad_to_deg(ahead.angle_to(to.normalized()))
-		# G2F (the lead's ruling 1): the larger table plate hangs just inside the front on the right, about 35 degrees off;
-		# it is read crisp on the HUD when looked at (hud.gd plate_rows), so 36 is the bound now.
+		# G2F (the lead's ruling 1): the larger table plate hangs just inside the front on the right, about 35 degrees off.
+		# PN1: the HUD copy that first justified 36 is gone; the bound stays because test_rec_payroll's
+		# test_every_bay_reads_its_plate_from_the_staking_spot proves the whole plate is in the picture from the spot and
+		# its letters read on the tape at every bay.
 		t.check(off <= 36.0, "bay %d's plate is %.1f degrees off straight ahead from the staking spot (at most 36)" % [i + 1, off])
 		t.check(absf(plate.position.x - Prison.REC_BAY_X_M[i]) < Prison.REC_BAY_W_M * 0.5 and plate.position.z > Prison.REC_BAY_FRONT_Z_M, "bay %d's plate is inside its own bay" % (i + 1))
 		t.check(plate.position.y > 1.1 and plate.position.y < 1.9, "at eye height (%.2f)" % plate.position.y)

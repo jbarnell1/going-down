@@ -230,9 +230,9 @@ func test_private_reading_and_shaken_reach_only_the_owner_with_200ms(t: T) -> vo
 	var hud := Hud.new()
 	hud.nerve = n0
 	var lines := hud.visible_lines(40000)
-	t.check(lines.has(Hud.NERVE_HINT) and hud.nerve_shaken(), "the shaken screen says what steadies you (%s)" % str(lines))
+	t.check(lines.has(Hud.NERVE_COST) and hud.nerve_shaken(), "the shaken screen says what being shaken costs (%s)" % str(lines))
 	hud.nerve = n1
-	t.check(not hud.visible_lines(40000).has(Hud.NERVE_HINT), "a calm screen has no hint")
+	t.check(not hud.visible_lines(40000).has(Hud.NERVE_COST), "a calm screen has no hint")
 	hud.free()
 
 func test_bar_and_hint_stay_clear_of_a_long_caption(t: T) -> void:
@@ -323,29 +323,55 @@ func test_rooms_switch_it_on_unless_nerve_passive_0(t: T) -> void:
 	return not _arg_off(\"nerve_passive\")"), "nerve_passive=0 is the switch that turns it off")
 
 ## NERVE2 (judge's shoulds; owner 2 Dec: "too much text"): the hint shows for Hud.NERVE_HINT_MS from becoming shaken,
-## then only the bar and SHAKEN stay; it offers only what is true here (CREW with a crewmate on their feet, JUICE where
-## a carton can be drunk), nothing when neither; the bar pulses while a carton is drunk.
+## then only the bar and SHAKEN stay; the bar pulses while a carton is drunk.
+## PN1 (owner 11 Dec: "what does no nerve left do?"): that hint now says what being shaken costs, and nothing else;
+## what steadies you moved to Tab, under the rates, only while shaken, and only the half that is true here (CREW with
+## a crewmate on their feet, JUICE where a carton can be drunk), nothing when neither.
 func test_shaken_hint_is_brief_and_true(t: T) -> void:
 	const Hud = preload("res://client/hud.gd")
 	var hud := Hud.new()
 	hud.size = Vector2(1280, 720)
 	hud.nerve = [18.0, -3.0, -2.0, -1.0, 1.0, -15.0, 1.0]
-	t.check(hud.visible_lines(10000).has(Hud.NERVE_HINT), "becoming shaken: the hint shows")
-	t.check(hud.visible_lines(10000 + Hud.NERVE_HINT_MS - 100).has(Hud.NERVE_HINT), "still there just before its time")
+	t.eq(Hud.NERVE_COST, "SHORT SPRINT, SLOW SEARCH", "the cost in four words")
+	var first := hud.visible_lines(10000)
+	t.check(first.has(Hud.NERVE_COST), "becoming shaken: the cost shows (%s)" % str(first))
+	t.check(not first.has(Hud.NERVE_HINT) and not first.has(Hud.NERVE_HINT_CREW) and not first.has(Hud.NERVE_HINT_JUICE),
+		"one line under the bar: the cure is not on the main view (%s)" % str(first))
+	t.eq(hud.nerve_drawn_lines(), PackedStringArray(["NERVE 18/100  SHAKEN", Hud.NERVE_COST]), "the drawn block: the level, then the cost")
+	t.check(hud.visible_lines(10000 + Hud.NERVE_HINT_MS - 100).has(Hud.NERVE_COST), "still there just before its time")
 	var later := hud.visible_lines(10000 + Hud.NERVE_HINT_MS + 100)
-	t.check(not later.has(Hud.NERVE_HINT) and later.has("NERVE 18/100  SHAKEN"), "after its time the hint goes, the bar and SHAKEN stay (%s)" % str(later))
+	t.check(not later.has(Hud.NERVE_COST) and later.has("NERVE 18/100  SHAKEN"), "after its time the hint goes, the bar and SHAKEN stay (%s)" % str(later))
 	t.eq(hud.nerve_drawn_lines().size(), 1, "the drawn block is the level line alone")
 	hud.nerve = [60.0, -3.0, -2.0, -1.0, 1.0, -15.0, 0.0]
 	hud.visible_lines(30000)
 	hud.nerve = [18.0, -3.0, -2.0, -1.0, 1.0, -15.0, 1.0]
-	t.check(hud.visible_lines(31000).has(Hud.NERVE_HINT), "shaken again after a calm spell: the hint shows again")
-	for c: Array in [[true, false, Hud.NERVE_HINT_CREW], [false, true, Hud.NERVE_HINT_JUICE], [false, false, ""]]:
+	t.check(hud.visible_lines(31000).has(Hud.NERVE_COST), "shaken again after a calm spell: the hint shows again")
+	# Tab while shaken: the rates, then what steadies you (the true half only); Tab while calm: no cure line.
+	hud.display = true
+	for c: Array in [[true, true, Hud.NERVE_HINT], [true, false, Hud.NERVE_HINT_CREW], [false, true, Hud.NERVE_HINT_JUICE], [false, false, ""]]:
 		hud.nerve_crew = c[0]
 		hud.nerve_juice = c[1]
 		var lines := hud.visible_lines(31500)
-		t.eq(hud.nerve_hint(), c[2], "crew %s, juice %s: the hint is only the true half" % [c[0], c[1]])
-		t.check(not lines.has(Hud.NERVE_HINT) and (c[2] == "" or lines.has(c[2])), "crew %s, juice %s: the screen agrees (%s)" % [c[0], c[1], str(lines)])
-	t.check(not hud.nerve_drawn_lines().has(Hud.NERVE_HINT), "nothing offered: no hint line drawn")
+		t.eq(hud.nerve_cure(), c[2], "crew %s, juice %s: the cure is only the true half" % [c[0], c[1]])
+		var drawn := hud.nerve_drawn_lines()
+		t.eq(drawn.size(), hud.nerve_lines().size() + (0 if c[2] == "" else 1), "crew %s, juice %s: Tab draws the rates plus the cure line when there is one (%s)" % [c[0], c[1], str(drawn)])
+		t.check(c[2] == "" or (drawn[drawn.size() - 1] == c[2] and lines.has(c[2])), "crew %s, juice %s: Tab ends with it (%s)" % [c[0], c[1], str(lines)])
+		t.check(not lines.has(Hud.NERVE_COST), "crew %s, juice %s: Tab does not repeat the cost" % [c[0], c[1]])
+	hud.nerve_crew = true
+	hud.nerve_juice = true
+	hud.nerve = [60.0, -3.0, -2.0, -1.0, 1.0, -15.0, 0.0]
+	t.eq(hud.nerve_cure(), "", "calm: no cure")
+	t.check(not hud.visible_lines(32000).has(Hud.NERVE_HINT), "calm on Tab: no cure line")
+	for sz: Vector2 in [Vector2(960, 540), Vector2(1280, 720), Vector2(1920, 1080)]:
+		hud.size = sz
+		hud.nerve = [18.0, -3.0, -2.0, -1.0, 1.0, -15.0, 1.0]
+		var px := hud._scale()
+		var box := hud.nerve_box(px)
+		t.check(box.position.x >= 0.0 and box.position.y >= 0.0 and box.end.x <= sz.x and box.end.y <= sz.y,
+			"%s: the Tab block with the cure fits the screen (%s)" % [sz, box])
+	hud.display = false
+	hud.size = Vector2(1280, 720)
+	hud.nerve = [18.0, -3.0, -2.0, -1.0, 1.0, -15.0, 1.0]
 	hud.nerve_drinking = false
 	t.eq(hud.nerve_fill(1000), hud.nerve_fill(1150), "not drinking: the bar is steady")
 	hud.nerve_drinking = true

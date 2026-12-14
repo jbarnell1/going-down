@@ -221,6 +221,8 @@ const FILES: Array[String] = [
 	"test_main_frames",
 	# POL3: the runner itself (no double in this list; no camera left current from one test to the next).
 	"test_runner_hygiene",
+	# PN1: the owner's playtest notes of 11 Dec (a reopened note not covered; what the night clears is said).
+	"test_note_reader_fit", "test_overnight_line",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).

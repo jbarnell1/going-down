@@ -39,8 +39,9 @@ func test_host_tools_replace_the_menu(t: T) -> void:
 	t.check(not EscMenu.drawn_over(false, false, false), "not wanted, not drawn")
 	var src := FileAccess.get_file_as_string("res://client/main.gd")
 	t.check(src.contains("esc_menu.shown = EscMenuScript.drawn_over("), "the game decides the menu's showing with that rule")
-	t.check(src.contains("hud.menu_page = esc_menu.page if esc_menu.shown else (\"\" if settings_panel.is_open() or bright_card.is_open() else \"controls\")"),
-		"the HUD's key list is not drawn under the panel either")
+	# PN1: nor under the notes read tonight or a note reopened from them.
+	t.check(src.contains("hud.menu_page = esc_menu.page if esc_menu.shown else (\"\" if settings_panel.is_open() or bright_card.is_open() or reading else \"controls\")"),
+		"the HUD's key list is not drawn under the panel, the card or the notes either")
 
 func test_a_confirm_is_on_top(t: T) -> void:
 	for page: String in ["leave", "quit", "end"]:

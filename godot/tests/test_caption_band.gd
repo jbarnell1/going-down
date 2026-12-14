@@ -13,7 +13,7 @@ const Deal = preload("res://sim/deal.gd")
 
 const SIZES: Array[Vector2] = [Vector2(640, 360), Vector2(800, 450), Vector2(960, 540), Vector2(1280, 720), Vector2(1920, 1080)]
 const PROMPTS := ["F  HIDE: WARDROBE    SHIFT+F  QUICK BUT LOUD", "HOLD F TO HELP  (2 HEALS LEFT ON THIS FLOOR)",
-	"F  CALL", "F  PICK UP", "F  CLOSE DOOR", "HOLD F TO SLEEP"]
+	"F  CALL", "F  PICK UP", "F  CLOSE DOOR", "HOLD F TO SLEEP", "HOLD F TO SLEEP. HANDS EMPTY BY MORNING"]
 
 ## The longest captions: the longest few lines of the manifest, the Ward's, the Tenant's, each alone and with a deal
 ## line or the day's two caption lines under it.

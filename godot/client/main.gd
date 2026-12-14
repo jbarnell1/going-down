@@ -530,6 +530,8 @@ var _board: Array[String] = []
 var _remission_index := -1
 var _remission_readable := false
 var _lights_out := false
+## PN1: this player's items as the lights went out (inventory_view.gd carried), named on waking if the night cleared them.
+var _night_bag: Array[String] = []
 
 ## A Windows review child mounts only the fixed sibling pack and skips all game setup and networking.
 func _owner_review_requested() -> bool:
@@ -1592,6 +1594,7 @@ func _clear_world() -> void:
 	search_view.reset()
 	note_reader.close()
 	inv_view.reset()
+	_night_bag = []
 	spots_root = null
 	marks_view = null
 	annex_notes_view = null
@@ -1633,6 +1636,7 @@ func _on_new_run() -> void:
 	search_view.reset()
 	note_reader.close()
 	inv_view.reset()
+	_night_bag = []
 	_inv_want = -1
 	_finds_seen = false
 	_turn_until = -1
@@ -1914,6 +1918,11 @@ func _input(event: InputEvent) -> void:
 			return
 		# Findables (FD10): the reader takes F (put it down), N in the Esc menu (the notes read), 1 to 9 in the list.
 		if k.physical_keycode != KEY_ESCAPE and note_reader.key(k):
+			return
+		# PN1: Esc puts a note or the list down first. Opened from the menu, that is all, and the menu is back;
+		# otherwise the menu opens as before.
+		if k.physical_keycode == KEY_ESCAPE and note_reader.escape() and hud.menu_on:
+			_sync_esc_menu()
 			return
 		# MOVE2: with hops on, Space pressed as the reel appears is a hop that was already on its way, not a vote.
 		var reel_votes := k.physical_keycode != KEY_SPACE or space_votes(_reel_seen_ms(), _hops_on())
@@ -2964,7 +2973,11 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		light = 0.1 if ((now / period) % 2 == 0 or (now / 37) % 7 == 3) else sag
 	elif warn:
 		light = 0.18 if ((now / 55) % 4 == 1 or (now / 140) % 3 == 2) else 0.6
+	var was_out := _lights_out
 	_lights_out = _is_lights_out(s)
+	# PN1: what this player carries as the lights go out, to name on waking what the night cleared.
+	if _lights_out and not was_out:
+		_night_bag = InventoryViewScript.carried(inv_view.slots)
 	if _lights_out:
 		light = 0.0   # the prison at lights out: only the cells' night lights
 	# ED1: Lights Out, taken on the ride down: this floor's lights stay out (the lift keeps its own).
@@ -3190,6 +3203,13 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	# The four-slot inventory (S1): the squares and what F would take or give here, from the host's block.
 	var lc0 := link.client()
 	inv_view.update(s.get("inv"), link.my_id(), me if not (me_down or ended or noise or _lights_out) else {}, s.get("others", []), yaw, lc0.tuning if lc0 != null else null)
+	# PN1: on waking in the cells, one line names what was carried at lights out and is gone (nothing if nothing).
+	for e: Dictionary in s.get("events", []):
+		if str(e.get("type", "")) == "wokeUp":
+			var cleared := InventoryViewScript.cleared_line(_night_bag, inv_view.slots)
+			if cleared != "":
+				inv_view.say(cleared, now, InventoryViewScript.CLEARED_MS)
+			_night_bag = []
 	inv_view.hidden_now = hud.black or not hud.end_lines.is_empty() or hud.menu_on or hud.out_on or crew_watch.watching
 	inv_view.show_pickups(spots_root)
 	# The shop and the cabinet (S2): the card shows the host's blocks, and closes when you walk away or cannot use it.
@@ -3259,7 +3279,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		elif home and wake_left < 0.0 and bool((bed as Dictionary)["inBed"]):
 			prompt = "F TO GET UP"
 		elif home and wake_left < 0.0 and bool((bed as Dictionary)["atBunk"]):
-			prompt = "HOLD F TO SLEEP"
+			prompt = InventoryViewScript.sleep_prompt(inv_view.slots)
 			hud.prompt_fill = float((bed as Dictionary)["hold"])
 		elif _remission_readable:
 			prompt = "F  READ REMISSION NOTICE"
@@ -4549,7 +4569,6 @@ func _update_remission_notice(s: Dictionary) -> void:
 ## number is the host's (the day block), and every time is host time against the host clock.
 func _show_day(s: Dictionary, now: int) -> void:
 	hud.rec_line = ""
-	hud.plate_rows = []
 	hud.count_text = ""
 	hud.big_note = ""
 	hud.fade = 0.0
@@ -4589,9 +4608,7 @@ func _show_day(s: Dictionary, now: int) -> void:
 	var rc_client := link.client()
 	var rb: Variant = rc_client.rec() if rc_client != null else null
 	var me_row: Dictionary = s["me"]
-	rec_view.update(level, pv, rb, me_row, link.my_id(), hn, get_process_delta_time(), link.names(), _rec_savings(),
-		[cam.global_position, -cam.global_basis.z] if cam != null and cam.is_inside_tree() else [])
-	hud.plate_rows = rec_view.plate_shown
+	rec_view.update(level, pv, rb, me_row, link.my_id(), hn, get_process_delta_time(), link.names(), _rec_savings())
 	_rec_f_frame()
 	hud.rec_line = RecView.hud_line(rb, link.my_id(), float(me_row["x"]), float(me_row["z"]), int(me_row["level"]))
 	# The award has its own heading: with no report yet it stands alone, never under NO REPORT YET.
@@ -5141,7 +5158,7 @@ func _command(c: String) -> String:
 				return JSON.stringify({"error": "no run"})
 			return JSON.stringify(link.debug_info())
 		"nerve":
-			return JSON.stringify({"meter": hud.nerve, "lines": hud.nerve_lines(), "shaken": hud.nerve_shaken(), "hint": hud.nerve_hint(),
+			return JSON.stringify({"meter": hud.nerve, "lines": hud.nerve_lines(), "shaken": hud.nerve_shaken(), "hint": hud.nerve_hint(), "cure": hud.nerve_cure(),
 				"drawn": hud.nerve_drawn_lines(), "crew": hud.nerve_crew, "juice": hud.nerve_juice, "drinking": hud.nerve_drinking,
 				"grain": tape_mat.get_shader_parameter("shaken") if tape_mat != null else 0.0,
 				"breathing": sfx.breath.playing if sfx.breath != null else false})
@@ -5961,7 +5978,7 @@ func _test_state() -> Dictionary:
 			"caughtScene": caught_scene.call(&"describe", Time.get_ticks_msec()) if caught_scene != null else {},
 			"wentDown": hud.went_down, "end": hud.end_lines.map(func(l: Dictionary) -> String: return str(l["text"])), "tapeText": hud.tape_text_of(), "hudShown": Array(hud.visible_lines(Time.get_ticks_msec())), "display": hud.display,
 			"prompt": hud.prompt, "menu": hud.menu_on, "built": built_depth, "hudSize": [hud.size.x, hud.size.y], "lift": _lift_drawn(),
-			"rec": rec_view.describe(), "recPlateOnHud": hud.plate_shown_now(), "promptLow": hud.prompt_low,
+			"rec": rec_view.describe(), "promptLow": hud.prompt_low,
 			"wheel": wheel_open, "wheelSel": hud.wheel_sel, "note": hud.note, "tags": hud.tags.map(func(t: Dictionary) -> String: return str(t["text"])), "tagRange": TAG_RANGE,
 			"camY": cam.position.y, "board": _board, "count": hud.count_text, "bigNote": hud.big_note,
 			"fade": hud.fade, "lightsOut": _lights_out, "goingUp": s.get("goingUp", false), "centerNote": hud.center_note,
@@ -6109,12 +6126,15 @@ func _sync_esc_menu() -> void:
 	tabs.brightness = brightness
 	if esc_menu.page == "settings":
 		tabs.key_rows = hud.menu_rows()
+	# PN1: the notes read tonight and a note reopened from them (N, then 1 to 9) replace the menu as the host's panel
+	# and the brightness card do: the menu's opaque card is above the HUD and hid the middle of the note.
+	var reading := note_reader != null and note_reader.is_open()
 	esc_menu.shown = EscMenuScript.drawn_over(hud.menu_on if mode == "game" else (menu_overlay and not start.screen in ["face", "tape", "lobby", "playtest"]),
-		settings_panel.is_open(), bright_card.is_open() or (mic != null and mic.calib_open))
-	if not esc_menu.shown and esc_menu.page != "top" and not settings_panel.is_open() and not bright_card.is_open():
+		settings_panel.is_open(), bright_card.is_open() or (mic != null and mic.calib_open) or reading)
+	if not esc_menu.shown and esc_menu.page != "top" and not settings_panel.is_open() and not bright_card.is_open() and not reading:
 		esc_menu.open_menu()
-	# LK1: the HUD's key list is not drawn under the host's panel or the brightness card either.
-	hud.menu_page = esc_menu.page if esc_menu.shown else ("" if settings_panel.is_open() or bright_card.is_open() else "controls")
+	# LK1: the HUD's key list is not drawn under the host's panel or the brightness card either (PN1: nor the notes).
+	hud.menu_page = esc_menu.page if esc_menu.shown else ("" if settings_panel.is_open() or bright_card.is_open() or reading else "controls")
 
 ## The menu's keys and mouse while it shows; the keys it leaves (H, B, V, M, N, T, F6, F8 and the game's) go on.
 func _esc_menu_input(event: InputEvent) -> bool:

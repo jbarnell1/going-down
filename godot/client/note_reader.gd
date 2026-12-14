@@ -65,6 +65,13 @@ func close() -> void:
 func is_open() -> bool:
 	return open_id != "" or list_on
 
+## PN1: Esc puts down the note and the list. Returns whether either was up.
+func escape() -> bool:
+	var was := is_open()
+	close()
+	list_on = false
+	return was
+
 ## A key press. Returns true when the reader took it.
 func key(k: InputEventKey) -> bool:
 	if list_on:
@@ -148,18 +155,40 @@ func _draw_carton(px: float) -> void:
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-px, 2 * px), c + Vector2(5 * px, 2 * px), c + Vector2(2 * px, -px)]), Color("#d9d4c6"))
 	draw_rect(Rect2(c + Vector2(3 * px, -4 * px), Vector2(px, 4 * px)), Color("#d84a3a"))
 
-## The slip of paper: a poem torn at the top, a page square with its writer under it.
-func _draw_card(px: float) -> void:
-	var lines := _open_lines()
-	var poem := Findables.is_poem(open_id)
-	var attribution := PackedStringArray() if poem else attribution_rows(open_id)
+## The slip of paper on a screen of `sz`: where it is, its lines, who wrote it, and the foot line's place (PN1: also
+## read by the tests, so every note is proved to fit). `wall` is an Annex sticky's text ("" for a note or a page).
+const FOOT := "F OR MOVE TO PUT IT DOWN"
+static func card_layout(sz: Vector2, id: String, wall: String = "") -> Dictionary:
+	var px := maxf(2.0, floor(sz.y / 320.0))
+	var lines := PixelFont.wrap(wall.to_upper(), PAGE_COLS) if wall != "" else lines_of(id)
+	var poem := Findables.is_poem(id)
+	var attribution := PackedStringArray() if poem else attribution_rows(id)
 	var cols := 0 if poem else PAGE_COLS
 	for l in lines:
 		cols = maxi(cols, l.length())
+	var w := (cols * 6 + 16) * px
+	var h := (lines.size() * 11 + 26 + attribution.size() * 11) * px
+	var at := Vector2(floorf((sz.x - w) * 0.5), floorf((sz.y - h) * 0.42))
+	var foot_at := Vector2(floorf((sz.x - PixelFont.width(FOOT) * px) * 0.5), at.y + h + 8 * px)
+	return {"px": px, "lines": lines, "poem": poem, "attribution": attribution, "card": Rect2(at, Vector2(w, h)),
+		"foot": Rect2(foot_at, Vector2(PixelFont.width(FOOT) * px, 7 * px))}
+
+## The card and its foot line together.
+static func card_rect(sz: Vector2, id: String, wall: String = "") -> Rect2:
+	var g := card_layout(sz, id, wall)
+	return (g["card"] as Rect2).merge(g["foot"] as Rect2)
+
+## The slip of paper: a poem torn at the top, a page square with its writer under it.
+func _draw_card(px: float) -> void:
+	var g := card_layout(size, open_id, wall_text)
+	var lines: PackedStringArray = g["lines"]
+	var poem: bool = g["poem"]
+	var attribution: PackedStringArray = g["attribution"]
 	var lp := px
-	var w := (cols * 6 + 16) * lp
-	var h := (lines.size() * 11 + 26 + attribution.size() * 11) * lp
-	var at := Vector2(floorf((size.x - w) * 0.5), floorf((size.y - h) * 0.42))
+	var card: Rect2 = g["card"]
+	var at := card.position
+	var w := card.size.x
+	var h := card.size.y
 	draw_rect(Rect2(at + Vector2(3, 4) * px, Vector2(w, h)), Color(0, 0, 0, 0.5))
 	var paper := Color("#f0d985") if wall_text != "" else (PAPER if poem else PAPER_PAGE)
 	draw_rect(Rect2(at, Vector2(w, h)), paper)
@@ -178,8 +207,7 @@ func _draw_card(px: float) -> void:
 	for line in attribution:
 		PixelFont.draw(self, line, at + Vector2(8 * lp, y), lp, Color(0.45, 0.4, 0.36))
 		y += 11 * lp
-	var foot := "F OR MOVE TO PUT IT DOWN"
-	PixelFont.draw_shadowed(self, foot, Vector2(floorf((size.x - PixelFont.width(foot) * px) * 0.5), at.y + h + 8 * px), px, Color("#f4f4ec"))
+	PixelFont.draw_shadowed(self, FOOT, (g["foot"] as Rect2).position, px, Color("#f4f4ec"))
 
 ## The notes read tonight.
 func _draw_list(px: float) -> void:
