@@ -178,6 +178,9 @@ func dress(level: Level) -> void:
 				_rec_room(r)
 	_commit_boxes()
 	cell_dressing.call("commit", lv)
+	# DR8: the hall's loudspeakers and overhead services, the bank room's panelling (client/prison_floor_dress.gd).
+	var floor_dress := preload("res://client/prison_floor_dress.gd")
+	floor_dress.build(self)
 	if lv.shadows:
 		for i in mini(Level.SHADOW_LIGHTS, lv.main_lights.size()):
 			lv.main_lights[i].shadow_enabled = true
