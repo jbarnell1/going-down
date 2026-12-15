@@ -105,6 +105,7 @@ const Run = preload("res://sim/run.gd")
 const Day = preload("res://sim/day.gd")
 const HideView = preload("res://client/hide_view.gd")
 const QuotaView = preload("res://client/quota_view.gd")
+const FirstSteps = preload("res://client/first_steps.gd")
 const AllAboardView = preload("res://client/all_aboard_view.gd")
 const DownView = preload("res://client/down_view.gd")
 const CrewWatch = preload("res://client/crew_watch.gd")
@@ -270,6 +271,8 @@ var inst_view: InstrumentView
 var hide_view: HideView
 ## The floor quota on screen: the call panel, a refused press, the line under the prompt (client/quota_view.gd).
 var quota_view := QuotaView.new()
+## UX1: the one-time key prompts for a new player (client/first_steps.gd).
+var first_steps := FirstSteps.new()
 ## Down first, then out on screen: your timer, the help prompt, the out screen, the red spots (client/down_view.gd).
 var down_view := DownView.new()
 ## DG0: the floor's dangers on screen (client/dangers/dangers_view.gd), made under the level when a "dangers" block comes.
@@ -370,6 +373,8 @@ var entity_on := true
 var automated := false
 var yaw := 0.0
 var pitch := 0.0
+## UX1: the mouse turned the view since the car last left (or the run began): an arrival then keeps the view.
+var _looked_since_ride := false
 var snap: Dictionary = {}
 var built_depth := -1
 ## "title", "join", "connecting", "lobby", "game".
@@ -383,6 +388,9 @@ var ready_arg := true
 ## Ready-up: whether the tape has been decided for this room (once per join); the welcome waiting for its
 ## hold (armed at a new run), and when (seconds, _now) it is due: WELCOME_HOLD after the first frame of the car.
 var _tape_decided := false
+## UX1: this join began with the orientation tape (a first launch): the solo F6/F8 notice is not shown on arrival (the
+## keys still work, and the controls card still lists them).
+var _tape_join := false
 var _welcome_armed := false
 var _welcome_due := -1.0
 ## Esc pressed in the game: the controls menu shows until the mouse is captured again.
@@ -1036,7 +1044,7 @@ func _build_view() -> void:
 	# HU2: the settings' tabs change the hints, the tape look and the brightness through the game's own calls.
 	esc_menu.tabs.hints_get = func() -> bool: return announcer.hints.enabled
 	esc_menu.tabs.hints_set = _set_hints
-	esc_menu.tabs.tape_get = func() -> bool: return float(tape_mat.get_shader_parameter("strength")) > 0.5
+	esc_menu.tabs.tape_get = func() -> bool: return tape_look_on(tape_mat)
 	esc_menu.tabs.tape_set = func(on: bool) -> void: tape_mat.set_shader_parameter("strength", 1.0 if on else 0.0)
 	esc_menu.tabs.bright_apply = _apply_brightness
 	split_view = SplitViewScript.new()
@@ -1132,10 +1140,14 @@ func _host_keys_line() -> String:
 	return HOST_KEYS_ALONE if link.local and start.playtest_available else HOST_KEYS_ROOM
 
 func _host_keys_notice() -> void:
-	var line := _host_keys_line()
+	var line := host_keys_shown(_host_keys_line(), _tape_join)
 	if not line.is_empty():
 		hud.note = line
 		_note_until = Time.get_ticks_msec() + HOST_KEYS_MS
+
+## UX1: the host's line as shown on arrival: the solo F6/F8 line is left out of a join that began with the tape.
+static func host_keys_shown(line: String, tape_join: bool) -> String:
+	return "" if tape_join and line == HOST_KEYS_ALONE else line
 
 ## The controls card's F6 and F8 rows follow where they work (client/hud.gd menu_rows).
 func _host_tools_hud() -> void:
@@ -1377,6 +1389,7 @@ func _play_alone() -> void:
 	link = PlayLink.new(lr, true)
 	start.error = ""
 	_tape_decided = false
+	_tape_join = false
 	if automated and ready_arg and not tape_arg:
 		# Under automation READY is pressed at once (the scripted playthroughs start in the car as before).
 		lr.set_ready(true)
@@ -1397,6 +1410,7 @@ func _join(address: String, player_name: String, passphrase: String) -> void:
 	rc.delay = delay_arg
 	link = PlayLink.new(rc, false)
 	_tape_decided = false
+	_tape_join = false
 	_connect_at = _now()
 	_ever_connected = false
 	_leaving = false
@@ -1489,6 +1503,7 @@ func _pre_run(rc: RoomClient, now: float) -> void:
 			return
 		_tape_decided = true
 		if StartScreen.wants_tape(start.tape_seen, automated, tape_arg):
+			_tape_join = true
 			rc.set_ready(false, true)
 			_clear_world()
 			menu_overlay = false
@@ -1615,6 +1630,7 @@ func _clear_world() -> void:
 func _on_new_run() -> void:
 	hint_cues.reset()
 	pitch = 0.0
+	_looked_since_ride = false
 	raise_latch = false
 	ending = {}
 	end_shown_at = -1
@@ -1629,6 +1645,7 @@ func _on_new_run() -> void:
 	sfx.ride(false)
 	hud.set_seed(str(link.client().seed) if link.client().seed != null else seed)
 	quota_view.reset()
+	first_steps.reset()
 	down_view.reset()
 	crew_watch.clear()
 	cam_feed.reset()
@@ -1736,8 +1753,7 @@ func _load_frame() -> void:
 		_frame_tag("warm:stopped")
 	warm_up.step()
 	# The tape look's strength (null until a setting changes it: the shader's own 1.0).
-	var tape_strength: Variant = tape_mat.get_shader_parameter("strength")
-	load_cover.tape = tape_strength == null or float(tape_strength) > 0.5
+	load_cover.tape = tape_look_on(tape_mat)
 	var was := load_cover.state
 	load_cover.tick(_now(), LoadCover.allowed(phase, true), _warm_wait > 0 or not warm_up.done)
 	if was != load_cover.state:
@@ -1901,6 +1917,8 @@ func _input(event: InputEvent) -> void:
 				down_view.keep_drag_look()
 			yaw -= mm.relative.x * SENS
 			pitch = clampf(pitch - mm.relative.y * SENS, -MAX_PITCH, MAX_PITCH)
+			if mm.relative.length_squared() > 0.0:
+				_looked_since_ride = true
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.physical_keycode == KEY_R and not k.echo:
@@ -2002,8 +2020,7 @@ func _input(event: InputEvent) -> void:
 		elif k.physical_keycode == KEY_V and hud.menu_on:
 			_open_sound()
 		elif k.physical_keycode == KEY_T:
-			var st: float = tape_mat.get_shader_parameter("strength")
-			tape_mat.set_shader_parameter("strength", 0.0 if st > 0.5 else 1.0)
+			tape_mat.set_shader_parameter("strength", 0.0 if tape_look_on(tape_mat) else 1.0)
 
 ## ED1: the deal's answer for this input; K2: with the terminal's contract answer after it (net/protocol.gd: nine values).
 func _deal_answer() -> Variant:
@@ -2858,9 +2875,12 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	if s.get("autoYaw") != null:
 		yaw = float(s["autoYaw"])
 	var placed: Variant = s.get("placed")
-	if placed is Dictionary and (placed as Dictionary).has("yaw"):
-		yaw = float((placed as Dictionary)["yaw"])
+	var placed_turn: Variant = placed_view_yaw(placed, _looked_since_ride)
+	if placed_turn != null:
+		yaw = float(placed_turn)
 		pitch = 0.0
+	if placed is Dictionary:
+		_looked_since_ride = false
 	if s.has("plan"):
 		_build_floor(s["plan"])
 	elif level == null and link.plan_dict.get("place") == "orientation":
@@ -2977,6 +2997,8 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		light = 0.18 if ((now / 55) % 4 == 1 or (now / 140) % 3 == 2) else 0.6
 	var was_out := _lights_out
 	_lights_out = _is_lights_out(s)
+	if _lights_out:
+		_looked_since_ride = false   # UX1: the morning's car faces its doors
 	# PN1: what this player carries as the lights go out, to name on waking what the night cleared.
 	if _lights_out and not was_out:
 		_night_bag = InventoryViewScript.carried(inv_view.slots)
@@ -3339,13 +3361,10 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	pending_peel = mark_peel.advance(peel_target, holding, now)
 	if prompt == MarkPeel.PROMPT:
 		hud.prompt_fill = mark_peel.fill
-	if prompt.is_empty() and s.get("flares") != null and link.plan.place == &"orientation" and not me_down and not ended:
-		for slot in inv_view.slots.size():
-			if inv_view.slots[slot][0] == "flare":
-				prompt = "%d  SELECT FLARE  /  LEFT CLICK TO THROW" % (slot + 1)
-				break
-	if prompt.is_empty() and link.plan.place == &"orientation" and not lamp_view.own.is_empty() and not me_down and not ended:
-		prompt = "L  SWITCH LAMP"
+	# UX1: a new player's one-time key prompts (client/first_steps.gd), only when no other prompt and no inventory note
+	# is up: one line at a time.
+	if prompt.is_empty() and not me_down and not ended and not noise and str(me.get("status", "")) == "ok" and inv_view.message_now(now) == "":
+		prompt = _first_step_line(s, me)
 	# K2: while the terminal's panel is up its strip prints the prompt (client/terminal_view.gd), so the two never overlap.
 	if terminal_view != null:
 		terminal_view.prompt = prompt if terminal_view.panel_up() else ""
@@ -3362,6 +3381,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	_mark("prompt")
 	_show_finds(s, now)
 	_show_day_lock(s)
+	first_steps.note(inst is Dictionary and bool((inst as Dictionary)["raised"]), s.get("events", []), link.my_id(), bool(me.get("aboard", false)))
 	_show_quota(s, now)
 	if me_down:
 		hud.quota_line = ""
@@ -3639,6 +3659,39 @@ func _ward_frame(_dt: float) -> void:
 			link.body = _ward_floor.reconcile(link.body, row["body"], c._seq, c._host_tank_seq, link.frame != null and link.frame.placed != null)
 			break
 
+## UX1: this frame's one-time key prompt ("" for none). The practice floor: the lamp, the instrument, a flare, one at
+## a time, outside the car. A run's first floor: the instrument, once out of the car until it is raised out of it.
+func _first_step_line(s: Dictionary, me: Dictionary) -> String:
+	var aboard := bool(me.get("aboard", false))
+	if link.plan.place == &"orientation":
+		var flare_slot := -1
+		if s.get("flares") != null:
+			for slot in inv_view.slots.size():
+				if str(inv_view.slots[slot][0]) == "flare" and int(inv_view.slots[slot][1]) > 0:
+					flare_slot = slot
+					break
+		return first_steps.practice_line(not aboard, not lamp_view.own.is_empty(), flare_slot, flare_slot >= 0 and inv_view.sel == flare_slot)
+	var c := link.client()
+	var first := first_steps.is_first_floor(c.day_index if c != null else 0, int(s.get("depth", 0)))
+	var phase := str(s.get("phase", ""))
+	return first_steps.first_floor_line(first, FirstSteps.out_on_floor(phase, aboard))
+
+## UX1 (finding 11): whether the tape look is on. A shader parameter nothing has set yet reads null (Godot gives the
+## shader's own default, strength 1.0, to the picture but not to get_shader_parameter), so null is on.
+static func tape_look_on(mat: ShaderMaterial) -> bool:
+	var v: Variant = mat.get_shader_parameter("strength") if mat != null else null
+	return v == null or float(v) > 0.5
+
+## UX1: the yaw a placement turns this player's own view to, or null. An arrival in the car (client/play_link.gd
+## `arrival`) faces the doorway once, unless the player turned the view since the car left; every other placement with
+## a yaw (the bunk, a hide, a seat) turns as before.
+static func placed_view_yaw(placed: Variant, looked_since_ride: bool) -> Variant:
+	if not placed is Dictionary or not (placed as Dictionary).has("yaw"):
+		return null
+	if bool((placed as Dictionary).get("arrival", false)) and looked_since_ride:
+		return null
+	return float((placed as Dictionary)["yaw"])
+
 ## POL-C: the yaw that faces out of the Ward's lift doors for a player placed at `feet` in its car, else null. The car
 ## runs back along -z from its doorway (sim/ward/state.gd lift_door, in_lift), so out is +z: yaw PI.
 static func ward_arrival_yaw(model: Variant, feet: Vector3) -> Variant:
@@ -3728,8 +3781,13 @@ func _leave_ward_floor() -> void:
 func _show_quota(s: Dictionary, now: int) -> void:
 	var c := link.client()
 	var q: Variant = c.quota() if c != null else null
-	hud.floor_quota_line = QuotaView.floor_hud_text(q, int(s.get("depth", 0)), str(s.get("phase", "")))
+	var depth := int(s.get("depth", 0))
+	var practice := link.plan != null and link.plan.place == &"orientation"
+	hud.floor_quota_line = QuotaView.practice_hud_text(q, str(s.get("phase", ""))) if practice else QuotaView.floor_hud_text(q, depth, str(s.get("phase", "")))
 	hud.floor_quota_met = QuotaView.floor_met(q)
+	# UX1: the goal stays up on the practice floor, and on a run's first floor until its first credit lands.
+	var first := c != null and first_steps.is_first_floor(c.day_index, depth)
+	hud.floor_quota_keep = practice or (first and q is Dictionary and int((q as Dictionary).get("earned", 0)) <= 0)
 	hud.quota_line = quota_view.update(q, lift, hud.prompt, now)
 	hud.quota_tone = quota_view.tone
 	# The car waits (FD4): standing open on arrival for whoever is still aboard, the panel says who.
@@ -3861,6 +3919,7 @@ func _show_finds(s: Dictionary, now: int) -> void:
 	search_view.show_opened(spots_root, block)
 	search_view.show_sheet(lift, block, link.plan.seed if link.plan != null else "", Vector3(-Lift.CALL_BUTTON.x, 1.42, Lift.LAND + 0.03))
 	note_reader.menu_on = hud.menu_on
+	note_reader.menu_top = hud.menu_page == "top"
 	note_reader.black = hud.black
 	note_reader.prompt_on = hud.prompt != "" and hud.prompt == search_view.prompt
 	note_reader.prompt2 = search_view.prompt2
@@ -4294,6 +4353,7 @@ func _present(events: Array, now: int) -> void:
 			"carLeft":
 				if str(e["reason"]) == "ride" or str(e["reason"]) == "up":
 					ride_started = now
+					_looked_since_ride = false
 					_ride_moved_left = -1.0
 					sfx.ride(true)
 				else:

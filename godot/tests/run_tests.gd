@@ -226,6 +226,8 @@ const FILES: Array[String] = [
 	"test_note_reader_fit", "test_overnight_line",
 	# SM1: smoother frames (the pixel font's cached runs draw exactly what they drew; the warm-up covers the dark).
 	"test_pixel_font_runs",
+	# UX1: a brand-new player's first five minutes (arrival facing, one-time key prompts, goal lines, fits at 640x360).
+	"test_new_player",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).

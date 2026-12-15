@@ -17,7 +17,8 @@ const PALE := Color("#f4f4ec")
 const DIM := Color(0.62, 0.64, 0.6, 0.8)
 const PANEL := Color(0.03, 0.035, 0.03, 0.88)
 const LINE := "ONLY WHAT IS IN HERE WHEN YOU SLEEP IS KEPT."
-const KEYS := "1-4 PUT IN   SHIFT 1-8 TAKE OUT   F CLOSE"
+## UX1: the keys line names as many cabinet squares as the card shows (keys_line).
+const KEYS := "1-4 PUT IN   SHIFT 1-%d TAKE OUT   F CLOSE"
 ## The sound hooks for the owner's recordings (docs/ASSETS-TO-GET.md): nothing plays until client/sfx.gd has them.
 ## The cabinet opening, an item going in, an item coming out (the host's "stashed" and "fetched").
 const SOUND_OPEN := "cabinet_open"
@@ -100,6 +101,31 @@ func _square(r: Rect2, item: String, n: int, label: String, px: float, lit: bool
 			var cnt := "x%d" % n
 			PixelFont.draw_shadowed(self, cnt, r.position + Vector2(r.size.x - PixelFont.width(cnt) * px - 2.0 * px, r.size.y - 9.0 * px), px, PALE)
 
+## UX1: the keys line for a card showing `shown` cabinet squares.
+static func keys_line(shown: int) -> String:
+	return KEYS % shown
+
+## How many cabinet squares the card shows: the open ones, and any closed one that still holds something.
+func shown_count() -> int:
+	var shown := cab_open
+	for k in range(cab_open, Shop.CAB_MAX):
+		if k < cab.size() and int(cab[k][1]) > 0:
+			shown = k + 1
+	return shown
+
+## The card's rectangle (window pixels). UX1: as wide as the squares or its two lines of words, whichever is wider.
+func card_rect() -> Rect2:
+	var px := maxf(2.0, floor(size.y / 320.0))
+	var box := 18.0 * px
+	var gap := 3.0 * px
+	var shown := shown_count()
+	var cols := 4
+	var rows_cab := ceili(float(shown) / cols)
+	var w := (Inventory.SLOTS + cols) * (box + gap) + 18.0 * px
+	w = maxf(w, (maxi(PixelFont.width(LINE), PixelFont.width(keys_line(shown))) + 12) * px)
+	var h := 30.0 * px + maxi(1, rows_cab) * (box + gap) + 28.0 * px
+	return Rect2(Vector2(floorf((size.x - w) * 0.5), floorf((size.y - h) * 0.42)), Vector2(w, h))
+
 func _draw() -> void:
 	_hits = []
 	if not open:
@@ -107,15 +133,12 @@ func _draw() -> void:
 	var px := maxf(2.0, floor(size.y / 320.0))
 	var box := 18.0 * px
 	var gap := 3.0 * px
-	var shown := cab_open
-	for k in range(cab_open, Shop.CAB_MAX):
-		if k < cab.size() and int(cab[k][1]) > 0:
-			shown = k + 1
+	var shown := shown_count()
 	var cols := 4
-	var rows_cab := ceili(float(shown) / cols)
-	var w := (Inventory.SLOTS + cols) * (box + gap) + 18.0 * px
-	var h := 30.0 * px + maxi(1, rows_cab) * (box + gap) + 28.0 * px
-	var p0 := Vector2(floorf((size.x - w) * 0.5), floorf((size.y - h) * 0.42))
+	var card := card_rect()
+	var w := card.size.x
+	var h := card.size.y
+	var p0 := card.position
 	draw_rect(Rect2(p0, Vector2(w, h)), PANEL)
 	draw_rect(Rect2(p0, Vector2(w, h)), AMBER, false, px)
 	PixelFont.draw_shadowed(self, "YOUR CABINET", p0 + Vector2(6, 5) * px, px, AMBER)
@@ -136,7 +159,7 @@ func _draw() -> void:
 		_hits.append([r, "cab", k])
 	var fy := p0.y + h - 20.0 * px
 	PixelFont.draw_shadowed(self, LINE, Vector2(p0.x + 6.0 * px, fy), px, PALE)
-	PixelFont.draw(self, KEYS, Vector2(p0.x + 6.0 * px, fy + 9.0 * px), px, DIM)
+	PixelFont.draw(self, keys_line(shown), Vector2(p0.x + 6.0 * px, fy + 9.0 * px), px, DIM)
 
 ## Tests: what this card shows.
 func describe() -> Dictionary:

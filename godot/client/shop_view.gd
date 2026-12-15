@@ -271,7 +271,7 @@ func _draw() -> void:
 	px = minf(px, minf(size.x / (CARD_WIDTH + 12.0), size.y / 150.0))
 	var w := CARD_WIDTH * px
 	var row_h := 10.0 * px
-	var h := 25.0 * px + Shop.ITEMS.size() * row_h + 46.0 * px
+	var h := 25.0 * px + (Shop.ITEMS.size() + 1) * row_h + 46.0 * px   # UX1: one row more, the picked item's words
 	var p0 := Vector2(floorf((size.x - w) * 0.5), floorf((size.y - h) * 0.4))
 	draw_rect(Rect2(p0, Vector2(w, h)), PANEL)
 	draw_rect(Rect2(p0, Vector2(w, h)), AMBER, false, px)
@@ -296,8 +296,10 @@ func _draw() -> void:
 		PixelFont.draw(self, Inventory.long_name(item), Vector2(p0.x + 16.0 * px, y), px, ink)
 		var pt := "%d" % price
 		PixelFont.draw(self, pt, Vector2(p0.x + 134.0 * px - PixelFont.width(pt) * px, y), px, ink)
-		PixelFont.draw(self, str(Inventory.item_row(item).get("shop", "")), Vector2(p0.x + 141.0 * px, y), px * 0.5, DIM if not can else PALE)
 		y += row_h
+	# UX1: only the picked item's words, at full size under the list (the half-size column did not read at 640 x 360).
+	PixelFont.draw(self, desc_line(), Vector2(p0.x + 6.0 * px, y), px, PALE)
+	y += row_h
 	var picked: String = Shop.ITEMS[sel]
 	var bp: int = prices[sel] if sel < prices.size() else 0
 	var label := "SHUT TILL TONIGHT" if shut else ("BUY %s  %d" % [Inventory.short_name(picked), bp])
@@ -312,6 +314,10 @@ func _draw() -> void:
 	var after := after_buy_label(bp)
 	if after != "":
 		PixelFont.draw(self, after, Vector2(p0.x + 6.0 * px, y + 18.0 * px), px, PALE)
+
+## UX1: the picked item's words, drawn at full size under the list.
+func desc_line() -> String:
+	return str(Inventory.item_row(Shop.ITEMS[sel]).get("shop", ""))
 
 ## Tests: what this card and the world show.
 func describe() -> Dictionary:

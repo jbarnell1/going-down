@@ -142,6 +142,9 @@ var eyes: Dictionary = {}
 var floor_quota_line := ""
 var mark_line := ""
 var floor_quota_met := false
+## UX1: the floor line stays at full instead of fading (the practice floor, and a run's first floor until its first
+## credit): the goal a new player has not yet met.
+var floor_quota_keep := false
 var day_line := ""
 ## G1: the Recreation Room's allowance while standing in the room ("RECREATION ALLOWANCE 40  LEFT 30", or the spent
 ## words; "" elsewhere): client/recreation/rec_view.gd hud_line. G2F: drawn steady at the top centre under the bed
@@ -209,7 +212,7 @@ var annex_forehead_note := false
 ## tests call it with their own times.
 func plan(now: int) -> Dictionary:
 	_a = {}
-	_a["floor"] = fades.see("floor", floor_quota_line, now, false, display) if floor_quota_line != "" else 0.0
+	_a["floor"] = fades.see("floor", floor_quota_line, now, floor_quota_keep, display) if floor_quota_line != "" else 0.0
 	_a["day"] = fades.see("day", day_line, now, false, display) if day_line != "" else 0.0
 	if tenant_beat or display:
 		_tenant_beat_ms = now
@@ -521,6 +524,20 @@ func _draw_out(px: float) -> void:
 		var lw := PixelFont.width(l) * sc
 		PixelFont.draw_shadowed(self, l, Vector2(floorf((size.x - lw) * 0.5), y), sc, Color("#ff7a6a") if i == 0 else Color("#d8ddd9"))
 		y += (24 if i == 0 else 13) * px
+## The eye marks' centre height (window pixels): low in the middle, above the subtitles, never over them. UX1: and
+## never over a prompt (with the caption kept off the slot row, at 640 x 360 the old place reached the prompt's band):
+## just above it then.
+func eyes_y(px: float) -> float:
+	var h := 7.0 * px
+	var y := floorf(size.y * 0.84)
+	if subtitle != "" and bool(_subtitle_layout()["below"]):
+		y = minf(y, floorf(_subtitle_top() - h * 0.5 - 6.0 * px))
+	if prompt != "" and not black and not menu_on:
+		var top := _prompt_y(px) - 3.0 * px
+		if y - h * 0.5 - 3.0 * px < top + 16.0 * px and y + h * 0.5 + 3.0 * px > top:
+			y = floorf(top - h * 0.5 - 4.0 * px)
+	return y
+
 ## The eye marks, bottom middle (see `eyes`): a pale outline each, amber with a pupil when lit, joined by a
 ## bar when every one is; a lone lit one of two makes the other pulse.
 func _draw_eyes(px: float, now: int) -> void:
@@ -531,10 +548,7 @@ func _draw_eyes(px: float, now: int) -> void:
 	var h := 7.0 * px
 	var gap := 7.0 * px
 	var total := need * w + (need - 1) * gap
-	var y := floorf(size.y * 0.84)
-	if subtitle != "" and bool(_subtitle_layout()["below"]):
-		# Above the subtitles, never over them.
-		y = minf(y, floorf(_subtitle_top() - h * 0.5 - 6.0 * px))
+	var y := eyes_y(px)
 	var x0 := floorf((size.x - total) * 0.5)
 	var amber := Color("#ffd27a")
 	var pale := Color(0.96, 0.96, 0.92, 0.55)
@@ -637,6 +651,13 @@ func nerve_cure() -> String:
 		return NERVE_HINT_JUICE
 	return ""
 
+## UX1 (finding 9): on Tab while calm, what low nerve would cost, before it happens (the shaken hint's own words with
+## the level it starts at); "" while shaken (the cure line is shown then).
+func nerve_calm_line() -> String:
+	if nerve.is_empty() or nerve_shaken():
+		return ""
+	return "UNDER %d: %s" % [int(Nerve.SHAKEN_BELOW), NERVE_COST]
+
 ## The bar's fill at `now` (ms): red while shaken, amber otherwise; while a carton is drunk it pulses brighter.
 func nerve_fill(now: int) -> Color:
 	var c := NERVE_LOW if nerve_shaken() else Color("#ffd27a")
@@ -655,6 +676,8 @@ func nerve_drawn_lines() -> PackedStringArray:
 	if display:
 		if nerve_cure() != "":
 			lines.append(nerve_cure())
+		elif nerve_calm_line() != "":
+			lines.append(nerve_calm_line())
 	else:
 		lines = lines.slice(0, 1)
 		if nerve_hint() != "":
@@ -676,6 +699,12 @@ func nerve_box(px: float) -> Rect2:
 		var sr := subtitle_rect()
 		if sr.intersects(box):
 			box.position.y -= box.end.y - sr.position.y + 2 * px
+	# UX1: on Tab at 640 x 360 the rates reach the middle; they go above a prompt rather than under it.
+	if prompt != "" and not black and not menu_on:
+		var pw := PixelFont.width(prompt) * px
+		var pr := Rect2((size.x - pw) * 0.5 - 4.0 * px, _prompt_y(px) - 3.0 * px, pw + 8.0 * px, 16.0 * px)
+		if pr.intersects(box):
+			box.position.y -= box.end.y - pr.position.y + 2 * px
 	return box
 
 func _draw_nerve(px: float) -> void:
@@ -770,6 +799,7 @@ func tag_at(t: Dictionary, px: float) -> Vector2:
 	at.x = clampf(at.x, o + px, maxf(o + px, size.x - w - o - px))
 	at.y = clampf(at.y, o + px, maxf(o + px, size.y - h - o - px))
 	var keep := fixed_rects()
+	var want := at.y
 	for _i in 6:
 		var r := Rect2(at - Vector2(o, o), Vector2(w + 2.0 * o, h + 2.0 * o))
 		var hit := -1
@@ -784,7 +814,25 @@ func tag_at(t: Dictionary, px: float) -> Vector2:
 			at.y = kr.end.y + o + px
 		else:
 			at.y = kr.position.y - h - o - px
+	if _tag_hits(at, w, h, o, keep):
+		# UX1: pushed back and forth between two elements with no room between them (640 x 360 with the caption above
+		# the prompts): the free height just above or below one of them nearest the tag's own.
+		var best := INF
+		for k: Rect2 in keep:
+			for y: float in [k.end.y + o + px, k.position.y - h - o - px]:
+				var c := Vector2(at.x, y)
+				if y >= o + px and y <= size.y - h - o - px and not _tag_hits(c, w, h, o, keep) and absf(y - want) < absf(best - want):
+					best = y
+		if best != INF:
+			at.y = best
 	return at.floor()
+
+func _tag_hits(at: Vector2, w: float, h: float, o: float, keep: Array[Rect2]) -> bool:
+	var r := Rect2(at - Vector2(o, o), Vector2(w + 2.0 * o, h + 2.0 * o))
+	for k in keep:
+		if k.intersects(r):
+			return true
+	return false
 
 ## K2X: whether tag `t` would touch one of tag_clear_rects (the terminal's panel) and so is not drawn.
 func tag_hidden(t: Dictionary, px: float) -> bool:
@@ -961,6 +1009,13 @@ func _menu_card_in(area: Rect2) -> Dictionary:
 	if s2b > maxf(s1, s2):
 		d = two_b
 		sc = s2b
+	if maxf(s1, maxf(s2, s2b)) < 1.0:
+		# UX1: no layout fits at scale 1 with the margin (640 x 360): the one that fits the area itself, not one column
+		# running off the top and bottom.
+		for cand: Dictionary in [two, two_b, one]:
+			if float(cand["w"]) <= at_size.x and float(cand["h"]) <= at_size.y:
+				d = cand
+				break
 	var w: int = d["w"]
 	var h: int = d["h"]
 	var origin := area.position + Vector2(floorf((at_size.x - w * sc) * 0.5), floorf((at_size.y - h * sc) * 0.5))
@@ -1066,7 +1121,13 @@ func subtitle_rect() -> Rect2:
 
 ## Where the subtitle box's bottom edge sits in the bottom band (window pixels).
 func _subtitle_bottom() -> float:
-	return size.y * (0.87 if quota_line != "" else 0.91)
+	return minf(size.y * (0.87 if quota_line != "" else 0.91), slot_row_top() - 2.0 * _scale())
+
+## UX1: the top of the inventory's slot row with its hand notch (client/inventory_view.gd _draw: squares of 18 font
+## pixels, 3 above the bottom edge; the notch 4 over them). Captions keep above it at every size.
+func slot_row_top() -> float:
+	var px := _scale()
+	return floorf(size.y - 18.0 * px - 3.0 * px) - 4.0 * px
 
 func _subtitle_top() -> float:
 	return subtitle_rect().position.y

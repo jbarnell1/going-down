@@ -38,6 +38,13 @@ static func floor_hud_text(q: Variant, depth: int, phase: String) -> String:
 		return ""
 	return "FLOOR RECORDED %d/%d%s" % [int(q.get("earned", 0)), int(q["needed"]), " MET" if floor_met(q) else ""]
 
+## UX1: the practice floor's corner line (depth 0, where floor_hud_text shows nothing): the goal, then what to do next.
+const PRACTICE_MET := "PRACTICE MET  CALL THE LIFT"
+static func practice_hud_text(q: Variant, phase: String) -> String:
+	if phase in ["riding", "ended"] or not q is Dictionary or int(q.get("needed", 0)) <= 0:
+		return ""
+	return PRACTICE_MET if floor_met(q) else "PRACTICE RECORDED %d/%d" % [int(q.get("earned", 0)), int(q["needed"])]
+
 ## The panel's words for the host's quota block, or "" without one.
 static func panel_text(q: Variant) -> String:
 	if not q is Dictionary:

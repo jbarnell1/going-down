@@ -506,9 +506,12 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 		var moved_on := c.local_depth != depth_before or c.day_index != day_before
 		_use_floor(str(c.seed), c.local_depth, c.latest.get("solid") == Protocol.SOLID_RESTORED, c.placed_deck(), c.garden_dense)
 		if _face_on_place or (moved_on and Run.in_car(car, body)):
-			# A new floor, a new day or home: in the car, face out of its doors.
+			# A new floor, a new day or home: in the car, face out of its doors. UX1: at the doorway itself (the spawn
+			# spots stand a metre to the side, where straight out of the car is the wall beside the doors). `arrival`
+			# lets main.gd keep a view the player turned during the ride.
 			_face_on_place = false
-			placed["yaw"] = _want_dir(Landing.landing_facing(plan))
+			placed["yaw"] = door_yaw(car, body) if car != null and Run.in_car(car, body) else _want_dir(Landing.landing_facing(plan))
+			placed["arrival"] = true
 		elif moved_on and c.local_depth == 0:
 			# Woken on your bunk (left behind, or a wipe): face the hall.
 			placed["yaw"] = 0.0 if body.z > (Prison.HALL_ROW + 0.5) * Prison.CELL_SIZE else PI
@@ -687,6 +690,14 @@ static func _want_dir(d: StringName) -> float:
 		&"e":
 			return -PI / 2.0
 	return 0.0
+
+## UX1: the yaw that looks from `b` in the car out through the middle of its doorway, at a spot DOOR_LOOK_OUT metres
+## past the doors on the landing (main.gd's yaw: forward is (-sin, -cos)).
+const DOOR_LOOK_OUT := 1.5
+static func door_yaw(c: Run.CarGeometry, b: Move.Body) -> float:
+	var tx := c.door_x - c.in_x * DOOR_LOOK_OUT
+	var tz := c.door_z - c.in_z * DOOR_LOOK_OUT
+	return atan2(-(tx - b.x), -(tz - b.z))
 
 static func _body_plain(b: Move.Body) -> Dictionary:
 	return {"x": b.x, "z": b.z, "y": b.y, "level": b.level}

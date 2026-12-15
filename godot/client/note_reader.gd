@@ -22,6 +22,9 @@ var read: Array[String] = []
 var list_on := false
 ## Set by main.gd each frame: the Esc menu is up; the prompt is shown; the second line, the result, the cartons.
 var menu_on := false
+## UX1: the Esc menu is on its top page (client/main.gd from hud.menu_page): the notes line is drawn there only, never
+## over the CONTROLS list.
+var menu_top := true
 var prompt_on := false
 var prompt2 := ""
 var result := ""
@@ -136,9 +139,13 @@ func _draw() -> void:
 		_draw_card(px)
 	elif list_on:
 		_draw_list(px)
-	elif menu_on:
-		var t := "N  NOTES READ TONIGHT: %d" % read.size()
+	elif menu_line() != "":
+		var t := menu_line()
 		PixelFont.draw_shadowed(self, t, Vector2(maxf(size.x * 0.06, 16.0), size.y - maxf(size.y * 0.06, 12.0) - 9 * px), px, Color("#ffd27a"))
+
+## The notes line under the Esc menu ("" when not drawn): on the menu's top page only (UX1: not over CONTROLS).
+func menu_line() -> String:
+	return "N  NOTES READ TONIGHT: %d" % read.size() if menu_on and menu_top else ""
 
 ## A small carton of juice and how many, by the tape count (bottom right).
 func _draw_carton(px: float) -> void:
