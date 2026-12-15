@@ -234,6 +234,7 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 	var solid: bool = furniture_code != null
 	var furniture_layout: bool = furniture_code == Protocol.SOLID_RESTORED
 	_use_floor(str(c.seed), c.local_depth, furniture_layout, c.placed_deck(), c.garden_dense)
+	warm_solids(solid, furniture_layout)
 	var me_row: Variant = _row(latest, str(c.id))
 	var status := str(me_row["status"]) if me_row != null else "ok"
 	var dt := clampf(float(inp.get("dt", 0.0)), 0.0, 0.1)
@@ -658,6 +659,20 @@ func _use_floor(seed: String, depth: int, furniture_layout: bool, floor_deck: Ar
 		seats = Playroom.seats(p)
 	# The floor's hides (sim/hides.gd): the Playroom's own list, the Clinic's and the Annex's; none at home.
 	hides = Hides.hides_for(p, p.seed)
+
+## SM2: the floor's solid furniture for this screen's own walk (Furniture.solids_of: a pure function of the plan and
+## the layout, kept per plan) was worked out on the first step that needed it, the first step out of the car: on the
+## Annex about 140 ms, one frozen frame. It is worked out here on the first frame of a new floor instead (behind the
+## shut doors, beside the floor's build), with the arguments the walk passes (Run.solids_in), so the walk finds it
+## kept. The same pieces either way: nothing about where the body goes changes.
+var _solids_warm: Floor.FloorPlan = null
+var _solids_warm_layout := false
+func warm_solids(solid: bool, furniture_layout: bool) -> void:
+	if not solid or plan == null or (plan == _solids_warm and furniture_layout == _solids_warm_layout):
+		return
+	_solids_warm = plan
+	_solids_warm_layout = furniture_layout
+	Furniture.solids_of(plan, furniture_layout)
 
 func _idle_frame() -> Client.LocalFrame:
 	var lf := Client.LocalFrame.new()

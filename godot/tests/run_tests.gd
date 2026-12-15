@@ -228,6 +228,7 @@ const FILES: Array[String] = [
 	"test_pixel_font_runs",
 	# UX1: a brand-new player's first five minutes (arrival facing, one-time key prompts, goal lines, fits at 640x360).
 	"test_new_player",
+	"test_warm_floor",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).

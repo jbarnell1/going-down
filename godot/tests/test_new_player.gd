@@ -13,6 +13,8 @@
 #   8. Esc CONTROLS at 640 x 360 is on the screen, title included; the notes line is on the top page only.
 #   9. Tab while calm says what low nerve costs; not while shaken (the cure line is there then).
 #  11. The tape look reads ON before anything sets it (the shader parameter is null until then), and T turns it off.
+#  SM2. On the practice floor, held up and before the first credit, one line on how the instrument works (distance, not
+#      where it points); it names no resident's rule and fits at 640 x 360 clear of the HUD's other lines.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -352,3 +354,48 @@ func test_tab_says_what_low_nerve_costs(t: T) -> void:
 		hud.prompt = ""
 		hud.subtitle = ""
 	hud.free()
+
+## SM2: on the practice floor, once the instrument step is done, while it is held up and until the floor's first
+## credit: one short line on how the instrument works (distance, not where it points), nothing about any resident.
+func test_practice_says_how_the_instrument_works(t: T) -> void:
+	var f := FirstSteps.new()
+	t.eq(f.practice_line(true, true, 2, false, true, 0), FirstSteps.LAMP, "the lamp's step still comes first")
+	f.note(false, [{"type": "lampSwitched", "playerId": "me", "on": true}], "me")
+	t.eq(f.practice_line(true, true, 2, false, false, 0), FirstSteps.INSTRUMENT, "then the instrument's step")
+	f.note(true, [], "me")
+	t.eq(f.practice_line(true, true, 2, false, true, 0), FirstSteps.RECORD, "held up, nothing recorded yet: how it works")
+	t.eq(f.practice_line(false, true, 2, false, true, 0), "", "never in the car")
+	t.eq(f.practice_line(true, true, 2, false, false, 0), "3 THEN CLICK  THROW A FLARE", "lowered: the flare's step")
+	t.eq(f.practice_line(true, true, 2, false, true, 1), "3 THEN CLICK  THROW A FLARE", "after the first credit: never again")
+	t.eq(f.practice_line(true, true, -1, false, true, -1), "", "no quota block: not shown")
+	t.eq(f.first_floor_line(true, true), "", "a run's first floor never shows it")
+	var l := FirstSteps.RECORD
+	t.check(l.length() <= 28, "\"%s\" is short (%d)" % [l, l.length()])
+	for word: String in ["RESIDENT", "LOOK", "WATCH", "SEE", "EYE", "MOVE", "STILL", "TURN", "AWAY", "BACK", "BEHIND", "ALONE", "RULE", "WHILE", "WHEN"]:
+		t.check(not l.contains(word), "\"%s\" says nothing about a resident's rule (%s)" % [l, word])
+	for sz in SIZES:
+		var hud: Hud = HudScript.new()
+		hud.size = sz
+		hud.nerve = [100.0, -3.0, -2.0, -1.0, 1.0, -15.0, 0.0]
+		hud.eyes = {"on": true, "need": 1, "lit": 0, "all": false}
+		hud.osd_on = true
+		hud.floor_quota_line = "PRACTICE RECORDED 0/1"
+		hud.floor_quota_keep = true
+		hud.prompt = l
+		hud.subtitle = "WELCOME ABOARD! EVERY FLOOR YOU VISIT BRINGS YOUR FREEDOM A LITTLE CLOSER. STATISTICALLY."
+		hud.plan(1000)
+		var px := hud._scale()
+		var w := PixelFont.width(l) * px
+		var r := Rect2((sz.x - w) * 0.5, hud._prompt_y(px) - 3.0 * px, w, 16.0 * px)
+		t.check(Rect2(Vector2.ZERO, sz).encloses(r), "%s: on the screen" % sz)
+		t.check(not r.intersects(hud.nerve_box(px)), "%s: clear of the nerve block" % sz)
+		t.check(r.end.y <= hud.slot_row_top(), "%s: above the slot row" % sz)
+		t.check(not r.intersects(hud.subtitle_rect()), "%s: clear of the caption %s" % [sz, hud.subtitle_rect()])
+		var eh := 7.0 * px
+		t.check(not r.intersects(Rect2(0.0, hud.eyes_y(px) - eh * 0.5 - 3.0 * px, sz.x, eh + 6.0 * px)), "%s: clear of the eye marks" % sz)
+		var gw := PixelFont.width(hud.floor_quota_line) * px
+		var goal := Rect2(sz.x - gw - 40.0 * px, 0.0, gw + 40.0 * px, 60.0 * px)
+		t.check(not r.intersects(goal), "%s: clear of the corner goal line" % sz)
+		hud.free()
+	var src := FileAccess.get_file_as_string("res://client/main.gd")
+	t.check(src.contains("inst is Dictionary and bool((inst as Dictionary).get(\"raised\", false)), recorded)"), "the game passes the raised instrument and the floor's credits")

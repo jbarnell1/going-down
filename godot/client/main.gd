@@ -3670,7 +3670,13 @@ func _first_step_line(s: Dictionary, me: Dictionary) -> String:
 				if str(inv_view.slots[slot][0]) == "flare" and int(inv_view.slots[slot][1]) > 0:
 					flare_slot = slot
 					break
-		return first_steps.practice_line(not aboard, not lamp_view.own.is_empty(), flare_slot, flare_slot >= 0 and inv_view.sel == flare_slot)
+		# SM2: while the instrument is up and nothing is recorded yet, how it works (first_steps.gd RECORD).
+		var inst: Variant = s.get("inst")
+		var c0 := link.client()
+		var q: Variant = c0.quota() if c0 != null else null
+		var recorded := int((q as Dictionary).get("earned", 0)) if q is Dictionary else -1
+		return first_steps.practice_line(not aboard, not lamp_view.own.is_empty(), flare_slot, flare_slot >= 0 and inv_view.sel == flare_slot,
+			inst is Dictionary and bool((inst as Dictionary).get("raised", false)), recorded)
 	var c := link.client()
 	var first := first_steps.is_first_floor(c.day_index if c != null else 0, int(s.get("depth", 0)))
 	var phase := str(s.get("phase", ""))

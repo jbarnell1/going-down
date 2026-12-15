@@ -58,6 +58,7 @@ const CrewBot = preload("res://net/local_crew_bot.gd")
 const TestSwitches = preload("res://net/test_switches.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
 const Recreation = preload("res://sim/recreation.gd")
+const Findables = preload("res://sim/findables.gd")
 
 ## The file playing alone keeps the host's changes in (client/main.gd passes it unless automated).
 const SETTINGS_FILE := "user://settings.json"
@@ -114,6 +115,8 @@ var second_wind: Variant = null
 var soft_shoes: Variant = null
 ## Cost of the host's ticks on this machine (microseconds, summed), for the stats hook.
 var host_us := 0
+## SM2: the last floor plan whose searchable pieces were worked out ahead (warm_floor).
+var _warmed_plan: Object = null
 ## Live settings: this room's desk (no file until open_settings gives it one).
 var desk: TuningDesk = TuningDesk.new()
 var solo_profile_path := ""
@@ -518,9 +521,30 @@ func poll(now: float) -> void:
 				bot.ward = host._ward_review if host._ward_review != null and host.ward_native() else null
 				bot.poll(host.state, _vt, dt, ME)
 		host.update(_vt)
+		warm_floor()
 		host_us += Time.get_ticks_usec() - t0
 	if client != null:
 		client.receive(_vt)
+
+## SM2: a floor's searchable pieces (Findables.spots_for: a pure function of the plan, the floor's seed and depth,
+## kept per plan) are worked out the first time the rules fill the furniture, the tick the arrival doors open: on
+## the Annex about 130 ms, one frozen frame as the crew steps out. Here, playing alone, they are worked out as soon
+## as the host has the new plan (behind the shut doors, beside the floor's own build), with the very arguments the
+## rules' first fill passes (Run._step_findables), so that fill finds them kept. Nothing the rules decide changes:
+## the same function gives the same pieces; only when it runs moves. The dedicated server does not do this.
+func warm_floor() -> void:
+	if host == null:
+		return
+	var s: Run.RunState = host.state
+	if s == null or s.plan == null or s.plan == _warmed_plan:
+		return
+	_warmed_plan = s.plan
+	warm(s)
+
+## SM2: warm_floor's work for one run state (tests/test_warm_floor.gd calls it on its own).
+static func warm(s: Run.RunState) -> void:
+	if Run.finds_here(s):
+		Findables.spots_for(s.plan, s.plan.seed, s.depth, s.garden_search)
 
 func frame(_now_real: float, local: Client.LocalFrame) -> Client.Frame:
 	if client == null:

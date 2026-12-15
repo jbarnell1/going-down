@@ -3,13 +3,18 @@
 #     instrument (E), then a flare (its slot's key, then a click). Never in the car.
 #   - A run's first floor below home: the instrument (E) once out of the car, until it is raised once out of the car
 #     (in the car nothing records, so a raise there does not count).
-# The words name a key and an action only, never what the instrument picks up or anything about a resident.
+#   - SM2: the practice floor, after the instrument step, while it is held up and until the floor's first credit: one
+#     line on how the instrument itself works (it goes by distance; where it points does nothing). True of every
+#     resident, so it says nothing about any resident's rule.
+# The step words name a key and an action only, never what the instrument picks up or anything about a resident.
 extends RefCounted
 
 const LAMP := "L  LAMP"
 const INSTRUMENT := "E  INSTRUMENT OUT"
 const FLARE_IN_HAND := "CLICK  THROW A FLARE"
 const FLARE_SLOT := "%d THEN CLICK  THROW A FLARE"
+## SM2: how the instrument works (sim/instrument.gd: straight distance only, nothing reads where it points).
+const RECORD := "GET CLOSE. NO NEED TO AIM"
 
 var lamp_done := false
 var inst_done := false
@@ -38,14 +43,17 @@ func note(raised: bool, events: Array, my_id: String, aboard := false) -> void:
 				flare_done = true
 
 ## The practice floor's one line for now. `out`: on your feet outside the car; `has_lamp`: you carry a lamp;
-## `flare_slot`: the slot (0-based) holding a flare, or -1; `flare_in_hand`: that slot is the one in your hand.
-func practice_line(out: bool, has_lamp: bool, flare_slot: int, flare_in_hand: bool) -> String:
+## `flare_slot`: the slot (0-based) holding a flare, or -1; `flare_in_hand`: that slot is the one in your hand;
+## `raised`: your instrument is up now; `recorded`: the floor's credits so far (the host's quota block; -1 unknown).
+func practice_line(out: bool, has_lamp: bool, flare_slot: int, flare_in_hand: bool, raised := false, recorded := -1) -> String:
 	if not out:
 		return ""
 	if has_lamp and not lamp_done:
 		return LAMP
 	if not inst_done:
 		return INSTRUMENT
+	if raised and recorded == 0:
+		return RECORD
 	if flare_slot >= 0 and not flare_done:
 		return FLARE_IN_HAND if flare_in_hand else FLARE_SLOT % (flare_slot + 1)
 	return ""
