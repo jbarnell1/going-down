@@ -35,7 +35,39 @@ static func rows(ch: String) -> Array:
 static func width(text: String) -> int:
 	return maxi(0, text.length() * 6 - 1)
 
+## SM1: microseconds spent in draw() since the last take_spent_us() (the test channel's `perf` rows read it). Looks only.
+static var _spent_us := 0
+
+static func take_spent_us() -> int:
+	var v := _spent_us
+	_spent_us = 0
+	return v
+
 static func draw(ci: CanvasItem, text: String, pos: Vector2, px: float, col: Color) -> void:
+	var us := Time.get_ticks_usec()
+	_draw_text(ci, text, pos, px, col)
+	_spent_us += Time.get_ticks_usec() - us
+
+static func _draw_text(ci: CanvasItem, text: String, pos: Vector2, px: float, col: Color) -> void:
+	# SM1: the same rectangles in the same order as before, read from a cache instead of worked out from the glyph
+	# strings every frame (the HUD draws every frame). Same arithmetic: an int times px, so the floats are identical.
+	var r := runs(text)
+	var n := r.size()
+	var k := 0
+	while k < n:
+		ci.draw_rect(Rect2(pos + Vector2(r[k] * px, r[k + 1] * px), Vector2(r[k + 2] * px, px)), col)
+		k += 3
+
+## SM1: each text's runs of lit pixels, three ints per run (x and y of its first pixel in font pixels, its width),
+## in drawing order: characters left to right, rows top to bottom, runs left to right.
+static var _runs := {}
+const RUNS_CAP := 2048
+
+static func runs(text: String) -> PackedInt32Array:
+	var got: Variant = _runs.get(text)
+	if got != null:
+		return got
+	var out := PackedInt32Array()
 	for i in text.length():
 		var r := rows(text[i])
 		for y in r.size():
@@ -47,10 +79,16 @@ static func draw(ci: CanvasItem, text: String, pos: Vector2, px: float, col: Col
 					var x1 := x
 					while x1 + 1 < 5 and row[x1 + 1] == "1":
 						x1 += 1
-					ci.draw_rect(Rect2(pos + Vector2((i * 6 + x) * px, y * px), Vector2((x1 - x + 1) * px, px)), col)
+					out.append(i * 6 + x)
+					out.append(y)
+					out.append(x1 - x + 1)
 					x = x1 + 1
 				else:
 					x += 1
+	if _runs.size() >= RUNS_CAP:
+		_runs.clear()   # the clock's text changes every second: keep the cache bounded
+	_runs[text] = out
+	return out
 
 ## Text with the camcorder's one-pixel dark drop shadow.
 static func draw_shadowed(ci: CanvasItem, text: String, pos: Vector2, px: float, col: Color, shadow := Color(0, 0, 0, 0.55)) -> void:

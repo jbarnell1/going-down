@@ -3,10 +3,14 @@
 # while the closed car doors (or the stand-by card, client/load_cover.gd) still hide it, by a small picture of its own
 # that shares the floor's world (its lights, fog and ambient light):
 #   1. a sweep: from the player's eye in the car, four frames looking four ways, so everything around the car is drawn
-#      with the very lights that touch it (the player's own picture only drew what was in front);
+#      with the very lights that touch it (the player's own picture only drew what was in front); then (SM1) the same
+#      four frames again with a faint omni light at the eye, as the blackout's near light and amber emergency lights
+#      (omni lights) join the ceiling's spots: this renderer builds a shader per material for each mix of light types,
+#      so without this the first blink or blackout of a floor compiled them all on its first dark frame;
 #   2. the hidden things (the resident before it is seen, the crew's figures, the caught scene, the flare's ember)
 #      and the floor's labels, sprites and particles: each on a small box far below the floor, under a lamp and
-#      under a lamp with a carried lamp's spot (and a shadowed lamp where the floor has one, as in the prison).
+#      under a lamp with a carried lamp's spot, (SM1) under a spot alone (a ceiling lamp's) and under no light (a dark
+#      corner), and under a shadowed lamp where the floor has one, as in the prison.
 # A few frames. It stops the moment the doors open (client/main.gd), plays nothing, and draws nothing the player sees.
 extends Node
 
@@ -15,8 +19,12 @@ const LampViewScript = preload("res://client/lamp_view.gd")
 
 ## Where the boxes are drawn: far below every floor and out of the player's camera's reach (60 m).
 const DEPTH := -2000.0
-## The light sets, one row of boxes each: [omni, spot, shadowed omni]. The last only on a floor with a shadowed lamp.
-const SETS: Array = [[true, false, false], [true, true, false], [true, true, true]]
+## The light sets, one row of boxes each: [omni, spot, shadowed omni]. The shadowed one (last) only on a floor with a
+## shadowed lamp. SM1 added a spot alone and no light at all.
+const SETS: Array = [[true, false, false], [true, true, false], [false, true, false], [false, false, false], [true, true, true]]
+## SM1: the dark sweep's light: an omni at the eye reaching as far as the camera, too faint to show (well under one step
+## of an 8-bit colour), there only so every material around the car is also drawn with an omni light on it.
+const DARK_ENERGY := 0.0001
 ## The sweep's directions (yaw, radians) from the eye.
 const SWEEP: Array = [0.0, PI * 0.5, PI, PI * 1.5]
 ## Things put up per frame (each in every light set).
@@ -46,6 +54,8 @@ var _batch: Array[Node] = []
 var _hold := 0
 var _box: BoxMesh
 var _rows: Array[Node3D] = []
+## SM1: the dark sweep's faint omni (see DARK_ENERGY); visible only during the dark sweep's frames.
+var dark_light: OmniLight3D
 
 ## The materials and the special nodes a tree can draw. Returns {"shown": {id: Material}, "hidden": {id: Material}
 ## (under a hidden node: not drawn until shown), "multi": {id: MultiMesh}, "nodes": Array[Node3D], "shadowed": bool}.
@@ -115,6 +125,14 @@ func setup(world: World3D) -> void:
 	stage.name = "WarmUpStage"
 	stage.position = Vector3(0, DEPTH, 0)
 	picture.add_child(stage)
+	dark_light = OmniLight3D.new()
+	dark_light.name = "WarmUpDark"
+	dark_light.light_energy = DARK_ENERGY
+	dark_light.light_specular = 0.0
+	dark_light.omni_range = FAR
+	dark_light.shadow_enabled = false
+	dark_light.visible = false
+	picture.add_child(dark_light)
 	_box = BoxMesh.new()
 	_box.size = Vector3(0.12, 0.12, 0.12)
 	# One row per light set, in front of the stage's eye, each row's lights reaching only its own row.
@@ -147,9 +165,10 @@ func setup(world: World3D) -> void:
 	flare.position = _row_origin(1) + Vector3(0.9, 0, 0.2)
 	stage.add_child(flare)
 
-## Row r's centre: rows stacked under each other, 2.5 m in front of the stage's eye.
+## Row r's centre: rows stacked under each other, 4 m in front of the stage's eye and 2 m apart, so no row's lights
+## (reach at most 1.2 m) touch another row's boxes and each row is its own light set; all in the camera's view.
 static func _row_origin(r: int) -> Vector3:
-	return Vector3(0, 0.75 - float(r) * 0.75, -2.5)
+	return Vector3(0, 4.0 - float(r) * 2.0, -4.0)
 
 ## Begin: the sweep from `eye_at` (the player's eye), then the hidden things and the special nodes of `root`.
 func start(root: Node, eye_at: Transform3D) -> void:
@@ -165,10 +184,14 @@ func start(root: Node, eye_at: Transform3D) -> void:
 	for n: Node3D in found["nodes"]:
 		queue.append({"node": n})
 	eye = eye_at
-	sweep_left = SWEEP.size()
+	sweep_left = sweep_frames()
 	done = false
 	picture.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	print("LOAD1 warm-up: %d shown materials swept, %d hidden materials and %d nodes put up%s" % [(found["shown"] as Dictionary).size(), hidden.size(), (found["nodes"] as Array).size(), ", shadowed" if shadowed else ""])
+
+## The sweep's frames: four ways under the floor's own lights, then the same four with the dark sweep's light.
+static func sweep_frames() -> int:
+	return SWEEP.size() * 2
 
 ## How many things are left to draw (sweep frames included).
 func left() -> int:
@@ -180,6 +203,8 @@ func stop() -> void:
 	sweep_left = 0
 	_clear_batch()
 	done = true
+	if dark_light != null:
+		dark_light.visible = false
 	if picture != null:
 		picture.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
@@ -195,13 +220,16 @@ func step() -> void:
 	if done:
 		return
 	if sweep_left > 0:
-		var k := SWEEP.size() - sweep_left
-		cam.transform = Transform3D(Basis(Vector3.UP, eye.basis.get_euler().y + float(SWEEP[k])), eye.origin)
+		var k := sweep_frames() - sweep_left
+		cam.transform = Transform3D(Basis(Vector3.UP, eye.basis.get_euler().y + float(SWEEP[k % SWEEP.size()])), eye.origin)
+		dark_light.transform = Transform3D(Basis(), eye.origin)
+		dark_light.visible = k >= SWEEP.size()
 		sweep_left -= 1
 		if sweep_left == 0:
 			for id: int in found["shown"]:
 				swept[id] = true
 		return
+	dark_light.visible = false
 	cam.transform = Transform3D(Basis(), stage.position)
 	if _hold > 0:
 		_hold -= 1
@@ -242,7 +270,7 @@ func _put_up(item: Dictionary, k: int) -> void:
 		return
 	visited[mat.get_instance_id()] = true
 	for r in SETS.size():
-		if r == 2 and not shadowed:
+		if bool((SETS[r] as Array)[2]) and not shadowed:
 			continue
 		var g: GeometryInstance3D
 		var multi: Variant = item.get("multi")

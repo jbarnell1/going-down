@@ -281,7 +281,15 @@ func visible_lines(now: int) -> PackedStringArray:
 static func _fa(c: Color, a: float) -> Color:
 	return Color(c, c.a * clampf(a, 0.0, 1.0))
 
+## SM1: how long the last _draw took, in microseconds (the test channel's `perf` rows read it). Looks only.
+var draw_us := 0
+
 func _draw() -> void:
+	var us := Time.get_ticks_usec()
+	_draw_hud()
+	draw_us = Time.get_ticks_usec() - us
+
+func _draw_hud() -> void:
 	var px := _scale()
 	var now := Time.get_ticks_msec()
 	plan(now)

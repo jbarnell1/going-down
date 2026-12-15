@@ -3,7 +3,8 @@
 #   1. the warm-up draws every material the floor's tree can draw (counted by this test's own walk, on the Clinic,
 #      the Annex, the Arboretum and the prison, plus a hidden multimesh with a next pass, a label and particles): the
 #      shown ones by the sweep from the eye (four ways), the hidden ones and the special nodes on boxes in every light
-#      set the floor needs; and then it stops;
+#      set the floor needs; and then it stops; (SM1) the sweep's second four frames carry a faint omni at the eye (the
+#      blackout's light types), off at every other time, and each light set's row is lit by its own lights only;
 #   2. the card's states: up, held at least MIN_S, cut when the warm-up is done, off after the cut;
 #   3. the cap: a warm-up that never ends still lifts the card at CAP_S;
 #   4. the setting: tape effects off, the card is plain black (no tape picture drawn);
@@ -84,7 +85,7 @@ func _warm_check(t: T, what: String, root: Node3D) -> void:
 	var yaws := {}
 	while not w.done and frames < 2000:
 		w.step()
-		if frames < WarmUp.SWEEP.size():
+		if frames < WarmUp.sweep_frames():
 			t.check(w.cam.transform.origin.is_equal_approx(eye.origin), "%s: sweep frame %d from the eye" % [what, frames])
 			yaws[snappedf(fposmod(w.cam.transform.basis.get_euler().y, TAU), 0.01)] = true
 		var n := 0
@@ -103,11 +104,13 @@ func _warm_check(t: T, what: String, root: Node3D) -> void:
 	t.check(mats.size() > 3 and missed == 0 and w.visited.size() + w.swept.size() == mats.size() + nodes.size(),
 		"%s: every material (%d) and node (%d) drawn, %d missed (%d swept, %d on boxes)" % [what, mats.size(), nodes.size(), missed, w.swept.size(), w.visited.size()])
 	t.check(yaws.size() == WarmUp.SWEEP.size(), "%s: the sweep looks %d ways" % [what, yaws.size()])
+	t.check(not w.dark_light.visible, "%s: the dark sweep's light is off once the warm-up ends" % what)
 	var sets := WarmUp.SETS.size() if w.shadowed else WarmUp.SETS.size() - 1
 	# The hidden multimesh's two materials in every set, plus the label and the particles.
 	t.check(boxes >= 2 * sets + 2, "%s: the hidden things on boxes in %d light sets (%d on the stage at once)" % [what, sets, boxes])
 	var items := w.visited.size()
-	t.check(frames <= WarmUp.SWEEP.size() + 2 * (ceili(float(items) / WarmUp.PER_FRAME) + 1),
+	# SM1: the sweep is two passes of four frames now (the floor's lights, then with the dark sweep's light).
+	t.check(frames <= WarmUp.sweep_frames() + 2 * (ceili(float(items) / WarmUp.PER_FRAME) + 1),
 		"%s: spread over %d frames, no more than the sweep and the batches need" % [what, frames])
 	w.free()
 	root.free()
@@ -132,6 +135,96 @@ func test_warm_up_visits_every_material(t: T) -> void:
 	var probe := prison_probe()
 	t.check(WarmUp.collect(probe).get("shadowed") == true, "a floor with a shadowed lamp gets the shadowed set")
 	probe.free()
+
+## SM1: the blackout brings omni lights (the near light, the amber emergency lights) on top of the ceiling's spots. The
+## sweep's second pass draws everything around the car with an omni on it too, at the eye, too faint to show; never
+## at any other time, and never after a stop.
+func test_dark_sweep(t: T) -> void:
+	var root := _level(Clinic.generate_clinic("load1", 1))
+	var level: Level = root.get_child(0)
+	t.check(not level.emergency_lights.is_empty() and level.emergency_lights.all(func(l: Light3D) -> bool: return l is OmniLight3D),
+		"the Clinic's emergency lights are omni lights (%d)" % level.emergency_lights.size())
+	t.check(not level.main_lights.is_empty() and level.main_lights.all(func(l: Light3D) -> bool: return l is SpotLight3D),
+		"and its ceiling lamps spots (%d): the dark is omni and spot together" % level.main_lights.size())
+	var w := WarmUp.new()
+	w.setup(World3D.new())
+	var eye := Transform3D(Basis(Vector3.UP, 0.3), Vector3(4, 1.6, 7))
+	w.start(root, eye)
+	t.check(not w.dark_light.visible, "off at the start")
+	var on_frames := 0
+	var frame := 0
+	while not w.done and frame < 2000:
+		w.step()
+		var want := frame >= WarmUp.SWEEP.size() and frame < WarmUp.sweep_frames()
+		if w.dark_light.visible != want:
+			t.check(false, "frame %d: the dark sweep's light is %s" % [frame, "on" if w.dark_light.visible else "off"])
+			break
+		if want:
+			on_frames += 1
+			t.check(w.dark_light.transform.origin.is_equal_approx(eye.origin), "frame %d: at the eye" % frame)
+		frame += 1
+	t.eq(on_frames, WarmUp.SWEEP.size(), "on for the four ways of the second pass")
+	t.check(w.dark_light.light_energy <= 0.001 and w.dark_light.light_specular == 0.0 and not w.dark_light.shadow_enabled,
+		"too faint to show (energy %s), no shine, no shadow" % w.dark_light.light_energy)
+	t.check(w.dark_light.omni_range >= WarmUp.FAR, "it reaches as far as the camera sees (%s m)" % w.dark_light.omni_range)
+	# Stopped in the middle of the dark pass (the doors opened): off at once.
+	w.start(root, eye)
+	for i in WarmUp.SWEEP.size() + 1:
+		w.step()
+	t.check(w.dark_light.visible, "on in the dark pass")
+	w.stop()
+	t.check(not w.dark_light.visible, "off the moment the warm-up stops")
+	w.free()
+	root.free()
+
+## SM1: each row of boxes is its own light set: its lights are the set's, and no row's light reaches another row's boxes.
+func test_light_set_rows(t: T) -> void:
+	var w := WarmUp.new()
+	w.setup(World3D.new())
+	t.eq(w._rows.size(), WarmUp.SETS.size(), "one row per light set")
+	for r in w._rows.size():
+		var set: Array = WarmUp.SETS[r]
+		var omni := 0
+		var spot := 0
+		var shadow := 0
+		for c: Node in w._rows[r].get_children():
+			if c is OmniLight3D:
+				if (c as Light3D).shadow_enabled:
+					shadow += 1
+				else:
+					omni += 1
+			elif c is SpotLight3D:
+				spot += 1
+		t.check([omni > 0, spot > 0, shadow > 0] == set, "row %d has the lights of %s (omni %d, spot %d, shadowed %d)" % [r, set, omni, spot, shadow])
+	var lights: Array[Light3D] = []
+	for n: Node in w.stage.find_children("*", "Light3D", true, false):
+		lights.append(n)
+	# The boxes of a row span x -1.2..1.2, y -0.25..0.25 and z 0 around its origin (_put_up).
+	for l: Light3D in lights:
+		var reach := (l as OmniLight3D).omni_range if l is OmniLight3D else (l as SpotLight3D).spot_range
+		# In the stage's space (rows are only moved, not turned; the flare hangs on the stage itself).
+		var at := l.position if l.get_parent() == w.stage else (l.get_parent() as Node3D).position + l.position
+		var own := -1
+		for r in w._rows.size():
+			if l.get_parent() == w._rows[r] or (l.get_parent() == w.stage and r == 1):
+				own = r
+		for r in w._rows.size():
+			if r == own:
+				continue
+			var o := WarmUp._row_origin(r)
+			var near := Vector3(clampf(at.x, o.x - 1.2, o.x + 1.2), clampf(at.y, o.y - 0.25, o.y + 0.25), o.z)
+			t.check(at.distance_to(near) > reach, "%s of row %d does not reach row %d (%.2f m, reach %.2f)" % [l.name, own, r, at.distance_to(near), reach])
+	# Every row in the camera's view from the stage's eye (looking down -z; its fov is the vertical one, the picture wider
+	# than tall).
+	var tan_v := tan(deg_to_rad(w.cam.fov * 0.5))
+	var aspect := float(w.picture.size.x) / float(w.picture.size.y)
+	for r in w._rows.size():
+		var o := WarmUp._row_origin(r)
+		for corner: Vector3 in [o + Vector3(-1.2, 0.25, 0), o + Vector3(1.2, -0.25, 0)]:
+			var d := -corner.z
+			t.check(d > w.cam.near and absf(corner.y) < d * tan_v and absf(corner.x) < d * tan_v * aspect,
+				"row %d's boxes in the stage camera's view (%s)" % [r, corner])
+	w.free()
 
 static func prison_probe() -> Node3D:
 	var r := Node3D.new()

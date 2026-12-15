@@ -2552,7 +2552,9 @@ func _process(delta: float) -> void:
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 			str(snap.get("phase", "")) if not snap.is_empty() else "",
-			snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01), snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.01)])
+			snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01), snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.01),
+			# SM1: the link's poll (network, and the local host's rules when alone), the HUD's draw, every pixel-font draw.
+			snappedf(link.poll_ms if link != null else 0.0, 0.01), snappedf(hud.draw_us / 1000.0, 0.001), snappedf(PixelFont.take_spent_us() / 1000.0, 0.001)])
 		_perf_last_us = now_us
 	var us := Time.get_ticks_usec()
 	_mark_us = us
@@ -4968,6 +4970,7 @@ func _command(c: String) -> String:
 			if p.size() > 1 and p[1] == "start":
 				_perf_rows = []
 				_perf_last_us = Time.get_ticks_usec()
+				PixelFont.take_spent_us()
 				_perf_on = true
 				return "ok"
 			if p.size() > 1 and p[1] == "mon":

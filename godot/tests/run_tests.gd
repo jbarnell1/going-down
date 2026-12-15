@@ -224,6 +224,8 @@ const FILES: Array[String] = [
 	"test_runner_hygiene",
 	# PN1: the owner's playtest notes of 11 Dec (a reopened note not covered; what the night clears is said).
 	"test_note_reader_fit", "test_overnight_line",
+	# SM1: smoother frames (the pixel font's cached runs draw exactly what they drew; the warm-up covers the dark).
+	"test_pixel_font_runs",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).
