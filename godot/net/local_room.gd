@@ -407,7 +407,13 @@ func start_run() -> void:
 		# T6C: the doors take time to close (doortime=0 switches it off).
 		HostRules.door_time_by_arg(),
 		# OC1: one Clinic floor per descent, with the full deck (clinic_once=0 switches it off).
-		Session.deck == Places.FULL and not _orientation_playtest and HostRules.clinic_once_by_arg())
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.clinic_once_by_arg(),
+		# RC1: percentage stakes with the Recreation Room, the full deck (rec_pct=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.rec_pct_by_arg(),
+		# RC1: each morning at the floor after the deepest finished, the full deck (resume_floors=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.resume_floors_by_arg(),
+		# RC1: purchases into the buyer's cabinet, the full deck (shop_cabinet=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.shop_cabinet_by_arg())
 	if _orientation_playtest:
 		rules.enable_orientation()
 	elif orientation_campaign and _playtest_depth < 0:

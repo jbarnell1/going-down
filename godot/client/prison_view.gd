@@ -931,6 +931,14 @@ const REC_PLATE_CHARS := 23
 const REC_PLATE_EMPTY_W := 0.8
 const REC_PLATE_LINE := 9
 const REC_PLATE_PAD := 3
+## RC1 (the judge): the right margin, wider than the others, so a table's last column (PAYS) stands clear of the edge
+## line at the turned plate's angle. The plate keeps REC_PLATE_W, so a capital is a little smaller (still at least 7
+## tape rows from the staking spot: tests/test_rec_payroll.gd).
+const REC_PLATE_PAD_RIGHT := 6
+
+## The plate's picture width in font pixels: the characters, the left pad and the right pad.
+static func rec_plate_px_w() -> int:
+	return REC_PLATE_CHARS * 6 - 1 + REC_PLATE_PAD + REC_PLATE_PAD_RIGHT
 const REC_PLATE_CREAM := Color(0.86, 0.84, 0.74)
 const REC_PLATE_INK := Color(0.1, 0.12, 0.1)
 const REC_PLATE_RED := Color(0.55, 0.08, 0.05)
@@ -943,15 +951,24 @@ static func rec_stake_spot(i: int) -> Vector2:
 	return Vector2(Prison.REC_BAY_X_M[i], Prison.REC_BAY_FRONT_Z_M - REC_STAKE_SPOT)
 
 ## The plate's centre: 0.88 m to the player's right of the bay's middle (west: the player faces south), just inside the
-## front line (0.05 m), at eye height: about 1.53 m from the staking spot. Machines keep clear of it (the contract).
+## front line (0.02 m), at eye height: about 1.5 m from the staking spot. Machines keep clear of it (the contract).
+## RC1 (the lead, after PN1's pictures): facing the machine square on from the staking spot, with no turn of the head,
+## the whole plate is in the picture. Turned straight at the spot it reached 55.8 degrees off the middle of a picture
+## 51.2 degrees wide each side; turned REC_PLATE_TURN_DEG further, its far edge goes back into the bay and its near
+## edge comes forward (still clear of the machine, in front of the bay's front line), so it spans about 16 to 48
+## degrees (tests/test_rec_payroll.gd, every bay, no turn of the head).
+const REC_PLATE_RIGHT := 0.88
+const REC_PLATE_INSIDE := 0.02
+const REC_PLATE_TURN_DEG := 45.0
 static func rec_plate_centre(i: int) -> Vector3:
-	return Vector3(Prison.REC_BAY_X_M[i] - 0.88, REC_EYE, Prison.REC_BAY_FRONT_Z_M + 0.05)
+	return Vector3(Prison.REC_BAY_X_M[i] - REC_PLATE_RIGHT, REC_EYE, Prison.REC_BAY_FRONT_Z_M + REC_PLATE_INSIDE)
 
-## The way the plate faces: flat, towards the staking spot.
+## The way the plate faces: towards the staking spot, turned REC_PLATE_TURN_DEG about the vertical so its outer edge
+## stands deeper in the bay than its inner one.
 static func rec_plate_normal(i: int) -> Vector3:
 	var c := rec_plate_centre(i)
 	var sp := rec_stake_spot(i)
-	return Vector3(sp.x - c.x, 0.0, sp.y - c.z).normalized()
+	return Vector3(sp.x - c.x, 0.0, sp.y - c.z).normalized().rotated(Vector3.UP, deg_to_rad(REC_PLATE_TURN_DEG))
 
 ## The plate's rows: each line that fits REC_PLATE_CHARS kept exactly as it is (a table's rows keep their columns,
 ## G2F), a longer one wrapped on word breaks; then (after a gap row "") the footer rows.
@@ -982,7 +999,7 @@ static func rec_plate_wrap(lines: Array, footer: Array = []) -> Array[String]:
 ## The plate's image: `rows` in the camcorder font on cream with a dark edge, the first row underlined; or, with no
 ## rows, `empty` large and red in the middle (OUT OF ORDER).
 static func rec_plate_image(rows: Array, empty := "") -> Image:
-	var w := REC_PLATE_CHARS * 6 - 1 + REC_PLATE_PAD * 2
+	var w := rec_plate_px_w()
 	var h := maxi(rows.size(), 1) * REC_PLATE_LINE + REC_PLATE_PAD * 2 - 2
 	var words := empty.split(" ", false)
 	if rows.is_empty():
@@ -1006,7 +1023,7 @@ static func rec_plate_image(rows: Array, empty := "") -> Image:
 		var y := REC_PLATE_PAD + k * REC_PLATE_LINE
 		PixelFont.blit(img, str(rows[k]), Vector2i(REC_PLATE_PAD, y), REC_PLATE_INK)
 		if k == 0:
-			for x in range(REC_PLATE_PAD, w - REC_PLATE_PAD):
+			for x in range(REC_PLATE_PAD, w - REC_PLATE_PAD_RIGHT):
 				img.set_pixel(x, y + 8, edge)
 	return img
 
@@ -1160,6 +1177,11 @@ static func day_text(day: Dictionary, count: String) -> Array[String]:
 		var today := "MADE" if kind == "made" else ("GAME OVER" if kind == "game_over" else ("NOBODY CAME BACK" if bool(rd.get("wiped", false)) else "SHORT"))
 		out.append("TODAY " + today)
 		out.append("TOMORROW OWES %d" % int(rd["next_quota"]))
+		if rd.has("next_start"):
+			# RC1 (sim/run.gd): the floor tomorrow starts on, named as the lift's indicator names it (main.gd
+			# _floor_label: B1 to B9, then the number).
+			var f := int(rd["next_start"])
+			out.append("TOMORROW STARTS %s" % ("B%d" % f if f < 10 else str(f)))
 		out.append("MISSES %d OF %d" % [0 if kind == "game_over" else int(rd.get("misses", 0)), Day.MISSES_FOR_GAME_OVER])
 	else:
 		out.append("OWED %d" % int(day["quota"]))

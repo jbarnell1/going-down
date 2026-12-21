@@ -4678,7 +4678,7 @@ func _show_day(s: Dictionary, now: int) -> void:
 	var me_row: Dictionary = s["me"]
 	rec_view.update(level, pv, rb, me_row, link.my_id(), hn, get_process_delta_time(), link.names(), _rec_savings())
 	_rec_f_frame()
-	hud.rec_line = RecView.hud_line(rb, link.my_id(), float(me_row["x"]), float(me_row["z"]), int(me_row["level"]))
+	hud.rec_line = RecView.with_no_double(RecView.hud_line(rb, link.my_id(), float(me_row["x"]), float(me_row["z"]), int(me_row["level"])), rec_view.no_double)
 	# The award has its own heading: with no report yet it stands alone, never under NO REPORT YET.
 	_board = RecView.board_with_award(_board, RecView.award_lines(rb, link.names()), result is Dictionary)
 	if pv != null:

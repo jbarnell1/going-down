@@ -140,6 +140,13 @@ static func init_args() -> Array:
 	for m: Dictionary in (HostRules as Script).get_script_method_list():
 		if m["name"] == "_init":
 			var args: Array = m["args"]
+			# RC1 added rec_pct_, resume_floors_ and shop_cabinet_ after clinic_once_ (tests/test_rc1_flags.gd checks
+			# that tail): the list as it stood, up to OC1's clinic_once_.
+			var cut := args.size()
+			for k in args.size():
+				if str((args[k] as Dictionary)["name"]) == "clinic_once_":
+					cut = k + 1
+			args = args.slice(0, cut)
 			return [args.size(), str((args[args.size() - 1] as Dictionary)["name"]), str((args[args.size() - 2] as Dictionary)["name"]), str((args[args.size() - 3] as Dictionary)["name"])]
 	return [0, "", "", ""]
 
@@ -150,7 +157,7 @@ func test_off_by_default_and_on_in_the_rooms(t: T) -> void:
 	t.check(not HostRules.new(true, 1).door_time, "HostRules: off unless asked")
 	t.check(not Run.create_run("t6c", AllAboard.ids(2)).door_time, "a run made as before: off")
 	var a := init_args()
-	t.eq(a[1], "clinic_once_", "OC1's clinic_once_ is HostRules._init's last parameter")
+	t.eq(a[1], "clinic_once_", "HostRules._init's parameters up to OC1's clinic_once_ end with it (RC1's flags follow it: test_rc1_flags)")
 	t.eq(a[2], "door_time_", "door_time_ right before it")
 	t.eq(a[3], "leaps_", "right after MOVE1's leaps_")
 	var args: Array = [true, 1, Places.FULL]

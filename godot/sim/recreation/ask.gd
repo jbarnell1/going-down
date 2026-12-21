@@ -31,6 +31,9 @@ var missing: Dictionary = {}
 ## range is a fault, in the game and in the check, and is noted in `bad_range`.
 var space: Dictionary = {}
 var bad_range: Dictionary = {}
+## RC1, percentage stakes (the run's rec_pct): the pay limit is the stake times the plate's top pay (top_pay), not the
+## data's max_pay.
+var pct := false
 
 ## A machine's broken promise (an unknown line, a wrong pay, a money field written by hand, a draw before deciding):
 ## an engine error, which fails every test file it happens in. A test that provokes one on purpose sets `capture`
@@ -64,6 +67,15 @@ static func pays_of(line: Dictionary) -> Array[int]:
 		if a >= 0 and b >= 1 and float(v[0]) == float(a) and float(v[1]) == float(b):
 			out = [a, b]
 	return out
+
+## RC1: the most a stake of `stake` can be paid on plate `p` (its top line's pay at that stake).
+static func top_pay(p: Dictionary, stake: int) -> int:
+	var most := 0
+	for l: Dictionary in p.get("lines", []):
+		var pq := pays_of(l)
+		if pq[0] > 0:
+			most = maxi(most, stake * pq[0] / pq[1])
+	return most
 
 func _value(play: Dictionary, label: String, lo: int, hi: int) -> int:
 	drew[int(play.get("id", -1))] = true
@@ -173,7 +185,7 @@ func decide(play: Dictionary, line: String, pay: int, reveal_at: float) -> bool:
 	if pq[0] < 0 or stake * pq[0] % pq[1] != 0 or pay != stake * pq[0] / pq[1]:
 		fault("recreation: %s decided %s with pay %d, the plate says %d" % [str(play.get("machine", "")), line, pay, stake * maxi(0, pq[0]) / pq[1]])
 		return false
-	var most := int(_cfg.get("max_pay", 0))
+	var most := top_pay(_plate, stake) if pct else int(_cfg.get("max_pay", 0))
 	if most > 0 and pay > most:
 		fault("recreation: %s decided a pay of %d past its max_pay %d" % [str(play.get("machine", "")), pay, most])
 		return false

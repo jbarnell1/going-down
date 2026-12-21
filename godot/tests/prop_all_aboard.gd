@@ -158,6 +158,13 @@ static func init_args() -> Array:
 	for m: Dictionary in (HostRules as Script).get_script_method_list():
 		if m["name"] == "_init":
 			var args: Array = m["args"]
+			# RC1 added rec_pct_, resume_floors_ and shop_cabinet_ after clinic_once_ (tests/test_rc1_flags.gd checks
+			# that tail): the list as it stood, up to OC1's clinic_once_.
+			var cut := args.size()
+			for k in args.size():
+				if str((args[k] as Dictionary)["name"]) == "clinic_once_":
+					cut = k + 1
+			args = args.slice(0, cut)
 			for k in args.size():
 				if str((args[k] as Dictionary)["name"]) == "all_aboard_":
 					return [k + 1, "all_aboard_", str((args[args.size() - 1] as Dictionary)["name"])]

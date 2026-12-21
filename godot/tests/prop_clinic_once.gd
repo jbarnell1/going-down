@@ -77,7 +77,8 @@ static func rules(depth: int, flags: Dictionary, entity := false) -> HostRules:
 static func rules_without_last(depth: int, flags: Dictionary) -> HostRules:
 	var names := init_names()
 	var args: Array = []
-	for n: String in names.slice(0, names.size() - 1):
+	# RC1 added three parameters after clinic_once_: cut where it stands.
+	for n: String in names.slice(0, names.find("clinic_once_")):
 		match n:
 			"entity_on":
 				args.append(false)
@@ -110,8 +111,11 @@ func test_off_by_default_and_on_in_the_rooms(t: T) -> void:
 	t.check(not HostRules.new(true, 1).clinic_once, "HostRules: off unless asked")
 	t.check(not Run.create_run("oc1", ids(2)).clinic_once, "a run made as before: off")
 	var names := init_names()
-	t.eq(names[-1], "clinic_once_", "clinic_once_ is HostRules._init's last parameter")
-	t.eq(names[-2], "door_time_", "right after T6C's door_time_")
+	# RC1 added three parameters after clinic_once_ (rec_pct_, resume_floors_, shop_cabinet_), in that agreed order.
+	var at_oc := names.find("clinic_once_")
+	t.check(at_oc > 0, "clinic_once_ is a HostRules._init parameter")
+	t.eq(str(names.slice(at_oc + 1)), str(["rec_pct_", "resume_floors_", "shop_cabinet_"]), "only RC1's three follow clinic_once_")
+	t.eq(names[at_oc - 1], "door_time_", "right after T6C's door_time_")
 	var r := rules(1, {"clinic_once_": true})
 	var s := r.prepare(Run.create_run("oc1", ids(2), Places.FULL))
 	t.check(r.clinic_once and s.clinic_once, "passed by position as the last parameter: the prepared run has it")
@@ -123,8 +127,8 @@ func test_off_by_default_and_on_in_the_rooms(t: T) -> void:
 	HostRules.test_off = [] as Array[String]
 	for f: String in ["res://server/room.gd", "res://net/local_room.gd"]:
 		var src := FileAccess.get_file_as_string(f)
-		var at := src.find("HostRules.clinic_once_by_arg())")
-		t.check(at > 0 and at > src.find("HostRules.door_time_by_arg()"), "%s passes it, last, after the doors' time" % f)
+		var at := src.find("HostRules.clinic_once_by_arg()")
+		t.check(at > 0 and at > src.find("HostRules.door_time_by_arg()") and at < src.find("HostRules.rec_pct_by_arg()"), "%s passes it after the doors' time (RC1's three follow)" % f)
 
 # ---------------------------------------------------------------------------------------------
 # 2. The order of floors.

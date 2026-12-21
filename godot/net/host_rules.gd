@@ -200,6 +200,16 @@
 #    from the Clinic passes the second Clinic (floor 1 stops at the Annex on 3), and from day orderly2.first_day the
 #    Clinic has two Orderlies (sim/run.gd "OC1"). The game's rooms ask for it with the full deck unless started with
 #    `clinic_once=0` (clinic_once_by_arg). Off: nothing changes.
+#  - RC1, `rec_pct`, the parameter after `clinic_once_`: off unless asked, and only with `recreation`. Stakes in the
+#    Recreation Room are percents of what each player may still stake tonight (sim/recreation.gd "RC1"). The game's
+#    rooms ask for it with the room unless started with `rec_pct=0` (rec_pct_by_arg). Off: nothing changes.
+#  - RC1, `resume_floors`, the parameter after `rec_pct_`: off unless asked, and only with the day loop. Each morning
+#    starts at the floor after the deepest the lift has left with the crew; a game over goes back to floor 1
+#    (sim/run.gd "RC1"). The game's rooms ask for it with the full deck unless started with `resume_floors=0`
+#    (resume_floors_by_arg). Off: nothing changes.
+#  - RC1, `shop_cabinet`, the last parameter, after `resume_floors_`: off unless asked, and only with the shop. A
+#    purchase goes into the buyer's cabinet when it has room, else into their hands (sim/run.gd "buy"). The game's
+#    rooms ask for it with the shop unless started with `shop_cabinet=0` (shop_cabinet_by_arg). Off: nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -362,6 +372,11 @@ var all_aboard: bool
 var door_time: bool
 ## OC1: one Clinic floor per descent (the last parameter, after door_time_; sim/run.gd "OC1").
 var clinic_once: bool
+## RC1 (see the header): percentage stakes (only with `recreation`), next-floor mornings (only with `days`), and
+## purchases into the cabinet (only with `shop`).
+var rec_pct: bool
+var resume_floors: bool
+var shop_cabinet: bool
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -399,9 +414,13 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
 		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false,
 		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false, door_time_: bool = false,
-		clinic_once_: bool = false) -> void:
+		clinic_once_: bool = false, rec_pct_: bool = false, resume_floors_: bool = false, shop_cabinet_: bool = false) -> void:
 	# OC1: one Clinic floor per descent.
 	clinic_once = clinic_once_
+	# RC1: each only with what it changes.
+	rec_pct = rec_pct_ and recreation_ and days_
+	resume_floors = resume_floors_ and days_
+	shop_cabinet = shop_cabinet_ and shop_
 	# T6C: the doors take time to close.
 	door_time = door_time_
 	# MOVE1: the hop, gated again by the live setting move.leaps.
@@ -709,6 +728,13 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	# OC1: before the second Orderly, so its day rule is known as the first floor's second is decided.
 	if clinic_once and not s.clinic_once:
 		s = Run.with_clinic_once(s)
+	# RC1 (see the header).
+	if rec_pct and not s.rec_pct:
+		s = Run.with_rec_pct(s)
+	if resume_floors and s.days and not s.resume_floors:
+		s = Run.with_resume_floors(s)
+	if shop_cabinet and s.shop and not s.shop_cabinet:
+		s = Run.with_shop_cabinet(s)
 	# A second Orderly (T9b): last, so its start settles with every other rule already on. Never with the resident off.
 	if second_orderly and _entity_on and not s.second_orderly:
 		s = Run.with_second_orderly(s)
@@ -851,6 +877,17 @@ static func door_time_by_arg() -> bool:
 ## the web page).
 static func clinic_once_by_arg() -> bool:
 	return not _arg_off("clinic_once")
+
+## RC1: percentage stakes, next-floor mornings and purchases into the cabinet in the game's rooms unless started with
+## `rec_pct=0`, `resume_floors=0` or `shop_cabinet=0` (or `?rec_pct=0` ... on the web).
+static func rec_pct_by_arg() -> bool:
+	return not _arg_off("rec_pct")
+
+static func resume_floors_by_arg() -> bool:
+	return not _arg_off("resume_floors")
+
+static func shop_cabinet_by_arg() -> bool:
+	return not _arg_off("shop_cabinet")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

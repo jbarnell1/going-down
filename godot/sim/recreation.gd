@@ -44,6 +44,20 @@
 #   machine(name) -> Machine (or null), cfg(name) -> Dictionary, plate_of(name) -> Dictionary
 #   plate_lines(plate) -> Array[String]             every word the plate prints, in order
 #   check_plate(m, cfg, plays, seed, seats := 1) -> Dictionary   the verdict on a plate (CONTRACT.md section 5)
+#   pct_stakes(left, plate) -> Array[int]           RC1: the stakes offered with percentage stakes on
+#
+# RC1, percentage stakes (the owner, 11 Dec: "we should be able to gamble more. Maybe percentages. 1,10, 25, 50, 75,
+# and 100% of allowable credits."), on only for a run made with it (Run.with_rec_pct: net/host_rules.gd rec_pct turns
+# it on for the game's rooms; tests and every stored result leave it off, and then nothing below changes). With it on:
+#   - What a player may stake is a percent (data "stake_pcts": 1, 10, 25, 50, 75, 100) of what they may still stake
+#     tonight (pct_left: the allowance left, never more than their credits). Each is rounded down to the machine's
+#     stake step (stake_step: the smallest stake every pay of the plate turns into whole credits, so 2 at TWENTY-ONE),
+#     at least one step and at most STAKE_MAX, repeats dropped: a small allowance offers fewer stakes. The host takes a
+#     stake only if it is in that list now; the printed stakes no longer matter, and the plate does not print them.
+#   - A machine's pay limit is its stake times the plate's top pay (Ask.top_pay), not data's max_pay.
+#   - TWENTY-ONE's double still needs the same again inside the allowance left and the credits (ask.raise): after a
+#     stake of more than half of what was left, it is refused, and the table says so.
+#   - The block carries "pct": true, so every screen draws the percent prompt and the plate without its stake row.
 #   lights_out_now(s, t, events) -> void            settle every open play as lights out does (tests, and the step)
 extends RefCounted
 
@@ -94,6 +108,9 @@ const SIM_MAX_SECONDS := 120.0
 const ENUM_MAX := 2000000
 ## The checker's band for a game played by choice: its real return within this of the plate (in 100).
 const CHOICE_BAND := 0.5
+
+## RC1: the percent steps when data/recreation.json has none.
+const STAKE_PCTS: Array[int] = [1, 10, 25, 50, 75, 100]
 
 ## The tests' deliberate breaks (tests/test_recreation.gd): "no_cap" lets a stake past the allowance; "no_refund"
 ## keeps an undecided stake at lights out.
@@ -236,6 +253,75 @@ static func full_cap(s: Run.RunState, id: String) -> int:
 static func cap_now(s: Run.RunState, id: String) -> int:
 	return clampi(full_cap(s, id), 0, _credits(s, id))
 
+## RC1: the percent steps (data "stake_pcts", each 1 to 100, rising), or STAKE_PCTS when the data has none fit.
+static func stake_pcts() -> Array[int]:
+	var v: Variant = data().get("stake_pcts")
+	var out: Array[int] = []
+	if v is Array:
+		for x: Variant in v:
+			if not (x is int or x is float) or float(x) != floorf(float(x)) or int(x) < 1 or int(x) > 100 \
+					or (not out.is_empty() and int(x) <= out[-1]):
+				return STAKE_PCTS.duplicate()
+			out.append(int(x))
+	return out if not out.is_empty() else STAKE_PCTS.duplicate()
+
+## Whether data/recreation.json's "stake_pcts" is present and fit (server/data_check.gd).
+static func stake_pcts_ok() -> bool:
+	var v: Variant = data().get("stake_pcts")
+	var got := stake_pcts()
+	if not v is Array or (v as Array).size() != got.size():
+		return false
+	for i in got.size():
+		if not (v[i] is int or v[i] is float) or float(v[i]) != float(got[i]):
+			return false
+	return true
+
+## RC1: the machine's stake step: the smallest stake whose every pay on the plate is a whole credit (the least common
+## multiple of the pays' denominators: 2 at TWENTY-ONE, whose natural pays 5 for 2; 1 elsewhere).
+static func stake_step(p: Dictionary) -> int:
+	var step := 1
+	for l: Dictionary in p.get("lines", []):
+		var d := maxi(1, Ask.pays_of(l)[1])
+		step = step * d / _gcd(step, d)
+	return step
+
+## RC1: the stakes offered for `left` credits still allowed: each percent of it rounded down to the step, at least one
+## step, at most STAKE_MAX, repeats dropped, rising. Nothing when `left` is under one step.
+static func pct_stakes(left: int, p: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	var step := stake_step(p)
+	if left < step:
+		return out
+	for pct in stake_pcts():
+		var v := left * pct / 100
+		v = clampi(v / step * step, step, STAKE_MAX / step * step)
+		if not out.has(v):
+			out.append(v)
+	return out
+
+## RC1: the percent each of pct_stakes(left, p)'s stakes stands for, for the prompt ("F  STAKE 100 (25%)"): stake ->
+## the largest percent in stake_pcts() that gives it (several give one stake when they round to the same, or are
+## raised to one step or cut to STAKE_MAX).
+static func pct_of_stakes(left: int, p: Dictionary) -> Dictionary:
+	var out := {}
+	var step := stake_step(p)
+	if left < step:
+		return out
+	for pct in stake_pcts():
+		var v := clampi(left * pct / 100 / step * step, step, STAKE_MAX / step * step)
+		out[v] = maxi(int(out.get(v, 0)), pct)
+	return out
+
+## Whether a double of `stake` would be booked (the base's raise): the same again fits what is still allowed tonight
+## after the stake (`left_after`) and the credits. The screens ask this before offering it.
+static func double_ok(left_after: int, credits: int, stake: int) -> bool:
+	return stake > 0 and stake <= left_after and stake <= credits
+
+## RC1: what player `id` may still stake tonight, the base of the percents: the allowance left, never more than their
+## credits.
+static func pct_left(s: Run.RunState, id: String) -> int:
+	return mini(int(allowance(s, id)["left"]), _credits(s, id))
+
 ## {"cap", "staked", "left"}: the day's allowance (the cap fixed at the first stake taken; before it, what it would be).
 static func allowance(s: Run.RunState, id: String) -> Dictionary:
 	var cap := cap_now(s, id)
@@ -293,6 +379,8 @@ static func _ask_for(s: Run.RunState, r: RecState, t: float, name: StringName, e
 	a.space = _space_of(machine(name), cfg(name))
 	a._cfg = cfg(name)
 	a._plate = machine(name).plate(a._cfg)
+	# RC1: with percentage stakes the pay limit follows the stake.
+	a.pct = s.rec_pct
 	a.events = events
 	a.booked = r.booked
 	a.raise_fn = func(play: Dictionary, extra: int) -> bool:
@@ -479,7 +567,12 @@ static func _request(s: Run.RunState, r: RecState, p: Run.RunPlayer, i: Run.Play
 		events.append({"type": "recRefused", "t": t, "playerId": p.id, "why": "in use", "by": others[0]})
 		return
 	var stakes: Array = m.plate(c).get("stakes", [])
-	if not stakes.has(stake) and not stakes.has(float(stake)):
+	if s.rec_pct:
+		# RC1: only a stake the percent list offers now.
+		if not pct_stakes(pct_left(s, p.id), m.plate(c)).has(stake):
+			refuse.call("stake")
+			return
+	elif not stakes.has(stake) and not stakes.has(float(stake)):
 		refuse.call("stake")
 		return
 	# The cap is fixed by the first stake TAKEN: a refused first stake stores nothing.
@@ -627,7 +720,11 @@ static func block(s: Run.RunState) -> Variant:
 	gids.sort()
 	for id: String in gids:
 		given.append([id, int(g[id])])
-	return {"bays": bays, "plays": plays, "allow": allow, "ledger": ledger, "given": given}
+	var out := {"bays": bays, "plays": plays, "allow": allow, "ledger": ledger, "given": given}
+	if s.rec_pct:
+		# RC1: percentage stakes (only with the flag: without it the block is exactly as before).
+		out["pct"] = true
+	return out
 
 ## The award from {player: given back} (or the block's "given" rows): the most given back, at least 1; ties to the
 ## first id in sorted order.
@@ -732,14 +829,21 @@ static func plate_table(p: Dictionary) -> Array[String]:
 ## The rows a bay's plate prints (client/prison_view.gd print_plate, and the same rows crisp on the HUD): the table
 ## when the plate is one, else plate_lines.
 ## G3: a plate that carries its own printed rows ("rows": TWENTY-ONE's, whose odds are the hand's own) prints those.
-static func plate_rows(p: Dictionary) -> Array[String]:
+## RC1: `pct` (percentage stakes) leaves the stake row out: the stake is chosen at the bay, and the prompt shows it.
+static func plate_rows(p: Dictionary, pct := false) -> Array[String]:
 	if p.get("rows") is Array:
 		var own: Array[String] = []
 		for r: Variant in p["rows"]:
+			if pct and str(r).begins_with("STAKE "):
+				continue
 			own.append(str(r))
 		return own
-	var t := plate_table(p)
-	return t if not t.is_empty() else plate_lines(p)
+	var q := p
+	if pct:
+		q = p.duplicate()
+		q["stakes"] = []
+	var t := plate_table(q)
+	return t if not t.is_empty() else plate_lines(q)
 
 ## The plate's own sums: {"ok", "why"}: returns 90..96; every pay a whole [num, den] (never variable); every printed
 ## stake times every pay a whole credit and within the machine's max_pay (`c`, its data block); the chances summing to

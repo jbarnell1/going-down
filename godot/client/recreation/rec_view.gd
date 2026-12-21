@@ -52,10 +52,17 @@ var _me := ""
 ## The stake the player has picked at each bay (index into the printed stakes the allowance allows), and those stakes.
 var _pick := {}
 var _can_stake: Array = []
+## RC1: with `pct`, stake -> the percent of what is still allowed it stands for (Recreation.pct_of_stakes); {} else.
+var _pct_of := {}
 ## True while the player has a play open at the bay they stand at: the machine's keys, not the base's.
 var playing := false
 ## The machine at the bay wants F held (its view's `uses_hold`): the HUD shows a fill while F is down.
 var wants_hold := false
+## RC1: the block says the stakes are percents of what is still allowed tonight (sim/recreation.gd pct_stakes): the
+## plates print no stake row, E steps through those stakes, and the card table says why a double is not offered.
+var pct := false
+## RC1: why my TWENTY-ONE hand may not double now (the view's no_double_now), for the HUD's allowance line; "" else.
+var no_double := ""
 
 ## One frame. `level`: the prison's Level node; `pv`: its PrisonView; `block`: the host's rec block or null; `me`: the
 ## player's own snapshot row ({x, z, level}); `my_id`; `ht`: host time now; `names`: id -> name.
@@ -86,13 +93,17 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	bay_here = -1
 	_plays_here = []
 	_can_stake = []
+	_pct_of = {}
 	playing = false
 	wants_hold = false
 	_me = my_id
+	pct = false
+	no_double = ""
 	if not block is Dictionary or pv == null or level == null:
 		return
 	var origins: Array = pv.get("rec_bay_origins")
 	var b: Dictionary = block
+	pct = bool(b.get("pct", false))
 	for row: Array in b["bays"]:
 		var i := int(row[0])
 		var name := StringName(str(row[1]))
@@ -107,7 +118,7 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 			v.position = origins[i]
 			level.add_child(v)
 			var plate := Recreation.plate_of(name)
-			v.call("build", row, {"plate": plate, "lines": Recreation.plate_lines(plate), "cfg": Recreation.cfg(name)})
+			v.call("build", row, {"plate": plate, "lines": Recreation.plate_lines(plate), "cfg": Recreation.cfg(name), "pct": pct})
 			views[i] = v
 		var plays := plays_at(b, i)
 		if (views[i] as Node3D).has_method("set_names"):
@@ -119,7 +130,7 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		var plate := plate_for(name)
 		# G4B: a machine whose own board shows who is in (the wheel's coins) prints no IN PLAY lines.
 		var who: Array[String] = ([] as Array[String]) if (views[i] as Node3D).has_method("shows_riders") else playing_lines(plays, names, ht)
-		pv.call("print_plate", i, Recreation.plate_rows(plate), plate_footer(plate, who))
+		pv.call("print_plate", i, Recreation.plate_rows(plate, pct), plate_footer(plate, who))
 	bay_here = bay_near(b, float(me.get("x", -100.0)), float(me.get("z", -100.0)), int(me.get("level", 0)))
 	if bay_here < 0 or not views.has(bay_here):
 		return
@@ -128,12 +139,16 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	var name_here := StringName(str(view.get("machine_name")))
 	for p: Array in _plays_here:
 		playing = playing or (str(p[1]) == my_id and in_play(p, ht))
+	if "say_no_double" in view:
+		view.set("say_no_double", pct)
 	if playing:
 		# G3: what the player could still stake (a double must fit the allowance and the savings to be offered).
 		if view.has_method("set_purse"):
 			var al0 := allowance_of(b, my_id)
 			view.call("set_purse", int(al0.get("left", 0)) if not al0.is_empty() else -1, savings)
 		prompt = str(view.call("prompt", my_id, _plays_here))
+		if view.has_method("no_double_now"):
+			no_double = str(view.call("no_double_now", my_id, _plays_here))
 		wants_hold = bool(view.call("uses_hold"))
 		_pick_to(view, 0)
 		return
@@ -160,9 +175,16 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		return
 	# The stakes the allowance still allows, then those the savings cover (G2F: never offer what the host refuses).
 	var by_allow: Array[int] = []
-	for st: Variant in plate_for(name_here).get("stakes", []):
-		if al.is_empty() or int(st) <= left:
-			by_allow.append(int(st))
+	if pct:
+		# RC1: the percents of what is still allowed (never more than the savings); the host takes exactly these.
+		var base := left if not al.is_empty() else (savings if savings >= 0 else 0)
+		var pct_base := mini(base, savings) if savings >= 0 else base
+		by_allow = Recreation.pct_stakes(pct_base, plate_for(name_here))
+		_pct_of = Recreation.pct_of_stakes(pct_base, plate_for(name_here))
+	else:
+		for st: Variant in plate_for(name_here).get("stakes", []):
+			if al.is_empty() or int(st) <= left:
+				by_allow.append(int(st))
 	for st in by_allow:
 		if savings < 0 or st <= savings:
 			_can_stake.append(st)
@@ -175,7 +197,7 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		return
 	var k := clampi(int(_pick.get(bay_here, 0)), 0, _can_stake.size() - 1)
 	_pick[bay_here] = k
-	prompt = stake_prompt(int(_can_stake[k]), _can_stake.size() > 1)
+	prompt = stake_prompt(int(_can_stake[k]), _can_stake.size() > 1, int(_pct_of.get(int(_can_stake[k]), -1)))
 	_pick_to(view, int(_can_stake[k]))
 
 ## G2F: tells the machine's view which stake is picked (0: none), so its button can stand pressed in before the pull.
@@ -200,7 +222,7 @@ static func plate_footer(plate: Dictionary, playing: Array[String]) -> Array[Str
 ## G2F, for the tests' state command: the bay here and every bay's view as it stands (card, drums on the line, turning).
 func describe() -> Dictionary:
 	_forget_freed()
-	var out := {"bay": bay_here, "prompt": prompt, "playing": playing, "views": {}}
+	var out := {"bay": bay_here, "prompt": prompt, "playing": playing, "noDouble": no_double, "views": {}}
 	for i: int in views:
 		var v: Node3D = views[i]
 		var d := {}
@@ -226,9 +248,10 @@ func _forget_freed() -> void:
 		if not is_instance_valid(views[i]):
 			views.erase(i)
 
-## The base's stake prompt, the same at every machine.
-static func stake_prompt(stake: int, more: bool) -> String:
-	return "F  STAKE %d" % stake + ("    E  CHANGE" if more else "")
+## The base's stake prompt, the same at every machine. RC1: `pct` >= 0 (percentage stakes), the share of what is still
+## allowed tonight it stands for, after it: "F  STAKE 100 (25%)    E  CHANGE".
+static func stake_prompt(stake: int, more: bool, pct: int = -1) -> String:
+	return "F  STAKE %d" % stake + (" (%d%%)" % pct if pct >= 0 else "") + ("    E  CHANGE" if more else "")
 
 ## What the bay the player stands at asks for this key (&"use" F, &"alt" E, &"hold" F held): ["stake", n], ["act", a]
 ## or [] (nothing to send). Not playing, F stakes the picked stake (E steps it: step_stake).
@@ -248,7 +271,7 @@ func step_stake() -> bool:
 		return false
 	var k := (int(_pick.get(bay_here, 0)) + 1) % _can_stake.size()
 	_pick[bay_here] = k
-	prompt = stake_prompt(int(_can_stake[k]), true)
+	prompt = stake_prompt(int(_can_stake[k]), true, int(_pct_of.get(int(_can_stake[k]), -1)))
 	return true
 
 ## G4B: what the machine at an event's bay came to rest on, in words ("14 GREEN"), for its riders' lines; "" when the
@@ -335,6 +358,10 @@ static func hud_line(block: Variant, id: String, x: float, z: float, lv: int) ->
 	if a.is_empty():
 		return ""
 	return "ALLOWANCE LEFT %d OF %d" % [int(a["left"]), int(a["cap"])]
+
+## RC1: the allowance line with why a double is not offered after it ("" reason: the line as it is).
+static func with_no_double(line: String, reason: String) -> String:
+	return line + "    " + reason if line != "" and reason != "" else line
 
 ## The report board's award lines from the block's whole-night totals ([] when nobody has given anything back): the
 ## title, then the data file's own sentence with the name and the credits, wrapped for the board.

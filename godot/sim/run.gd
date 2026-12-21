@@ -263,6 +263,20 @@
 #  - From day orderly2.first_day (live setting, default SECOND_ORDERLY_DAY, 2) the Clinic has a second Orderly
 #    (second_here), as a Clinic on floor 2 or deeper always does; day 1's Clinic keeps one.
 #
+# RC1, the next day starts at the next floor (the owner, 11 Dec: "When you sleep, you should pick up at the next
+# floor"), on only for a run made with it (with_resume_floors(): net/host_rules.gd resume_floors turns it on for the
+# game's rooms; tests and every stored result leave it off, and then nothing below happens and every morning starts
+# where "Cycles" says). With it on:
+#  - A floor is finished when the lift leaves it with the crew: a ride down (_ride_down: the bell's DOWN, the Ward's
+#    lift), a BANK (_bank) or the Reactor's lift going up (bank_reactor). `deepest_done` is the deepest such floor,
+#    never lowered by a shallower one. A wipe finishes nothing.
+#  - Every morning starts at resume_start: the floor after deepest_done (Places.next_depth, so OC1's skip of the
+#    second Clinic holds), never above the cycles' start; floor 1 before anything is finished. A missed day keeps it.
+#  - A game over sets deepest_done back to 0 with cycles_done: floor 1 again.
+#  - There is no last floor: after the Reactor (7) the next is 8, cycle 2's Clinic, exactly what the cycles give.
+#  - The day quota is unchanged by a deep start; each floor's own quota carries the depth.
+#  - The day's result carries "next_start", the floor tomorrow starts on (the prison's board prints it).
+#
 # VC1, the microphone (North Star B5 "Your real voice counts"; B1 hearing "comes to footsteps, noise and your real
 # voice"), on only for a run made with it (with_voice(): net/host_rules.gd voice turns it on for the game's rooms;
 # tests and every stored result leave it off, and then nothing below happens). Each player's machine sends how loud
@@ -1187,6 +1201,15 @@ class RunState:
 	var closing: bool = false
 	## OC1, one Clinic floor per descent (with_clinic_once; see "OC1" in the header). Off: never read.
 	var clinic_once: bool = false
+	## RC1, the next day starts at the next floor (with_resume_floors; see "RC1" in the header). Off: never read.
+	var resume_floors: bool = false
+	## RC1: the deepest floor the lift has left with the crew this campaign (0: none). Never read without the flag.
+	var deepest_done: int = 0
+	## RC1, percentage stakes in the Recreation Room (with_rec_pct; sim/recreation.gd pct_stakes). Off: never read.
+	var rec_pct: bool = false
+	## RC1, a purchase goes into the buyer's cabinet when it has room (with_shop_cabinet; sim/run.gd "buy"). Off:
+	## never read, and every purchase goes into the hands.
+	var shop_cabinet: bool = false
 	## Set when the run ends (banked or wiped). With days on: the last bank or wipe, until the next morning.
 	var summary: RunSummary = null
 	## The day loop (see the header). Off: everything below stays as it is made and is never read.
@@ -1544,6 +1567,10 @@ class RunState:
 		s.door_time = door_time
 		s.closing = closing
 		s.clinic_once = clinic_once
+		s.resume_floors = resume_floors
+		s.deepest_done = deepest_done
+		s.rec_pct = rec_pct
+		s.shop_cabinet = shop_cabinet
 		s.summary = summary
 		s.days = days
 		s.base_seed = base_seed
@@ -1880,6 +1907,41 @@ static func next_depth(s: RunState) -> int:
 	if s.deal != null:
 		return Deal.arrival_depth(s.deal, s.depth, s.deck, s.clinic_once)
 	return Places.next_depth(s.depth, s.deck, s.clinic_once)
+
+## Turns RC1's next-floor mornings on (see "RC1" in the header). Nothing is finished yet.
+static func with_resume_floors(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.resume_floors = true
+	return s
+
+## Turns RC1's percentage stakes on (sim/recreation.gd pct_stakes); only meaningful with the Recreation Room.
+static func with_rec_pct(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.rec_pct = true
+	return s
+
+## Turns RC1's purchases into the cabinet on (the shop's "buy").
+static func with_shop_cabinet(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.shop_cabinet = true
+	return s
+
+## RC1: the lift leaves the floor the crew is on with them aboard, so that floor is finished (never lowered).
+static func _floor_done(s: RunState) -> void:
+	# Practice (and its prelude before the real run) never counts.
+	if s.resume_floors and s.depth >= 1 and not s.orientation and s.orientation_resume == null:
+		s.deepest_done = maxi(s.deepest_done, s.depth)
+
+## The floor the next morning starts on: the cycles' start (floor 1 without them, 8 after the first Reactor, ...),
+## and with RC1 the floor after the deepest finished one when that is deeper. `game_over`: the campaign starts again
+## at floor 1, whatever was finished.
+static func resume_start(s: RunState, game_over := false) -> int:
+	if game_over:
+		return 1
+	var first := Places.cycle_start(s.cycles_done) if cycles_on(s) else 1
+	if s.resume_floors and s.deepest_done >= 1:
+		first = maxi(first, Places.next_depth(s.deepest_done, s.deck, s.clinic_once))
+	return first
 
 ## Turns the doors' closing time on (T6C, see the header): no doors closing.
 static func with_door_time(s0: RunState) -> RunState:
@@ -5452,6 +5514,8 @@ static func _wipe_if_out(s: RunState, players: Array[RunPlayer], t: float, event
 ## cycles the Hanging Ward's lift (step_ward). Everyone not aboard is lost for this floor, with what they hold; so
 ## is everything on the floor. The riding phase's end (step_run) is the arrival on the next floor.
 static func _ride_down(s: RunState, players: Array[RunPlayer], aboard_ids: Dictionary, t: float, events: Array[Dictionary]) -> void:
+	# RC1: the lift leaves this floor with the crew.
+	_floor_done(s)
 	if s.terminal != null:
 		# K1: the floor's contract is judged as the car leaves, before anyone left behind is marked.
 		_terminal_leave(s, players, aboard_ids, t, events)
@@ -5651,6 +5715,9 @@ static func bank_reactor(s: RunState, t: float, events: Array[Dictionary]) -> vo
 	for p in players:
 		if p.status == &"ok" and not s.left_out.has(p.id):
 			aboard_ids.append(p.id)
+	# RC1: the Reactor's lift leaves with the crew.
+	if not aboard_ids.is_empty():
+		_floor_done(s)
 	var crew := s.crew
 	for p in players:
 		crew = Instr.set_raised(crew, p.id, false)
@@ -5912,6 +5979,9 @@ static func _bank(s: RunState, players: Array[RunPlayer], aboard_ids: Array[Stri
 	var aboard_set := {}
 	for id in aboard_ids:
 		aboard_set[id] = true
+	# RC1: the lift leaves this floor with the crew (a BANK nobody boarded is the wipe and finishes nothing).
+	if not wiped and not aboard_ids.is_empty():
+		_floor_done(s)
 	_leave_out(s, players, aboard_set)
 	var crew := s.crew
 	for p in players:
@@ -6024,6 +6094,9 @@ static func _settle_day(s: RunState, t: float, banked: int, events: Array[Dictio
 	# Tomorrow's quota for today's crew (the prison's day board; the morning sizes it for whoever rides down).
 	# DF1: at tomorrow's cycle (bank_reactor sets it again once the cycle is done).
 	result["next_quota"] = Day.day_quota(r.state, _tomorrow_floor_quota(s, str(r.facts.get("kind", ""))))
+	if s.resume_floors:
+		# RC1: the floor tomorrow starts on (the prison's board).
+		result["next_start"] = resume_start(s, str(r.facts.get("kind", "")) == "game_over")
 	var credits := {}
 	for id: String in _sorted_keys(r.wallets):
 		credits[id] = (r.wallets[id] as Upgrades.UpgradeState).credits
@@ -6262,9 +6335,13 @@ static func _step_bed(s: RunState, players: Array[RunPlayer], input_of: Dictiona
 static func _morning(s: RunState, players: Array[RunPlayer], t: float, events: Array[Dictionary]) -> void:
 	var crew_size := s.bed.crew.size() if s.bed != null else players.size()
 	# Cycles (see the header): a game over takes the campaign back to floor 1 with the day number.
-	if cycles_on(s) and s.day_result is Dictionary and str((s.day_result as Dictionary).get("kind", "")) == "game_over":
+	var game_over := s.day_result is Dictionary and str((s.day_result as Dictionary).get("kind", "")) == "game_over"
+	if cycles_on(s) and game_over:
 		s.cycles_done = 0
-	var first := Places.cycle_start(s.cycles_done) if cycles_on(s) else 1
+	# RC1: a game over forgets every finished floor; otherwise the morning starts after the deepest one.
+	if s.resume_floors and game_over:
+		s.deepest_done = 0
+	var first := resume_start(s) if s.resume_floors else (Places.cycle_start(s.cycles_done) if cycles_on(s) else 1)
 	s.day_index += 1
 	s.seed = day_seed(s.base_seed, s.day_index)
 	s.day_state = Day.morning(s.day_next if s.day_next != null else s.day_state, crew_size)
@@ -6283,7 +6360,8 @@ static func _morning(s: RunState, players: Array[RunPlayer], t: float, events: A
 		s.bags = {}
 		s.pickups = []
 		s.pickups_plan = null
-	var f := _floor_for(s.seed, first, s.deck)
+	# RC1: a morning may start on the Arboretum, laid as the ride down lays it.
+	var f := _floor_for(s.seed, first, s.deck, s.garden_search) if s.resume_floors else _floor_for(s.seed, first, s.deck)
 	var bodies := {}
 	for i in players.size():
 		var p := players[i]
@@ -7150,7 +7228,13 @@ static func _step_shop(s: RunState, players: Array[RunPlayer], input_of: Diction
 					continue
 				var item: String = Shop.ITEMS[n]
 				var price := Shop.price(s.tuning, item)
-				if not Inventory.has_room(b, item, limit):
+				# RC1: with shop_cabinet the purchase goes into the buyer's own cabinet when it has room, else the hands.
+				var to_cab: Array = []
+				if s.shop_cabinet:
+					var put := Shop.cab_put(Shop.cabinet_of(sh.cabinets, p.id), Shop.cab_slots(s.tuning), item, 1, limit)
+					if int(put[1]) == 1:
+						to_cab = put[0]
+				if to_cab.is_empty() and not Inventory.has_room(b, item, limit):
 					refuse.call("full")
 					continue
 				var w: Upgrades.UpgradeState = s.wallets.get(p.id)
@@ -7165,8 +7249,15 @@ static func _step_shop(s: RunState, players: Array[RunPlayer], input_of: Diction
 				var wallets := s.wallets.duplicate()
 				wallets[p.id] = nw
 				s.wallets = wallets
+				if not to_cab.is_empty():
+					sh = _with_cabinet(sh, sh0, p.id, to_cab)
+					events.append({"type": "bought", "t": t, "playerId": p.id, "item": item, "price": price, "credits": nw.credits, "to": "cabinet"})
+					continue
 				_set_bag(s, p.id, Inventory.add(b, item, 1, limit).bag)
-				events.append({"type": "bought", "t": t, "playerId": p.id, "item": item, "price": price, "credits": nw.credits})
+				var ev := {"type": "bought", "t": t, "playerId": p.id, "item": item, "price": price, "credits": nw.credits}
+				if s.shop_cabinet:
+					ev["to"] = "hands"
+				events.append(ev)
 			"use", "throw":
 				var k := b.sel
 				if b.count(k) <= 0:

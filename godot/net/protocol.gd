@@ -329,7 +329,7 @@ const EMOTES: Array[String] = ["wave", "look_behind", "pray", "dance_spin", "dan
 ## The world's floor extensions gain "rc" at home with the flag on (enc_rec; decoded "rec", sim/recreation.gd block):
 ## [bays [[bay, machine, state, since, n]], plays [[id, player, bay, machine, stake, state, since, n, line, pay, reveal]],
 ## allow [[player, cap, staked]], ledger [[play, player, machine, stake, pay, line, how]], given [[player, credits
-## given back tonight]]]; events recStaked, recRaised,
+## given back tonight]] (, 1: RC1's percentage stakes, only with them on)]; events recStaked, recRaised,
 ## recDecided, recSettled, recRefused, recCue, plain like every event.
 const INV_OPS: Array[String] = ["", "drop", "take", "give", "stash", "fetch", "buy", "use", "throw", "skill", "lamp", "stake", "act"]
 ## G1: the largest stake and act code a request may carry (sim/recreation.gd STAKE_MAX, ACT_MAX; test_recreation checks).
@@ -402,10 +402,13 @@ static func enc_rec(b: Dictionary) -> Array:
 	var given := []
 	for e: Array in b.get("given", []):
 		given.append([str(e[0]), int(e[1])])
+	if bool(b.get("pct", false)):
+		# RC1: percentage stakes (without them the block is exactly as before).
+		return [bays, plays, allow, ledger, given, 1]
 	return [bays, plays, allow, ledger, given]
 
 static func dec_rec(c: _V, v: Variant) -> Dictionary:
-	var a := _a(c, v, 5, 5)
+	var a := _a(c, v, 5, 6)
 	if c.bad:
 		return {}
 	var nums := func(x: Variant) -> Array:
@@ -446,7 +449,13 @@ static func dec_rec(c: _V, v: Variant) -> Dictionary:
 		given.append([_s(c, r[0]), _i(c, r[1], -100000000, 100000000)])
 	if c.bad:
 		return {}
-	return {"bays": bays, "plays": plays, "allow": allow, "ledger": ledger, "given": given}
+	var out := {"bays": bays, "plays": plays, "allow": allow, "ledger": ledger, "given": given}
+	if a.size() == 6:
+		if _i(c, a[5], 1, 1) != 1 or c.bad:
+			c.bad = true
+			return {}
+		out["pct"] = true
+	return out
 
 ## DG0: the "dangers" block on the wire (see the header).
 static func enc_dangers(b: Dictionary) -> Array:

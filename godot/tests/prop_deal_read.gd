@@ -217,7 +217,9 @@ func test_the_rooms_ask_for_it(t: T) -> void:
 		if str(m["name"]) == "_init":
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
-	t.eq(names[-8], "deal_read_", "deal_read_ is followed by the Playroom instrument flag, then G1's recreation_, K1's terminal_, DOOR1's all_aboard_ and MOVE1's leaps_")
+	# Counted from deal_read_ itself: later branches (T6C, OC1, RC1) add their flags after these.
+	var at_dr := names.find("deal_read_")
+	t.eq(str(names.slice(at_dr, at_dr + 6)), str(["deal_read_", "minder_instr_", "recreation_", "terminal_", "all_aboard_", "leaps_"]), "deal_read_ is followed by the Playroom instrument flag, then G1's recreation_, K1's terminal_, DOOR1's all_aboard_ and MOVE1's leaps_")
 	var args: Array = [true, 1, Places.FULL]
 	for k in range(3, names.size()):
 		args.append(names[k] == "deal_read_")

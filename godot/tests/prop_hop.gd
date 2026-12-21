@@ -40,6 +40,13 @@ static func init_args() -> Array:
 	for m: Dictionary in (HostRules as Script).get_script_method_list():
 		if m["name"] == "_init":
 			var args: Array = m["args"]
+			# RC1 added rec_pct_, resume_floors_ and shop_cabinet_ after clinic_once_ (tests/test_rc1_flags.gd checks
+			# that tail): the list as it stood, up to OC1's clinic_once_.
+			var cut := args.size()
+			for k in args.size():
+				if str((args[k] as Dictionary)["name"]) == "clinic_once_":
+					cut = k + 1
+			args = args.slice(0, cut)
 			return [args.size(), str((args[args.size() - 1] as Dictionary)["name"])]
 	return [0, ""]
 
@@ -50,7 +57,7 @@ func test_flag_off_by_default_and_asked_for_by_the_rooms(t: T) -> void:
 	t.check(not HostRules.new(true, 1).leaps, "HostRules: off unless asked")
 	t.check(not Run.create_run("move1", ["a"] as Array[String]).leaps, "a run made as before: off")
 	var a := init_args()
-	t.eq(a[1], "clinic_once_", "OC1's clinic_once_ is HostRules._init's last parameter, T6C's door_time_ before it and leaps_ before that")
+	t.eq(a[1], "clinic_once_", "in HostRules._init's parameters up to clinic_once_ (RC1's flags follow it: test_rc1_flags), clinic_once_ is last, T6C's door_time_ before it and leaps_ before that")
 	var args: Array = [true, 1, Places.FULL]
 	while args.size() < int(a[0]) - 3:
 		args.append(false)

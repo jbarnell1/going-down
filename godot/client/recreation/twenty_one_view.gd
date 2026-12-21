@@ -111,6 +111,14 @@ var _player_names := {}
 ## The purse for a double: the allowance left and the savings (-1: not known), from the base each frame.
 var _left := -1
 var _savings := -1
+## RC1 (percentage stakes): when my hand could double but the allowance left or the savings do not cover the same
+## again, the HUD's allowance line says why (no_double_now; the base, rec_view.gd, hands it to the HUD) instead of the
+## double being left out silently. Not on the turn's keys: with the odds and the keys that row is already 466 of the
+## 640 pixels of the smallest picture. Set by the base from the block's "pct"; off, nothing is said, as before.
+var say_no_double := false
+## The words for it.
+const NO_DOUBLE_ALLOWANCE := "NO DOUBLE: ALLOWANCE"
+const NO_DOUBLE_SAVINGS := "NO DOUBLE: SAVINGS"
 ## What this screen shows now (also the tests' and the look script's): the bay's state, since, numbers; the plays.
 var bay_state := "idle"
 var bay_since := 0.0
@@ -722,6 +730,25 @@ func can_double(row: Array) -> bool:
 		return false
 	var stake := int(row[4])
 	return (_left < 0 or _left >= stake) and (_savings < 0 or _savings >= stake)
+
+## RC1: why my hand may not double now ("" when it may, or when the reason is not one of money: three cards, doubled).
+func no_double_text(row: Array) -> String:
+	var n: Array = row[7]
+	if cards_of(row).size() != 2 or (n.size() > TwentyOne.N_DOUBLED and int(n[TwentyOne.N_DOUBLED]) == 1):
+		return ""
+	var stake := int(row[4])
+	if _left >= 0 and _left < stake:
+		return NO_DOUBLE_ALLOWANCE
+	if _savings >= 0 and _savings < stake:
+		return NO_DOUBLE_SAVINGS
+	return ""
+
+## RC1: on my turn, with say_no_double, why my hand may not double now; "" otherwise.
+func no_double_now(me: String, plays: Array) -> String:
+	var row := _mine(me, plays)
+	if not say_no_double or row.is_empty() or not my_turn(row) or can_double(row):
+		return ""
+	return no_double_text(row)
 
 func my_turn(row: Array) -> bool:
 	return bay_state == "turn" and turn_id() == int(row[0]) and state_of(row) == TwentyOne.ON_TURN

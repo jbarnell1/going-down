@@ -60,11 +60,13 @@ func test_the_flag_reaches_the_rules(t: T) -> void:
 				names.append(str(a["name"]))
 	# DG0 added `dangers_` after it, then RX3 `reactor_seek_`, then PT4-LIFT `deal_read_` (the tail ..., ward_homes_,
 	# ward_stairs_, dangers_, reactor_seek_, deal_read_).
-	t.eq(names[-11], "ward_stairs_", "ward_stairs_ is the parameter before DG0's dangers_")
-	t.eq(names[-10], "dangers_", "DG0's dangers_ comes right after it")
-	t.eq(names[-9], "reactor_seek_", "then RX3's reactor_seek_")
-	t.eq(names[-8], "deal_read_", "then PT4-LIFT's deal_read_, then the Playroom instrument flag, G1's recreation_, K1's terminal_, DOOR1's all_aboard_ and MOVE1's leaps_, the last")
-	t.eq(names[-12], "ward_homes_", "right after WH1's ward_homes_")
+	# Counted from ward_stairs_ itself: later branches (T6C, OC1, RC1) add their flags at the end.
+	var at_ws := names.find("ward_stairs_")
+	t.check(at_ws > 0, "ward_stairs_ is a HostRules._init parameter")
+	t.eq(names[at_ws + 1], "dangers_", "DG0's dangers_ comes right after it")
+	t.eq(names[at_ws + 2], "reactor_seek_", "then RX3's reactor_seek_")
+	t.eq(names[at_ws + 3], "deal_read_", "then PT4-LIFT's deal_read_, then the Playroom instrument flag, G1's recreation_, K1's terminal_, DOOR1's all_aboard_ and MOVE1's leaps_")
+	t.eq(names[at_ws - 1], "ward_homes_", "right after WH1's ward_homes_")
 	var stairs := names.find("ward_stairs_")
 	t.check(not HostRules.new(true, 1).ward_stairs, "off by default")
 	var args: Array = [true, 1, []]

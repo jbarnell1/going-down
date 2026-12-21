@@ -38,6 +38,11 @@ var flash_at := -1
 var flare_blind := 0.0
 ## Speed juice: seconds left by the host clock (-1 for none).
 var juice_left := -1.0
+## RC1: where my last purchase went, as the host said ("bought" with "to", only with purchases into the cabinet on):
+## the item and where, "SPEED JUICE: IN YOUR CABINET" or "...: IN YOUR HANDS" (where_line), under the title until the
+## card closes; "" before one. The judge: the item named, so the line never reads as a heading for the list.
+var where := ""
+const WHERE := {"cabinet": "IN YOUR CABINET", "hands": "IN YOUR HANDS"}
 var _rows: Array = []
 var _buy_rect := Rect2()
 var _glows := {}
@@ -56,8 +61,16 @@ func is_open() -> bool:
 func show_card() -> void:
 	open = true
 
+## RC1: the line for a purchase of `item` that went `to` ("cabinet" / "hands"): the item's name without its "A ".
+static func where_line(item: String, to: String) -> String:
+	var said := Inventory.long_name(item)
+	if said.begins_with("A "):
+		said = said.substr(2)
+	return "%s: %s" % [said, str(WHERE.get(to, ""))] if said != "" else str(WHERE.get(to, ""))
+
 func close() -> void:
 	open = false
+	where = ""
 
 ## This frame: the host's shop block, who I am, the tuning in force, the host clock as estimated here.
 func update(shop: Variant, my_id: String, tuning: Settings.Values, host_now: float) -> void:
@@ -110,6 +123,9 @@ func click(pos: Vector2) -> Array:
 ## The host's events this frame. Refused, remote and unrecorded actions are silent here.
 func on_events(events: Array, my_id: String, now: int, audio: Object = null) -> void:
 	for e: Dictionary in events:
+		if str(e.get("type", "")) == "bought" and str(e.get("playerId", "")) == my_id and WHERE.has(str(e.get("to", ""))):
+			where = where_line(str(e.get("item", "")), str(e["to"]))
+			continue
 		if str(e.get("type", "")) != "itemUsed" or str(e.get("playerId", "")) != my_id:
 			continue
 		var item := str(e.get("item", ""))
@@ -280,7 +296,11 @@ func _draw() -> void:
 	PixelFont.draw_shadowed(self, bal, Vector2(p0.x + w - PixelFont.width(bal) * px - 6.0 * px, p0.y + 5.0 * px), px, PALE)
 	# TEXT2: one line under the title (the item bought appears in the hand). PN1: in the item rows' own colour, not
 	# dim grey: what is not in the cabinet at night is gone in the morning.
-	PixelFont.draw_shadowed(self, KEEP_LINE, p0 + Vector2(6, 15) * px, px, KEEP_INK)
+	# RC1: once a purchase is made with purchases into the cabinet on, the line says where it went, in amber.
+	if where != "":
+		PixelFont.draw_shadowed(self, where, p0 + Vector2(6, 15) * px, px, AMBER)
+	else:
+		PixelFont.draw_shadowed(self, KEEP_LINE, p0 + Vector2(6, 15) * px, px, KEEP_INK)
 	var y := p0.y + 26.0 * px
 	for k in Shop.ITEMS.size():
 		var item: String = Shop.ITEMS[k]
@@ -321,7 +341,7 @@ func desc_line() -> String:
 
 ## Tests: what this card and the world show.
 func describe() -> Dictionary:
-	return {"open": open, "sel": sel, "credits": credits, "prices": prices.duplicate(), "shut": shut,
+	return {"open": open, "sel": sel, "credits": credits, "where": where, "prices": prices.duplicate(), "shut": shut,
 		"balanceLabel": balance_label(), "afterBuyLabel": after_buy_label(prices[sel] if sel < prices.size() else Shop.base_price(Shop.ITEMS[sel])), "glowsDrawn": _glows.size(),
 		"toysDrawn": _toys.size(), "white": white(Time.get_ticks_msec()), "flashLit": _flash_light != null and is_instance_valid(_flash_light) and _flash_light.visible,
 		"juiceLeft": juice_left}

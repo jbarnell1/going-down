@@ -129,6 +129,9 @@ const ICONS := {
 
 var cfg: Dictionary = {}
 var stakes: Array = [5, 10, 20]
+## RC1 (percentage stakes, the build's ctx "pct"): the stake buttons are painted blank and none is ever pressed in, since
+## the stakes are shares of the allowance, not the plate's printed three. Their faces, kept apart from `buttons`.
+var blank_buttons: Array[MeshInstance3D] = []
 ## The drums (rotation.x is the turn) and each one's faces (MeshInstance3D, meta "sym" and "k": its stop).
 var drums: Array[Node3D] = []
 var faces: Array = []
@@ -164,13 +167,16 @@ var _lamp_off: Material
 func build(bay_rec: Array, ctx: Dictionary) -> void:
 	cfg = ctx.get("cfg", {})
 	stakes = (ctx.get("plate", {}) as Dictionary).get("stakes", [5, 10, 20])
+	var blank := bool(ctx.get("pct", false))
+	if blank:
+		stakes = []
 	if bay_rec.size() > 4 and (bay_rec[4] as Array).size() == Payroll.REELS:
 		rest = (bay_rec[4] as Array).duplicate()
 		_rest_from_bay = true
 	_build_cabinet()
 	_build_drums()
 	_build_lever()
-	_build_buttons()
+	_build_buttons(3 if blank else 0)
 	_build_tray()
 	_build_card()
 	_build_stencil()
@@ -425,9 +431,18 @@ func _build_lever() -> void:
 	knob.name = "Knob"
 	lever.add_child(knob)
 
-func _build_buttons() -> void:
+func _build_buttons(blanks: int = 0) -> void:
 	var y := 0.56
 	var steel := Level.prop_material(STEEL_DARK)
+	# RC1: with percentage stakes, `blanks` buttons with nothing painted on them (stakes is empty then).
+	for i in blanks:
+		var x := CAB_X + 0.24 - 0.24 * float(i)
+		_box(steel, Vector3(x, y, CAB_FRONT_Z - 0.006), Vector3(0.15, 0.1, 0.012))
+		var img := Image.create(20, 11, false, Image.FORMAT_RGBA8)
+		img.fill(CREAM.lightened(0.1))
+		var b := _picture(img, Vector3(x, y, CAB_FRONT_Z - 0.03), Vector2(0.12, 0.066), 0.1)
+		b.name = "StakeBlank%d" % (i + 1)
+		blank_buttons.append(b)
 	for i in stakes.size():
 		var x := CAB_X + 0.24 - 0.24 * float(i)
 		_box(steel, Vector3(x, y, CAB_FRONT_Z - 0.006), Vector3(0.15, 0.1, 0.012))

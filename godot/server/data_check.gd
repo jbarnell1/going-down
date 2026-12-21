@@ -58,8 +58,9 @@ static func read(path: String) -> int:
 			var kinds: Dictionary = Dangers.data().get("kinds", {})
 			return kinds.size() - (1 if kinds.has("~") else 0) if Dangers.data().get("enabled") is Array else 0
 		"res://data/recreation.json":
-			# The machines' blocks (one per machine, the template's included), when the three bays are named.
-			return (Recreation.data().get("machines", {}) as Dictionary).size() if Recreation.data_bays().size() == 3 else 0
+			# The machines' blocks (one per machine, the template's included), when the three bays are named and the
+			# percent steps (RC1, "stake_pcts") are fit.
+			return (Recreation.data().get("machines", {}) as Dictionary).size() if Recreation.data_bays().size() == 3 and Recreation.stake_pcts_ok() else 0
 		"res://data/contracts.json":
 			# Every contract kind with its floors, and for each floor a rate entry in shape for every crew size band
 			# (and cycle, ON THE CLOCK): the count of entries.

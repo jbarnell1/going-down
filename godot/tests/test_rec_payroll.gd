@@ -711,7 +711,7 @@ func test_the_plate_is_a_table_read_from_the_spot(t: T) -> void:
 	rv.update(lv, pv, rm[3], {"x": sp.x, "z": sp.y, "level": 0}, "p0", 1.0, 0.016)
 	var plate: MeshInstance3D = pv.rec_plates[0]
 	var size := (plate.mesh as QuadMesh).size
-	var glyph := 7.0 * size.x / float(PrisonView.REC_PLATE_CHARS * 6 - 1 + PrisonView.REC_PLATE_PAD * 2)
+	var glyph := 7.0 * size.x / float(PrisonView.rec_plate_px_w())
 	var px_per := PayrollView.TAPE_ROWS / (2.0 * tan(deg_to_rad(PayrollView.VFOV_DEG) * 0.5))
 	var dist := _spot_eye().distance_to(plate.global_position)
 	t.note("plate %.2f m wide, %.2f m from the spot, a capital %.1f cm, %.2f tape rows" % [size.x, dist, glyph * 100.0, glyph / dist * px_per])
@@ -739,9 +739,9 @@ func test_the_plate_is_never_copied_onto_the_hud(t: T) -> void:
 
 ## PN1: with no copy on the HUD the world plate alone prints the odds before a stake (a rule that never bends), so at
 ## every bay, with each machine's own plate: a capital covers at least READ_PX rows of the 480 x 270 tape from the
-## staking spot, and the whole plate is inside the picture from the spot, with the machine's middle, after a small turn
-## of the head (at most TURN_DEG) from facing the machine.
-const TURN_DEG := 10.0
+## staking spot, and the whole plate is inside the picture from the spot, with the machine's middle, facing the machine
+## square on. RC1 (the lead): TURN_DEG was 10, a small turn of the head; now 0, no turn at all.
+const TURN_DEG := 0.0
 func test_every_bay_reads_its_plate_from_the_staking_spot(t: T) -> void:
 	var rm := _room()
 	var lv: Level = rm[0]
@@ -758,14 +758,13 @@ func test_every_bay_reads_its_plate_from_the_staking_spot(t: T) -> void:
 		t.check(size.x > 0.8 + 1e-6, "bay %d (%s): its plate is a full plate, not the empty bay's card (%.2f m)" % [i + 1, machines[i], size.x])
 		var sp := PrisonView.rec_stake_spot(i)
 		var eye := Vector3(sp.x, PrisonView.REC_EYE, sp.y)
-		var glyph := 7.0 * size.x / float(PrisonView.REC_PLATE_CHARS * 6 - 1 + PrisonView.REC_PLATE_PAD * 2)
+		var glyph := 7.0 * size.x / float(PrisonView.rec_plate_px_w())
 		var dist := eye.distance_to(plate.global_position)
 		var rows := glyph / dist * px_per
 		t.note("bay %d (%s): plate %.2f x %.2f m, %.2f m away, a capital %.2f tape rows" % [i + 1, machines[i], size.x, size.y, dist, rows])
 		t.check(rows >= PayrollView.READ_PX, "bay %d (%s): a capital covers at least %d tape rows from the spot (%.2f)" % [i + 1, machines[i], int(PayrollView.READ_PX), rows])
-		# The camera at the spot, level, facing the bay's middle; then turned toward the plate by up to TURN_DEG. Facing
-		# the machine square on, the plate's outer edge is a few degrees past the picture's edge (measured: 55.8 of 51.2);
-		# a small turn of the head brings all of it in, with the machine still in the picture.
+		# The camera at the spot, level, facing the bay's middle (turned toward the plate by up to TURN_DEG, now 0). Before
+		# RC1 the plate's outer edge was a few degrees past the picture's edge from here (measured: 55.8 of 51.2).
 		var ahead := Vector3(Prison.REC_BAY_X_M[i], PrisonView.REC_EYE, Prison.REC_BAY_FRONT_Z_M + Prison.REC_BAY_D_M * 0.5) - eye
 		var corners: Array[Vector3] = []
 		for c: Vector2 in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(-0.5, 0.5), Vector2(0.5, 0.5)]:
@@ -773,6 +772,7 @@ func test_every_bay_reads_its_plate_from_the_staking_spot(t: T) -> void:
 		var to_plate := plate.global_position - eye
 		var side := signf(ahead.cross(to_plate).y)
 		var need := -1.0
+		var widest := 0.0
 		for step in int(TURN_DEG) + 1:
 			var dir := ahead.normalized().rotated(Vector3.UP, deg_to_rad(step) * side)
 			var cam := Basis.looking_at(dir, Vector3.UP)
@@ -781,12 +781,15 @@ func test_every_bay_reads_its_plate_from_the_staking_spot(t: T) -> void:
 				var local := cam.inverse() * (corner - eye)
 				var depth := -local.z
 				inside = inside and depth > 0.0 and absf(atan(local.x / depth)) < half_h and absf(atan(local.y / depth)) < half_v
+				if step == 0 and depth > 0.0:
+					widest = maxf(widest, rad_to_deg(absf(atan(local.x / depth))))
 			var machine := cam.inverse() * ahead
 			inside = inside and absf(atan(machine.x / -machine.z)) < half_h
 			if inside:
 				need = step
 				break
-		t.note("bay %d (%s): the whole plate is in the picture after a %.0f degree turn from the machine" % [i + 1, machines[i], need])
+		t.note("bay %d (%s): facing the machine, the plate's farthest corner is %.1f degrees off the middle (the picture: %.1f); in after a %.0f degree turn" % [
+			i + 1, machines[i], widest, rad_to_deg(half_h), need])
 		t.check(need >= 0.0, "bay %d (%s): from the spot the whole plate and the machine's middle are in one picture, turning at most %d degrees toward the plate" % [
 			i + 1, machines[i], int(TURN_DEG)])
 	lv.free()

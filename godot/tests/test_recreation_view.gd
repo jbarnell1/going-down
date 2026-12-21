@@ -88,7 +88,12 @@ func test_the_plate_faces_the_staking_spot(t: T) -> void:
 		t.check(plate.position.y > 1.1 and plate.position.y < 1.9, "at eye height (%.2f)" % plate.position.y)
 		var facing := -plate.global_transform.basis.z if plate.is_inside_tree() else -plate.transform.basis.z
 		var back_to_eye := Vector3(eye.x - plate.position.x, 0, eye.z - plate.position.z).normalized()
-		t.check(absf(facing.normalized().dot(back_to_eye)) > 0.97, "bay %d's plate is turned to the staking spot" % (i + 1))
+		# RC1 (the lead): the plate is turned REC_PLATE_TURN_DEG past facing the spot, so that facing the machine square on
+		# the whole of it is in the picture (test_rec_payroll). Its face still looks at the spot, at that angle exactly.
+		# (The printed side is the quad's +z, PrisonView._face; `facing` above is its back.)
+		var turned := rad_to_deg((-facing).normalized().angle_to(back_to_eye))
+		t.check(absf(turned - PrisonView.REC_PLATE_TURN_DEG) < 0.5 and PrisonView.REC_PLATE_TURN_DEG <= 50.0,
+			"bay %d's plate is turned %.1f degrees from the staking spot (REC_PLATE_TURN_DEG %.0f, at most 50), its face to the spot" % [i + 1, turned, PrisonView.REC_PLATE_TURN_DEG])
 		t.check(to.length() < 2.0, "the staking spot is %.2f m from the plate" % to.length())
 	var img := PrisonView.rec_plate_image(PrisonView.rec_plate_wrap(Recreation.plate_lines(Recreation.plate_of(&"coin"))))
 	var letter := PrisonView.REC_PLATE_W / float(img.get_width()) * 7.0

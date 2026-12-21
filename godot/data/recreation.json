@@ -1,5 +1,6 @@
 {
   "bays": ["payroll", "twenty_one", "wheel"],
+  "stake_pcts": [1, 10, 25, 50, 75, 100],
   "room": {"sign": "RECREATION", "notice": "PARTICIPATION IS VOLUNTARY AND NOTED.", "empty": "OUT OF ORDER"},
   "award": {"id": "most_generous", "title": "Most Generous to the Company", "line": "{name} gave {n} credits back to the Company tonight. It was noticed."},
   "machines": {

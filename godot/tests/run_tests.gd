@@ -219,6 +219,8 @@ const FILES: Array[String] = [
 	"prop_terminal",
 	"prop_contract_rates",
 	"test_terminal_view", "test_text_cuts",
+	# RC1: percentage stakes, next-floor mornings, purchases into the cabinet.
+	"test_rc1_flags", "test_rec_pct", "prop_resume_floors", "prop_shop_cabinet",
 	# POL2: the real game screen for real frames on every sandbox floor.
 	"test_main_frames",
 	# POL3: the runner itself (no double in this list; no camera left current from one test to the next).

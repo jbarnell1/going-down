@@ -545,7 +545,13 @@ func _start(now: float) -> void:
 		# T6C: the doors take time to close (doortime=0 switches it off).
 		HostRules.door_time_by_arg(),
 		# OC1: one Clinic floor per descent (clinic_once=0 switches it off).
-		not (ward_review or reactor_review or orientation_review) and HostRules.clinic_once_by_arg())
+		not (ward_review or reactor_review or orientation_review) and HostRules.clinic_once_by_arg(),
+		# RC1: percentage stakes with the Recreation Room (rec_pct=0 switches it off).
+		not (ward_review or reactor_review or orientation_review) and HostRules.rec_pct_by_arg(),
+		# RC1: each morning at the floor after the deepest finished (resume_floors=0 switches it off).
+		not (ward_review or reactor_review or orientation_review) and HostRules.resume_floors_by_arg(),
+		# RC1: purchases into the buyer's cabinet (shop_cabinet=0 switches it off).
+		not (ward_review or reactor_review or orientation_review) and HostRules.shop_cabinet_by_arg())
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:
