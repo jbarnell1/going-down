@@ -31,6 +31,10 @@ const port = Number(arg('port', 4470));
 // second Clinic and stops on the Annex, floor 3. CLINIC_ONCE=0 starts the server with clinic_once=0, the old descent.
 const CLINIC_ONCE = process.env.CLINIC_ONCE !== '0';
 const NEXT_FLOOR = CLINIC_ONCE ? 3 : 2;
+// RC1, the next day starts at the next floor (sim/run.gd "RC1", on in the game's rooms): the crew banks from NEXT_FLOOR,
+// so the day board names the floor after it as tomorrow's start (TOMORROW STARTS B4 from the Annex). Neither floor 3
+// nor floor 4 is a Clinic, so the one-Clinic rule does not move it.
+const TOMORROW = NEXT_FLOOR + 1;
 const seed = arg('seed', 'day-1');
 const headless = arg('headless', '0') === '1';
 const godot = process.env.GODOT || join(root, 'tools', 'godot', 'Godot_v4.7.2-stable_win64_console.exe');
@@ -263,7 +267,8 @@ try {
   await stepOut();
   a = await until(A.state, (s) => s.phase === 'night', 20000, 100);
   check('3. home for the night: the call panel reads CLOSED UNTIL MORNING', a.quota?.panel === 'CLOSED UNTIL MORNING' && dl(a).view?.closed === 'CLOSED UNTIL MORNING', `panel "${a.quota?.panel}"`);
-  check('the day board: today\'s result, tomorrow\'s quota, the misses', (a.client.dayBoard ?? [])[1] === 'TODAY MADE' && /^TOMORROW OWES \d+$/.test((a.client.dayBoard ?? [])[2] ?? '') && (a.client.dayBoard ?? [])[3] === 'MISSES 0 OF 3',
+  check(`the day board: today's result, tomorrow's quota, tomorrow's floor (B${TOMORROW}, the one after the floor banked from), the misses`, (a.client.dayBoard ?? [])[1] === 'TODAY MADE' && /^TOMORROW OWES \d+$/.test((a.client.dayBoard ?? [])[2] ?? '')
+    && (a.client.dayBoard ?? [])[3] === `TOMORROW STARTS B${TOMORROW}` && (a.client.dayBoard ?? [])[4] === 'MISSES 0 OF 3',
     JSON.stringify(a.client.dayBoard));
   await A.cmd('walkto 0 4 8 3');
   await until(A.state, (s) => s.auto !== 'walking', 30000);

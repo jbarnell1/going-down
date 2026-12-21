@@ -23,7 +23,8 @@
 //   - the call, boarding and BANK: the car rides UP to the prison for both (no end screen); both read
 //     the same banked total on the report board, the host's; each holds F at their own bunk (the count
 //     IN BED n OF 2 on both screens, F gets you up again); lights out on both at one host time; both
-//     wake on day 2 at depth 1 (the room never ends a run of days);
+//     wake on day 2 on floor 3, the floor after floor 1 (the deepest the crew rode away from; RC1) with the second
+//     Clinic passed (OC1), in the car (the room never ends a run of days);
 // and, with --web (the default when export/web exists), that a browser client joins the same server
 // (its lobby lists three names; it leaves before the run).
 // Pictures in export/shots/net/. Prints `N passed, M failed`; exit code 1 on any failure.
@@ -47,6 +48,9 @@ const webPort = Number(arg('web', existsSync(join(webDir, 'index.html')) ? 4464 
 const shots = resolve(here, '../export/shots/net');
 const SECRET = 'test-passphrase';
 const url = `ws://127.0.0.1:${port}`;
+// RC1, the next day starts at the next floor, and OC1, one Clinic per descent (sim/run.gd; both on in the server's room):
+// the crew banks from floor 1, so the morning of day 2 is the floor after it with the second Clinic (floor 2) passed.
+const MORNING = 3;
 const testPorts = [port + 1, port + 2, port + 3];
 for (const p of [port, ...testPorts, ...(webPort ? [webPort] : [])]) if (!(p >= 4460 && p <= 4499)) throw new Error(`port ${p} is outside 4460-4499`);
 if (webPort && [port, ...testPorts].includes(webPort)) throw new Error(`the web port ${webPort} is one of the game's ports`);
@@ -525,7 +529,7 @@ try {
     `A reads ${totalOn(a)}, B reads ${totalOn(b)}, the host settled ${a.day.result.banked} (banked ${bankedTotal?.toFixed(2)}); board: ${a.client.board.join(' / ')}`);
   await A.shot('19-ann-reads-the-day-board.png');
   // ---- 9c. Bed. Each walks to their own bunk; Ann lies down, gets up, lies down again; Bob lies down;
-  // lights out on both screens at the host's time; both wake on day 2 at depth 1.
+  // lights out on both screens at the host's time; both wake on day 2 on floor MORNING (RC1).
   const bunkA = a.bed.bunk;
   const bunkB = b.bed.bunk;
   await A.cmd(`walkto 0 ${bunkA[0]} ${bunkA[1]} 3`);
@@ -563,11 +567,12 @@ try {
     `lights out at ${a.day.lightsOutAt?.toFixed(3)} (A) and ${b.day.lightsOutAt?.toFixed(3)} (B); host now ${a.hostNow?.toFixed(3)}, ${b.hostNow?.toFixed(3)}`);
   await sleep(600);
   await A.shot('22-ann-lights-out.png');
-  a = await until(A.state, (s) => s.day?.index === 2 && s.depth === 1 && s.client?.built === 1, 15000);
-  b = await until(B.state, (s) => s.day?.index === 2 && s.depth === 1 && s.client?.built === 1, 15000);
+  a = await until(A.state, (s) => s.day?.index === 2 && s.depth === MORNING && s.client?.built === MORNING, 15000);
+  b = await until(B.state, (s) => s.day?.index === 2 && s.depth === MORNING && s.client?.built === MORNING, 15000);
   await A.cmd('use 0');
   await B.cmd('use 0');
-  check('both wake on day 2 at depth 1, in the car', a.day?.index === 2 && b.day?.index === 2 && a.depth === 1 && b.depth === 1 && a.me.aboard && b.me.aboard && a.seed === b.seed,
+  check(`both wake on day 2 on floor ${MORNING} (the floor after floor 1, the deepest the crew rode away from), in the car`, a.day?.index === 2 && b.day?.index === 2 && a.depth === MORNING && b.depth === MORNING
+    && a.client?.built === MORNING && b.client?.built === MORNING && a.me.aboard && b.me.aboard && a.seed === b.seed,
     `A day ${a.day?.day} depth ${a.depth} seed ${a.seed}; B day ${b.day?.day} depth ${b.depth} seed ${b.seed}`);
   a = await until(A.state, (s) => s.phase === 'unloading', 10000);
   await sleep(300);

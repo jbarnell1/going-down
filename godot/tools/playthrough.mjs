@@ -5,8 +5,9 @@
 // get into a hide at the blackout warning (tools/careful.mjs: alone a catch is the wipe since the owner's
 // 17 Nov changes), come back when the lights return, board on BANK, bank and ride UP to the prison; read the
 // report board, the shop and skill teller windows, hold F at your bunk, the bed count, lights out, wake on day 2
-// at depth 1; that day rides DOWN, and on floor 2 the camera drops for creeping and for being down (with
-// the eye sent checked every frame).
+// on the floor after floor 1 (RC1); that day rides DOWN, and on the next floor the camera drops for creeping and
+// for being down (with the eye sent checked every frame). On the Playroom, where RC1 ends that ride, a catch is the
+// Minder's grab (North Star A11) and the screen is the held view, with no drop to the floor.
 // Every step is asserted from the rules' state as the bridge reports it; a picture at each step.
 // driver: { cmd(text) -> reply, screenshot(path), wait(ms), close(), consoleLines: [] }
 // opts: { shots (folder), only, report (file name), firstFrameMs, busPeaks (desktop: assert sound by bus) }
@@ -15,13 +16,20 @@ import { join } from 'node:path';
 import { chooseHide, getIn, getOut, hideForTheWait, hidesOf, safeHide } from './careful.mjs';
 import { orderlyCell, watchSpots } from './orderly_spot.mjs';
 
-// OC1, one Clinic floor per descent (sim/run.gd "OC1", on in the game's rooms): the ride down from floor 1 passes the
-// second Clinic and stops on the Annex, floor 3. CLINIC_ONCE=0 (with the game started with clinic_once=0): floor 2.
-const NEXT_FLOOR = process.env.CLINIC_ONCE === '0' ? 2 : 3;
+// OC1, one Clinic floor per descent (sim/run.gd "OC1", on in the game's rooms): the floor after floor 1 is not the
+// second Clinic (floor 2) but the Annex, floor 3. CLINIC_ONCE=0 (with the game started with clinic_once=0): floor 2.
+// (sim/places.gd next_depth; the second Clinic is floor 2 of the first cycle, the only one this script reaches.)
+const nextDepth = (d) => (process.env.CLINIC_ONCE !== '0' && d + 1 === 2 ? 3 : d + 1);
 
 export async function playthrough(driver, opts) {
 const shots = opts.shots;
 const only = opts.only ?? '';
+// RC1, the next day starts at the next floor (sim/run.gd "RC1", on in the game's rooms; ?resume_floors=0 turns it
+// off): day 1 banks from floor 1, so the morning of day 2 is the floor after it, and day 2's ride down goes one
+// further. Off: day 2 starts on floor 1 again, as before.
+const resumeOn = !/[?&]resume_floors=0/.test(opts.query ?? '');
+const MORNING = resumeOn ? nextDepth(1) : 1;
+const NEXT_FLOOR = nextDepth(MORNING);
 mkdirSync(shots, { recursive: true });
 const cmd = driver.cmd;
 let caughtShots = 0;
@@ -524,14 +532,15 @@ check('after lights out the host wakes the player at their prison bunk before de
   s.depth === 0 && s.events.wokeUp === 1 && s.me.cell.x === bunk[0] && s.me.cell.y === bunk[1]
   && !s.me.aboard && leaveAt > s.hostNow,
   `depth ${s.depth}, cell ${s.me.cell.x},${s.me.cell.y}, bunk ${bunk}, host ${s.hostNow}, departure ${leaveAt}`);
-s = await until((s) => s.day?.index === 2 && s.depth === 1 && s.client.built === 1 && s.client.fade === 0, 60000, 100);
-check('the morning: day 2, in the car at depth 1 on a new floor', s.day?.index === 2 && s.depth === 1 && s.me.aboard === true && s.day.result === null && s.client.fade === 0,
+s = await until((s) => s.day?.index === 2 && s.depth === MORNING && s.client.built === MORNING && s.client.fade === 0, 60000, 100);
+check(`the morning: day 2, in the car at depth ${MORNING} on a new floor (${resumeOn ? 'the floor after floor 1, the deepest the crew rode away from' : 'resume_floors=0: floor 1 again'})`,
+  s.day?.index === 2 && s.depth === MORNING && s.client.built === MORNING && s.me.aboard === true && s.day.result === null && s.client.fade === 0,
   `day ${s.day?.day} (index ${s.day?.index}), depth ${s.depth}, seed ${s.seed}, owed ${s.day?.quota}, "${s.client.bigNote}"`);
 
-// ---- 10. Day 2: ride DOWN to floor 2.
+// ---- 10. Day 2: ride DOWN to the next floor (NEXT_FLOOR).
 s = await until((s) => s.phase === 'unloading', 15000);
 await wait(300);
-await shot('woke-day-2-depth-1');
+await shot(`woke-day-2-depth-${MORNING}`);
 const p2 = JSON.parse(await cmd('plan'));
 await cmd('move 1 0 0 0');
 s = await until((s) => !s.me.aboard, 4000, 30);
@@ -572,6 +581,7 @@ await wait(700);
 await shot('riding-down');
 s = await until((s) => s.depth === NEXT_FLOOR && s.client.built === NEXT_FLOOR && s.doorsOpen, 75000, 100);
 check(`rode down to floor ${NEXT_FLOOR}: a new plan, the doors open on it`, s.depth === NEXT_FLOOR && s.client.built === NEXT_FLOOR, `indicator ${s.client.indicator}`);
+const place2 = s.place; // the place this floor is (the Annex, the Playroom, or with CLINIC_ONCE=0 and resume_floors=0 the Clinic)
 // SHIP-ON: the lift terminal is on in the game's rooms by default (terminal=0 turns it off): the host's terminal block
 // reaches the screen on this ride (the kiosk itself stands in the car only from the first offer).
 {
@@ -651,10 +661,10 @@ for (const sp of spots) {
   await wait(700);
   await shot(`props-room-${propViews}-other-side`);
 }
-// OC1: with one Clinic per descent this stop is the Annex, whose props stand free (no `wall` in its prop spots), so the
-// wall check is the Clinic's only: it runs with CLINIC_ONCE=0 (floor 2, the Clinic), as before.
-if (NEXT_FLOOR === 2) check('two rooms with props by a wall, seen from both sides', propViews === 2, `${spots.length} props on this floor`);
-else console.log(`  SKIP two rooms with props by a wall: floor ${NEXT_FLOOR} is the Annex (${spots.length} props, ${spots.filter((x) => Array.isArray(x.wall)).length} by a wall); run with CLINIC_ONCE=0 for the Clinic's check`);
+// OC1 and RC1: the wall check is the Clinic's only (the Annex's props stand free, no `wall` in its prop spots). Day 2's
+// ride down reaches the Clinic (floor 2) only with CLINIC_ONCE=0 and ?resume_floors=0, as before RC1.
+if (place2 === 'clinic') check('two rooms with props by a wall, seen from both sides', propViews === 2, `${spots.length} props on this floor`);
+else console.log(`  SKIP two rooms with props by a wall: floor ${NEXT_FLOOR} is the ${place2} (${spots.length} props, ${spots.filter((x) => Array.isArray(x.wall)).length} by a wall); run with CLINIC_ONCE=0 and --query=&resume_floors=0 for the Clinic's check`);
 
 // ---- 12. The camera drops when you creep (North Star B12): the same spot and the same look, standing
 // then creeping (Ctrl held, standing still), then up again. The eye is the camera as drawn above the feet.
@@ -685,14 +695,44 @@ check('standing up raises it again', Math.abs(eyeOf(upAgain) - 1.65) < 0.005 && 
 // view is only a moment: it is proved from the frame record (every frame drawn while down, client/main.gd
 // _eye_check, which the wipe's own camera at wipe_scene.gd CAM_Y 1.55 m never brings near the floor), read once the
 // wipe's scene has started; then the scene itself.
-const downOk = JSON.parse(await cmd('down 1')).ok === true;
+// RC1 makes day 2's ride down end on the Playroom (floor 4). There the test hook's `down` is undone the same tick by the
+// rules (sim/run.gd: while the Minder has not found a player, the party table's sync puts a "caught" player back on their
+// feet), so on the Playroom the catch is the Minder's own: between counts it walks to a player it sees and grabs anyone
+// out of a hide within a metre (sim/seek.gd, the T15m grab), and in a count it finds them. The player walks up to it, as
+// a careless player would (a creep, at 1.14 m/s, never catches up with its 1.2 m/s round).
+let downOk;
+let downHow;
+let grabSeek = '';
+if (place2 === 'playroom') {
+  let st = await state();
+  const end = Date.now() + 120000;
+  while (Date.now() < end && st.me.status === 'ok') {
+    await cmd(`walkto ${st.orderly.level} ${Math.floor(st.orderly.x / S)} ${Math.floor(st.orderly.z / S)} 3 walk`);
+    await wait(500);
+    st = await state();
+  }
+  await cmd('stopwalk');
+  downOk = st.me.status === 'caught';
+  grabSeek = String(st.mySeek?.status ?? '');
+  downHow = `the Minder's own catch (its mode ${st.orderly.mode}, ${Number(st.orderly.distance).toFixed(2)} m; my seek status ${st.mySeek?.status ?? '?'})`;
+} else {
+  downOk = JSON.parse(await cmd('down 1')).ok === true;
+  downHow = 'the test hook (down 1)';
+}
 const wiping = await until((st) => st.me.status === 'caught' && st.lastStand?.sceneOn === true, 6000, 50);
 const downEyes = JSON.parse(await cmd('eyestats')).down;
 await shot('eye-down');
 // Alone, the wipe's scene takes the camera before the drop finishes, so this proves only that the drop began; the full
 // floor-level view and the ring are proved with two players in play_down.mjs.
-check('down: caught, and the camera began to drop before the wipe scene', downOk && wiping.me.status === 'caught' && downEyes.frames >= 1 && downEyes.min < 1.6,
-  `status ${wiping.me.status}, ${downEyes.frames} frames down, lowest eye ${downEyes.min.toFixed(3)} m`);
+// The Playroom has no drop to the floor: the Minder grabs the player and holds them (sim/seek.gd: "found", then "taken"
+// at the party table), and while its rules hold the body the client draws the held view and keeps no eye record
+// (client/main.gd `held`). So there the check is the grab itself; the drop is this check's on every other floor.
+const PLAYROOM_CATCH = place2 === 'playroom';
+if (PLAYROOM_CATCH) check('caught on the Playroom: the Minder\'s own grab holds the player, with no drop to the floor drawn, before the wipe scene',
+  downOk && wiping.me.status === 'caught' && ['found', 'taken'].includes(grabSeek) && downEyes.frames === 0,
+  `by ${downHow}: status ${wiping.me.status}, seek status at the grab "${grabSeek}" and at the scene "${wiping.mySeek?.status ?? ''}", ${downEyes.frames} frames down`);
+else check('down: caught, and the camera began to drop before the wipe scene', downOk && wiping.me.status === 'caught' && downEyes.frames >= 1 && downEyes.min < 1.6,
+  `by ${downHow}: status ${wiping.me.status}, ${downEyes.frames} frames down, lowest eye ${downEyes.min.toFixed(3)} m`);
 check('then the wipe scene plays (letterbox, its camera at the landing eye height)', wiping.lastStand?.sceneOn === true && wiping.lastStand?.letterbox === true && Math.abs(eyeOf(wiping) - 1.55) < 0.15,
   `scene ${wiping.lastStand?.sceneOn}, letterbox ${wiping.lastStand?.letterbox}, camera ${eyeOf(wiping).toFixed(3)} m above the feet`);
 await wait(300);
@@ -700,7 +740,8 @@ await wait(300);
 // from on that frame, and on every frame an input went, the eye in that input as sent.
 const eyes = JSON.parse(await cmd('eyestats'));
 const span = (k) => `${eyes[k].frames} frames ${eyes[k].min.toFixed(2)}-${eyes[k].max.toFixed(2)} m`;
-check('every frame, standing, creeping and down: the eye sent to the rules is the camera drawn', eyes.mismatch === 0 && eyes.sentMismatch === 0 && eyes.stand.frames > 100 && eyes.creep.frames > 20 && eyes.down.frames > 5 && eyes.sent > 50,
+// On the Playroom there are no down frames to compare (the held view, above); everywhere else there must be.
+check(`every frame, standing, creeping${PLAYROOM_CATCH ? '' : ' and down'}: the eye sent to the rules is the camera drawn`, eyes.mismatch === 0 && eyes.sentMismatch === 0 && eyes.stand.frames > 100 && eyes.creep.frames > 20 && (PLAYROOM_CATCH || eyes.down.frames > 5) && eyes.sent > 50,
   `${eyes.mismatch} frames off (largest gap ${eyes.maxDiff.toFixed(4)} m), ${eyes.sentMismatch} of ${eyes.sent} inputs off (largest ${eyes.maxSentDiff.toFixed(4)} m); standing ${span('stand')}, creeping ${span('creep')}, down ${span('down')}`);
 check('creeping frames go below 1.3 m', eyes.creep.min < 1.3, `lowest creeping eye ${eyes.creep.min.toFixed(2)} m`);
 

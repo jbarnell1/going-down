@@ -675,6 +675,8 @@ async function main() {
   const evs = await newEvents();
   log(`prison events: ${J(evs.map((e) => e.type))}`);
   ledger(s.day?.result);
+  // Nobody came back (a wipe, a FINDING): the floor the crew was lost on is not finished (sim/run.gd "RC1").
+  const wiped = s.day?.result?.wiped === true;
   if (s.me?.aboard) await stepOut();
   const bunk = s.bed?.bunk;
   if (bunk) {
@@ -685,9 +687,12 @@ async function main() {
     await until(state, (x) => x.bed?.inBed === true, 8000, 80, 'in bed');
     await cmd('use 0');
   }
-  // The next morning starts on floor 1, or deeper once the Reactor's cycle is done (sim/run.gd "Cycles").
+  // RC1, the next day starts at the next floor (sim/run.gd "RC1", on in the game's rooms): the floor after the deepest
+  // one the crew rode away from, the one-Clinic rule honoured (after the Reactor that is floor 8, the next cycle's start);
+  // after a wipe on floor LAST, that floor again.
+  const MORNING = wiped ? LAST : nextStop(LAST);
   s = await until(state, (x) => (x.day?.index ?? 0) > day0 && x.depth >= 1 && x.phase === 'unloading', 150000, 250, 'the next morning');
-  check('the next morning: day 2 starts in the lift with every player on their feet', (s.day?.index ?? 0) === day0 + 1 && s.depth >= 1 &&
+  check(`the next morning: day 2 starts in the lift on floor ${MORNING} (${wiped ? `floor ${LAST} again: nobody came back from it` : `the one after floor ${LAST}, the deepest left`}) with every player on their feet`, (s.day?.index ?? 0) === day0 + 1 && s.depth === MORNING &&
     s.me?.status === 'ok' && (s.others ?? []).length === 3 && s.others.every((o) => o.status === 'ok'),
     `day ${s.day?.index}, depth ${s.depth} (${s.place}), me ${s.me?.status}, others ${J((s.others ?? []).map((o) => [o.id, o.status]))}`);
 }
