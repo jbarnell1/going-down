@@ -16,6 +16,7 @@ const HAND_PATH := "res://assets/ward/search-hand.glb"
 ## AW1: the Ward's surfaces and sky (CC0 photographs at one world scale, the lift's shaft, the cavern's roof, the mist).
 const WardSkin = preload("res://client/ward/skin.gd")
 const HomesDress = preload("res://client/ward/homes_dress.gd")
+const WardFloorDress = preload("res://client/ward_floor_dress.gd")
 ## AW1: the height fog under the decks (world y, density): the drop reads as haze, not a black void.
 const FOG_HEIGHT := -4.0
 const FOG_HEIGHT_DENSITY := 0.08
@@ -1247,6 +1248,8 @@ func _build_home(root: Node3D, site: Dictionary, fixture: House) -> void:
 			_lamp(root, Vector3(at.x, float(level) * House.HEIGHT + 2.45, at.z), over)
 	var roof_y := House.HEIGHT * float(fixture.rooms_by_level.size())
 	_box(root, Vector3(0, roof_y, bounds.get_center().y), Vector3(bounds.size.x + 0.4, 0.18, bounds.size.y + 0.48), "iron")
+	# DR7: a slate roof, chimney, outside trim and window surrounds, inside the rules' roof box (client/ward_floor_dress.gd).
+	WardFloorDress.build(root, fixture, site, colors)
 
 ## WH1c: the homes' inner door leaves ({house, door, node}); shown where the walk model has them shut.
 var inner_leaves: Array[Dictionary] = []
