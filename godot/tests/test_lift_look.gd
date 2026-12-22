@@ -86,7 +86,11 @@ func test_the_car_is_a_service_lift(t: T) -> void:
 		var what: String = c[0]
 		var names := ["Look_Lining", "Look_Ceiling", "Look_FloorPlate", "Look_RailLeft", "Look_RailRight", "Look_Parts"]
 		if c[2]:
-			names.append("Look_Card")
+			names.append_array(["Look_Card", "Look_Screens", "Look_Speaker", "Look_Buttons", "Look_Lamp", "Look_Hatch", "Look_GrabLeft", "Look_GrabRight"])
+			for side: String in ["Left", "Right"]:
+				names.append_array(["Look_Bracket%s0" % side, "Look_Bracket%s2" % side, "Look_RailEnd%sFront" % side, "Look_RailEnd%sBack" % side])
+		else:
+			t.check(lift.get_node_or_null("Look_Screens") == null, "%s keeps its drawn parts: the fittings are not its size" % what)
 		for n: String in names:
 			var mi := lift.get_node_or_null(n) as MeshInstance3D
 			t.check(mi != null and mi.mesh != null, "%s has %s" % [what, n])
@@ -105,12 +109,18 @@ func test_the_car_is_a_service_lift(t: T) -> void:
 		# The light fitting: frame bars round the old diffuser panel (1.4 m square) and louvres under it.
 		var frame_reach := 0.0
 		var louvres := 0
-		var parts := lift.get_node("Look_Parts") as MeshInstance3D
-		var verts: PackedVector3Array = parts.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var inner := minf(1.4, minf(Lift.FITTING, minf(lift.half * 2.0, lift.depth) - 0.2) - 0.12) * 0.5 - 0.0015
+		# LF1: in the game's car they are a model of their own.
+		var verts := PackedVector3Array()
+		for m: Array in meshes(lift):
+			if String((m[0] as Node).name) in ["Look_Parts", "Look_Lamp"]:
+				for v: Vector3 in ((m[0] as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+					verts.append((m[0] as MeshInstance3D).transform * v)
 		for v in verts:
 			if v.y > Lift.CAR_H - 0.07 and absf(v.z + lift.depth * 0.5) < 0.85 and absf(v.x) < 0.85:
 				frame_reach = maxf(frame_reach, absf(v.x))
-				if v.y < Lift.CAR_H - 0.055:
+				# A louvre is inside the frame: the frame itself and its screws hang as low.
+				if v.y < Lift.CAR_H - 0.055 and maxf(absf(v.x), absf(v.z + lift.depth * 0.5)) < inner:
 					louvres += 1
 		var want := minf(0.7, lift.half - 0.1) - 0.005
 		t.check(frame_reach >= want and louvres >= 8, "%s: the ceiling light has a frame (to %.2f m from its middle, want %.2f) and louvres (%d corners under it)" % [what, frame_reach, want, louvres])
@@ -140,6 +150,80 @@ func test_the_new_pieces_stay_inside_the_car(t: T) -> void:
 		var box: AABB = lift.drawn_car()["box"]
 		t.check(box.is_equal_approx(old), "%s: the drawn car's box %s is the old pieces' %s" % [c[0], box, old])
 		lift.free()
+
+## LF1: the fittings are on their walls and the right way round: a rail's ends run back into the wall from the bar's own
+## ends, its brackets under the bar, the light's grid and the hatch hang from the ceiling, the buttons face the car.
+func test_the_fittings_hang_where_they_should(t: T) -> void:
+	var lift := _game_car()
+	var at := {}
+	for m: Array in meshes(lift):
+		at[String((m[0] as Node).name)] = m[1]
+	for side: String in ["Left", "Right"]:
+		var sgn := -1.0 if side == "Left" else 1.0
+		var bar: AABB = at["Look_Rail" + side]
+		var a: AABB = at["Look_RailEnd%sBack" % side]
+		var b: AABB = at["Look_RailEnd%sFront" % side]
+		t.check(a.position.z < bar.position.z - 0.05 and absf(a.end.z - bar.position.z) < 0.03, side + " rail: its back end carries on from the bar (%s, %s)" % [a, bar])
+		t.check(b.end.z > bar.end.z + 0.05 and absf(b.position.z - bar.end.z) < 0.03, side + " rail: its front end carries on from the bar (%s, %s)" % [b, bar])
+		for e: AABB in [a, b]:
+			var wall := maxf(e.end.x * sgn, e.position.x * sgn)
+			t.check(absf(wall - lift.half) < 0.003, side + " rail: the end reaches the wall (%.3f of %.3f)" % [wall, lift.half])
+		for k in 3:
+			var br: AABB = at["Look_Bracket%s%d" % [side, k]]
+			t.check(br.end.y < bar.get_center().y and br.end.y > bar.position.y - 0.02 and br.position.z > bar.position.z and br.end.z < bar.end.z, "%s rail: bracket %d is under the bar" % [side, k])
+	for n: String in ["Look_Lamp", "Look_Hatch"]:
+		var b: AABB = at[n]
+		t.check(absf(b.end.y - Lift.CAR_H) < 0.003 and b.size.y < 0.09, "%s hangs from the ceiling (%s)" % [n, b])
+	var panel: AABB = at["Look_Buttons"]
+	t.check(panel.end.z > -Lift.FRONT - 0.03 and panel.position.z < -Lift.FRONT - 0.04 and absf(panel.get_center().x - Lift.HOLD_BUTTON.x) < 0.01, "the buttons face the car round the hold button (%s)" % panel)
+	var back := -lift.depth
+	for n: String in ["Look_Screens", "Look_Speaker"]:
+		var b: AABB = at[n]
+		t.check(absf(b.position.z - back) < 0.003 and b.end.z > back + 0.05, "%s is on the back wall (%s)" % [n, b])
+	lift.free()
+
+## The odds strip is read whole before BANK: standing or crouched, from a step off the back wall to the doors, nothing of
+## the car but the strip's own glass is on the line from a player's eye to any part of it.
+func test_nothing_stands_before_the_odds(t: T) -> void:
+	var lift := _game_car()
+	var strip := lift.get_node("LossOddsMonitor") as MeshInstance3D
+	var s := (strip.mesh as QuadMesh).size
+	var faces: Array = []
+	for m: Array in meshes(lift):
+		var mi: MeshInstance3D = m[0]
+		if mi == strip or not mi.visible:
+			continue
+		var xf := Transform3D.IDENTITY
+		var up: Node = mi
+		while up != lift:
+			xf = (up as Node3D).transform * xf
+			up = up.get_parent()
+		# Only what stands out from the back wall can be in the way.
+		if (m[1] as AABB).position.z > -lift.depth + 0.4 or (m[1] as AABB).size.z > 0.4:
+			continue
+		var f := PackedVector3Array()
+		for v in mi.mesh.get_faces():
+			f.append(xf * v)
+		faces.append([mi.name, f])
+	t.check(faces.size() >= 4, "%d things on the back wall looked at" % faces.size())
+	var hidden := {}
+	for eye_y: float in [1.65, 0.9]:
+		for ex: float in [-1.0, 0.0, 1.0]:
+			for off: float in [1.0, 2.0, 3.4]:
+				var eye := Vector3(ex, eye_y, -lift.depth + off)
+				# From the foot of the glass to the top of its first row of words (4 pixels under its edge).
+				for u: float in [-0.49, 0.0, 0.49]:
+					for w: float in [-0.48, 0.0, 0.40, 0.5 - 4.0 / Lift.LOSS_PX.y]:
+						var to := strip.position + Vector3(s.x * u, s.y * w, 0.0)
+						for g: Array in faces:
+							var f: PackedVector3Array = g[1]
+							for i in range(0, f.size(), 3):
+								var p: Variant = Geometry3D.segment_intersects_triangle(eye, to.lerp(eye, 0.002), f[i], f[i + 1], f[i + 2])
+								if p != null:
+									hidden[g[0]] = int(hidden.get(g[0], 0)) + 1
+									break
+	t.check(hidden.is_empty(), "nothing hides any of the odds (%s)" % hidden)
+	lift.free()
 
 ## The space in front of everything a player reads or uses in the car, as boxes in the car's frame: [name, box].
 static func readables(lift: Lift) -> Array:

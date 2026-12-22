@@ -273,7 +273,7 @@ func build(car: Dictionary, left_wall := false) -> void:
 	_box(Vector3(0, CAR_H + 0.02, -depth * 0.5), Vector3(half * 2, 0.04, depth), ceil)
 	_build_notice()
 	# Handrail at the back.
-	_box(Vector3(0, 0.95, -depth + 0.06), Vector3(half * 1.8, 0.05, 0.05), dark)
+	_back_rail = _box(Vector3(0, 0.95, -depth + 0.06), Vector3(half * 1.8, 0.05, 0.05), dark)
 	# Front wall inside face, around the door opening.
 	var fw := half - door_half
 	_box(Vector3(-door_half - fw * 0.5, CAR_H * 0.5, -FRONT - 0.01), Vector3(fw, CAR_H, 0.02), steel).name = "FrontLeft"
@@ -564,6 +564,65 @@ func _look_mesh(name: String, st: SurfaceTool, mat: Material) -> MeshInstance3D:
 	add_child(mi)
 	return mi
 
+# LF1: the fittings as models (assets_src/blender/lift/build_lift.py), in the game's car. The Ward's narrow car, whose
+# walls are other sizes, keeps the drawn boxes below. Each is named Look_* and held by the same tests as the rest.
+
+## The announcer's loudspeaker on the back wall: where its middle is (x along the wall, height).
+const SPEAKER := Vector2(-1.22, 2.13)
+## The roof hatch's middle on the ceiling (x, and its distance from the back wall).
+const HATCH := Vector2(1.38, 0.62)
+static var _fit_cache := {}
+## The back wall's old rail: it stood in front of the top row of the odds strip (LossOddsMonitor), which must be read
+## before BANK. In the fitted car it is not drawn, and a short grab bar on each side of the screens takes its place.
+var _back_rail: MeshInstance3D
+const GRAB := Vector2(1.70, 0.95)
+
+## A fitting's flat back hangs this far off its wall: behind the lining, and in no plane another piece's back is drawn in
+## (tests/prop_prison.gd no_two_faces_share_a_plane: such faces flicker).
+const FIT_OFF := 0.0015
+
+## Whether this car is the size the fittings are made for.
+func fitted() -> bool:
+	return half >= 1.95 and depth >= 3.95 and half - door_half >= SIDE_MIN
+
+## Hangs a fitting at `at`; `turn` faces it: its wall behind it, its front to +z before the turn.
+func _fit(piece: String, name: String, at: Vector3, turn: Basis, mirror := false) -> void:
+	if not _fit_cache.has(piece):
+		var n: Node = (load("res://assets/props/lift/%s.glb" % piece) as PackedScene).instantiate()
+		var src: MeshInstance3D = n.find_children("*", "MeshInstance3D", true, false)[0]
+		_fit_cache[piece] = [src.mesh, (src.mesh.surface_get_material(0) as BaseMaterial3D).albedo_texture]
+		n.free()
+	var mi := MeshInstance3D.new()
+	mi.name = name
+	mi.mesh = _fit_cache[piece][0]
+	mi.material_override = Level.prop_material(Color.WHITE, _fit_cache[piece][1])
+	mi.transform = Transform3D(turn * Basis.from_scale(Vector3(-1, 1, 1)) if mirror else turn, at + turn.z * FIT_OFF)
+	add_child(mi)
+
+func _build_fittings(front: float) -> void:
+	_fit("screens", "Look_Screens", Vector3(0, 0, -depth), Basis.IDENTITY)
+	_back_rail.visible = false
+	for sgn: float in [-1.0, 1.0]:
+		_fit("grab_bar", "Look_Grab%s" % ("Left" if sgn < 0.0 else "Right"), Vector3(sgn * GRAB.x, GRAB.y, -depth), Basis.IDENTITY)
+	_fit("speaker", "Look_Speaker", Vector3(SPEAKER.x, SPEAKER.y, -depth), Basis.IDENTITY)
+	_fit("button_panel", "Look_Buttons", Vector3(HOLD_BUTTON.x, 0, front), Basis(Vector3.UP, PI))
+	# On the ceiling: a piece's front turned down.
+	var down := Basis(Vector3.RIGHT, PI * 0.5)
+	_fit("lamp", "Look_Lamp", Vector3(0, CAR_H, -depth * 0.5), down)
+	_fit("hatch", "Look_Hatch", Vector3(HATCH.x, CAR_H, -depth + HATCH.y), down)
+	# The side rails: three brackets each, and both ends bent back into the wall.
+	var r0 := -depth + RAIL_BACK
+	var r1 := front - 0.3
+	for sgn: float in [-1.0, 1.0]:
+		var turn := Basis(Vector3.UP, -sgn * PI * 0.5)   # into the car; along it, x runs to the doors on the right wall
+		var side := "Left" if sgn < 0.0 else "Right"
+		var k := 0
+		for z: float in [r0 + 0.08, (r0 + r1) * 0.5, r1 - 0.08]:
+			_fit("rail_bracket", "Look_Bracket%s%d" % [side, k], Vector3(sgn * half, RAIL_Y, z), turn)
+			k += 1
+		_fit("rail_end", "Look_RailEnd%sFront" % side, Vector3(sgn * half, RAIL_Y, r1), turn, sgn < 0.0)
+		_fit("rail_end", "Look_RailEnd%sBack" % side, Vector3(sgn * half, RAIL_Y, r0), turn, sgn > 0.0)
+
 func _build_look() -> void:
 	var fw := half - door_half
 	var front := -FRONT - 0.02 - LINE_OFF   # the front wall's inside face, less the lining's stand-off
@@ -615,6 +674,9 @@ func _build_look() -> void:
 	var r0 := -depth + RAIL_BACK
 	var r1 := front - 0.3
 	var rail_mat := Level.prop_material(Color(0.7, 0.71, 0.7))
+	var fit := fitted()
+	if fit:
+		_build_fittings(front)
 	for sgn: float in [-1.0, 1.0]:
 		var x := sgn * (half - RAIL_OFF)
 		var bar := CylinderMesh.new()
@@ -630,6 +692,8 @@ func _build_look() -> void:
 		rail.position = Vector3(x, RAIL_Y, (r0 + r1) * 0.5)
 		rail.rotation = Vector3(PI / 2.0, 0, 0)
 		add_child(rail)
+		if fit:
+			continue
 		for z: float in [r0 + 0.08, (r0 + r1) * 0.5, r1 - 0.08]:
 			# The arm from the rail into the wall plate, the plate standing just off the lining (no shared faces).
 			_look_box(parts, Vector3(sgn * (half - (RAIL_OFF + 0.008) * 0.5), RAIL_Y, z), Vector3(RAIL_OFF - 0.008, 0.028, 0.03), C_STEEL_DARK)
@@ -639,10 +703,10 @@ func _build_look() -> void:
 	var outer := minf(FITTING, minf(half * 2.0, depth) - 0.2)
 	var inner := minf(1.4, outer - 0.12)
 	var ring := (outer - inner) * 0.5
-	for sgn: float in [-1.0, 1.0]:
+	for sgn: float in ([] if fit else [-1.0, 1.0]):
 		_look_box(parts, lamp_c + Vector3(sgn * (inner + ring) * 0.5, -0.03, 0), Vector3(ring, 0.05, outer), C_STEEL_DARK)
 		_look_box(parts, lamp_c + Vector3(0, -0.03, sgn * (inner + ring) * 0.5), Vector3(inner - 0.004, 0.05, ring), C_STEEL_DARK)
-	for i in range(1, LOUVRES):
+	for i in range(1, 1 if fit else LOUVRES):
 		var o := -inner * 0.5 + inner * float(i) / LOUVRES
 		_look_box(parts, lamp_c + Vector3(o, -0.045, 0), Vector3(0.012, 0.03, inner - 0.006), C_STEEL)
 		_look_box(parts, lamp_c + Vector3(0, -0.05, o), Vector3(inner - 0.006, 0.016, 0.01), C_STEEL)
@@ -652,15 +716,17 @@ func _build_look() -> void:
 		# speaker grille below. Everything stands behind the hold button's own plate.
 		var pz := -FRONT - 0.02 - 0.006
 		var hb := HOLD_BUTTON
-		_look_box(parts, Vector3(hb.x, 1.22, pz), Vector3(BUTTON_PANEL.x, BUTTON_PANEL.y, 0.008), C_STEEL)
-		_look_box(parts, Vector3(hb.x, 1.22, pz + 0.003), Vector3(BUTTON_PANEL.x + 0.02, BUTTON_PANEL.y + 0.02, 0.006), C_STEEL_DARK)
-		for row in 3:
+		if not fit:
+			_look_box(parts, Vector3(hb.x, 1.22, pz), Vector3(BUTTON_PANEL.x, BUTTON_PANEL.y, 0.008), C_STEEL)
+			_look_box(parts, Vector3(hb.x, 1.22, pz + 0.003), Vector3(BUTTON_PANEL.x + 0.02, BUTTON_PANEL.y + 0.02, 0.006), C_STEEL_DARK)
+		for row in (0 if fit else 3):
 			for col in 2:
 				var at := Vector3(hb.x - 0.06 + col * 0.12, 1.37 + row * 0.085, pz - 0.006)
 				_look_box(parts, at, Vector3(0.05, 0.05, 0.006), C_STEEL_DARK)
 				_look_box(parts, at + Vector3(0, 0, -0.005), Vector3(0.034, 0.034, 0.006), Color(0.4, 0.41, 0.4))
-		_look_box(parts, Vector3(hb.x + 0.07, 0.98, pz - 0.006), Vector3(0.04, 0.04, 0.008), C_STEEL_DARK)
-		for k in 4:
+		if not fit:
+			_look_box(parts, Vector3(hb.x + 0.07, 0.98, pz - 0.006), Vector3(0.04, 0.04, 0.008), C_STEEL_DARK)
+		for k in (0 if fit else 4):
 			_look_box(parts, Vector3(hb.x - 0.04, 0.86 + k * 0.025, pz - 0.0045), Vector3(0.12, 0.008, 0.004), C_RUBBER)
 		# The inspection card on the other side of the doorway, in a frame.
 		var cx := -(door_half + fw * 0.5)
