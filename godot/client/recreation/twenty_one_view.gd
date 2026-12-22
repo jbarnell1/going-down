@@ -117,7 +117,7 @@ var _savings := -1
 ## 640 pixels of the smallest picture. Set by the base from the block's "pct"; off, nothing is said, as before.
 var say_no_double := false
 ## The words for it.
-const NO_DOUBLE_ALLOWANCE := "NO DOUBLE: ALLOWANCE"
+const NO_DOUBLE_ALLOWANCE := "CANNOT DOUBLE"
 const NO_DOUBLE_SAVINGS := "NO DOUBLE: SAVINGS"
 ## What this screen shows now (also the tests' and the look script's): the bay's state, since, numbers; the plays.
 var bay_state := "idle"

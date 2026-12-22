@@ -4,8 +4,10 @@
 #      step, at most STAKE_MAX, repeats dropped (worked lists at small, medium and large allowances);
 #   2. 10,000 random allowances: every offered stake is inside what is left and the wire's limit, a whole step, and
 #      every pay of its machine on it a whole credit;
-#   3. the host takes exactly the offered stakes, from the allowance left now, and refuses any other ("stake") with
-#      nothing moved; a printed stake not in the list is refused too;
+#   3. the host takes every offered stake, from the allowance left now, and (RC1b) any other whole step inside what is
+#      left, STAKE_MAX and the credits, so a stake from a list a frame old is taken; zero, a part step, past what is
+#      left or STAKE_MAX ("stake") and past the credits ("poor") are refused with nothing moved; off, only the printed
+#      stakes, as before;
 #   4. the pay limit follows the stake: a big stake's top pay is booked with the flag, a fault without it;
 #   5. TWENTY-ONE's double: refused after a stake of more than half of what was left, booked after half or less, and
 #      double_ok says the same as the host's booking;
@@ -129,7 +131,9 @@ func test_the_host_takes_only_the_offered(t: T) -> void:
 	var s: Run.RunState = h[1]
 	t.check(s.rec_pct, "the run has the flag")
 	t.eq(Recreation.pct_left(s, "p0"), 150, "150 may be staked tonight (a quarter of 600)")
-	for wrong: int in [38, 20, 151]:
+	# RC1b: a whole step inside the limits is taken even off the list (38 and 20 were refused before), so only stakes
+	# outside every list are refused here.
+	for wrong: int in [0, -3, 151]:
 		var x := stake_at(r, s, 0, wrong)
 		var refused := TestRec.of_type(x.events, "recRefused")
 		t.check(TestRec.of_type(x.events, "recStaked").is_empty() and refused.size() == 1 and str(refused[0]["why"]) == "stake", "a stake of %d is not offered: refused \"stake\"" % wrong)
@@ -171,6 +175,67 @@ func test_every_offered_stake_is_taken(t: T) -> void:
 				if TestRec.of_type(x.events, "recStaked").size() != 1 and bad == "":
 					bad = "%s %d of %d left refused %s" % [BAYS[bay], v, left, str(TestRec.of_type(x.events, "recRefused"))]
 	t.check(n > 30 and bad == "", "%d offered stakes at random allowances and credits, each taken by the host (%s)" % [n, bad])
+
+## RC1b, the judge's first should: a stake the player saw is not refused because the credits moved between the frame
+## and the tick. Any whole step inside what is left, STAKE_MAX and the credits is taken; everything else is refused
+## before any money moves.
+static func _refused_and_still(t: T, x: Run.RunStep, s: Run.RunState, why: String, what: String) -> void:
+	var refused := TestRec.of_type(x.events, "recRefused")
+	t.check(TestRec.of_type(x.events, "recStaked").is_empty() and refused.size() == 1 and str(refused[0]["why"]) == why,
+		"%s: refused \"%s\" (%s)" % [what, why, str(refused)])
+	t.eq(TestRec.credits(x.state, "p0"), TestRec.credits(s, "p0"), "%s: no credit moved" % what)
+	t.eq(Recreation.allowance(x.state, "p0"), Recreation.allowance(s, "p0"), "%s: the allowance as it was" % what)
+
+func test_a_stake_between_the_steps_is_taken(t: T) -> void:
+	var p := plate("payroll")
+	var b := plate("twenty_one")
+	t.eq(Recreation.pct_refusal(150, 1000, p, 20), "", "20 of 150 at THE PAYROLL: between the steps, taken")
+	t.eq(Recreation.pct_refusal(150, 1000, b, 38), "", "38 of 150 at TWENTY-ONE: a whole step, taken")
+	t.eq(Recreation.pct_refusal(150, 1000, b, 37), "stake", "37 at TWENTY-ONE: not a whole step")
+	t.eq(Recreation.pct_refusal(150, 1000, p, 0), "stake", "nothing staked")
+	t.eq(Recreation.pct_refusal(150, 1000, p, 151), "stake", "past what is left")
+	t.eq(Recreation.pct_refusal(2000, 5000, p, Recreation.STAKE_MAX + 1), "stake", "past the wire's limit")
+	t.eq(Recreation.pct_refusal(60, 60, p, 61), "poor", "past the credits")
+	for left: int in [1, 2, 7, 40, 150, 1001, 5000]:
+		for pl: Dictionary in [p, b]:
+			for v in Recreation.pct_stakes(left, pl):
+				if Recreation.pct_refusal(left, left, pl, v) != "":
+					t.check(false, "the offered %d of %d is refused" % [v, left])
+	# Through the host: 150 left.
+	var h := home(true, "rc1b-between", 600, 1000)
+	var r: HostRules = h[0]
+	var s: Run.RunState = h[1]
+	var a := stake_at(r, s, 0, 20)
+	var st := TestRec.of_type(a.events, "recStaked")
+	t.check(st.size() == 1 and int(st[0]["stake"]) == 20 and int(st[0]["left"]) == 130, "20 of 150, on no list, is taken; 130 left (%s)" % str(st))
+	t.eq(TestRec.credits(a.state, "p0"), 980, "and leaves the wallet")
+	t.eq(TestRec.of_type(stake_at(r, s, 1, 38).events, "recStaked").size(), 1, "TWENTY-ONE takes 38, a whole step on no list")
+	_refused_and_still(t, stake_at(r, s, 1, 37), s, "stake", "TWENTY-ONE 37")
+	_refused_and_still(t, stake_at(r, s, 0, 0), s, "stake", "a stake of 0")
+	_refused_and_still(t, stake_at(r, s, 0, 151), s, "stake", "151 of 150 left")
+	# The judge's case: the list was made at 30 credits (100 in 100 is 30, 75 is 22); the credits are 35 at the tick.
+	var was := Recreation.pct_stakes(30, p)
+	var now := home(true, "rc1b-stale", 0, 35)
+	t.eq(Recreation.pct_left(now[1], "p0"), 35, "35 credits, 40 allowed: 35")
+	for v: int in [22, 30]:
+		t.check(was.has(v) and not Recreation.pct_stakes(35, p).has(v), "%d was offered at 30 credits and is not at 35" % v)
+		t.eq(TestRec.of_type(stake_at(now[0], now[1], 0, v).events, "recStaked").size(), 1, "the %d shown a frame before is taken" % v)
+	# Under the allowance by the credits: past them is refused as "poor", naming the savings.
+	var poor := home(true, "rc1b-poor", 600, 60)
+	_refused_and_still(t, stake_at(poor[0], poor[1], 0, 61), poor[1], "poor", "61 with 60 credits")
+	# The wire's limit: 2000 may be staked, 1000 is the most one stake can be.
+	var rich := home(true, "rc1b-rich", 8000, 5000)
+	t.eq(Recreation.pct_left(rich[1], "p0"), 2000, "a quarter of 8000 may be staked")
+	_refused_and_still(t, stake_at(rich[0], rich[1], 0, Recreation.STAKE_MAX + 1), rich[1], "stake", "1001")
+	t.eq(TestRec.of_type(stake_at(rich[0], rich[1], 0, Recreation.STAKE_MAX).events, "recStaked").size(), 1, "1000 is taken")
+
+## RC1b: off, the rule above does not reach the host: a stake between the printed ones is refused as before.
+func test_off_a_stake_between_is_refused(t: T) -> void:
+	var h := home(false, "rc1b-off", 600, 1000)
+	t.check(not (h[1] as Run.RunState).rec_pct, "off")
+	for v: int in [21, 38, 6]:
+		_refused_and_still(t, stake_at(h[0], h[1], 0, v), h[1], "stake", "off, %d at THE PAYROLL" % v)
+	_refused_and_still(t, stake_at(h[0], h[1], 1, 38), h[1], "stake", "off, 38 at TWENTY-ONE")
 
 # ---------------------------------------------------------------------------------------------
 # 3. The pay limit, the double.
@@ -392,20 +457,72 @@ func test_the_bay_offers_exactly_the_host_stakes(t: T) -> void:
 				t.check(has_stake_row != on, "%s %s: the world plate %s a stake row (%s)" % ["on" if on else "off", BAYS[i], "has no" if on else "keeps its", str(rows)])
 				var v: Node3D = rv.views.get(i)
 				if BAYS[i] == "payroll" and v != null:
-					# The Payroll's painted stake buttons: blank with the flag (none can light), its 5 / 10 / 20 without.
+					# The Payroll's painted stake buttons: RC1b, none with the flag (blank ones looked unfinished from the
+					# staking spot), and no STAKE stencilled over where they were; its 5 / 10 / 20 and the stencil without.
 					var painted: Array = v.get("buttons")
-					var blank: Array = v.get("blank_buttons")
-					t.eq([painted.size(), blank.size()], [0, 3] if on else [3, 0], "%s: the Payroll's stake buttons are %s" % ["on" if on else "off", "three blank" if on else "the printed 5, 10, 20"])
+					t.eq(painted.size(), 0 if on else 3, "%s: the Payroll's stake buttons are %s" % ["on" if on else "off", "gone" if on else "the printed 5, 10, 20"])
+					t.eq(v.find_children("StakeBlank*", "", true, false).size(), 0, "no blank button faces")
+					t.eq(v.find_children("StakeStencil", "", true, false).size(), 0 if on else 1, "%s: the STAKE stencil %s" % ["on" if on else "off", "is gone too" if on else "is there"])
 					t.check(on == v.find_children("Stake5", "", true, false).is_empty(), "and no button reads 5 with the flag")
 				if v != null and "say_no_double" in v:
 					t.eq(bool(v.get("say_no_double")), on, "%s: TWENTY-ONE's view says why there is no double only with the flag" % ("on" if on else "off"))
 			lv.free()
+
+## RC1b, the judge's second should: the picked stake is kept by its share, not its place in the list. Picked at 150
+## left, the list then made shorter (10 or 3 left): the pick is the stake that stands for the same percent, never a
+## bigger share, and never all that is left unless 100 in 100 was picked.
+static func _view_at_payroll(blk: Dictionary, s: Run.RunState) -> Array:
+	var lv := Level.new()
+	lv.build(PrisonView.plain_plan(true), "prison")
+	(Engine.get_main_loop() as SceneTree).root.add_child(lv)
+	var pv: PrisonView = lv.get_meta(&"prison")
+	var rv := RecView.new()
+	var sp := PrisonView.rec_stake_spot(0)
+	var me := {"x": sp.x, "z": sp.y, "level": 0}
+	rv.update(lv, pv, blk, me, "p0", s.t, 0.016, {}, 1000)
+	rv.update(lv, pv, blk, me, "p0", s.t, 0.016, {}, 1000)
+	return [lv, pv, rv, me]
+
+func test_the_pick_is_kept_by_its_share(t: T) -> void:
+	t.eq(RecView.pick_for_pct([1, 3, 5], 3), 1, "the stake itself when it is there")
+	t.eq(RecView.pick_for_pct([1, 3, 5], 4), 1, "else the largest under it, never a bigger one")
+	t.eq(RecView.pick_for_pct([2, 4], 1), 0, "else the smallest")
+	# [picked percent, left after, the stake and percent the prompt must show]. At 10 left THE PAYROLL offers
+	# 1, 2, 5, 7, 10: the third place (25 in 100 at 150) would be 5 (50 in 100); at 3 left 1, 2, 3: the fifth place
+	# (75) clamps to 3, all that is left.
+	for c: Array in [[25, 10, "F  STAKE 2 (25%)    E  CHANGE"], [75, 3, "F  STAKE 2 (75%)    E  CHANGE"],
+			[100, 10, "F  STAKE 10 (100%)    E  CHANGE"], [1, 10, "F  STAKE 1 (10%)    E  CHANGE"]]:
+		var h := home(true, "rc1b-keep", 600, 1000)
+		var s: Run.RunState = h[1]
+		var c0 := Protocol._V.new()
+		var blk: Dictionary = Protocol.dec_rec(c0, JSON.parse_string(JSON.stringify(Protocol.enc_rec(Recreation.block(s)))))
+		var got := _view_at_payroll(blk, s)
+		var lv: Level = got[0]
+		var rv: RecView = got[2]
+		var want := " (%d%%)" % int(c[0])
+		for k in 8:
+			if rv.prompt.contains(want):
+				break
+			rv.step_stake()
+		t.check(rv.prompt.contains(want), "picked %d in 100 at 150 left (%s)" % [int(c[0]), rv.prompt])
+		# The list gets shorter: p0 has staked all but c[1] of 150.
+		var b2 := blk.duplicate(true)
+		b2["allow"] = [["p0", 150, 150 - int(c[1])]]
+		rv.update(lv, got[1], b2, got[3], "p0", s.t, 0.016, {}, 1000)
+		t.eq(rv.prompt, str(c[2]), "picked %d in 100, %d left: the same share" % [int(c[0]), int(c[1])])
+		var m := RegEx.create_from_string("STAKE (\\d+)").search(str(c[2]))
+		t.eq(rv.request(&"use"), ["stake", int(m.get_string(1))], "and F sends that stake")
+		lv.free()
 
 ## The allowance line with the reason fits the smallest picture (640 x 360) and the usual one, at the HUD's own scale,
 ## with five-figure numbers; without a reason the line is as before.
 func test_the_reason_fits_the_allowance_line(t: T) -> void:
 	t.eq(RecView.with_no_double("ALLOWANCE LEFT 10 OF 40", ""), "ALLOWANCE LEFT 10 OF 40", "no reason: the line as before")
 	t.eq(RecView.with_no_double("", T21.TableView.NO_DOUBLE_ALLOWANCE), "", "no line outside the room: nothing")
+	# RC1b, the judge's fifth should: plain words, not jargon (the owner asked for less text).
+	t.eq(T21.TableView.NO_DOUBLE_ALLOWANCE, "CANNOT DOUBLE", "the allowance reason in plain words")
+	t.eq(T21.TableView.NO_DOUBLE_SAVINGS, "NO DOUBLE: SAVINGS", "the savings reason as it was")
+	t.eq(RecView.with_no_double("ALLOWANCE LEFT 10 OF 40", T21.TableView.NO_DOUBLE_ALLOWANCE), "ALLOWANCE LEFT 10 OF 40    CANNOT DOUBLE", "the line with it")
 	for reason: String in [T21.TableView.NO_DOUBLE_ALLOWANCE, T21.TableView.NO_DOUBLE_SAVINGS]:
 		for res: Vector2 in [Vector2(640, 360), Vector2(1280, 720)]:
 			var h := Hud.new()

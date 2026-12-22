@@ -2348,7 +2348,10 @@ static func shop_block(s: Run.RunState) -> Dictionary:
 			toy["launch"] = g["launch"]
 			toy["land"] = g["land"]
 		toys.append(toy)
-	return {"credits": credits, "cabinets": cabs, "glows": glows, "toys": toys, "timers": timers, "wake": sh.wake_until}
+	var out := {"credits": credits, "cabinets": cabs, "glows": glows, "toys": toys, "timers": timers, "wake": sh.wake_until}
+	if s.shop_cabinet:
+		out["cabinet"] = true
+	return out
 
 ## The inventory (S1; Protocol.enc_inv): {bags: [{playerId, sel, slots}], pickups: [{id, item, count, at}]}, every
 ## player in the run's order (an empty bag for one who has never held anything).

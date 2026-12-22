@@ -42,6 +42,9 @@ var juice_left := -1.0
 ## the item and where, "SPEED JUICE: IN YOUR CABINET" or "...: IN YOUR HANDS" (where_line), under the title until the
 ## card closes; "" before one. The judge: the item named, so the line never reads as a heading for the list.
 var where := ""
+## RC1b: purchases go into the buyer's cabinet in this run (the shop block's "cabinet"), so the card asks nothing of
+## the player before a purchase.
+var cabinet := false
 const WHERE := {"cabinet": "IN YOUR CABINET", "hands": "IN YOUR HANDS"}
 var _rows: Array = []
 var _buy_rect := Rect2()
@@ -61,6 +64,16 @@ func is_open() -> bool:
 func show_card() -> void:
 	open = true
 
+## The line under the card's title and its ink: where my last purchase went (amber); before one, with purchases into
+## the cabinet on (`cabinet`, RC1b) nothing, since there is nothing to keep (the owner asked for less text); off, the
+## old KEEP_LINE.
+func top_line() -> Array:
+	if where != "":
+		return [where, AMBER]
+	if cabinet:
+		return ["", PALE]
+	return [KEEP_LINE, KEEP_INK]
+
 ## RC1: the line for a purchase of `item` that went `to` ("cabinet" / "hands"): the item's name without its "A ".
 static func where_line(item: String, to: String) -> String:
 	var said := Inventory.long_name(item)
@@ -76,6 +89,7 @@ func close() -> void:
 func update(shop: Variant, my_id: String, tuning: Settings.Values, host_now: float) -> void:
 	credits = 0
 	shut = false
+	cabinet = false
 	juice_left = -1.0
 	prices = []
 	for item in Shop.ITEMS:
@@ -83,6 +97,7 @@ func update(shop: Variant, my_id: String, tuning: Settings.Values, host_now: flo
 	if not shop is Dictionary:
 		return
 	var sb: Dictionary = shop
+	cabinet = bool(sb.get("cabinet", false))
 	for r: Dictionary in sb["credits"]:
 		if str(r["playerId"]) == my_id:
 			credits = int(r["credits"])
@@ -297,9 +312,11 @@ func _draw() -> void:
 	# TEXT2: one line under the title (the item bought appears in the hand). PN1: in the item rows' own colour, not
 	# dim grey: what is not in the cabinet at night is gone in the morning.
 	# RC1: once a purchase is made with purchases into the cabinet on, the line says where it went, in amber.
+	# RC1b: with purchases into the cabinet on, no line before a purchase (top_line).
+	var top := str(top_line()[0])
 	if where != "":
 		PixelFont.draw_shadowed(self, where, p0 + Vector2(6, 15) * px, px, AMBER)
-	else:
+	elif top == KEEP_LINE:
 		PixelFont.draw_shadowed(self, KEEP_LINE, p0 + Vector2(6, 15) * px, px, KEEP_INK)
 	var y := p0.y + 26.0 * px
 	for k in Shop.ITEMS.size():
@@ -341,7 +358,7 @@ func desc_line() -> String:
 
 ## Tests: what this card and the world show.
 func describe() -> Dictionary:
-	return {"open": open, "sel": sel, "credits": credits, "where": where, "prices": prices.duplicate(), "shut": shut,
+	return {"open": open, "sel": sel, "credits": credits, "where": where, "cabinet": cabinet, "topLine": str(top_line()[0]), "prices": prices.duplicate(), "shut": shut,
 		"balanceLabel": balance_label(), "afterBuyLabel": after_buy_label(prices[sel] if sel < prices.size() else Shop.base_price(Shop.ITEMS[sel])), "glowsDrawn": _glows.size(),
 		"toysDrawn": _toys.size(), "white": white(Time.get_ticks_msec()), "flashLit": _flash_light != null and is_instance_valid(_flash_light) and _flash_light.visible,
 		"juiceLeft": juice_left}

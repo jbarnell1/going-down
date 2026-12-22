@@ -840,7 +840,7 @@ static func dec_inv(c: _V, w: Variant) -> Dictionary:
 
 ## The shop block (see the header) from its readable form {credits: [{playerId, credits}], cabinets: [{playerId,
 ## slots: [[item, count] x Shop.CAB_MAX]}], glows: [{id, at, until}], toys: [{id, at, start, end}], timers:
-## [{playerId, juice, flash}], wake}.
+## [{playerId, juice, flash}], wake, cabinet (RC1b; only when purchases go into the cabinet)}.
 static func enc_shop(k: Dictionary) -> Array:
 	var credits: Array = []
 	for r: Dictionary in k["credits"]:
@@ -863,10 +863,13 @@ static func enc_shop(k: Dictionary) -> Array:
 	var timers: Array = []
 	for r: Dictionary in k["timers"]:
 		timers.append([r["playerId"], floor3(r["juice"]), floor3(r["flash"])])
+	if bool(k.get("cabinet", false)):
+		# RC1b: purchases go into the buyer's cabinet (without it the block is exactly as before).
+		return [credits, cabs, glows, toys, timers, floor3(k["wake"]), 1]
 	return [credits, cabs, glows, toys, timers, floor3(k["wake"])]
 
 static func dec_shop(c: _V, w: Variant) -> Dictionary:
-	var a := _a(c, w, 6, 6)
+	var a := _a(c, w, 6, 7)
 	if c.bad:
 		return {}
 	var credits: Array = []
@@ -914,7 +917,13 @@ static func dec_shop(c: _V, w: Variant) -> Dictionary:
 		if c.bad:
 			return {}
 		timers.append({"playerId": _s(c, r[0]), "juice": _f(c, r[1]), "flash": _f(c, r[2])})
-	return {"credits": credits, "cabinets": cabs, "glows": glows, "toys": toys, "timers": timers, "wake": _f(c, a[5])}
+	var out := {"credits": credits, "cabinets": cabs, "glows": glows, "toys": toys, "timers": timers, "wake": _f(c, a[5])}
+	if a.size() == 7:
+		if _i(c, a[6], 1, 1) != 1 or c.bad:
+			c.bad = true
+			return {}
+		out["cabinet"] = true
+	return out
 
 ## The find block (see the header) from its readable form {opened: [{piece, by, what, credits, note, fast, t}],
 ## searching: [{playerId, piece, fast, from, done}], items: [{playerId, juice}], base}.

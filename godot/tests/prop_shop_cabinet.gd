@@ -7,7 +7,8 @@
 #   3. money is never made or lost, and every purchase is one item, in the cabinet or the hands (random rounds);
 #   4. off, nothing changes: the purchase goes into the hands, the event is as before, the cabinet untouched;
 #   5. the shop card (client/shop_view.gd) says where my purchase went, from the host's own event, in three words, inside
-#      the card; another player's purchase and a purchase with the flag off leave the line about the night.
+#      the card; another player's purchase and a purchase with the flag off leave the line about the night;
+#   6. RC1b: with the flag's word in the shop block, no line before a purchase; without it, the line about the night.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -18,6 +19,8 @@ const Rng = preload("res://sim/rng.gd")
 const PropCabinet = preload("res://tests/prop_cabinet.gd")
 const PropShop = preload("res://tests/prop_shop.gd")
 const ShopView = preload("res://client/shop_view.gd")
+const Host = preload("res://net/host.gd")
+const Protocol = preload("res://net/protocol.gd")
 
 static func cab_count(s: Run.RunState, id: String) -> int:
 	var n := 0
@@ -145,6 +148,54 @@ func test_the_card_says_where_it_went(t: T) -> void:
 		v.close()
 		t.eq(v.where, "", "closing the card puts back the line about the night")
 		v.free()
+
+## RC1b, the judge's third should: with purchases into the cabinet on (the shop block's "cabinet"), the card asks
+## nothing of the player before a purchase (the owner asked for less text); after one it says where it went; off, the
+## line about the night as before.
+static func _shop_block(cabinet: Variant) -> Dictionary:
+	var b := {"credits": [{"playerId": "p0", "credits": 100}], "cabinets": [], "glows": [], "toys": [], "timers": [], "wake": -1.0}
+	if cabinet != null:
+		b["cabinet"] = cabinet
+	return b
+
+func test_the_card_before_a_purchase(t: T) -> void:
+	for c: Array in [[true, ""], [false, ShopView.KEEP_LINE], [null, ShopView.KEEP_LINE]]:
+		var v := ShopView.new()
+		v.open = true
+		v.update(_shop_block(c[0]), "p0", null, 0.0)
+		t.eq(v.cabinet, c[0] == true, "the block's cabinet word (%s) is read" % str(c[0]))
+		t.eq(str(v.top_line()[0]), str(c[1]), "cabinet %s: before a purchase the card says \"%s\"" % [str(c[0]), str(c[1])])
+		t.eq(v.describe().get("topLine"), str(c[1]), "and the state says so")
+		v.on_events(JSON.parse_string(JSON.stringify(buy(home(true), "speed").events)), "p0", 0)
+		t.eq(str(v.top_line()[0]), "SPEED JUICE: IN YOUR CABINET", "after one, where it went")
+		v.update(_shop_block(c[0]), "p0", null, 0.0)
+		t.eq(str(v.top_line()[0]), "SPEED JUICE: IN YOUR CABINET", "and it stays while the card is open")
+		v.close()
+		t.eq(str(v.top_line()[0]), str(c[1]), "closed: back to the line before a purchase")
+		v.free()
+	# The card draws its line from top_line: the line about the night only when top_line gives it.
+	var src := FileAccess.get_file_as_string("res://client/shop_view.gd")
+	t.check(src.contains("var top := str(top_line()[0])") and src.contains("elif top == KEEP_LINE:\n\t\tPixelFont.draw_shadowed(self, KEEP_LINE"), "the card draws what top_line says")
+
+## The host tells the client, so the card knows before a purchase: one more element on the wire, and only with the flag.
+func test_the_card_is_told_over_the_wire(t: T) -> void:
+	for on: bool in [true, false]:
+		var wire: Variant = JSON.parse_string(JSON.stringify(Protocol.enc_shop(Host.shop_block(home(on)))))
+		t.eq((wire as Array).size(), 7 if on else 6, "cabinet %s: the block's length" % on)
+		var c := Protocol._V.new()
+		var got := Protocol.dec_shop(c, wire)
+		t.check(not c.bad, "cabinet %s: the block is read" % on)
+		t.eq(got.get("cabinet"), true if on else null, "cabinet %s: the flag as the client has it" % on)
+		var v := ShopView.new()
+		v.open = true
+		v.update(got, "p0", null, 0.0)
+		t.eq(str(v.top_line()[0]), "" if on else ShopView.KEEP_LINE, "cabinet %s: the card before a purchase" % on)
+		v.free()
+	var bad := Protocol._V.new()
+	var w := Protocol.enc_shop(Host.shop_block(home(true)))
+	w[6] = 2
+	Protocol.dec_shop(bad, w)
+	t.check(bad.bad, "any other word there is refused")
 
 ## Every item's line, either way, fits the card (inside its 6-pixel margins, as the line about the night does).
 func test_every_where_line_fits_the_card(t: T) -> void:

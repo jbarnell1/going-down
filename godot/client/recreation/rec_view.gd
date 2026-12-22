@@ -54,6 +54,11 @@ var _pick := {}
 var _can_stake: Array = []
 ## RC1: with `pct`, stake -> the percent of what is still allowed it stands for (Recreation.pct_of_stakes); {} else.
 var _pct_of := {}
+## RC1b: with `pct`, the percent the player picked at each bay (bay -> percent; none yet: the smallest), kept by its
+## share and not its place in the list, so a shorter list after a stake never moves the pick to a bigger share; and
+## what the stakes were worked out from this frame.
+var _pick_pct := {}
+var _pct_base := 0
 ## True while the player has a play open at the bay they stand at: the machine's keys, not the base's.
 var playing := false
 ## The machine at the bay wants F held (its view's `uses_hold`): the HUD shows a fill while F is down.
@@ -94,6 +99,7 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	_plays_here = []
 	_can_stake = []
 	_pct_of = {}
+	_pct_base = 0
 	playing = false
 	wants_hold = false
 	_me = my_id
@@ -181,6 +187,7 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		var pct_base := mini(base, savings) if savings >= 0 else base
 		by_allow = Recreation.pct_stakes(pct_base, plate_for(name_here))
 		_pct_of = Recreation.pct_of_stakes(pct_base, plate_for(name_here))
+		_pct_base = pct_base
 	else:
 		for st: Variant in plate_for(name_here).get("stakes", []):
 			if al.is_empty() or int(st) <= left:
@@ -196,9 +203,21 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 			prompt = POOR_TEXT % maxi(0, savings if savings >= 0 else cap)
 		return
 	var k := clampi(int(_pick.get(bay_here, 0)), 0, _can_stake.size() - 1)
+	if pct:
+		# RC1b: the stake that stands for the picked percent now (the smallest before any pick).
+		var want := int(_pick_pct.get(bay_here, Recreation.stake_pcts()[0]))
+		k = pick_for_pct(_can_stake, Recreation.pct_stake(_pct_base, plate_for(name_here), want))
 	_pick[bay_here] = k
 	prompt = stake_prompt(int(_can_stake[k]), _can_stake.size() > 1, int(_pct_of.get(int(_can_stake[k]), -1)))
 	_pick_to(view, int(_can_stake[k]))
+
+## RC1b: the index in `stakes` (rising) of `stake`, else of the largest stake under it (never a bigger one), else 0.
+static func pick_for_pct(stakes: Array, stake: int) -> int:
+	var k := 0
+	for i in stakes.size():
+		if int(stakes[i]) <= stake:
+			k = i
+	return k
 
 ## G2F: tells the machine's view which stake is picked (0: none), so its button can stand pressed in before the pull.
 static func _pick_to(view: Node3D, stake: int) -> void:
@@ -271,6 +290,8 @@ func step_stake() -> bool:
 		return false
 	var k := (int(_pick.get(bay_here, 0)) + 1) % _can_stake.size()
 	_pick[bay_here] = k
+	if pct and _pct_of.has(int(_can_stake[k])):
+		_pick_pct[bay_here] = int(_pct_of[int(_can_stake[k])])
 	prompt = stake_prompt(int(_can_stake[k]), true, int(_pct_of.get(int(_can_stake[k]), -1)))
 	return true
 

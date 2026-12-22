@@ -129,9 +129,6 @@ const ICONS := {
 
 var cfg: Dictionary = {}
 var stakes: Array = [5, 10, 20]
-## RC1 (percentage stakes, the build's ctx "pct"): the stake buttons are painted blank and none is ever pressed in, since
-## the stakes are shares of the allowance, not the plate's printed three. Their faces, kept apart from `buttons`.
-var blank_buttons: Array[MeshInstance3D] = []
 ## The drums (rotation.x is the turn) and each one's faces (MeshInstance3D, meta "sym" and "k": its stop).
 var drums: Array[Node3D] = []
 var faces: Array = []
@@ -176,7 +173,10 @@ func build(bay_rec: Array, ctx: Dictionary) -> void:
 	_build_cabinet()
 	_build_drums()
 	_build_lever()
-	_build_buttons(3 if blank else 0)
+	# RC1b (percentage stakes, the build's ctx "pct"): no stake buttons and no STAKE over them, since the stakes are
+	# shares of the allowance, not the plate's printed three (blank buttons looked unfinished from the staking spot).
+	if not blank:
+		_build_buttons()
 	_build_tray()
 	_build_card()
 	_build_stencil()
@@ -431,18 +431,9 @@ func _build_lever() -> void:
 	knob.name = "Knob"
 	lever.add_child(knob)
 
-func _build_buttons(blanks: int = 0) -> void:
+func _build_buttons() -> void:
 	var y := 0.56
 	var steel := Level.prop_material(STEEL_DARK)
-	# RC1: with percentage stakes, `blanks` buttons with nothing painted on them (stakes is empty then).
-	for i in blanks:
-		var x := CAB_X + 0.24 - 0.24 * float(i)
-		_box(steel, Vector3(x, y, CAB_FRONT_Z - 0.006), Vector3(0.15, 0.1, 0.012))
-		var img := Image.create(20, 11, false, Image.FORMAT_RGBA8)
-		img.fill(CREAM.lightened(0.1))
-		var b := _picture(img, Vector3(x, y, CAB_FRONT_Z - 0.03), Vector2(0.12, 0.066), 0.1)
-		b.name = "StakeBlank%d" % (i + 1)
-		blank_buttons.append(b)
 	for i in stakes.size():
 		var x := CAB_X + 0.24 - 0.24 * float(i)
 		_box(steel, Vector3(x, y, CAB_FRONT_Z - 0.006), Vector3(0.15, 0.1, 0.012))
@@ -457,7 +448,7 @@ func _build_buttons(blanks: int = 0) -> void:
 	var img2 := Image.create(PixelFont.width("STAKE") + 2, 9, false, Image.FORMAT_RGBA8)
 	img2.fill(GREEN)
 	PixelFont.blit(img2, "STAKE", Vector2i(1, 1), CREAM)
-	_picture(img2, Vector3(CAB_X, y + 0.1, CAB_FRONT_Z - 0.004), Vector2(0.2, 0.2 * 9.0 / float(img2.get_width())), 0.0)
+	_picture(img2, Vector3(CAB_X, y + 0.1, CAB_FRONT_Z - 0.004), Vector2(0.2, 0.2 * 9.0 / float(img2.get_width())), 0.0).name = "StakeStencil"
 
 func _build_tray() -> void:
 	var dark := Level.prop_material(STEEL_DARK)

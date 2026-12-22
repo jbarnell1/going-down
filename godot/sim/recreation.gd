@@ -52,8 +52,10 @@
 #   - What a player may stake is a percent (data "stake_pcts": 1, 10, 25, 50, 75, 100) of what they may still stake
 #     tonight (pct_left: the allowance left, never more than their credits). Each is rounded down to the machine's
 #     stake step (stake_step: the smallest stake every pay of the plate turns into whole credits, so 2 at TWENTY-ONE),
-#     at least one step and at most STAKE_MAX, repeats dropped: a small allowance offers fewer stakes. The host takes a
-#     stake only if it is in that list now; the printed stakes no longer matter, and the plate does not print them.
+#     at least one step and at most STAKE_MAX, repeats dropped: a small allowance offers fewer stakes. The host takes
+#     any stake that is a whole number of steps and fits what is left, STAKE_MAX and the credits (pct_refusal, RC1b), so
+#     every listed stake, even from a list a frame old; the printed stakes no longer matter, and the plate does not
+#     print them.
 #   - A machine's pay limit is its stake times the plate's top pay (Ask.top_pay), not data's max_pay.
 #   - TWENTY-ONE's double still needs the same again inside the allowance left and the credits (ask.raise): after a
 #     stake of more than half of what was left, it is refused, and the table says so.
@@ -298,6 +300,28 @@ static func pct_stakes(left: int, p: Dictionary) -> Array[int]:
 		if not out.has(v):
 			out.append(v)
 	return out
+
+## RC1b: the stake percent `pct` of `left` stands for (as pct_stakes rounds it), or 0 when `left` is under one step.
+static func pct_stake(left: int, p: Dictionary, pct: int) -> int:
+	var step := stake_step(p)
+	if left < step:
+		return 0
+	return clampi(left * pct / 100 / step * step, step, STAKE_MAX / step * step)
+
+## RC1b: why the host refuses `stake` with percentage stakes on ("" when it takes it). It takes a whole number of the
+## machine's steps, at least one, no more than what is still allowed tonight (`left`, pct_left), STAKE_MAX and the
+## credits. Every stake pct_stakes offers is one, and so is any other step inside those limits, so a stake from a list
+## a frame old (the credits changed before the tick) is not refused while it still fits. Past the credits it is "poor"
+## (the screen names the savings); anything else "stake".
+static func pct_refusal(left: int, credits: int, p: Dictionary, stake: int) -> String:
+	var step := stake_step(p)
+	if stake < step or stake % step != 0 or stake > STAKE_MAX:
+		return "stake"
+	if stake > credits:
+		return "poor"
+	if stake > left:
+		return "stake"
+	return ""
 
 ## RC1: the percent each of pct_stakes(left, p)'s stakes stands for, for the prompt ("F  STAKE 100 (25%)"): stake ->
 ## the largest percent in stake_pcts() that gives it (several give one stake when they round to the same, or are
@@ -568,9 +592,11 @@ static func _request(s: Run.RunState, r: RecState, p: Run.RunPlayer, i: Run.Play
 		return
 	var stakes: Array = m.plate(c).get("stakes", [])
 	if s.rec_pct:
-		# RC1: only a stake the percent list offers now.
-		if not pct_stakes(pct_left(s, p.id), m.plate(c)).has(stake):
-			refuse.call("stake")
+		# RC1b: any whole-step stake inside what is still allowed, the wire's limit and the credits (pct_refusal), so a
+		# stake from the list a frame old is not refused.
+		var no := pct_refusal(pct_left(s, p.id), _credits(s, p.id), m.plate(c), stake)
+		if no != "":
+			refuse.call(no)
 			return
 	elif not stakes.has(stake) and not stakes.has(float(stake)):
 		refuse.call("stake")
