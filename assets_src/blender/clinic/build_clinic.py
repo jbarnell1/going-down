@@ -18,12 +18,11 @@ import math
 import os
 import sys
 
-import bpy
 from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from kit import Piece, bake, finish, rounded  # noqa: E402
+from kit import Piece, finish, rounded, run  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 OUT = os.path.join(ROOT, "godot", "assets", "props")
@@ -183,15 +182,14 @@ def clinic_cabinet():
     p.slab((-0.45, 0.268, 0.06), (0.45, 0.30, 1.97), E, 0.004, xf=f)
     for s in (-1, 1):
         p.slab((s * 0.45, -0.275, 0.06), (s * 0.424, 0.285, 1.97), E, 0.005, xf=f)
-        # Pressed ribs on the sides and a row of vents.
-        for y in (-0.13, 0.13):
-            p.box((s * 0.4505, y, 1.0), (0.006, 0.16, 1.55), E, 0.0029, xf=f)
+        # (Its sides are plain: pressed panels there broke up into dashed lines from a few metres.)
     p.slab((-0.45, -0.288, 1.955), (0.45, 0.30, 2.0), E, 0.012, 2, xf=f)
     p.slab((-0.43, -0.255, 0.0), (0.43, 0.285, 0.075), D, 0.004, xf=f)
     p.slab((-0.425, -0.27, 0.075), (0.425, 0.27, 0.088), "inside", xf=f)
     # Inside: a back panel, a hat shelf over your head, a rail with two hooks.
-    p.slab((-0.423, 0.262, 0.09), (0.423, 0.268, 1.955), "inside", xf=f)
-    p.slab((-0.423, -0.05, 1.79), (0.423, 0.262, 1.805), "inside", xf=f)
+    # The back you see: in front of the drawn wall, whose face stands 7 cm out from the line the hide is on.
+    p.slab((-0.423, 0.215, 0.09), (0.423, 0.221, 1.955), "inside", xf=f)
+    p.slab((-0.423, -0.05, 1.79), (0.423, 0.216, 1.805), "inside", xf=f)
     p.tube([(-0.42, 0.10, 1.735), (0.42, 0.10, 1.735)], 0.010, "chrome", 7, xf=f)
     for x in (-0.25, 0.21):
         p.tube([(x, 0.10, 1.745), (x, 0.10, 1.70), (x, 0.055, 1.67), (x, 0.055, 1.70)], 0.004, "chrome", 5, 0.02, 3, xf=f)
@@ -621,72 +619,5 @@ PIECES = {
     "wheelchair": (wheelchair, 512),
 }
 
-
-def tris(ob):
-    ob.data.calc_loop_triangles()
-    return len(ob.data.loop_triangles)
-
-
-def shot(ob, path, turn=35.0, high=0.35, only_colour=True, wide=1.25):
-    """One picture: the piece as its colours alone, the way the game's even wall light shows it."""
-    sc = bpy.context.scene
-    sc.render.engine = "BLENDER_WORKBENCH"
-    sc.display.shading.light = "FLAT" if only_colour else "STUDIO"
-    sc.display.shading.color_type = "TEXTURE" if only_colour else "MATERIAL"
-    sc.display.shading.show_cavity = not only_colour
-    sc.display.shading.show_backface_culling = True
-    sc.view_settings.view_transform = "Standard"
-    sc.render.resolution_x = 900
-    sc.render.resolution_y = 700
-    sc.world = sc.world or bpy.data.worlds.new("w")
-    sc.world.color = (0.05, 0.055, 0.055)
-    lo = Vector([min(v.co[i] for v in ob.data.vertices) for i in range(3)])
-    hi = Vector([max(v.co[i] for v in ob.data.vertices) for i in range(3)])
-    c = (lo + hi) / 2
-    size = (hi - lo).length
-    cam = bpy.data.cameras.new("c")
-    cam.lens = 50
-    co = bpy.data.objects.new("c", cam)
-    sc.collection.objects.link(co)
-    a = math.radians(turn)
-    d = Vector((math.sin(a), -math.cos(a), high)).normalized()
-    co.location = c + d * size * wide * 1.35
-    co.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
-    sc.camera = co
-    sc.render.filepath = path
-    bpy.ops.render.render(write_still=True)
-    bpy.data.objects.remove(co, do_unlink=True)
-
-
-def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    only = argv[argv.index("--only") + 1].split(",") if "--only" in argv else list(PIECES)
-    shots = argv[argv.index("--shots") + 1] if "--shots" in argv else ""
-    draft = "--draft" in argv
-    for name in only:
-        make, px = PIECES[name]
-        for ob in list(bpy.data.objects):
-            bpy.data.objects.remove(ob, do_unlink=True)
-        ob = make()
-        lo = [min(v.co[i] for v in ob.data.vertices) for i in range(3)]
-        hi = [max(v.co[i] for v in ob.data.vertices) for i in range(3)]
-        print("PIECE %-15s %5d tris  x %.3f..%.3f  y %.3f..%.3f  z %.3f..%.3f" % (name, tris(ob), lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]))
-        from kit import PAINTS, lin
-        for m in ob.data.materials:
-            m.diffuse_color = lin(PAINTS[m.name][0])
-        if not draft:
-            img = bake(ob, px)
-            path = os.path.join(OUT, name + ".glb")
-            bpy.ops.object.select_all(action="DESELECT")
-            ob.select_set(True)
-            bpy.context.view_layer.objects.active = ob
-            bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_image_format="WEBP",
-                                      export_image_quality=88, export_yup=True, export_apply=True, export_animations=False, export_tangents=False)
-            print("WROTE %s %d KB (%d px)" % (path, os.path.getsize(path) // 1024, img.size[0]))
-        if shots:
-            face = 180.0 if name in ("clinic_bed", "clinic_cabinet") else 0.0
-            for i, (t, h) in enumerate(((35, 0.42), (-145, 0.30))):
-                shot(ob, os.path.join(shots, "%s-%d.png" % (name, i)), face + t, h, not draft)
-
-
-main()
+if __name__ == "__main__":
+    run(PIECES, OUT, ("clinic_bed", "clinic_cabinet"))

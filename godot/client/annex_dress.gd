@@ -502,16 +502,18 @@ static func _make_tops() -> Dictionary:
 	return t
 
 ## Draws the tops of one piece (its record type in `records`: "hide:desk", "filing", ...) in its drawn frame `dxf`.
-static func draw_tops(v: AV, room: int, level: int, type: String, dxf: Transform3D) -> void:
+## `boxed` false: the piece is a model that has them on it already (annex_view.gd MODELS), so they are only recorded.
+static func draw_tops(v: AV, room: int, level: int, type: String, dxf: Transform3D, boxed := true) -> void:
 	var boxes := tops(type)
 	if boxes.is_empty():
 		return
 	var at := dxf.origin
 	var cell := _cell_of(at)
-	var st := v.lv._st(level, at.x, at.z, "aprops")
+	var st: SurfaceTool = v.lv._st(level, at.x, at.z, "aprops") if boxed else null
 	for i in boxes.size():
 		var b: Array = boxes[i]
-		AV.box(st, dxf, b[0], b[1], b[2], Vector3.DOWN)
+		if boxed:
+			AV.box(st, dxf, b[0], b[1], b[2], Vector3.DOWN)
 		var bxf := dxf * Transform3D(Basis.IDENTITY, b[1])
 		if room >= 0:
 			v.records.append({"room": room, "type": "top:%s:%d" % [type, i], "xf": bxf})

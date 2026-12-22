@@ -35,10 +35,13 @@ const WARD_SEED := 270732579
 ##   prison 104/84/19/0, clinic 1236/853/210/0, annex 992/852/139/0, playroom 1950/1849/99/0,
 ##   arboretum 499/477/10/0, reactor 326/218/37/0, ward 4489/2056/50/0.
 ## A change that needs more must say why and raise its number here.
+##   Annex, 21 Dec 2026 (MD2): its near four hundred pieces of furniture are models, batched by kind within 16 m
+##   (client/annex_view.gd BATCH; one draw each was 1378/1238), where they were boxes inside the 8 m chunks: 1212/1072
+##   for 1000/860. Three runs in the game: about 5 in 100 slower (286 against 301 frames a second).
 const BUDGET := {
 	"prison": [125, 101, 23, 0],
 	"clinic": [1485, 1025, 252, 0],
-	"annex": [1190, 1025, 167, 0],
+	"annex": [1270, 1125, 167, 0],
 	"playroom": [2340, 2220, 119, 0],
 	"arboretum": [600, 573, 12, 0],
 	"reactor": [392, 262, 45, 0],

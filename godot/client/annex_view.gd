@@ -1301,12 +1301,14 @@ func _furniture(floor_plan: FloorLib.FloorPlan) -> void:
 			var hxf := xf
 			if Dress.enabled and _mirrored(pc.room):
 				hxf = Transform3D(xf.basis * Basis.from_scale(Vector3(-1, 1, 1)), xf.origin)
-			draw_hide_into_boxes(lv, h.level, hxf, boxes, "aprops")
-			hide_pieces.append({"hide": h.id, "kind": String(h.kind), "level": h.level, "xf": xf})
 			type = "hide:" + type
+			var made := _draw_model(type, pc.id, h.level, hxf)
+			if not made:
+				draw_hide_into_boxes(lv, h.level, hxf, boxes, "aprops")
+			hide_pieces.append({"hide": h.id, "kind": String(h.kind), "level": h.level, "xf": xf})
 			lv.furniture_drawn.append({"piece": pc.id, "kind": String(pc.kind), "rect": boxes_rect(hxf, boxes)})
 			if Dress.enabled and lv.props_on:
-				Dress.draw_tops(self, pc.room, pc.level, type, hxf)
+				Dress.draw_tops(self, pc.room, pc.level, type, hxf, not made)
 		else:
 			var f := Vector2(FloorLib.dir_dx(pc.facing), FloorLib.dir_dy(pc.facing))
 			var centre := Vector2(pc.x / 100.0, pc.y / 100.0)
@@ -1325,13 +1327,157 @@ func _furniture(floor_plan: FloorLib.FloorPlan) -> void:
 			var r0 := boxes_rect(Transform3D.IDENTITY, boxes)
 			var off := basis * Vector3(r0.get_center().x, 0, r0.get_center().y)
 			var dxf := Transform3D(basis, Vector3(centre.x - off.x, pc.level * LH, centre.y - off.z))
-			draw_hide_into_boxes(lv, pc.level, dxf, boxes, "aprops")
+			var made := _draw_model(type, pc.id, pc.level, dxf)
+			if not made:
+				draw_hide_into_boxes(lv, pc.level, dxf, boxes, "aprops")
 			lv.furniture_drawn.append({"piece": pc.id, "kind": String(pc.kind), "rect": boxes_rect(dxf, boxes)})
 			if Dress.enabled and lv.props_on:
-				Dress.draw_tops(self, pc.room, pc.level, type, dxf)
+				Dress.draw_tops(self, pc.room, pc.level, type, dxf, not made)
 			lv.prop_spots.append({"room": pc.room, "level": pc.level, "type": type, "pos": [xf.origin.x, xf.origin.z]})
 			lv.props_placed += 1
 		records.append({"room": pc.room, "type": type, "xf": xf})
+	_commit_models()
+
+# --- MD2: the furniture as models -------------------------------------------------------------------
+
+## The pieces that are models (assets_src/blender/annex/build_annex.py), by the rules' kind ("hide:desk" for a hide).
+## Each is made in the frame of the boxes it stands in for (piece_boxes: its front at -z, its middle where theirs is),
+## with what stands on top of it (client/annex_dress.gd tops) in the same places. The boxes stay as the piece's
+## measure: its footprint, its record, what a hide looks like.
+const MODELS := {
+	"filing": "filing", "copier": "copier", "plant": "plant", "planter": "planter", "cooler": "cooler",
+	"fridge": "fridge", "boxes": "boxes", "cabinet_low": "cabinet_low", "shelf": "shelf", "chair": "chair",
+	"chair_row": "chair_row", "break_table": "break_table", "counter": "counter", "bench": "bench",
+	"hide:desk": "desk", "hide:table": "table", "hide:cabinet": "cabinet",
+}
+## The searched pieces' second models.
+const OPENED := {"filing": "filing_open", "copier": "copier_open", "boxes": "boxes_open"}
+## How bright the models are drawn: their colours are painted as seen on a screen, the boxes' were given as light.
+const MODEL_TINT := Color(1.2, 1.2, 1.2)
+## Pieces of a kind that stand within the same square of this many metres are one draw (a MultiMesh): near five hundred
+## pieces stand on a floor. Not wider: a mesh is lit by 40 lamps at most (project.godot max_lights_per_object).
+const BATCH := 16.0
+static var _models := {}
+var _model_mats := {}
+## The batches being gathered: {key: {name, mirror, level, ids, xfs}}, drawn by _commit_models.
+var _batches := {}
+## Every piece drawn as a model: {piece id: {name, xf, level, mirror, node (its batch), index, open (its opened model or null)}}.
+var models_drawn := {}
+
+## A model's mesh and its picture: [Mesh, Texture2D].
+static func model(name: String) -> Array:
+	if not _models.has(name):
+		var n: Node = (load("res://assets/props/annex/%s.glb" % name) as PackedScene).instantiate()
+		var mi: MeshInstance3D = n.find_children("*", "MeshInstance3D", true, false)[0]
+		var src := mi.mesh.surface_get_material(0) as BaseMaterial3D
+		_models[name] = [mi.mesh, src.albedo_texture]
+		n.free()
+	return _models[name]
+
+## The same mesh as in a mirror (across x), its faces turned right side out again: a batch cannot hold mirrored
+## instances (their faces would be drawn inside out), and same-shaped rooms are mirror images of each other.
+static func mirrored_mesh(name: String) -> ArrayMesh:
+	var key := name + ":mirrored"
+	if not _models.has(key):
+		var a: Array = (model(name)[0] as Mesh).surface_get_arrays(0)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		for i in v.size():
+			v[i].x = -v[i].x
+			n[i].x = -n[i].x
+		var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		for i in range(0, ix.size(), 3):
+			var k := ix[i + 1]
+			ix[i + 1] = ix[i + 2]
+			ix[i + 2] = k
+		a[Mesh.ARRAY_VERTEX] = v
+		a[Mesh.ARRAY_NORMAL] = n
+		a[Mesh.ARRAY_INDEX] = ix
+		a[Mesh.ARRAY_TANGENT] = null
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		_models[key] = m
+	return _models[key]
+
+## Puts the model for `type` (a key of MODELS) at `xf`, lit as the Annex lights everything: false if it has none.
+func _draw_model(type: String, id: int, level: int, xf: Transform3D) -> bool:
+	if not MODELS.has(type):
+		return false
+	var name: String = MODELS[type]
+	var mirror := xf.basis.determinant() < 0.0
+	var key := "%s:%s:%d:%d:%d" % [name, mirror, level, floori(xf.origin.x / BATCH), floori(xf.origin.z / BATCH)]
+	if not _batches.has(key):
+		_batches[key] = {"name": name, "mirror": mirror, "level": level, "ids": [], "xfs": []}
+	(_batches[key].ids as Array).append(id)
+	(_batches[key].xfs as Array).append(xf)
+	# Its searched look is ready before anyone searches it, so opening it loads nothing.
+	if OPENED.has(type):
+		_model_mat(OPENED[type])
+	return true
+
+const UNMIRROR := Vector3(-1, 1, 1)
+
+func _commit_models() -> void:
+	var n := 0
+	for key: String in _batches:
+		var b: Dictionary = _batches[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mirrored_mesh(b.name) if b.mirror else model(b.name)[0]
+		mm.instance_count = (b.ids as Array).size()
+		var node := MultiMeshInstance3D.new()
+		node.name = "%d_models%d" % [b.level, n]
+		node.multimesh = mm
+		node.material_override = _model_mat(b.name)
+		# As Level.split_storeys does for the chunks: the upper lamps leave the lower storey alone.
+		if int(b.level) == 0:
+			node.layers = Level.LOWER_LAYER
+		for i in mm.instance_count:
+			mm.set_instance_transform(i, _instance_xf(b.xfs[i]))
+			models_drawn[int(b.ids[i])] = {"name": b.name, "xf": b.xfs[i], "level": b.level, "mirror": b.mirror, "node": node, "index": i, "open": null}
+		lv.add_child(node)
+		n += 1
+	_batches.clear()
+
+## A piece's place as its batch holds it: a mirrored one's mirror is in its mesh.
+static func _instance_xf(xf: Transform3D) -> Transform3D:
+	return xf * Transform3D(Basis.from_scale(UNMIRROR), Vector3.ZERO) if xf.basis.determinant() < 0.0 else xf
+
+func _model_mat(name: String) -> ShaderMaterial:
+	if not _model_mats.has(name):
+		var m := _shade(model(name)[1], 0.36 * FLAT, true)
+		m.set_shader_parameter("tint", MODEL_TINT)
+		_model_mats[name] = m
+	return _model_mats[name]
+
+## Shows a drawn piece as a search leaves it (a drawer out, a lid up, a box's flaps back), or shut again. False if this
+## level draws no such model: client/search_view.gd then draws its own boxes over the piece. The shut one is taken out of
+## its batch (shrunk to nothing) while its opened model stands there.
+static func show_open(level: Node, pc: Furniture.Piece, open: bool) -> bool:
+	if level == null or pc == null or not OPENED.has(String(pc.kind)) or not level.has_meta("annex"):
+		return false
+	var v: RefCounted = level.get_meta("annex")
+	if not (v.models_drawn as Dictionary).has(pc.id):
+		return false
+	var d: Dictionary = v.models_drawn[pc.id]
+	if open == (d.open != null):
+		return true
+	var mm := (d.node as MultiMeshInstance3D).multimesh
+	if open:
+		var mi := MeshInstance3D.new()
+		mi.name = "%d_opened%d" % [d.level, pc.id]
+		mi.mesh = model(OPENED[String(pc.kind)])[0]
+		mi.material_override = v._model_mat(OPENED[String(pc.kind)])
+		mi.transform = d.xf
+		mi.layers = (d.node as MultiMeshInstance3D).layers
+		level.add_child(mi)
+		d.open = mi
+		mm.set_instance_transform(int(d.index), Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), (d.xf as Transform3D).origin))
+	else:
+		(d.open as Node).queue_free()
+		d.open = null
+		mm.set_instance_transform(int(d.index), _instance_xf(d.xf))
+	return true
 
 ## Whether room `rid`'s canonical frame is a mirror image of the world's.
 func _mirrored(rid: int) -> bool:

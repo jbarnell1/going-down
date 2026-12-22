@@ -148,6 +148,10 @@ func test_you_see_out_of_every_hide(t: T) -> void:
 			for mi: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
 				t.eq(mi.layers, Level.LOWER_LAYER if h.level == 0 else 1, "%s: its light layer" % tag)
 			t.check(_hit(f, eye, Vector3.UP) < 0.65, "%s: a roof over you" % tag)
+			# Its back is in front of the drawn wall, or the wall shows through the slats.
+			if h.kind == &"cabinet":
+				var face := ANNEX_VIEW.hide_half(&"cabinet").y - Level.WALL_T * 0.5
+				t.check(_hit(f, eye, -out) < face - 0.005, "%s: a back in front of the wall's face (%.3f of %.3f)" % [tag, _hit(f, eye, -out), face])
 			if h.kind == &"cabinet":
 				t.check(_hit(f, eye, -out) < 0.35, "%s: shut at its back" % tag)
 				t.check(_hit(f, xf * Vector3(0.2, 0.3, 0), out) < 0.35, "%s: its doors are solid at the knees" % tag)

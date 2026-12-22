@@ -8,7 +8,9 @@ unevenness, chipped edges, grime near the floor, the shade in corners and under 
 picture, so the game draws the piece with one plain material.
 """
 import math
+import os
 import random
+import sys
 
 import bmesh
 import bpy
@@ -41,6 +43,10 @@ PAINTS = {
     "porcelain": ("#e2e1d8", 0.03, 0.0, "#e2e1d8", 0.10),
     "red": ("#8c2f26", 0.08, 0.30, "#5b4a3c", 0.20),
 }
+
+
+# Paints that give off light: {name: vertex alpha}, the lower the brighter (client/annex_shade.gdshader).
+GLOWS = {}
 
 
 def lin(hexs):
@@ -200,12 +206,12 @@ class Piece:
         self.box((x, y - 0.005, z), (w - 0.012, 0.002, h - 0.010), "paper")
         self.box((x - w * 0.06, y - 0.0065, z + 0.003), (w * 0.58, 0.001, 0.004), "ink")
 
-    def tray_front(self, x0, x1, z0, z1, y, paint, lip=0.014):
+    def tray_front(self, x0, x1, z0, z1, y, paint, lip=0.014, bead=True):
         """A pressed steel front on a face at y looking along -Y: a raised border round a sunk middle."""
         t = 0.018
         self.slab((x0, y - t, z0), (x1, y, z1), paint, 0.005)
         ix0, ix1, iz0, iz1 = x0 + 0.03, x1 - 0.03, z0 + 0.026, z1 - 0.026
-        if ix1 - ix0 > 0.05 and iz1 - iz0 > 0.03:
+        if bead and ix1 - ix0 > 0.05 and iz1 - iz0 > 0.03:
             f = y - t
             o = [(ix0, f - 0.0004, iz0), (ix1, f - 0.0004, iz0), (ix1, f - 0.0004, iz1), (ix0, f - 0.0004, iz1)]
             i = [(ix0 + lip, f + 0.007, iz0 + lip), (ix1 - lip, f + 0.007, iz0 + lip), (ix1 - lip, f + 0.007, iz1 - lip), (ix0 + lip, f + 0.007, iz1 - lip)]
@@ -330,6 +336,14 @@ def finish(piece, size=None, centre=True):
     bpy.context.scene.collection.objects.link(ob)
     for paint in piece.paints:
         me.materials.append(paint_material(paint))
+    # What gives off light itself: written in the vertex colours' alpha (1 for none), as the Annex's shader reads it.
+    if any(paint in GLOWS for paint in piece.paints):
+        col = me.color_attributes.new("Glow", "FLOAT_COLOR", "CORNER")
+        for p in me.polygons:
+            a = GLOWS.get(piece.paints[p.material_index], 1.0)
+            for i in p.loop_indices:
+                col.data[i].color = (1.0, 1.0, 1.0, a)
+        me.color_attributes.active_color = col
     return ob
 
 
@@ -519,3 +533,75 @@ def bake(ob, px, samples=48):
         p.material_index = 0
     img.pack()
     return img
+
+
+# --- running a floor's script ------------------------------------------------------------------------
+
+
+def tris(ob):
+    ob.data.calc_loop_triangles()
+    return len(ob.data.loop_triangles)
+
+
+def shot(ob, path, turn=35.0, high=0.35, only_colour=True, wide=1.25):
+    """One picture: the piece as its colours alone, the way the game's even wall light shows it."""
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "FLAT" if only_colour else "STUDIO"
+    sc.display.shading.color_type = "TEXTURE" if only_colour else "MATERIAL"
+    sc.display.shading.show_cavity = not only_colour
+    sc.display.shading.show_backface_culling = True
+    sc.view_settings.view_transform = "Standard"
+    sc.render.resolution_x = 900
+    sc.render.resolution_y = 700
+    sc.world = sc.world or bpy.data.worlds.new("w")
+    sc.world.color = (0.05, 0.055, 0.055)
+    lo = Vector([min(v.co[i] for v in ob.data.vertices) for i in range(3)])
+    hi = Vector([max(v.co[i] for v in ob.data.vertices) for i in range(3)])
+    c = (lo + hi) / 2
+    size = (hi - lo).length
+    cam = bpy.data.cameras.new("c")
+    cam.lens = 50
+    co = bpy.data.objects.new("c", cam)
+    sc.collection.objects.link(co)
+    a = math.radians(turn)
+    d = Vector((math.sin(a), -math.cos(a), high)).normalized()
+    co.location = c + d * size * wide * 1.35
+    co.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+    sc.camera = co
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    bpy.data.objects.remove(co, do_unlink=True)
+
+
+def run(pieces, out, frame_turned=()):
+    """Builds the named pieces (all by default): `pieces` is {name: (maker, picture size)}, `out` the folder of the glbs,
+    `frame_turned` those whose front is at +Y (for the pictures only)."""
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    only = argv[argv.index("--only") + 1].split(",") if "--only" in argv else list(pieces)
+    shots = argv[argv.index("--shots") + 1] if "--shots" in argv else ""
+    draft = "--draft" in argv
+    for name in only:
+        make, px = pieces[name]
+        for ob in list(bpy.data.objects):
+            bpy.data.objects.remove(ob, do_unlink=True)
+        ob = make()
+        lo = [min(v.co[i] for v in ob.data.vertices) for i in range(3)]
+        hi = [max(v.co[i] for v in ob.data.vertices) for i in range(3)]
+        print("PIECE %-15s %5d tris  x %.3f..%.3f  y %.3f..%.3f  z %.3f..%.3f" % (name, tris(ob), lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]))
+        for m in ob.data.materials:
+            m.diffuse_color = lin(PAINTS[m.name][0])
+        if not draft:
+            img = bake(ob, px)
+            path = os.path.join(out, name + ".glb")
+            bpy.ops.object.select_all(action="DESELECT")
+            ob.select_set(True)
+            bpy.context.view_layer.objects.active = ob
+            bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_image_format="WEBP",
+                                      export_image_quality=88, export_yup=True, export_apply=True, export_animations=False, export_tangents=False,
+                                      export_vertex_color="ACTIVE")
+            print("WROTE %s %d KB (%d px)" % (path, os.path.getsize(path) // 1024, img.size[0]))
+        if shots:
+            face = 180.0 if name in frame_turned else 0.0
+            for i, (t, h) in enumerate(((35, 0.42), (-145, 0.30))):
+                shot(ob, os.path.join(shots, "%s-%d.png" % (name, i)), face + t, h, not draft)

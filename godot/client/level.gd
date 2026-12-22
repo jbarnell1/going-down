@@ -921,7 +921,11 @@ func _build_furniture() -> void:
 		if pc.kind == &"bench" or pc.kind == &"planter":
 			var boxes: Array = ANNEX_VIEW.catalogue()[ANNEX_VIEW.catalogue_name(pc.kind)]["boxes"]
 			var xf := Transform3D(Basis(Vector3.UP, atan2(-f.x, -f.y)), Vector3(cx, pc.level * LH, cz))
-			ANNEX_VIEW.draw_hide_into_boxes(self, pc.level, xf, boxes, _hide_chunk(pc.level, int(floor(cx / S)), int(floor(cz / S))))
+			# MD2: the Annex's models, in the frame of those boxes, lit as this floor's own pieces are.
+			var n := _make_prop("annex/" + String(pc.kind), 0.0, 0.0, furniture_share(pc.level, int(floor(cx / S)), int(floor(cz / S))))
+			n.transform = xf
+			_on_storey(n, pc.level)
+			add_child(n)
 			foot = ANNEX_VIEW.boxes_rect(xf, boxes)
 			top = _boxes_top(boxes)
 		else:

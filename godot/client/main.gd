@@ -3922,7 +3922,7 @@ func _show_finds_events(s: Dictionary, now: int) -> void:
 func _show_finds(s: Dictionary, now: int) -> void:
 	var block: Variant = s.get("find")
 	_finds_seen = _finds_seen or block is Dictionary
-	search_view.show_opened(spots_root, block)
+	search_view.show_opened(spots_root, block, level)
 	search_view.show_sheet(lift, block, link.plan.seed if link.plan != null else "", Vector3(-Lift.CALL_BUTTON.x, 1.42, Lift.LAND + 0.03))
 	note_reader.menu_on = hud.menu_on
 	note_reader.menu_top = hud.menu_page == "top"

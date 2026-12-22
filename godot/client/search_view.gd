@@ -26,6 +26,7 @@ const Floor = preload("res://sim/floor.gd")
 const Move = preload("res://sim/move.gd")
 const Run = preload("res://sim/run.gd")
 const Places = preload("res://sim/places.gd")
+const AnnexView = preload("res://client/annex_view.gd")
 
 ## How long the result line stays (ms).
 const RESULT_MS := 2000
@@ -263,7 +264,8 @@ func pieces_plain() -> Array:
 
 ## Draws every opened piece open under `root` (a node rebuilt with each floor): a drawer pulled out (a lid up on
 ## a copier, a box's flaps open, a gurney's sheet thrown back) and a slip of paper on it when it held a note.
-func show_opened(root: Node3D, block: Variant) -> void:
+## `level`: the drawn floor, whose own models are opened where it has them (MD2, client/annex_view.gd show_open).
+func show_opened(root: Node3D, block: Variant, level: Node = null) -> void:
 	if root != _root:
 		_root = root
 		_open_nodes = {}
@@ -285,11 +287,13 @@ func show_opened(root: Node3D, block: Variant) -> void:
 	for id: int in want:
 		if _open_nodes.has(id) or not _ff.by_id.has(id):
 			continue
-		var n := _open_node(_ff.by_id[id], str((want[id] as Dictionary).get("note", "")) != "")
+		var note := str((want[id] as Dictionary).get("note", "")) != ""
+		var n := _slip_node(_ff.by_id[id], note) if AnnexView.show_open(level, _ff.by_id[id], true) else _open_node(_ff.by_id[id], note)
 		root.add_child(n)
 		_open_nodes[id] = n
 	for id: int in _open_nodes.keys():
 		if not want.has(id):
+			AnnexView.show_open(level, _ff.by_id.get(id), false)
 			(_open_nodes[id] as Node).queue_free()
 			_open_nodes.erase(id)
 
@@ -352,6 +356,23 @@ static func _garden_top(kind: StringName) -> float:
 ## Where along a gurney its thrown-back sheet lies, from its middle toward its front, metres.
 const GURNEY_FOLD_Z := 0.42
 const DRAWER_PAINT := {&"side_table": Color(0.76, 0.77, 0.72), &"cabinet_tall": Color(0.76, 0.77, 0.72), &"drawers_low": Color(0.56, 0.65, 0.57)}
+
+## Where a found slip lies on an opened model, in the piece's frame (x across its front, z out of it): on the files in
+## the drawer, on the copier's glass, in the torn box: near the middle, since a piece may be drawn mirrored (assets_src/blender/annex build_annex.py).
+const MODEL_SLIPS := {&"filing": Vector3(0.0, 0.625, 0.47), &"copier": Vector3(0.0, 0.877, 0.02), &"boxes": Vector3(0.0, 0.975, 0.03)}
+
+## The slip of paper alone, on a piece whose own model is open.
+static func _slip_node(p: Furniture.Piece, note: bool) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Opened%d" % p.id
+	var fv := Furniture.dir_vec(p.facing)
+	n.position = Vector3(p.x / 100.0, Move.LEVEL_HEIGHT if p.level == 1 else 0.0, p.y / 100.0)
+	n.rotation = Vector3(0.0, atan2(float(fv.x), float(fv.y)), 0.0)
+	if note:
+		var slip := _box(Vector3(0.16, 0.004, 0.22), MODEL_SLIPS[p.kind], _mat(Color(0.92, 0.9, 0.82)), 0.3)
+		slip.name = "Slip"
+		n.add_child(slip)
+	return n
 
 ## One opened piece: built in the piece's own frame (x across its front, z out of its front).
 static func _open_node(p: Furniture.Piece, note: bool) -> Node3D:

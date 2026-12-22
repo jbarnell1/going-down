@@ -14,6 +14,7 @@
 # The hiding rules (sim/hiding.gd, sim/seek.gd) are not touched: where the camera sits is the client's.
 extends RefCounted
 
+const AnnexView = preload("res://client/annex_view.gd")
 const T = preload("res://tests/t.gd")
 const HideView = preload("res://client/hide_view.gd")
 const PlayLink = preload("res://client/play_link.gd")
@@ -141,46 +142,54 @@ func _collect(n: Node, xf: Transform3D, out: Dictionary) -> void:
 	if n is Node3D:
 		here = xf * (n as Node3D).transform
 	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null and (n as MeshInstance3D).visible:
-		var mesh := (n as MeshInstance3D).mesh
-		var nm := str(n.name)
-		var see := nm.ends_with("pnet") or nm.ends_with("net")
-		for s in mesh.get_surface_count():
-			var arr := mesh.surface_get_arrays(s)
-			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-			var ns: Variant = arr[Mesh.ARRAY_NORMAL]
-			var idx: Variant = arr[Mesh.ARRAY_INDEX]
-			var ids := PackedInt32Array()
-			if idx is PackedInt32Array and (idx as PackedInt32Array).size() > 0:
-				ids = idx
-			else:
-				ids.resize(vs.size())
-				for i in vs.size():
-					ids[i] = i
-			var nb := here.basis.inverse().transposed()
-			for k in range(0, ids.size() - 2, 3):
-				var i0 := ids[k]
-				var i1 := ids[k + 1]
-				var i2 := ids[k + 2]
-				var a := here * vs[i0]
-				var b := here * vs[i1]
-				var c := here * vs[i2]
-				var nrm := (b - a).cross(c - a).normalized()
-				if ns is PackedVector3Array and (ns as PackedVector3Array).size() == vs.size():
-					nrm = (nb * ((ns as PackedVector3Array)[i0] + (ns as PackedVector3Array)[i1] + (ns as PackedVector3Array)[i2])).normalized()
-				var tri := [a, b, c, nrm, nm, see, _next_id]
-				_next_id += 1
-				var lo := Vector2i(floori(minf(a.x, minf(b.x, c.x)) / 2.0), floori(minf(a.z, minf(b.z, c.z)) / 2.0))
-				var hi := Vector2i(floori(maxf(a.x, maxf(b.x, c.x)) / 2.0), floori(maxf(a.z, maxf(b.z, c.z)) / 2.0))
-				if (hi - lo).x > 6 or (hi - lo).y > 6:
-					hi = lo + Vector2i(mini((hi - lo).x, 6), mini((hi - lo).y, 6))
-				for bx in range(lo.x, hi.x + 1):
-					for bz in range(lo.y, hi.y + 1):
-						var key := Vector2i(bx, bz)
-						if not out.has(key):
-							out[key] = []
-						(out[key] as Array).append(tri)
+		_add_mesh((n as MeshInstance3D).mesh, str(n.name), here, out)
+	# The Annex's furniture is drawn in batches (client/annex_view.gd _commit_models): each piece of one, where the view
+	# says it stands (without a window the engine does not keep a batch's places).
+	elif n is MultiMeshInstance3D and str(n.name).contains("_models") and n.get_parent().has_meta("annex"):
+		for d: Dictionary in (n.get_parent().get_meta("annex").models_drawn as Dictionary).values():
+			if d.node == n:
+				_add_mesh(AnnexView.model(d.name)[0], str(n.name), here * (d.xf as Transform3D), out)
 	for ch in n.get_children():
 		_collect(ch, here, out)
+
+## One mesh's triangles, standing at `here`, into the buckets.
+func _add_mesh(mesh: Mesh, nm: String, here: Transform3D, out: Dictionary) -> void:
+	var see := nm.ends_with("pnet") or nm.ends_with("net")
+	for s in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(s)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: Variant = arr[Mesh.ARRAY_NORMAL]
+		var idx: Variant = arr[Mesh.ARRAY_INDEX]
+		var ids := PackedInt32Array()
+		if idx is PackedInt32Array and (idx as PackedInt32Array).size() > 0:
+			ids = idx
+		else:
+			ids.resize(vs.size())
+			for i in vs.size():
+				ids[i] = i
+		var nb := here.basis.inverse().transposed()
+		for k in range(0, ids.size() - 2, 3):
+			var i0 := ids[k]
+			var i1 := ids[k + 1]
+			var i2 := ids[k + 2]
+			var a := here * vs[i0]
+			var b := here * vs[i1]
+			var c := here * vs[i2]
+			var nrm := (b - a).cross(c - a).normalized()
+			if ns is PackedVector3Array and (ns as PackedVector3Array).size() == vs.size():
+				nrm = (nb * ((ns as PackedVector3Array)[i0] + (ns as PackedVector3Array)[i1] + (ns as PackedVector3Array)[i2])).normalized()
+			var tri := [a, b, c, nrm, nm, see, _next_id]
+			_next_id += 1
+			var lo := Vector2i(floori(minf(a.x, minf(b.x, c.x)) / 2.0), floori(minf(a.z, minf(b.z, c.z)) / 2.0))
+			var hi := Vector2i(floori(maxf(a.x, maxf(b.x, c.x)) / 2.0), floori(maxf(a.z, maxf(b.z, c.z)) / 2.0))
+			if (hi - lo).x > 6 or (hi - lo).y > 6:
+				hi = lo + Vector2i(mini((hi - lo).x, 6), mini((hi - lo).y, 6))
+			for bx in range(lo.x, hi.x + 1):
+				for bz in range(lo.y, hi.y + 1):
+					var key := Vector2i(bx, bz)
+					if not out.has(key):
+						out[key] = []
+					(out[key] as Array).append(tri)
 
 ## The triangles in the buckets within `r` of `p` (each once), within 2.5 m up or down.
 func _near(tris: Dictionary, p: Vector3, r: float) -> Array:
