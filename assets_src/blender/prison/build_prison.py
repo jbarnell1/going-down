@@ -33,10 +33,12 @@ kit.PAINTS.update({
     "stainless": ("#b9bfbe", 0.10, 0.15, "#8e8b80", 0.45),
     "stain": ("#8c7a5a", 0.20, 0.0, "#8c7a5a", 0.40),
     "hole": ("#17191a", 0.05, 0.0, "#17191a", 0.0),
-    "ticking": ("#a9a692", 0.10, 0.0, "#a9a692", 0.55),
+    # The bunk's cloth is dull on purpose: at lights out a sleeper's own near light falls on it from half a metre, and
+    # paler it glowed white.
+    "ticking": ("#77766a", 0.12, 0.0, "#77766a", 0.55),
     "seam": ("#6f7a80", 0.08, 0.0, "#6f7a80", 0.30),
-    "linen": ("#cfc9b4", 0.06, 0.0, "#cfc9b4", 0.40),
-    "wool": ("#6d7471", 0.18, 0.0, "#6d7471", 0.25),
+    "linen": ("#9d9886", 0.08, 0.0, "#9d9886", 0.45),
+    "wool": ("#565d5b", 0.18, 0.0, "#565d5b", 0.25),
     "wool_line": ("#a8573f", 0.12, 0.0, "#a8573f", 0.20),
     "tin": ("#8f9695", 0.10, 0.30, "#5e6361", 0.20),
     "book": ("#8a4636", 0.08, 0.20, "#c9b795", 0.20),

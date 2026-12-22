@@ -2,6 +2,8 @@
 # straight, tiled edges broken. Looks only. client/arboretum_view.gd calls this while it dresses the floor, and
 # everything here goes into the view's own batches (its chunked meshes and its materials: wood, stone, iron, the
 # pavilion's brick, thicket, leaf, bark): no mesh, material, light, glow or sound of its own.
+# MD4 (22 Dec): the shed row, the fountain, the statue, the sundial and the hide sheds' roofs are hand-made models now
+# (assets_src/blender/garden/build_garden.py, stood by the view's put_model); what is said of them below still holds.
 #
 # The North Star (A2): "A forest indoors, under a painted sky. There are no walls to funnel anything, so the crew
 # steers by landmarks and by sound." It says nothing more of what a landmark looks like; the shapes are LA4's choice:
@@ -40,13 +42,12 @@ const REACH := 0.15
 const SIDES: Array[Vector3] = [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)]
 ## Every landmark kind the generator places, and what draws it (tests/test_arboretum_dress.gd: none falls back to a box).
 const SHAPES := {
-	&"greenhouse": "client/arboretum_view.gd _greenhouse", &"bandstand": "_bandstand", &"sheds": "_shed_row",
-	&"aviary": "_aviary", &"lodge": "_lodge", &"fountain": "_fountain", &"statue": "_statue", &"arch": "_rose_arch",
-	&"sundial": "_sundial",
+	&"greenhouse": "client/arboretum_view.gd _greenhouse", &"bandstand": "_bandstand", &"sheds": "the model sheds",
+	&"aviary": "_aviary", &"lodge": "_lodge", &"fountain": "the model fountain", &"statue": "the model statue", &"arch": "_rose_arch",
+	&"sundial": "the model sundial",
 }
 
 const C_WOOD := Color(0.4, 0.3, 0.2)
-const C_FELT := Color(0.075, 0.075, 0.08)
 const C_SLATE := Color(0.13, 0.14, 0.16)
 const C_STONE := Color(0.55, 0.55, 0.52)
 const C_IRON := Color(0.22, 0.26, 0.24)
@@ -54,7 +55,6 @@ const C_PANE := Color(0.012, 0.014, 0.02)
 ## The lodge's and the bandstand's brick (the pavilion's brick map, a little darker than the pavilion's own wall).
 const C_BRICKWORK := Color(0.72, 0.66, 0.6)
 const C_THICKET := Color(0.18, 0.22, 0.10)
-const C_DEAD_LEAF := Color(0.32, 0.18, 0.08)
 const C_ROSE := Color(0.30, 0.095, 0.095)
 const C_SOIL := Color(0.08, 0.06, 0.045)
 
@@ -98,37 +98,21 @@ func small(kind: StringName, at: Vector3, r: float) -> void:
 		return
 	_tag("mark:" + String(kind))
 	match kind:
-		&"fountain":
-			_fountain(at)
-		&"statue":
-			_statue(at)
+		&"fountain", &"statue", &"sundial":
+			# MD4: hand-made models (assets_src/blender/garden/build_garden.py).
+			v.call(&"put_model", String(kind), at)
 		&"arch":
 			v.call(&"_rose_arch", at, r)
 			_rose_arch(at, r)
-		&"sundial":
-			_sundial(at)
 	shapes[kind] = true
 	_tag("")
 
-## A hide shed (the real door, drawn by the view): the shed row's felt roof over it.
+## A hide shed (the real door, drawn by the view): the shed row's felt roof over it (tagged apart: the shed itself is drawn by the view).
 func shed_roof(at: Vector3, f: Vector3, piece_id: int) -> void:
 	if off:
 		return
 	_tag("shedroof:%d" % piece_id)
-	var r := _right(f)
-	var half_w := 0.55
-	var eave := 0.38
-	var low := 1.99
-	var ridge := 2.2
-	var top: Array[Vector3] = []
-	for s: float in [-1.0, 1.0]:
-		var slope: Array[Vector3] = [at + r * -half_w + Vector3.UP * ridge, at + r * half_w + Vector3.UP * ridge,
-			at + r * half_w + f * s * eave + Vector3.UP * low, at + r * -half_w + f * s * eave + Vector3.UP * low]
-		_slab("wood", slope, 0.035, C_FELT)
-	for s: float in [-1.0, 1.0]:
-		var e := at + r * s * 0.45
-		top = [e + f * -0.3 + Vector3.UP * 1.93, e + f * 0.3 + Vector3.UP * 1.93, e + Vector3.UP * 2.17]
-		_face3("wood", top[0], top[1], top[2], r * s, C_WOOD * 0.6)
+	v.call(&"put_model", "shed_roof", at, f)
 	_tag("")
 
 ## One thicket cell: the view's own mass (client/arboretum_view.gd _bramble), then leaf cards over its open faces and a
@@ -219,63 +203,11 @@ func _bandstand(at: Vector3) -> void:
 	_taper("iron", [at + Vector3.UP * 3.78, at + Vector3.UP * 3.92, at + Vector3.UP * 4.0, at + Vector3.UP * 4.35],
 		[0.05, 0.08, 0.05, 0.0], Vector3.UP, 0.0, C_IRON, 5, false)
 
-## Two plank sheds side by side across the building's cell, each with its own pitched felt roof, a small dark window on
-## its outer side and a plank door on the open side: one boarded across, one padlocked (only the row's hide sheds are
-## real doors). A spade leans between the doors.
+## Two plank sheds side by side across the building's cell (MD4, a model): one door boarded over, one padlocked (only the
+## row's hide sheds are real doors), a small dark window on each outer side, a spade between the doors. Their front is on
+## a side with no hide against it.
 func _shed_row(at: Vector3, hides: Array[bool], cell: int) -> void:
-	var f := _free_side(hides, cell)
-	var r := _right(f)
-	var yf := atan2(f.x, f.z)
-	for s: float in [-1.0, 1.0]:
-		var u := s * 0.5
-		var wall := 2.08 if s < 0.0 else 2.16
-		var ridge := wall + (0.34 if s < 0.0 else 0.3)
-		var body := C_WOOD * (0.85 if s < 0.0 else 0.68)
-		var mid := at + r * u
-		_box("wood", Vector3(1.0, wall, S), mid, body, yf)
-		# Gables, front and back, and the felt roof over them.
-		for e: float in [-1.0, 1.0]:
-			var g := mid + f * e
-			_face3("wood", g + r * -0.5 + Vector3.UP * wall, g + r * 0.5 + Vector3.UP * wall, g + Vector3.UP * ridge, f * e, body * 0.9)
-		for side: float in [-1.0, 1.0]:
-			# No eave over the neighbour: the inner slopes stop at the wall between the two.
-			var reach := 0.0 if side == -s else 0.12
-			var eave_y := ridge - (0.5 + reach) * (ridge - wall) / 0.5 + 0.02
-			var slope: Array[Vector3] = [mid + f * -1.12 + Vector3.UP * ridge, mid + f * 1.12 + Vector3.UP * ridge,
-				mid + f * 1.12 + r * side * (0.5 + reach) + Vector3.UP * eave_y, mid + f * -1.12 + r * side * (0.5 + reach) + Vector3.UP * eave_y]
-			_slab("wood", slope, 0.04, C_FELT)
-		_box("wood", Vector3(0.07, 0.05, S + 0.26), mid + Vector3.UP * (ridge - 0.01), C_FELT * 0.8, yf)
-		# The door: frame, ledges, latch.
-		var door := mid + f * 1.0
-		_box("wood", Vector3(0.62, 1.72, 0.03), door + Vector3.UP * 0.04, C_WOOD * 0.42, yf)
-		for jamb: float in [-0.34, 0.34]:
-			_box("wood", Vector3(0.05, 1.8, 0.045), door + r * jamb, C_WOOD * 0.55, yf)
-		for ly: float in [0.3, 1.4]:
-			_box("wood", Vector3(0.56, 0.08, 0.04), door + Vector3.UP * ly, C_WOOD * 0.5, yf)
-		_box("iron", Vector3(0.2, 0.025, 0.05), door + r * 0.17 + Vector3.UP * 1.02, C_IRON * 0.7, yf)
-		if s < 0.0:
-			# Boarded across.
-			for tz: float in [-0.85, 0.85]:
-				_box("wood", Vector3(0.82, 0.1, 0.03), door + f * 0.04 + Vector3.UP * 0.95, C_WOOD * 0.62, false, yf, Vector3(0, 0, tz))
-		else:
-			# A hasp and a padlock.
-			_box("iron", Vector3(0.05, 0.16, 0.05), door + r * 0.3 + Vector3.UP * 1.0, C_IRON * 0.8, yf)
-			_box("iron", Vector3(0.065, 0.075, 0.035), door + r * 0.3 + f * 0.04 + Vector3.UP * 0.9, C_IRON, yf)
-		# A small dark window on the outer side, towards the front (clear of a hide shed against that side's middle).
-		var n := r * s
-		var w := at + n * 1.0 + f * 0.66 + Vector3.UP * 1.2
-		var yn := atan2(n.x, n.z)
-		_box("wood", Vector3(0.44, 0.4, 0.03), w + Vector3.UP * -0.04, C_WOOD * 0.6, yn)
-		_box("wood", Vector3(0.36, 0.32, 0.05), w, C_PANE, yn)
-		_box("wood", Vector3(0.025, 0.32, 0.07), w, C_WOOD * 0.6, yn)
-		_box("wood", Vector3(0.36, 0.025, 0.07), w + Vector3.UP * 0.15, C_WOOD * 0.6, yn)
-	# A spade leaning against the wall between the two doors.
-	var foot := at + f * 1.12 + r * -0.02
-	var head := at + f * 1.01 + r * 0.04 + Vector3.UP * 1.22
-	_rod("wood", foot + Vector3.UP * 0.26, head, 0.016, C_WOOD * 0.7)
-	_rod("wood", head + r * -0.06, head + r * 0.06, 0.014, C_WOOD * 0.7)
-	var up := (head - foot).normalized()
-	_slab("iron", [foot + r * -0.085 + up * 0.27, foot + r * 0.085 + up * 0.27, foot + r * 0.08, foot + r * -0.08], 0.012, C_IRON * 0.8)
+	v.call(&"put_model", "sheds", at, _free_side(hides, cell))
 
 ## Brick walls on a stone plinth with stone quoins, a pitched slate roof with a chimney, a door (boarded shut) under a
 ## hood, dark sash windows. The door faces away from the lodge's hide shed.
@@ -429,110 +361,6 @@ static func _bar(at: Vector3, k: int, y: float, rr: float = CAGE_R) -> Vector3:
 
 # --- the small landmarks ------------------------------------------------------------------------------------
 
-## A kerb, an octagonal basin with a rim, dead leaves in it, a centre stem and bowl with a finial. Dry.
-func _fountain(at: Vector3) -> void:
-	var oct := PI / 8.0
-	_box("stone", Vector3(1.26, 0.1, 1.26), at, C_STONE * 0.62)
-	var outer := 0.64
-	var inner := 0.53
-	var rim := 0.68
-	_taper("stone", [at + Vector3.UP * 0.1, at + Vector3.UP * 0.47], [outer, outer], Vector3.UP, oct, C_STONE * 0.85, 8, false)
-	_taper("stone", [at + Vector3.UP * 0.47, at + Vector3.UP * 0.53], [rim, rim], Vector3.UP, oct, C_STONE * 0.95, 8, false)
-	for k in 8:
-		var a0 := oct + k * PI / 4.0
-		var a1 := oct + (k + 1) * PI / 4.0
-		var d0 := Vector3(cos(a0), 0, sin(a0))
-		var d1 := Vector3(cos(a1), 0, sin(a1))
-		var mid := (d0 + d1).normalized()
-		_face4("stone", at + d0 * inner + Vector3.UP * 0.53, at + d1 * inner + Vector3.UP * 0.53,
-			at + d1 * rim + Vector3.UP * 0.53, at + d0 * rim + Vector3.UP * 0.53, Vector3.UP, C_STONE * 0.95)
-		_face4("stone", at + d0 * inner + Vector3.UP * 0.14, at + d1 * inner + Vector3.UP * 0.14,
-			at + d1 * inner + Vector3.UP * 0.53, at + d0 * inner + Vector3.UP * 0.53, -mid, C_STONE * 0.6)
-	var floor_pts: Array[Vector3] = []
-	for k in 8:
-		var a := oct + k * PI / 4.0
-		floor_pts.append(at + Vector3(cos(a), 0, sin(a)) * inner + Vector3.UP * 0.14)
-	_poly("stone", floor_pts, Vector3.UP, C_STONE * 0.32)
-	# Dead leaves on the floor of the basin, a few drifted against its wall.
-	for k in 10:
-		var a := TAU * _hp(at, 40 + k)
-		var d := 0.08 + 0.38 * _hp(at, 60 + k)
-		var p := at + Vector3(cos(a), 0, sin(a)) * d + Vector3.UP * (0.15 + 0.004 * k)
-		var spin := TAU * _hp(at, 80 + k)
-		var size := 0.04 + 0.04 * _hp(at, 100 + k)
-		var tint := C_DEAD_LEAF * (0.7 + 0.5 * _hp(at, 120 + k))
-		tint.a = 1.0
-		var rise := 0.0 if d < 0.38 else 0.6
-		_card(p, Vector3(cos(spin), rise, sin(spin)).normalized() * size, Vector3(-sin(spin), 0, cos(spin)) * size * 0.7, tint)
-	# The stem, the bowl and its finial.
-	_taper("stone", [at + Vector3.UP * 0.14, at + Vector3.UP * 0.3, at + Vector3.UP * 0.36, at + Vector3.UP * 0.8],
-		[0.18, 0.15, 0.09, 0.07], Vector3.UP, oct, C_STONE * 0.85, 8, false)
-	_taper("stone", [at + Vector3.UP * 0.8, at + Vector3.UP * 0.9, at + Vector3.UP * 0.97], [0.07, 0.3, 0.36], Vector3.UP, oct, C_STONE * 0.9, 8, false)
-	var bowl: Array[Vector3] = []
-	for k in 8:
-		var a := oct + k * PI / 4.0
-		bowl.append(at + Vector3(cos(a), 0, sin(a)) * 0.36 + Vector3.UP * 0.97)
-	_poly("stone", bowl, Vector3.UP, C_STONE * 0.35)
-	_taper("stone", [at + Vector3.UP * 0.94, at + Vector3.UP * 1.04, at + Vector3.UP * 1.18, at + Vector3.UP * 1.27],
-		[0.06, 0.05, 0.04, 0.0], Vector3.UP, oct, C_STONE * 0.9, 8, false)
-
-## A plinth with only the feet left on it, and a plain robed figure lying broken beside it on the old base: lying down,
-## in pieces, nothing standing. (The piece is 1.2 m by 0.6 m, east-west.)
-func _statue(at: Vector3) -> void:
-	var stone := C_STONE * 0.85
-	_box("stone", Vector3(1.24, 0.18, 0.64), at, C_STONE * 0.62)
-	_box("stone", Vector3(0.4, 0.06, 0.3), at + Vector3(0.36, 0.18, 0.12), C_STONE * 0.55, 0.3)
-	var plinth := at + Vector3(-0.36, 0.18, 0)
-	_box("stone", Vector3(0.52, 0.09, 0.52), plinth, stone * 0.9)
-	_box("stone", Vector3(0.44, 0.74, 0.44), plinth + Vector3.UP * 0.09, stone)
-	_box("stone", Vector3(0.52, 0.07, 0.52), plinth + Vector3.UP * 0.83, stone * 0.95)
-	# What is left on top: two feet and the stump of the robe's hem, broken off at a slant.
-	_box("stone", Vector3(0.09, 0.08, 0.17), plinth + Vector3(-0.07, 0.9, 0.04), stone * 1.05)
-	_box("stone", Vector3(0.09, 0.08, 0.17), plinth + Vector3(0.07, 0.9, 0.02), stone * 1.05)
-	_taper("stone", [plinth + Vector3.UP * 0.9, plinth + Vector3(0.0, 1.03, -0.03)], [0.15, 0.13], Vector3.UP, 0.4, stone, 7, true)
-	# The figure, lying along the base: the robe from hem to waist, then (broken, turned a little) the chest and
-	# shoulders, the head rolled off to the side, a fragment of an arm.
-	var lie := Vector3(cos(0.12), 0, sin(0.12))
-	var y0 := 0.18 + 0.15
-	var hem := at + Vector3(-0.08, y0, 0.02)
-	_taper("stone", [hem, hem + lie * 0.14, hem + lie * 0.4], [0.17, 0.16, 0.13], lie, 0.3, stone, 7, true)
-	_poly("stone", _ring(hem, lie, 0.17, 7, 0.3), -lie, stone * 0.8)
-	var chest_dir := Vector3(cos(-0.22), 0, sin(-0.22))
-	var waist := hem + lie * 0.45 + Vector3(0, -0.01, -0.02)
-	_taper("stone", [waist, waist + chest_dir * 0.12, waist + chest_dir * 0.22, waist + chest_dir * 0.26],
-		[0.12, 0.15, 0.15, 0.06], chest_dir, 0.5, stone * 0.95, 7, true)
-	_poly("stone", _ring(waist, chest_dir, 0.12, 7, 0.5), -chest_dir, stone * 0.75)
-	var head := at + Vector3(0.52, 0.18 + 0.09, -0.19)
-	var hd := Vector3(cos(1.1), 0, sin(1.1))
-	_taper("stone", [head - hd * 0.1, head - hd * 0.04, head + hd * 0.05, head + hd * 0.1], [0.0, 0.08, 0.085, 0.0], hd, 0.0, stone, 6, false)
-	var arm := at + Vector3(0.18, 0.18 + 0.05, 0.22)
-	_taper("stone", [arm, arm + Vector3(0.24, 0.0, 0.03)], [0.05, 0.04], Vector3(1, 0, 0.12).normalized(), 0.0, stone * 0.9, 5, true)
-	for k in 2:
-		_box("stone", Vector3.ONE * (0.04 + 0.03 * _hp(at, 10 + k)), at + Vector3(-0.05 + 0.18 * k, 0.18, -0.24 + 0.03 * k), stone * 0.85, TAU * _hp(at, 20 + k))
-
-## A stone pillar on two steps, a dial plate with twelve hour marks and its gnomon.
-func _sundial(at: Vector3) -> void:
-	var oct := PI / 8.0
-	_box("stone", Vector3(0.84, 0.12, 0.84), at, C_STONE * 0.6)
-	_box("stone", Vector3(0.6, 0.12, 0.6), at + Vector3.UP * 0.12, C_STONE * 0.7)
-	_taper("stone", [at + Vector3.UP * 0.24, at + Vector3.UP * 0.32, at + Vector3.UP * 0.4, at + Vector3.UP * 0.84, at + Vector3.UP * 0.92, at + Vector3.UP * 0.96],
-		[0.19, 0.16, 0.12, 0.11, 0.18, 0.2], Vector3.UP, oct, C_STONE * 0.85, 8, false)
-	var plate := C_IRON * 1.15
-	_taper("iron", [at + Vector3.UP * 0.96, at + Vector3.UP * 0.99], [0.27, 0.27], Vector3.UP, 0.0, plate, 12, true)
-	for k in 12:
-		var a := TAU * k / 12.0
-		var dir := Vector3(cos(a), 0, sin(a))
-		var side := Vector3(-dir.z, 0, dir.x) * 0.008
-		var y := Vector3.UP * 0.993
-		_face4("iron", at + dir * 0.19 - side + y, at + dir * 0.19 + side + y, at + dir * 0.245 + side + y, at + dir * 0.245 - side + y, Vector3.UP, plate * 0.4)
-	# The gnomon: a triangle stood on the plate, its slope towards the north edge, drawn on both faces.
-	var tip := at + Vector3(0, 0.99, -0.21)
-	var foot := at + Vector3(0, 0.99, 0.08)
-	var high := at + Vector3(0, 1.19, 0.08)
-	for e: float in [-1.0, 1.0]:
-		var d := Vector3(e * 0.005, 0, 0)
-		_face3("iron", tip + d, foot + d, high + d, Vector3(e, 0, 0), plate * 0.9)
-
 ## The rose arch (the view draws its iron arch and the roses at its top): a raised bed across its foot, the roses
 ## grown thick through it to head height, so its solid footprint reads as a body and not a way through.
 func _rose_arch(at: Vector3, r: float) -> void:
@@ -617,17 +445,6 @@ func _rod(mat: String, a: Vector3, b: Vector3, r: float, col: Color) -> void:
 
 func _card(at: Vector3, along: Vector3, across: Vector3, col: Color) -> void:
 	v.call(&"_leaf_card", at, along, across, col)
-
-## The ring of a taper's end (as client/arboretum_view.gd _taper places its spokes), for a cap.
-static func _ring(at: Vector3, axis: Vector3, r: float, sides: int, yaw: float) -> Array[Vector3]:
-	var ref := Vector3.FORWARD if absf(axis.dot(Vector3.UP)) > 0.98 else Vector3.UP
-	var u := ref.cross(axis).normalized()
-	var w := u.cross(axis).normalized()
-	var out: Array[Vector3] = []
-	for i in sides:
-		var a := yaw + TAU * i / sides
-		out.append(at + (u * cos(a) + w * sin(a)) * r)
-	return out
 
 ## A triangle facing `out` (the view's faces wind so that (b - a) x (c - a) points into the body).
 func _face3(mat: String, a: Vector3, b: Vector3, c: Vector3, out: Vector3, col: Color, uvs := PackedVector2Array()) -> void:

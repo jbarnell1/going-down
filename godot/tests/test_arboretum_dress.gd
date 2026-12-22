@@ -342,11 +342,13 @@ func test_no_light_added_or_changed_and_nothing_brighter(t: T) -> void:
 		var bright := 0.0
 		var brightest := ""
 		for r: Array in _added(d["groups"] as Dictionary):
-			if not String(r[1]) in allowed:
+			# (MD4: a hand-made model's row carries its picture's own middle colour.)
+			var modelled := String(r[1]).begins_with("model:")
+			if not String(r[1]) in allowed and not modelled:
 				odd[r[1]] = true
-			if not gain.has(r[1]):
+			if not gain.has(r[1]) and not modelled:
 				continue
-			var lum := _lum(r[5] as Color) * float(gain[r[1]])
+			var lum := _lum(r[5] as Color) * (1.0 if modelled else float(gain[r[1]]))
 			if lum > bright:
 				bright = lum
 				brightest = "%s %s %s" % [r[0], r[1], r[5]]

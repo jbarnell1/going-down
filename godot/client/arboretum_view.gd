@@ -100,15 +100,6 @@ const C_BARK := Color(0.46, 0.30, 0.16)
 const C_DEAD := Color(0.62, 0.6, 0.55)
 const C_STICK := Color(0.72, 0.68, 0.58)
 const C_IRON := Color(0.1, 0.12, 0.11)
-const C_WOOD := Color(0.4, 0.3, 0.2)
-## The garden shed hide: across, tall, deep (m).
-const SHED := Vector3(0.9, 1.9, 0.58)
-## Its two door leaves' width and the crack left between them (m).
-const SHED_LEAF := 0.33
-const SHED_CRACK := 0.1
-## The slit in the dark skirt under the bandstand: its bottom and top (m), round the hide's 30 cm eye.
-const UNDER_SLIT := Vector2(0.2, 0.42)
-const C_STONE := Color(0.55, 0.55, 0.52)
 const C_GLASS := Color(0.5, 0.62, 0.55, 0.22)
 
 var lv: Level
@@ -684,15 +675,60 @@ func _bramble(x: int, y: int) -> void:
 
 # --- what stands on the ground: trunks, dead trees, lamp posts, the small landmarks' pieces, the hides -----
 
-## The garden shed's boards in its own frame (the inside spot at the origin, the door towards +z):
-## [size, bottom middle]. A back, two sides, a floor and a top; the door ajar is its front.
-static func shed_walls() -> Array:
-	var w := SHED.x
-	var ht := SHED.y
-	var d := SHED.z
-	var t := 0.03
-	return [[Vector3(w, ht, t), Vector3(0, 0, -d * 0.5 + t * 0.5)], [Vector3(t, ht, d), Vector3(-w * 0.5 + t * 0.5, 0, 0)],
-		[Vector3(t, ht, d), Vector3(w * 0.5 - t * 0.5, 0, 0)], [Vector3(w, t, d), Vector3.ZERO], [Vector3(w, t, d), Vector3(0, ht - t, 0)]]
+## MD4: the garden's small landmarks, hides and storage as models (assets_src/blender/garden/build_garden.py).
+const ModelBatch = preload("res://client/model_batch.gd")
+const MODEL_DIR := "res://assets/props/garden/%s.glb"
+static var _model_mean := {}
+
+## How the garden's dusk takes the models' own colours, which are painted as seen in daylight: this is the darkest floor,
+## and its only light but the lamps is blue, so all of them are held down, and wood is kept brown.
+const TINT_WOOD := Color(0.76, 0.63, 0.50)
+const MODEL_TINTS := {"statue": Color(0.64, 0.62, 0.58), "fountain": Color(0.70, 0.68, 0.64), "sundial": Color(0.70, 0.68, 0.64),
+	"bin": Color(0.56, 0.55, 0.52), "bin_open": Color(0.56, 0.55, 0.52), "log": Color(0.86, 0.76, 0.64)}
+
+## A garden model's material: its own picture, lit like every other thing. One for every copy on every floor.
+static var _model_mats := {}
+static func model_material(name: String) -> Material:
+	if not _model_mats.has(name):
+		_model_mats[name] = Level.prop_material(MODEL_TINTS.get(name, TINT_WOOD), ModelBatch.model(MODEL_DIR % name)[1])
+	return _model_mats[name]
+
+## Stands the model `name` at `at` with its front towards `f`.
+func put_model(name: String, at: Vector3, f := Vector3(0, 0, 1)) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = "Model_%s_%d_%d" % [name, roundi(at.x * 100.0), roundi(at.z * 100.0)]
+	mi.mesh = ModelBatch.model(MODEL_DIR % name)[0]
+	mi.material_override = model_material(name)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.transform = Transform3D(Basis(Vector3.UP, atan2(f.x, f.z)), at)
+	add_child(mi)
+	if recording:
+		var tris := mi.mesh.get_faces()
+		for i in range(0, tris.size(), 3):
+			records.append([record_tag, "model:" + name, mi.transform * tris[i], mi.transform * tris[i + 1], mi.transform * tris[i + 2], _mean(name)])
+	return mi
+
+## Tests only: the middle colour a model is drawn in, as light; its brightest fiftieth is kept beside it.
+static var _model_top := {}
+static func _mean(name: String) -> Color:
+	if not _model_mean.has(name):
+		var img: Image = (ModelBatch.model(MODEL_DIR % name)[1] as Texture2D).get_image()
+		if img.is_compressed():
+			img.decompress()
+		img.convert(Image.FORMAT_RGBA8)
+		var tint := (MODEL_TINTS.get(name, TINT_WOOD) as Color).srgb_to_linear()
+		var sum := Color(0, 0, 0)
+		var light: Array[float] = []
+		var step := img.get_width() / 32
+		for y in 32:
+			for x in 32:
+				var c := img.get_pixel(x * step + step / 2, y * step + step / 2).srgb_to_linear()
+				sum += c
+				light.append((c * tint).get_luminance())
+		_model_mean[name] = sum / 1024.0 * tint
+		light.sort()
+		_model_top[name] = light[-20]
+	return _model_mean[name]
 
 func _pieces() -> void:
 	_photo("bark", BARK_MAP, 1.0)
@@ -718,43 +754,13 @@ func _pieces() -> void:
 				_dr.small(p.kind, at, r)
 				if p.kind == &"fountain":
 					_fireflies(at + Vector3(0, 0.9, 0))
-			&"shed":
+			&"shed", &"bench", &"under", &"log":
+				# MD4: the hides, each a hand-made model round the spot a player crouches on (MH1b: the camera sat in one has
+				# its own boards or bark round it, and the gap to look out of; nothing is drawn over the picture).
 				var f := _facing(p.facing)
-				# Hollow (MH1b): back, sides, floor and top, so the camera sat in it (play_link.gd hide_camera)
-				# has the shed's own boards round it and the door ajar to look out of; nothing is drawn over it.
-				var sy := atan2(f.x, f.z)
-				var sb := Basis.from_euler(Vector3(0, sy, 0))
-				for wall: Array in shed_walls():
-					_box("wood", wall[0], at + sb * (wall[1] as Vector3), C_WOOD, true, sy)
-				# Its two doors stand ajar with a crack between them: the gap you look out of from inside.
-				for side: float in [-1.0, 1.0]:
-					_box("wood", Vector3(SHED_LEAF, 1.7, 0.04), at + f * 0.3 + sb * Vector3(side * (SHED_CRACK + SHED_LEAF) * 0.5, 0.06, 0), C_WOOD * 0.55, true, sy - side * 0.12)
-				_box("wood", Vector3(1.0, 0.07, 0.72), at + Vector3(0, 1.9, 0), C_WOOD * 0.7, true, atan2(f.x, f.z), Vector3(0.12, 0, 0))
-				_dr.shed_roof(at, f, p.id)
-			&"bench":
-				var f := _facing(p.facing)
-				var yaw := atan2(f.x, f.z)
-				_box("wood", Vector3(1.8, 0.07, 0.6), at + Vector3(0, 0.78, 0), C_WOOD * 1.1, true, yaw)
-				for sx: float in [-0.84, 0.84]:
-					_box("wood", Vector3(0.07, 0.78, 0.56), at + Basis.from_euler(Vector3(0, yaw, 0)) * Vector3(sx, 0, 0), C_WOOD * 0.8, true, yaw)
-				_box("wood", Vector3(1.8, 0.4, 0.03), at + f * 0.29 + Vector3(0, 0.38, 0), Color(0.16, 0.17, 0.13), true, yaw)   # sacking hung across the front
-			&"under":
-				var f := _facing(p.facing)
-				# The bandstand's deck runs out over the hide (its underside is what is overhead in there), and
-				# the dark skirt below it has a slit at the hide's eye (30 cm) to look out of (MH1b).
-				_box("wood", Vector3(1.3, 0.06, 0.6), at + f * 0.02 + Vector3(0, 0.49, 0), C_WOOD * 0.8, true, atan2(f.x, f.z))
-				_box("wood", Vector3(1.2, UNDER_SLIT.x, 0.06), at + f * 0.24, Color(0.015, 0.012, 0.01), true, atan2(f.x, f.z))
-				_box("wood", Vector3(1.2, 0.5 - UNDER_SLIT.y, 0.06), at + f * 0.24 + Vector3(0, UNDER_SLIT.y, 0), Color(0.015, 0.012, 0.01), true, atan2(f.x, f.z))
-			&"log":
-				# A hollow log lying along the thicket: a ring of bark round a dark mouth.
-				var f := _facing(p.facing)
-				var yaw := atan2(f.x, f.z)
-				var b := Basis.from_euler(Vector3(0, yaw, 0))
-				# The stave facing the gap is missing (MH1b): the split you look out of from inside.
-				for k in range(1, 8):
-					var a := k * TAU / 8.0
-					_box("bark", Vector3(1.6, 0.11, 0.22), at + Vector3(0, 0.27, 0) + b * Vector3(0, sin(a) * 0.22, cos(a) * 0.2), C_BARK * 1.5, false, yaw, Vector3(a, 0, 0))
-				_box("bark", Vector3(1.5, 0.3, 0.3), at + Vector3(0, 0.12, 0), Color(0.012, 0.01, 0.008), true, yaw)
+				put_model(String(p.kind), at, f)
+				if p.kind == &"shed":
+					_dr.shed_roof(at, f, p.id)
 
 func _tree(at: Vector3, x: int, z: int, r: float, dead: bool) -> void:
 	var a := TAU * r

@@ -17,7 +17,8 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-# name: (colour sRGB hex, unevenness, chipped edges 0..1, what shows where it is chipped, grime 0..1)
+# name: (colour sRGB hex, unevenness, chipped edges 0..1, what shows where it is chipped, grime 0..1), and for things
+# that stand outdoors a sixth, optional: {"moss": (hex, how much 0..1), "grain": how the noise is stretched (x, y, z)}.
 PAINTS = {
     "enamel": ("#cfd3c6", 0.05, 0.55, "#5b4a3c", 0.55),
     "enamel_green": ("#9fb3a0", 0.06, 0.60, "#5a4a3d", 0.55),
@@ -109,6 +110,14 @@ class Piece:
         """A round tube along pts, its corners bent to radius `bend`."""
         path = round_path([Vector(p) for p in pts], bend, bends, closed) if bend > 0.0 else [Vector(p) for p in pts]
         n = len(path)
+        if isinstance(r, (list, tuple)) and len(r) != n:
+            # A thickness per given point, on a bent tube: run evenly along its length.
+            def runs(q):
+                out = [0.0]
+                for i in range(1, len(q)):
+                    out.append(out[-1] + (Vector(q[i]) - Vector(q[i - 1])).length)
+                return [v / out[-1] for v in out]
+            r = [float(v) for v in np.interp(runs(path), runs(pts), r)]
         tang = []
         for i in range(n):
             if closed:
@@ -353,7 +362,8 @@ def paint_material(name):
     m = bpy.data.materials.get(name)
     if m:
         return m
-    base, uneven, chip, under, grime = PAINTS[name]
+    base, uneven, chip, under, grime = PAINTS[name][:5]
+    more = PAINTS[name][5] if len(PAINTS[name]) > 5 else {}
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -425,6 +435,8 @@ def paint_material(name):
     col = lin(base)
     # Its own unevenness, broad and fine.
     v = math_("ADD", math_("MULTIPLY", math_("SUBTRACT", noise(5.0), 0.5), uneven * 5.0), math_("MULTIPLY", math_("SUBTRACT", noise(60.0, 2.0), 0.5), uneven * 3.0))
+    if "grain" in more:
+        v = math_("ADD", v, math_("MULTIPLY", math_("SUBTRACT", noise(38.0, 4.0, more["grain"]), 0.5), uneven * 7.0))
     c = mix(1.0, col, grey(math_("ADD", v, 1.0)), "MULTIPLY")
     # Paint gone from the edges, in patches.
     if chip > 0.0:
@@ -444,6 +456,13 @@ def paint_material(name):
         runs = ramp(noise(9.0, 3.0, (3.0, 3.0, 0.35)), 0.52, 0.78)
         g = math_("ADD", math_("MULTIPLY", low, 0.55), math_("MULTIPLY", runs, 0.35), True)
         c = mix(math_("MULTIPLY", g, grime, True), c, lin("#4a4030"))
+    # Moss: on what looks up and along the foot, in patches.
+    if "moss" in more:
+        hue, much = more["moss"]
+        lies = math_("ADD", ramp(nrm.outputs["Z"], 0.25, 0.85), math_("MULTIPLY", ramp(sep.outputs["Z"], 0.22, 0.0), 0.8), True)
+        spots = ramp(noise(11.0, 5.0), 0.66 - 0.30 * much, 0.74 - 0.26 * much)
+        green = mix(1.0, lin(hue), grey(math_("ADD", math_("MULTIPLY", math_("SUBTRACT", noise(90.0, 2.0), 0.5), 1.1), 1.0)), "MULTIPLY")
+        c = mix(math_("MULTIPLY", lies, spots, True), c, green)
     # Shade: corners and gaps, and faces turned from the ceiling's lamps.
     ao = N("ShaderNodeAmbientOcclusion")
     ao.samples = 16

@@ -1055,7 +1055,9 @@ func _check_garden_meshes(t: T, g: Arboretum.Garden, view: Node3D, tag: String) 
 		if instance == null or not instance.mesh is ArrayMesh:
 			continue
 		batched += 1
-		triangles += instance.mesh.surface_get_array_len(0) / 3
+		# (A model shares its corners between faces: its triangles are counted from its index.)
+		var corners := (instance.mesh as ArrayMesh).surface_get_array_index_len(0)
+		triangles += (corners if corners > 0 else instance.mesh.surface_get_array_len(0)) / 3
 		var kind := String(instance.name).get_slice("_", 0)
 		if kind == "gravel":
 			gravel_chunks += 1
@@ -1089,7 +1091,9 @@ func _check_garden_meshes(t: T, g: Arboretum.Garden, view: Node3D, tag: String) 
 	t.check(gravel_edges > 0, "%s: gravel thins at exposed edges" % tag)
 	t.eq(floor_off_plane, 0, "%s: dressed ground stays on the movement plane" % tag)
 	t.eq(shadow_casters, 0, "%s: garden art batches add no shadow pass" % tag)
-	t.check(batched < 650 and triangles < 100000, "%s: %d mesh batches and %d triangles" % [tag, batched, triangles])
+	# (165,000 since MD4, 22 Dec 2026; 100,000 before. The garden drew some 98,000; the landmarks and the hides are models
+	# now, up to fifty thousand more, spread over the floor and each drawn only when it is in view.)
+	t.check(batched < 650 and triangles < 165000, "%s: %d mesh batches and %d triangles" % [tag, batched, triangles])
 	if t.check(lantern != null, "%s: the park lanterns are drawn" % tag):
 		t.check(float(lantern.get_shader_parameter(&"energy")) > 0.0, "%s: park lanterns glow when lit" % tag)
 		view.call(&"_apply", 0.0)

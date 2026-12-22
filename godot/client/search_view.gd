@@ -26,6 +26,8 @@ const Floor = preload("res://sim/floor.gd")
 const Move = preload("res://sim/move.gd")
 const Run = preload("res://sim/run.gd")
 const Places = preload("res://sim/places.gd")
+const GardenView = preload("res://client/arboretum_view.gd")
+const ModelBatch = preload("res://client/model_batch.gd")
 const AnnexView = preload("res://client/annex_view.gd")
 
 ## How long the result line stays (ms).
@@ -319,39 +321,28 @@ static func _box(size: Vector3, pos: Vector3, mat: Material, rot := 0.0) -> Mesh
 	mi.rotation = Vector3(0.0, rot, 0.0)
 	return mi
 
-## A low storage piece in the clearing while it is still closed.
+## A storage piece in the clearing while it is still closed: a model (MD4, assets_src/blender/garden), hidden once opened,
+## when _open_node stands the same piece there open.
 static func _garden_storage(p: Furniture.Piece) -> Node3D:
-	var n := Node3D.new()
+	var n := _garden_model(p, "")
 	n.name = "Storage%d" % p.id
+	(n.get_child(0) as Node3D).name = "Shut"
+	return n
+
+const GARDEN_MODELS := {&"garden_bench": "potting", &"garden_drawer": "seeds", &"garden_chest": "chest", &"garden_bin": "bin"}
+
+static func _garden_model(p: Furniture.Piece, state: String) -> Node3D:
+	var n := Node3D.new()
 	var fv := Furniture.dir_vec(p.facing)
 	n.position = Vector3(p.x / 100.0, 0.0, p.y / 100.0)
 	n.rotation.y = atan2(float(fv.x), float(fv.y))
-	var w := p.w / 100.0
-	var d := p.d / 100.0
-	var top := _garden_top(p.kind)
-	var wood := _mat(Color(0.27, 0.16, 0.086))
-	var iron := _mat(Color(0.17, 0.18, 0.14))
-	var copper := _mat(Color(0.39, 0.22, 0.10))
-	var shut := Node3D.new()
-	shut.name = "Shut"
-	n.add_child(shut)
-	if _garden_drawer(p.kind):
-		var leg := top - 0.20
-		for side: float in [-1.0, 1.0]:
-			n.add_child(_box(Vector3(0.065, leg, d * 0.86), Vector3(side * w * 0.40, leg * 0.5, 0.0), wood))
-		n.add_child(_box(Vector3(w + 0.035, 0.055, d + 0.03), Vector3(0.0, top + 0.026, 0.0), wood))
-		shut.add_child(_box(Vector3(w, 0.17, d), Vector3(0.0, top - 0.085, -0.01), wood))
-		shut.add_child(_box(Vector3(w * 0.29, 0.024, 0.035), Vector3(0.0, top - 0.061, d * 0.5 + 0.011), copper))
-	else:
-		n.add_child(_box(Vector3(w, top, d), Vector3(0.0, top * 0.5, 0.0), iron if p.kind == &"garden_bin" else wood))
-		shut.add_child(_box(Vector3(w + 0.035, 0.055, d + 0.03), Vector3(0.0, top + 0.026, 0.0), copper))
+	var mi := MeshInstance3D.new()
+	var name: String = GARDEN_MODELS[p.kind] + state
+	mi.mesh = ModelBatch.model(GardenView.MODEL_DIR % name)[0]
+	mi.material_override = GardenView.model_material(name)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(mi)
 	return n
-
-static func _garden_drawer(kind: StringName) -> bool:
-	return kind == &"garden_bench" or kind == &"garden_drawer"
-
-static func _garden_top(kind: StringName) -> float:
-	return 0.37 if kind == &"garden_chest" else (0.58 if kind == &"garden_bin" else 0.72)
 
 ## Where along a gurney its thrown-back sheet lies, from its middle toward its front, metres.
 const GURNEY_FOLD_Z := 0.42
@@ -359,7 +350,8 @@ const DRAWER_PAINT := {&"side_table": Color(0.76, 0.77, 0.72), &"cabinet_tall": 
 
 ## Where a found slip lies on an opened model, in the piece's frame (x across its front, z out of it): on the files in
 ## the drawer, on the copier's glass, in the torn box: near the middle, since a piece may be drawn mirrored (assets_src/blender/annex build_annex.py).
-const MODEL_SLIPS := {&"filing": Vector3(0.0, 0.625, 0.47), &"copier": Vector3(0.0, 0.877, 0.02), &"boxes": Vector3(0.0, 0.975, 0.03)}
+const MODEL_SLIPS := {&"filing": Vector3(0.0, 0.625, 0.47), &"copier": Vector3(0.0, 0.877, 0.02), &"boxes": Vector3(0.0, 0.975, 0.03),
+	&"garden_bench": Vector3(-0.02, 0.600, 0.285), &"garden_drawer": Vector3(0.0, 0.702, 0.300), &"garden_chest": Vector3(0.0, 0.284, 0.045), &"garden_bin": Vector3(0.0, 0.502, 0.0)}
 
 ## The slip of paper alone, on a piece whose own model is open.
 static func _slip_node(p: Furniture.Piece, note: bool) -> Node3D:
@@ -376,6 +368,14 @@ static func _slip_node(p: Furniture.Piece, note: bool) -> Node3D:
 
 ## One opened piece: built in the piece's own frame (x across its front, z out of its front).
 static func _open_node(p: Furniture.Piece, note: bool) -> Node3D:
+	if GARDEN_MODELS.has(p.kind):
+		var g := _garden_model(p, "_open")
+		g.name = "Opened%d" % p.id
+		if note:
+			var paper := _box(Vector3(0.16, 0.004, 0.22), MODEL_SLIPS[p.kind], _mat(Color(0.92, 0.9, 0.82)), 0.3)
+			paper.name = "Slip"
+			g.add_child(paper)
+		return g
 	var n := Node3D.new()
 	n.name = "Opened%d" % p.id
 	var fv := Furniture.dir_vec(p.facing)
@@ -388,13 +388,6 @@ static func _open_node(p: Furniture.Piece, note: bool) -> Node3D:
 	var top := 0.9
 	var slip_z := d * 0.5 + 0.12
 	match p.kind:
-		&"garden_chest", &"garden_bin":
-			top = _garden_top(p.kind)
-			var bottom := _box(Vector3(w * 0.89, 0.022, d * 0.86), Vector3(0.0, top + 0.012, 0.0), inside)
-			n.add_child(bottom)
-			var lid := _box(Vector3(w + 0.035, 0.055, d + 0.03), Vector3(0.0, top + d * 0.42, -d * 0.44), _mat(Color(0.39, 0.22, 0.10)))
-			lid.rotation.x = -1.1
-			n.add_child(lid)
 		&"copier":
 			# The lid up, hinged at the back.
 			var lid := _box(Vector3(w * 0.7, 0.03, d * 0.6), Vector3(0.0, 1.25, -d * 0.2), dark)
@@ -418,7 +411,7 @@ static func _open_node(p: Furniture.Piece, note: bool) -> Node3D:
 		_:
 			# A drawer pulled out of its front.
 			var dh := 0.16
-			var dy := _garden_top(p.kind) - 0.085 if _garden_drawer(p.kind) else (0.55 if p.tall else 0.45)
+			var dy := 0.55 if p.tall else 0.45
 			n.add_child(_box(Vector3(w * 0.8, dh, 0.36), Vector3(0.0, dy, d * 0.5 + 0.12), dark))
 			# The Clinic's drawers keep their painted front.
 			if DRAWER_PAINT.has(p.kind):
