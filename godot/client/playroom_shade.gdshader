@@ -11,6 +11,9 @@
 //   2  padded walls: where the texture's alpha is 1 (the padded band) it is tinted by a palette colour
 //      that changes every 2 m along the wall; bleached by COLOR.r;
 //   3  floor mats: the texture tinted by a palette colour per 1 m square; bleached by COLOR.r.
+//   5  the hand-made pieces (assets_src/blender/playroom/build_playroom.py): their own picture, its pale parts painted
+//      with the piece's two colours where the vertex colour marks them (red 0: col_a, green 0: col_b). In a batch each
+//      instance brings its own col_a (INSTANCE_CUSTOM, alpha 1). Bleached by corr_fixed.
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
@@ -43,6 +46,8 @@ uniform float energy = 1.0;
 uniform float bleach = 0.7;
 uniform vec4 haze : source_color = vec4(0.9, 0.9, 0.86, 1.0);
 uniform float haze_density = 0.02;
+uniform vec4 col_a : source_color = vec4(1.0);
+uniform vec4 col_b : source_color = vec4(1.0);
 uniform vec4 pal0 : source_color = vec4(0.82, 0.36, 0.32, 1.0);
 uniform vec4 pal1 : source_color = vec4(0.92, 0.78, 0.36, 1.0);
 uniform vec4 pal2 : source_color = vec4(0.36, 0.55, 0.8, 1.0);
@@ -50,10 +55,12 @@ uniform vec4 pal3 : source_color = vec4(0.45, 0.72, 0.45, 1.0);
 
 varying vec3 wpos;
 varying vec3 wnorm;
+varying flat vec4 own_a;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	own_a = INSTANCE_CUSTOM.a > 0.5 ? INSTANCE_CUSTOM : col_a;
 }
 
 vec3 palette(float k) {
@@ -103,6 +110,9 @@ void fragment() {
 		t.rgb *= photo_gain;
 	}
 	if (scissor > 0.0 && t.a < scissor) discard;
+	if (mode > 4.5) {
+		t.rgb *= COLOR.r < 0.5 ? own_a.rgb : (COLOR.g < 0.5 ? col_b.rgb : vec3(1.0));
+	}
 	vec3 c = t.rgb;
 	float corr = 0.0;
 	float glow = 0.0;

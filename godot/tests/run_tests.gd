@@ -37,6 +37,7 @@ const FILES: Array[String] = [
 	"prop_furniture_layout",
 	"prop_resident_navigation", "test_floor_materials", "test_action_sfx", "test_sfx_ear", "prop_host_playtest", "test_host_tools",
 	"test_playroom_look",
+	"test_playroom_models",
 	"prop_cabinet", "prop_shop", "prop_shop_net", "prop_deep_pockets", "prop_second_wind", "prop_soft_shoes", "prop_quick_fingers", "prop_long_burn", "prop_field_dressing", "prop_steady_gaze", "prop_throwing_arm", "test_reactor",
 	"prop_late_floors",
 	"test_floor_entry",

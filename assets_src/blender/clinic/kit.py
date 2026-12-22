@@ -45,7 +45,8 @@ PAINTS = {
 }
 
 
-# Paints that give off light: {name: vertex alpha}, the lower the brighter (client/annex_shade.gdshader).
+# Paints that give off light: {name: vertex alpha}, the lower the brighter (client/annex_shade.gdshader); or a whole
+# vertex colour, for a floor whose shader reads more from it (client/playroom_shade.gdshader).
 GLOWS = {}
 
 
@@ -342,7 +343,7 @@ def finish(piece, size=None, centre=True):
         for p in me.polygons:
             a = GLOWS.get(piece.paints[p.material_index], 1.0)
             for i in p.loop_indices:
-                col.data[i].color = (1.0, 1.0, 1.0, a)
+                col.data[i].color = a if isinstance(a, tuple) else (1.0, 1.0, 1.0, a)
         me.color_attributes.active_color = col
     return ob
 

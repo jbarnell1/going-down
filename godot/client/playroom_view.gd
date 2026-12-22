@@ -917,6 +917,81 @@ func _squeakers() -> void:
 			uv.position, Vector2(uv.end.x, uv.position.y), uv.end, Vector2(uv.position.x, uv.end.y), Vector3.UP, _tone(Color.WHITE, p))
 		squeaker_tiles.append(idx)
 
+# --- MD3: the hand-made pieces ---------------------------------------------------------------------
+
+## The hides (and the party's things) that are models: assets_src/blender/playroom/build_playroom.py, each in the frame
+## of the boxes it stands in for (piece_xf: its opening towards +z). Those boxes stay as the piece's measure; nets,
+## painted fronts, words and the tablecloth are still drawn by code where they were.
+const MODELS: Array[String] = ["den", "playhouse", "chest", "cubby", "cubby_shelf", "party_set", "kid_chair"]
+## How bright their pictures are drawn: beside the mats and the padded walls a piece is a shade of the same paint.
+const MODEL_GAIN := 1.05
+## The chairs stand with their backs to the lamps' light and their colours fill them: brighter, or they are dark spots.
+const CHAIR_GAIN := 1.7
+static var _model_cache := {}
+var _model_mats := {}
+## What is drawn as a model: {name, hide (or -1), level, xf, col, col2, node}.
+var models_drawn: Array[Dictionary] = []
+
+## A model's mesh and its picture: [Mesh, Texture2D].
+static func model(name: String) -> Array:
+	if not _model_cache.has(name):
+		var n: Node = (load("res://assets/props/playroom/%s.glb" % name) as PackedScene).instantiate()
+		var mi: MeshInstance3D = n.find_children("*", "MeshInstance3D", true, false)[0]
+		_model_cache[name] = [mi.mesh, (mi.mesh.surface_get_material(0) as BaseMaterial3D).albedo_texture]
+		n.free()
+	return _model_cache[name]
+
+## One paint per model, pair of colours and step of bleaching (further in, the colour goes), dimmed by the dark.
+func _model_mat(name: String, at: Vector3, col: Color, col2: Color) -> ShaderMaterial:
+	var corr := snappedf(lv.corruption_at(at), 0.1)
+	var key := "%s:%s:%s:%.1f" % [name, col.to_html(), col2.to_html(), corr]
+	if not _model_mats.has(key):
+		var m := _shade(null, 5, SELF_PROPS)
+		m.set_shader_parameter("photo_tex", model(name)[1])
+		m.set_shader_parameter("photo_gain", CHAIR_GAIN if name == "kid_chair" else MODEL_GAIN)
+		m.set_shader_parameter("corr_fixed", corr)
+		m.set_shader_parameter("col_a", col)
+		m.set_shader_parameter("col_b", col2)
+		m.set_shader_parameter("grime_tex", GRIME_PHOTO)
+		m.set_shader_parameter("grime_amt", PIECE_GRIME)
+		m.set_shader_parameter("grime_scale", 1.0 / GRIME_M)
+		_model_mats[key] = m
+	return _model_mats[key]
+
+func _draw_model(name: String, hide: int, level: int, xf: Transform3D, col := Color.WHITE, col2 := Color.WHITE) -> void:
+	var mi := MeshInstance3D.new()
+	# Named by its storey first, as the chunks are: Level.split_storeys keeps the upper lamps off the lower storey.
+	mi.name = "%d_model%d_%s" % [level, models_drawn.size(), name]
+	mi.mesh = model(name)[0]
+	mi.material_override = _model_mat(name, xf.origin, col, col2)
+	mi.transform = xf
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lv.add_child(mi)
+	models_drawn.append({"name": name, "hide": hide, "level": level, "xf": xf, "col": col, "col2": col2, "node": mi})
+
+## The chairs round one table: one draw, each its own colour.
+func _draw_chairs(level: int, xfs: Array, cols: Array) -> void:
+	if xfs.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = model("kid_chair")[0]
+	mm.instance_count = xfs.size()
+	var node := MultiMeshInstance3D.new()
+	node.name = "%d_chairs%d" % [level, models_drawn.size()]
+	node.multimesh = mm
+	node.material_override = _model_mat("kid_chair", (xfs[0] as Transform3D).origin, Color.WHITE, Color.WHITE)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if level == 0:
+		node.layers = Level.LOWER_LAYER
+	for i in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+		var c: Color = (cols[i] as Color).srgb_to_linear()
+		mm.set_instance_custom_data(i, Color(c.r, c.g, c.b, 1.0))
+		models_drawn.append({"name": "kid_chair", "hide": -1, "level": level, "xf": xfs[i], "col": cols[i], "col2": Color.WHITE, "node": node})
+	lv.add_child(node)
+
 # --- the hiding places ---------------------------------------------------------------------------
 
 ## Every hide's furniture at its inside spot, open towards its gap. The middle of each piece's
@@ -1074,10 +1149,7 @@ func _den(h: Playroom.Hide, xf: Transform3D, col: Color, col2: Color) -> Array:
 		_b(0.07, ht, d, -w * 0.5 + 0.035, 0, 0, col), _b(0.07, ht, d, w * 0.5 - 0.035, 0, 0, col),
 		_b(w + 0.08, 0.1, d + 0.06, 0, ht, 0, col2),
 	]
-	var inside: Array = [_b(w - 0.16, ht - 0.1, 0.02, 0, 0.08, -d * 0.5 + 0.07, DARK), _b(w - 0.16, 0.02, d - 0.1, 0, ht - 0.04, 0, DARK)]
-	var frame: Array = [_b(w, 0.1, 0.08, 0, ht - 0.1, d * 0.5 - 0.04, YELLOW), _b(0.1, ht - 0.1, 0.08, -w * 0.5 + 0.05, 0, d * 0.5 - 0.04, YELLOW),
-		_b(0.1, ht - 0.1, 0.08, w * 0.5 - 0.05, 0, d * 0.5 - 0.04, YELLOW)]
-	_boxes(h.level, xf, body + inside + frame)
+	_draw_model("den", h.id, h.level, xf, col, col2)
 	_net_panel(h.level, xf, Vector3(0, 0.08, d * 0.5 - 0.05), w - 0.2, ht - 0.2)
 	return body
 
@@ -1103,19 +1175,7 @@ func _playhouse(h: Playroom.Hide, xf: Transform3D) -> Array:
 		_b(w, 0.84, 0.06, 0, 0, d * 0.5 - 0.03, YELLOW), _b(w, wh - 1.16, 0.06, 0, 1.16, d * 0.5 - 0.03, YELLOW),
 		_b((w - 0.5) * 0.5, 0.32, 0.06, -(w + 0.5) * 0.25, 0.84, d * 0.5 - 0.03, YELLOW), _b((w - 0.5) * 0.5, 0.32, 0.06, (w + 0.5) * 0.25, 0.84, d * 0.5 - 0.03, YELLOW),
 	]
-	var trim: Array = [
-		_b(0.5, 0.04, 0.1, 0, 0.8, d * 0.5, BLUE), _b(0.5, 0.04, 0.1, 0, 1.16, d * 0.5, BLUE),
-		_b(0.04, 0.36, 0.1, -0.25, 0.8, d * 0.5, BLUE), _b(0.04, 0.36, 0.1, 0.25, 0.8, d * 0.5, BLUE),
-		_b(0.48, 0.03, 0.03, 0, 1.0, d * 0.5 - 0.02, BLUE),
-		_b(w - 0.1, 0.02, d - 0.1, 0, 0.0, 0, DARK),
-	]
-	_boxes(h.level, xf, body + trim)
-	# The roof: two red slopes and a ridge.
-	var roof := 0.62
-	for side: float in [-1.0, 1.0]:
-		var r_xf := xf * Transform3D(Basis(Vector3.BACK, -side * 0.75), Vector3(side * w * 0.26, wh + roof * 0.42, 0))
-		_boxes(h.level, r_xf, [_b(0.82, 0.06, d + 0.16, 0, 0, 0, RED)])
-	_boxes(h.level, xf, [_b(0.08, 0.08, d + 0.18, 0, wh + roof - 0.02, 0, RED)])
+	_draw_model("playhouse", h.id, h.level, xf)
 	return body
 
 ## The party table: low, long along the room, a cloth to the floor (the hem lifted a little on its
@@ -1133,13 +1193,7 @@ func _table(h: Playroom.Hide, xf: Transform3D, seat_list: Array[Playroom.Seat]) 
 		var hem := TABLE_HEM if side > 0.0 else 0.03
 		_tablecloth_edge(h.level, xf, Vector3.BACK * side, len * 0.5, wid * 0.5, ht, hem)
 		_tablecloth_edge(h.level, xf, Vector3.RIGHT * side, wid * 0.5, len * 0.5, ht, 0.03)
-	for i in 8:
-		var along := -1.0 + (i % 4) * 0.66
-		var across := -0.32 if i < 4 else 0.32
-		var p := Vector3(along, ht + 0.01, across)
-		_prim(h.level, _cyl(0.11, 0.1, 0.012, 12), xf * Transform3D(Basis.IDENTITY, p), WHITE)
-		_prim(h.level, _cyl(0.035, 0.03, 0.09, 8), xf * Transform3D(Basis.IDENTITY, p + Vector3(0.16, 0.045, 0)), PAL[i % 4])
-		_prim(h.level, _cyl(0.0, 0.05, 0.14, 8), xf * Transform3D(Basis.IDENTITY, p + Vector3(0, 0.08, 0)), PAL[(i + 1) % 4])
+	_draw_model("party_set", h.id, h.level, xf * Transform3D(Basis.IDENTITY, Vector3(0, ht + 0.01, 0)))
 	# Chairs: the rules' seats in the far party room, the same spots round every other table.
 	var spots: Array = []
 	if room.id == Playroom.party_room(fp).id:
@@ -1149,10 +1203,12 @@ func _table(h: Playroom.Hide, xf: Transform3D, seat_list: Array[Playroom.Seat]) 
 		for side: float in [1.0, -1.0]:
 			for along: float in [-1.35, -0.45, 0.45, 1.35]:
 				spots.append([xf * Vector3(along, 0, side), (xf.basis * Vector3(0, 0, -side)).normalized()])
+	var c_xfs: Array = []
+	var c_cols: Array = []
 	for sp: Array in spots:
-		var c_xf := piece_xf(sp[0], sp[1])
-		_boxes(h.level, c_xf, [_b(0.36, 0.05, 0.34, 0, 0.3, 0, PAL[int(absf(sp[0].x * 7.0)) % 4]), _b(0.36, 0.34, 0.04, 0, 0.35, -0.17, WHITE),
-			_b(0.04, 0.3, 0.04, -0.15, 0, -0.14, GREY), _b(0.04, 0.3, 0.04, 0.15, 0, -0.14, GREY), _b(0.04, 0.3, 0.04, -0.15, 0, 0.14, GREY), _b(0.04, 0.3, 0.04, 0.15, 0, 0.14, GREY)])
+		c_xfs.append(piece_xf(sp[0], sp[1]))
+		c_cols.append(PAL[(c_cols.size() * 3 + h.id) % 4])
+	_draw_chairs(h.level, c_xfs, c_cols)
 	return body
 
 ## A folded drop below the tabletop. The existing opening on the hide side stays clear.
@@ -1197,14 +1253,7 @@ func _chest(h: Playroom.Hide, xf: Transform3D, col: Color, col2: Color) -> Array
 		_b(w, CHEST_SLOT.x, t, 0, 0, fz, col), _b(w, ht - CHEST_SLOT.y, t, 0, CHEST_SLOT.y, fz, col),
 		_b(sw, CHEST_SLOT.y - CHEST_SLOT.x, t, -w * 0.5 + sw * 0.5, CHEST_SLOT.x, fz, col), _b(sw, CHEST_SLOT.y - CHEST_SLOT.x, t, w * 0.5 - sw * 0.5, CHEST_SLOT.x, fz, col),
 		_b(t, ht, d - t * 2.0, -w * 0.5 + t * 0.5, 0, 0, col), _b(t, ht, d - t * 2.0, w * 0.5 - t * 0.5, 0, 0, col)]
-	# The painted bands round it, outside the walls only (a band across the whole top would be a ceiling inside).
-	var trim: Array = []
-	for band: Vector2 in [Vector2(0.0, 0.05), Vector2(ht - 0.06, 0.04)]:
-		trim.append_array([_b(w + 0.02, band.y, 0.01, 0, band.x, -d * 0.5 - 0.005, col2), _b(w + 0.02, band.y, 0.01, 0, band.x, d * 0.5 + 0.005, col2),
-			_b(0.01, band.y, d, -w * 0.5 - 0.005, band.x, 0, col2), _b(0.01, band.y, d, w * 0.5 + 0.005, band.x, 0, col2)])
-	_boxes(h.level, xf, body + trim)
-	var lid := xf * Transform3D(Basis(Vector3.RIGHT, -CHEST_LID), Vector3(0, ht, -d * 0.5))
-	_boxes(h.level, lid, [_b(w + 0.04, 0.06, d + 0.04, 0, 0, d * 0.5, col2)])
+	_draw_model("chest", h.id, h.level, xf, col, col2)
 	var st := lv._st(h.level, xf.origin.x, xf.origin.z, "pdecal")
 	var front := xf * Vector3(0, CHEST_SLOT.x * 0.55, d * 0.5 + 0.003)   # under the slot
 	AnnexView.picture(st, front, (xf.basis * Vector3.BACK).normalized(), 0.4, 0.16, atlas_uv(A_TOYS), _tone(Color.WHITE, xf.origin))
@@ -1222,22 +1271,8 @@ func _cubby(h: Playroom.Hide, xf: Transform3D, deep: bool) -> Array:
 		_b(w, 0.05, d, 0, ht - 0.05, 0, WOOD), _b(w, ht, 0.03, 0, 0, -d * 0.5 + 0.015, WOOD * 0.85),
 		_b(w, 0.06, d, 0, 0, 0, WOOD),
 	]
-	var extra: Array = [_b(w - 0.1, 0.12, 0.03, 0, ht - 0.22, d * 0.5 - 0.02, PAL[int(absf(xf.origin.x + xf.origin.z) * 3.0) % 4])]
-	if deep:
-		# A rail, two coats and a hat on the shelf.
-		extra.append(_b(w - 0.1, 0.025, 0.025, 0, 1.55, -0.05, GREY))
-		# Two coats with a hand's width between them: the gap you look out of (MH1b: no mask drawn).
-		extra.append(_b(0.3, 0.85, 0.16, -0.2, 0.7, -0.14, BLUE))
-		extra.append(_b(0.28, 0.75, 0.14, 0.2, 0.8, 0.02, RED))
-		extra.append(_b(w - 0.1, 0.03, d - 0.05, 0, 1.6, 0, WOOD))
-		extra.append(_b(0.3, 0.12, 0.25, 0.1, 1.63, -0.1, YELLOW))
-	else:
-		extra.append(_b(w - 0.1, 0.03, d - 0.04, 0, 0.6, 0, WOOD))
-		extra.append(_b(w - 0.1, 0.03, d - 0.04, 0, 1.2, 0, WOOD))
-		extra.append(_b(0.14, 0.08, 0.24, -0.18, 0.06, 0, PAL[1]))
-		extra.append(_b(0.14, 0.08, 0.24, 0.0, 0.06, 0, PAL[1]))
-		extra.append(_b(0.14, 0.08, 0.24, 0.2, 0.63, 0, PAL[2]))
-	_boxes(level, xf, body + extra)
+	# Two coats with a hand's width between them (the gap you look out of), or shallow shelves with shoes.
+	_draw_model("cubby" if deep else "cubby_shelf", h.id if h != null else -1, level, xf, PAL[int(absf(xf.origin.x + xf.origin.z) * 3.0) % 4])
 	return body
 
 # --- zone signs, EXIT signs, words ----------------------------------------------------------------
