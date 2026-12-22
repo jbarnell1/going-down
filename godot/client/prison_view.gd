@@ -177,6 +177,7 @@ func dress(level: Level) -> void:
 			"rec":
 				_rec_room(r)
 	_commit_boxes()
+	_commit_models()
 	cell_dressing.call("commit", lv)
 	# DR8: the hall's loudspeakers and overhead services, the bank room's panelling (client/prison_floor_dress.gd).
 	var floor_dress := preload("res://client/prison_floor_dress.gd")
@@ -302,6 +303,27 @@ func _mat_name(mat: Material) -> String:
 	if mat == _wood: return "wood"
 	if mat == _glass: return "glass"
 	return "cloth"
+
+# --- PC1: the hand-made pieces ------------------------------------------------------------------
+
+## The cells' furniture and the shop's (assets_src/blender/prison/build_prison.py). The cell pieces are all made in one
+## frame, the cell's: x along the back wall from the middle of the doorway, the back wall's face at z = 0, the front to
+## +z. Three of the eight cells are the mirror of the rest (client/model_batch.gd).
+const ModelBatch = preload("res://client/model_batch.gd")
+const MODEL_DIR := "res://assets/props/prison/%s.glb"
+const CELL_MODELS: Array[String] = ["bunk", "locker", "wash", "shelf"]
+var _model_xfs := {}
+
+func _put_model(name: String, xf: Transform3D) -> void:
+	if not _model_xfs.has(name):
+		_model_xfs[name] = []
+	(_model_xfs[name] as Array).append(xf)
+
+func _commit_models() -> void:
+	for name: String in _model_xfs:
+		var path := MODEL_DIR % name
+		ModelBatch.draw(lv, "Prison_model_" + name, path, _model_xfs[name], Level.prop_material(Color.WHITE, ModelBatch.model(path)[1]))
+	_model_xfs.clear()
 
 # A point in a doorway's frame: `mid` the middle of the opening on the wall line, `side` along the wall,
 # `fwd` into the room beyond, `y` up from the floor.
@@ -641,16 +663,14 @@ func _cell(r: Dictionary, number: int, bunk: Vector2i) -> void:
 	# The number over the door, on the hall side.
 	_plate("CellNumber_%d" % number, str(number), _w(mid, side, fwd, 0.0, -T - 0.012, PLATE_Y), -fwd, 0.28,
 		Color(0.86, 0.84, 0.74), Color(0.08, 0.08, 0.08), 0.1)
+	# The bunk, the cabinet, the toilet and basin, the shelf and the towel: PC1's models, hung from one point.
+	for piece in CELL_MODELS:
+		_put_model(piece, Transform3D(Basis(side, Vector3.UP, -fwd), _w(mid, side, fwd, 0.0, back, 0.0)))
 	# The bunk along the back wall, in line with the door so it shows from the hall.
 	var bl := 2.0
 	var bd := 0.8
 	var bs := s_lo + 0.04 + bl * 0.5
 	var bf := b_back - 0.02 - bd * 0.5
-	for ls: float in [-1.0, 1.0]:
-		for lf: float in [-1.0, 1.0]:
-			_box(_steel, _w(mid, side, fwd, bs + ls * (bl * 0.5 - 0.04), bf + lf * (bd * 0.5 - 0.04), 0.19), _sz(side, fwd, 0.05, 0.05, 0.38))
-	_box(_steel, _w(mid, side, fwd, bs, bf, 0.42), _sz(side, fwd, bl, bd, 0.08))
-	# LA3: the bedding (a thin mattress, the pillow, a grey blanket folded at the foot) is client/prison_dress.gd's.
 	bunk_centres[number - 1] = _w(mid, side, fwd, bs, bf, 0.5)
 	# The night light on the back wall over the bunk: a caged orange lamp, and its light.
 	var lp := _w(mid, side, fwd, bs, b_back - 0.07, NIGHT_LIGHT_Y)
@@ -674,18 +694,10 @@ func _cell(r: Dictionary, number: int, bunk: Vector2i) -> void:
 	night_lights[number - 1] = o
 	# A steel toilet and basin in the other back corner.
 	var ts := s_hi - 0.3
-	_box(_steel, _w(mid, side, fwd, ts, back - 0.3, 0.21), _sz(side, fwd, 0.42, 0.55, 0.42))
-	_box(_steel, _w(mid, side, fwd, ts, back - 0.17, 0.86), _sz(side, fwd, 0.4, 0.3, 0.12))
-	_box(_steel_dark, _w(mid, side, fwd, ts, back - 0.04, 0.6), _sz(side, fwd, 0.36, 0.06, 0.6))
 	# The cabinet (S2, T29; sim/shop.gd cabinet_cell): a steel locker against the back wall beside the bunk's foot, in
 	# the cell's other column, where its player stands to open it. The plate says whose cell it is.
 	var cs := s_lo + bl + 0.5
 	var cd := 0.45
-	_box(_steel, _w(mid, side, fwd, cs, back - cd * 0.5, 0.9), _sz(side, fwd, 0.62, cd, 1.8))
-	_box(_steel_dark, _w(mid, side, fwd, cs, back - cd - 0.006, 0.95), _sz(side, fwd, 0.54, 0.012, 1.6))
-	for k: float in [1.55, 1.62, 1.69]:
-		_box(_steel, _w(mid, side, fwd, cs, back - cd - 0.014, k), _sz(side, fwd, 0.36, 0.008, 0.02))
-	_box(_brass, _w(mid, side, fwd, cs + 0.2, back - cd - 0.02, 1.0), _sz(side, fwd, 0.03, 0.02, 0.14))
 	cabinet_centres[number - 1] = _w(mid, side, fwd, cs, back - cd, 1.0)
 	cell_dressing.call("cell", self, number, mid, side, fwd, s_lo, s_hi, back, bs, bf, bl, bd, cs, cd, ts)
 
@@ -704,33 +716,25 @@ func _bank_room(r: Dictionary) -> void:
 	var fwd: Vector3 = fr[2]
 	_doorway(mid, side, fwd, 1.0)
 	_plate("BankSign", "BANK", _w(mid, side, fwd, 0.0, -T - 0.012, PLATE_Y), -fwd, 0.2, BRASS, Color(0.12, 0.08, 0.03), 0.15)
-	# The brass counter, its customer face on the glass line.
+	# The counter, its customer face on the glass line: one model a window wide, four of them (PC1).
 	var ch := 1.0
-	_box(_brass_dark, Vector3(cx, ch * 0.5, gz + 0.3), Vector3(x1 - x0, ch, 0.6))
-	_box(_brass, Vector3(cx, ch + 0.03, gz + 0.26), Vector3(x1 - x0, 0.06, 0.72))
-	# The rail and the kick plate stop short of the counter's ends and the kick plate clears the floor,
-	# so none of their faces shares a plane with the counter's (z-fighting).
-	_box(_brass, Vector3(cx, 0.55, gz - 0.005), Vector3(x1 - x0 - 0.02, 0.04, 0.02))
-	_box(_steel_dark, Vector3(cx, 0.063, gz - 0.005), Vector3(x1 - x0 - 0.02, 0.12, 0.02))
 	# Four windows: brass mullions, glass with a slot at the bottom, a fascia over them with numbers.
 	var gy0 := ch + 0.06
 	var gy1 := 2.42
 	var n_win := Prison.WINDOWS.size()
 	var pane := (x1 - x0) / n_win
-	for i in n_win + 1:
-		var mx := x0 + pane * i
-		_box(_brass, Vector3(mx, (gy0 + gy1) * 0.5, gz + 0.3), Vector3(0.07, gy1 - gy0, 0.07))
+	var to_customer := Basis(Vector3.UP, PI)
 	for i in n_win:
 		# Window i (number i + 1) is the pane in front of its stand cell, Prison.WINDOWS[i].
 		var px := x0 + pane * (Prison.WINDOWS[i].x - int(r.x) + 0.5)
 		_box(_glass, Vector3(px, (gy0 + 0.09 + gy1) * 0.5, gz + 0.3), Vector3(pane - 0.07, gy1 - gy0 - 0.09, 0.012))
-		# The speaking grille, a steel disc in the glass.
-		_box(_steel_dark, Vector3(px, 1.58, gz + 0.3), Vector3(0.16, 0.16, 0.02))
+		_put_model("counter", Transform3D(to_customer, Vector3(px, 0.0, gz)))
+		# Behind it, against the back wall: the shop's stock, or everybody's file.
+		_put_model("stock" if Prison.SHOP_WINDOWS.has(i + 1) else "files", Transform3D(to_customer, Vector3(px, 0.0, z_back)))
 		window_centres.append(Vector3(px, 1.6, gz + 0.3))
 		_plate("WindowNumber_%d" % (i + 1), str(i + 1), Vector3(px, 2.64, gz + 0.3 - 0.06), Vector3(0, 0, -1), 0.24, BRASS, Color(0.12, 0.08, 0.03), 0.2)
 		# This card is removed while the service is open.
 		_plate("WindowClosed_%d" % (i + 1), CLOSED_TEXT, Vector3(px, 1.92, gz + 0.3 - 0.015), Vector3(0, 0, -1), 0.11, Color(0.86, 0.84, 0.74), Color(0.55, 0.08, 0.05), 0.2)
-	_box(_brass, Vector3(cx, gy1 + 0.03, gz + 0.3), Vector3(x1 - x0, 0.06, 0.08))
 	_box(_wood, Vector3(cx, (gy1 + 0.06 + Level.LH) * 0.5, gz + 0.3), Vector3(x1 - x0, Level.LH - gy1 - 0.06, 0.1))
 	# What the windows are for, on the fascia over them: SHOP over windows 1-2, SKILLS over 3-4.
 	_window_sign("shop", "SHOP", Prison.SHOP_WINDOWS, gz, BRASS, Color(0.12, 0.08, 0.03))
@@ -738,11 +742,11 @@ func _bank_room(r: Dictionary) -> void:
 	# Behind the glass: the tellers' side, booths parted by dark wood, a stool in each, a dim lamp.
 	for i in range(1, n_win):
 		var bx := x0 + pane * i
-		_box(_wood, Vector3(bx, 0.9, (gz + 0.6 + z_back) * 0.5), Vector3(0.06, 1.8, z_back - gz - 0.6))
+		# (PC1: no higher than a seated elbow. Taller, they stood like black doors between the new shelves.)
+		_box(_wood, Vector3(bx, 0.6, (gz + 0.6 + z_back) * 0.5), Vector3(0.06, 1.2, z_back - gz - 0.6))
 	for i in n_win:
 		var px := x0 + pane * (i + 0.5)
-		_box(_steel_dark, Vector3(px, 0.35, gz + 1.15), Vector3(0.05, 0.7, 0.05))
-		_box(_wood, Vector3(px, 0.72, gz + 1.15), Vector3(0.36, 0.05, 0.36))
+		_put_model("stool", Transform3D(Basis(Vector3.UP, 0.4 + i * 1.1), Vector3(px + 0.28, 0.0, gz + 1.0)))
 	var back_lamp := OmniLight3D.new()
 	back_lamp.name = "TellerLamp"
 	back_lamp.position = Vector3(cx, 2.6, (gz + z_back) * 0.5 + 0.3)

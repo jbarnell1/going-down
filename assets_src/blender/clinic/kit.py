@@ -138,8 +138,9 @@ class Piece:
             faces.append(tuple((n - 1) * seg + k for k in range(seg)))
         self.add(verts, faces, paint, True, xf)
 
-    def lathe(self, prof, paint, seg=12, xf=None, smooth=True):
-        """prof: (radius, height) from the bottom up, turned about Z."""
+    def lathe(self, prof, paint, seg=12, xf=None, smooth=True, caps=True):
+        """prof: (radius, height) from the bottom up, turned about Z. An end that is not on the axis is closed flat, unless
+        caps is False (a rim, a label: closed, its lid would lie in the way of what is inside it)."""
         verts, faces, rows = [], [], []
         for r, z in prof:
             if r <= 1e-6:
@@ -157,9 +158,9 @@ class Piece:
                     faces.append((a[k], a[l], b[0]))
                 elif len(a) > 1:
                     faces.append((a[k], a[l], b[l], b[k]))
-        if len(rows[0]) > 1:
+        if caps and len(rows[0]) > 1:
             faces.append(tuple(reversed(rows[0])))
-        if len(rows[-1]) > 1:
+        if caps and len(rows[-1]) > 1:
             faces.append(tuple(rows[-1]))
         self.add(verts, faces, paint, smooth, xf)
 

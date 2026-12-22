@@ -274,18 +274,28 @@ func test_each_bunk_stands_where_it_is_drawn(t: T) -> void:
 ## Every triangle drawn under `root` (Level space): [a, b, c, normal, plane offset, mesh name].
 static func _triangles(root: Node3D) -> Array:
 	var out: Array = []
-	for n: Node in root.find_children("*", "MeshInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		if mi.mesh == null or not mi.visible:
+	# Every mesh drawn and where: [mesh, place, name]. A batch (client/model_batch.gd) is each of its copies.
+	var drawn: Array = []
+	for n: Node in root.find_children("*", "GeometryInstance3D", true, false):
+		var gi := n as GeometryInstance3D
+		if not gi.visible:
 			continue
-		var xf := Transform3D.IDENTITY
-		var up: Node = mi
+		var at := Transform3D.IDENTITY
+		var up: Node = gi
 		while up != null and up != root:
 			if up is Node3D:
-				xf = (up as Node3D).transform * xf
+				at = (up as Node3D).transform * at
 			up = up.get_parent()
-		for s in mi.mesh.get_surface_count():
-			var arrays := mi.mesh.surface_get_arrays(s)
+		if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+			drawn.append([(gi as MeshInstance3D).mesh, at, String(gi.name)])
+		elif gi is MultiMeshInstance3D and gi.has_meta(&"places"):
+			for x: Transform3D in gi.get_meta(&"places"):
+				drawn.append([(gi as MultiMeshInstance3D).multimesh.mesh, at * x, String(gi.name)])
+	for dr: Array in drawn:
+		var mesh: Mesh = dr[0]
+		var xf: Transform3D = dr[1]
+		for s in mesh.get_surface_count():
+			var arrays := mesh.surface_get_arrays(s)
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 			var count := idx.size() if idx.size() > 0 else verts.size()
@@ -297,7 +307,7 @@ static func _triangles(root: Node3D) -> Array:
 				if nn.length() < 1e-8:
 					continue
 				nn = nn.normalized()
-				out.append([a, b, c, nn, nn.dot(a), String(mi.name)])
+				out.append([a, b, c, nn, nn.dot(a), dr[2]])
 	return out
 
 ## How far two triangles in one plane overlap: the smallest overlap of their shadows on the six edge
@@ -356,6 +366,10 @@ static func _fighting_faces(root: Node3D, tol: float) -> Array[String]:
 			for q: Array in cands:
 				if absf(float(p[4]) - float(q[4])) > tol or (p[3] as Vector3).dot(q[3]) < 0.999:
 					continue
+				# The two distances above are from the world's origin, so on a small slanted face 25 m away they are 2 or
+				# 3 mm out: the gap between the faces themselves decides.
+				if absf(((q[0] as Vector3) - (p[0] as Vector3)).dot(p[3])) > tol and absf(((p[0] as Vector3) - (q[0] as Vector3)).dot(q[3])) > tol:
+					continue
 				# Undersides at floor level face down into the floor and are never seen. (Godot's front
 				# faces wind clockwise, so the face looks along minus the winding normal computed here.)
 				if (p[3] as Vector3).y > 0.999 and absf(float(p[4])) < 0.002:
@@ -377,6 +391,8 @@ func test_no_two_faces_share_a_plane(t: T) -> void:
 	lift.build(PrisonView.plain_plan()["car"], lv.call("lift_left_wall"))
 	lift.set_doors(true, true)
 	lift.update(0.1)
+	for n: Node in lv.find_children("*", "MultiMeshInstance3D", true, false):
+		t.check(n.has_meta(&"places"), "%s says where its copies stand, or this test cannot see them" % n.name)
 	var tris := _triangles(lv).size()
 	var fights := _fighting_faces(lv, 0.001)
 	t.check(fights.is_empty(), "%d pairs of faces drawn in one plane, e.g. %s" % [fights.size(), "; ".join(PackedStringArray(fights.slice(0, 4)))])

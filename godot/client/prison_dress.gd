@@ -19,6 +19,10 @@ const SCRATCH := Color(0.62, 0.64, 0.58)
 ## How far each wall piece stands off its face at most (m).
 const PROUD_MAX := 0.15
 
+## PC1: these are part of the cell's models now (client/prison_view.gd CELL_MODELS): where each is stays recorded here,
+## for the tests and for whoever moves one, and nothing is drawn for them.
+const MODELLED: Array[String] = ["mattress", "pillow", "blanket", "shelf", "mug", "book", "mirror", "towel"]
+
 ## Tests only: leaves the cells undressed (to compare the Prison with and without it).
 static var off := false
 static var _tex: ImageTexture
@@ -105,12 +109,14 @@ func cell(pv: RefCounted, number: int, mid: Vector3, side: Vector3, fwd: Vector3
 
 ## A box into the prison's merged mesh of `mat`, recorded.
 func _put(pv: RefCounted, mat: Material, centre: Vector3, size: Vector3, kind: String, number: int, face: Vector3, n: Vector3) -> void:
-	pv.call("_box", mat, centre, size)
+	if not kind in MODELLED:
+		pv.call("_box", mat, centre, size)
 	records.append({"kind": kind, "cell": number, "aabb": AABB(centre - size * 0.5, size), "face": face, "n": n})
 
 ## A coloured plate on the back wall (`size`: along side, up, out of the wall), into this file's own mesh.
 func _flat(centre: Vector3, side: Vector3, fwd: Vector3, size: Vector3, col: Color, kind: String, number: int, face: Vector3, n: Vector3) -> void:
-	_quadbox(Transform3D(Basis(side, Vector3.UP, -fwd) if side.cross(Vector3.UP).dot(-fwd) > 0.0 else Basis(-side, Vector3.UP, -fwd), centre), size, Rect2(0, 0, 0, 0), col)
+	if not kind in MODELLED:
+		_quadbox(Transform3D(Basis(side, Vector3.UP, -fwd) if side.cross(Vector3.UP).dot(-fwd) > 0.0 else Basis(-side, Vector3.UP, -fwd), centre), size, Rect2(0, 0, 0, 0), col)
 	var ext := side.abs() * size.x + Vector3(0, size.y, 0) + fwd.abs() * size.z
 	records.append({"kind": kind, "cell": number, "aabb": AABB(centre - ext * 0.5, ext), "face": face, "n": n})
 
