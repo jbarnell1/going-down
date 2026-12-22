@@ -4,9 +4,10 @@
 # long-case clock, the wash copper with its mangle, and a pram). This file only draws; no rule reads it.
 #   - Every piece of furniture the rules place (sim/ward/house.gd furniture, solid to walkers and the arm) is drawn
 #     inside its own rules box: one of the modelled pieces fitted to the box where there is one (assets_src/blender/
-#     ward/build_ward_meshy.py made them small), else a piece built of textured boxes (a hearth, an armchair, coat
-#     hooks, a stone sink, a chest of drawers, a shelf of tins, a toilet, lockers ...). A hide's piece (a bed, a table,
-#     a bath) is drawn under its hide node (client/ward/view.gd _hide_piece), so the camera inside sees out of it.
+#     ward/build_ward_meshy.py made them small), and since WM1 (22 Dec) the plain ones too (a hearth, an armchair, coat
+#     hooks, a stone sink, a chest of drawers, a shelf of tins, a toilet, lockers ...: assets_src/blender/ward/
+#     build_ward.py), their long side to the room. A hide's piece (a bed, a table, a bath, a wardrobe) is drawn under
+#     its hide node (client/ward/view.gd _hide_piece), so the camera inside sees out of it.
 #   - Besides, a few things that are not solid, so they change no rule: pictures and a crockery shelf high on the
 #     walls, rugs flat on the floor, and a pram stood against a hall wall. They keep out of every doorway's clear
 #     approach (sim/ward/homes.gd approaches), the front door's leaf, the stairs, the windows, every piece of furniture,
@@ -35,9 +36,28 @@ const MODELS := {
 	&"copper": ["copper.glb", Vector3(0.881, 1.161, 0.893), "fit"],
 	&"mangle": ["mangle.glb", Vector3(1.016, 1.581, 0.606), "fit"],
 	&"pram": ["pram.glb", Vector3(1.895, 1.883, 0.915), "fit"],
+	# WM1 (22 Dec): the plain pieces, made by hand at their boxes' sizes (assets_src/blender/ward/build_ward.py).
+	&"armchair": ["armchair.glb", Vector3(0.60, 0.90, 0.60), "fill"],
+	&"hearth": ["hearth.glb", Vector3(1.20, 1.10, 0.42), "fill"],
+	&"drawers": ["drawers.glb", Vector3(0.85, 0.90, 0.45), "fill"],
+	&"cabinet": ["cabinet.glb", Vector3(1.00, 1.10, 0.45), "fill"],
+	&"sideboard": ["sideboard.glb", Vector3(1.25, 1.00, 0.47), "fill"],
+	&"shelf": ["shelf.glb", Vector3(1.05, 1.45, 0.36), "fill"],
+	&"sink": ["sink.glb", Vector3(0.80, 0.85, 0.45), "fit"],
+	&"toilet": ["toilet.glb", Vector3(0.45, 0.80, 0.47), "fill"],
+	&"hooks": ["hooks.glb", Vector3(1.25, 1.80, 0.30), "fill"],
+	&"desk": ["desk.glb", Vector3(0.98, 0.75, 0.72), "fill"],
+	&"lockers": ["lockers.glb", Vector3(1.75, 1.80, 0.47), "fill"],
+	&"workbench": ["workbench.glb", Vector3(1.92, 0.90, 0.70), "fill"],
+	&"tool_wall": ["tool_wall.glb", Vector3(1.40, 2.00, 0.42), "fill"],
+	&"coal_bin": ["coal_bin.glb", Vector3(0.85, 0.80, 0.62), "fill"],
+	&"drying_rack": ["drying_rack.glb", Vector3(1.80, 1.80, 0.30), "fill"],
+	&"under_stair": ["under_stair.glb", Vector3(1.95, 1.00, 1.06), "fill"],
+	&"wardrobe": ["wardrobe.glb", Vector3(0.72, 2.00, 0.60), "fill"],
+	&"wardrobe_wide": ["wardrobe_wide.glb", Vector3(1.42, 2.00, 0.45), "fill"],
 }
 ## Which model draws each kind of furniture, and how: [model, top (fill: metres; fit: the most it may stand above its
-## box's floor), stretch (fit), long axis of the model (fill: &"x" or &"z", laid along the box's longer side)].
+## box's floor; 0: as high as the box), stretch (fit), long axis of the model (fill: &"x" or &"z", laid along the box's longer side)].
 ## The bed's head and foot rails rise above its rules box (0.55 m, the mattress); the range's flue above its top, but
 ## not into the arm's path through a room (sim/ward/house.gd ARM_HEIGHT less sim/ward/arm.gd PALM_RADIUS, 1.07 m).
 const DRAWN_BY := {
@@ -51,12 +71,34 @@ const DRAWN_BY := {
 	&"clock": [&"clock", 2.0, 1.6, &""],
 	&"copper": [&"copper", 1.15, 1.2, &""],
 	&"mangle": [&"mangle", 1.3, 1.2, &""],
+	&"armchair": [&"armchair", 0.0, 0.0, &""],
+	&"hearth": [&"hearth", 0.0, 0.0, &"x"],
+	&"drawers": [&"drawers", 0.0, 0.0, &"x"],
+	&"cabinet": [&"cabinet", 0.0, 0.0, &"x"],
+	&"sideboard": [&"sideboard", 0.0, 0.0, &"x"],
+	&"shelf": [&"shelf", 0.0, 0.0, &"x"],
+	&"sink": [&"sink", 0.0, 1.35, &""],
+	&"toilet": [&"toilet", 0.0, 0.0, &""],
+	&"hooks": [&"hooks", 0.0, 0.0, &"x"],
+	&"desk": [&"desk", 0.0, 0.0, &"x"],
+	&"lockers": [&"lockers", 0.0, 0.0, &"x"],
+	&"bench": [&"workbench", 0.0, 0.0, &"x"],
+	&"tool_wall": [&"tool_wall", 0.0, 0.0, &"x"],
+	&"coal_bin": [&"coal_bin", 0.0, 0.0, &"x"],
+	&"drying_rack": [&"drying_rack", 0.0, 0.0, &"x"],
+	&"under_stair": [&"under_stair", 0.0, 0.0, &"x"],
 }
+## A wardrobe wider than this across its doors (metres) is the wide one.
+const WIDE_WARDROBE := 1.0
 ## A pram stands this tall (metres), against a hall wall: below the arm's path through a room (sim/ward/house.gd
 ## ARM_HEIGHT less the palm, sim/ward/arm.gd PALM_RADIUS).
 const PRAM_TOP := 1.0
 ## The colour maps of the modelled pieces are darker than the Ward's photographs; drawn this much brighter.
 const MODEL_GAIN := 1.15
+## The hand-made pieces' (WM1) maps are painted as seen in daylight: held down to the houses' lamps, and to the old ones.
+const PLAIN_TINT := Color(0.86, 0.80, 0.74)
+const PLAIN: Array[StringName] = [&"armchair", &"hearth", &"drawers", &"cabinet", &"sideboard", &"shelf", &"sink", &"toilet", &"hooks", &"desk",
+	&"lockers", &"workbench", &"tool_wall", &"coal_bin", &"drying_rack", &"under_stair", &"wardrobe", &"wardrobe_wide"]
 ## Inside pieces are not drawn from farther than this (metres; the homes design's frame-rate budget).
 const FAR := 25.0
 ## The group every node this file adds is in.
@@ -102,7 +144,7 @@ static func plan(fixture: House, seed_value: int, house_id: int) -> Array[Dictio
 	return out
 
 ## Whether a row is a hide's piece, drawn under its hide's node (client/ward/view.gd _hide_piece) rather than by build():
-## a bed, table or bath as its model, a wardrobe hollow with the crack in its doors.
+## a bed, table, bath or wardrobe as its model.
 static func in_hide(row: Dictionary) -> bool:
 	return int(row.piece) >= 0 and Hides.WARD_SPEC.has(StringName(row.get("hide", "")))
 
@@ -115,15 +157,17 @@ static func _piece(fixture: House, i: int) -> Dictionary:
 	var room := _room_rect(fixture, int(piece.level), StringName(piece.room))
 	var row := {"kind": kind, "piece": i, "level": int(piece.level), "room": StringName(piece.room),
 		"hide": StringName(piece.get("hide", "")), "box": box}
+	if kind == &"wardrobe" and Hides.WARD_SPEC.has(StringName(row.hide)):
+		# WM1: its doors on the side the rules have a player look out of (client/ward/hides_view.gd), whichever that is.
+		var out := HidesView.out_local(fixture, _hide_of(fixture, i))
+		var across := box.size.z if out.x != 0.0 else box.size.x
+		return _fit(row, box, [&"wardrobe_wide" if across > WIDE_WARDROBE else &"wardrobe", 0.0, 0.0, &""], atan2(out.x, out.z))
 	if DRAWN_BY.has(kind):
 		var how: Array = DRAWN_BY[kind]
 		var yaws := _facings(box, room, StringName(how[3]), kind == &"bed")
 		var fitted := _fit(row, box, how, yaws[0])
 		if Hides.WARD_SPEC.has(StringName(row.hide)):
-			var hide := 0
-			for j in i:
-				if Hides.WARD_SPEC.has(StringName(fixture.furniture[j].get("hide", ""))):
-					hide += 1
+			var hide := _hide_of(fixture, i)
 			for yaw: float in yaws:
 				var maybe := _fit(row, box, how, yaw)
 				if view_clear(fixture, hide, model_faces(maybe)):
@@ -132,6 +176,14 @@ static func _piece(fixture: House, i: int) -> Dictionary:
 		return fitted
 	row.merge({"what": &"built", "yaw": _facings(box, room, &"", false)[0]})
 	return row
+
+## Which of its house's hides piece `i` is.
+static func _hide_of(fixture: House, i: int) -> int:
+	var hide := 0
+	for j in i:
+		if Hides.WARD_SPEC.has(StringName(fixture.furniture[j].get("hide", ""))):
+			hide += 1
+	return hide
 
 ## A modelled piece fitted to its box, facing `yaw`.
 static func _fit(row: Dictionary, box: AABB, how: Array, yaw: float) -> Dictionary:
@@ -146,7 +198,7 @@ static func _fit(row: Dictionary, box: AABB, how: Array, yaw: float) -> Dictiona
 	if spec[2] == "fill":
 		s = Vector3(w / size.x, float(how[1]) / size.y if float(how[1]) > 0.0 else box.size.y / size.y, d / size.z)
 	else:
-		var top := float(how[1])
+		var top := float(how[1]) if float(how[1]) > 0.0 else box.size.y
 		var even := minf(minf(w / size.x, d / size.z), top / size.y)
 		var most := even * float(how[2])
 		s = Vector3(minf(w / size.x, most), minf(top / size.y, most), minf(d / size.z, most))
@@ -470,7 +522,7 @@ static func model_mesh(model: StringName) -> Array:
 			var m := mi.get_active_material(0)
 			if m is BaseMaterial3D:
 				var lit := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
-				lit.albedo_color = Color(MODEL_GAIN, MODEL_GAIN, MODEL_GAIN)
+				lit.albedo_color = PLAIN_TINT if PLAIN.has(model) else Color(MODEL_GAIN, MODEL_GAIN, MODEL_GAIN)
 				found[1] = lit
 			break
 		stack.append_array(n.get_children())
@@ -506,7 +558,7 @@ static func build(root: Node3D, rows: Array[Dictionary], colors: Dictionary, see
 		if row.what == &"model":
 			add_model(node, row)
 		elif row.what == &"built":
-			_built(node, row, mats, seed_value, house_id)
+			_built(node, row, mats)
 		else:
 			_extra(node, row, mats)
 	return node
@@ -523,7 +575,6 @@ static func _materials(colors: Dictionary) -> Dictionary:
 			"fabric": WardSkin._tri("paper.webp", 0.7, Color(0.55, 0.26, 0.22)),
 			"fabric_b": WardSkin._tri("paper.webp", 0.7, Color(0.3, 0.34, 0.27)),
 			"fabric_c": WardSkin._tri("paper.webp", 0.7, Color(0.42, 0.34, 0.45)),
-			"coat": WardSkin._tri("planks.webp", 0.6, Color(0.24, 0.22, 0.21), 1.0),
 		}
 	out.merge(_extra_mats)
 	return out
@@ -541,152 +592,13 @@ static func _part(node: Node3D, mats: Dictionary, key: String, lo: Vector3, hi: 
 	mi.visibility_range_end = FAR
 	node.add_child(mi)
 
-## A piece built of boxes inside its rules box, facing its room.
-static func _built(parent: Node3D, row: Dictionary, mats: Dictionary, seed_value: int, house_id: int) -> void:
+## A piece no model draws (the rules place none today): a plain chest filling its box.
+static func _built(parent: Node3D, row: Dictionary, mats: Dictionary) -> void:
 	var box: AABB = row.box
-	var yaw := float(row.yaw)
-	var along_x := is_zero_approx(sin(yaw))
-	var w := box.size.x if along_x else box.size.z
-	var d := box.size.z if along_x else box.size.x
-	var h := box.size.y
-	var front := Vector3(sin(yaw), 0.0, cos(yaw))
 	var node := Node3D.new()
 	node.name = "Built_%s" % str(row.kind)
 	parent.add_child(node)
-	# The piece's frame: origin at the middle of its back, on its floor.
-	var back := box.get_center() - front * d * 0.5
-	node.transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(back.x, box.position.y, back.z))
-	# A few things vary by the piece (which coat hangs, what stands on a shelf): the same on every screen.
-	var vary := ("%d:%d:%d" % [seed_value, house_id, int(row.piece)]).hash()
-	var hw := w * 0.5
-	var p := func(key: String, lo: Vector3, hi: Vector3) -> void:
-		_part(node, mats, key, lo, hi)
-	match StringName(row.kind):
-		&"hearth":
-			p.call("stone", Vector3(-hw, 0, 0), Vector3(hw, 0.04, d))
-			p.call("brick", Vector3(-hw, 0, 0), Vector3(-hw + 0.16, h - 0.08, d * 0.75))
-			p.call("brick", Vector3(hw - 0.16, 0, 0), Vector3(hw, h - 0.08, d * 0.75))
-			p.call("brick", Vector3(-hw, h - 0.34, 0), Vector3(hw, h - 0.08, d * 0.75))
-			p.call("soot", Vector3(-hw + 0.16, 0.04, 0), Vector3(hw - 0.16, h - 0.34, 0.06))
-			p.call("iron", Vector3(-hw + 0.24, 0.04, 0.1), Vector3(hw - 0.24, 0.36, d * 0.6))
-			p.call("trim", Vector3(-hw, h - 0.08, 0), Vector3(hw, h, d))
-		&"armchair":
-			p.call("trim", Vector3(-hw + 0.04, 0, 0.06), Vector3(hw - 0.04, 0.12, d - 0.06))
-			p.call("fabric", Vector3(-hw + 0.06, 0.12, 0.06), Vector3(hw - 0.06, 0.42, d - 0.04))
-			p.call("fabric", Vector3(-hw + 0.06, 0.12, 0.02), Vector3(hw - 0.06, h, 0.2))
-			p.call("fabric", Vector3(-hw + 0.02, 0.12, 0.06), Vector3(-hw + 0.14, 0.62, d - 0.02))
-			p.call("fabric", Vector3(hw - 0.14, 0.12, 0.06), Vector3(hw - 0.02, 0.62, d - 0.02))
-		&"hooks":
-			p.call("trim", Vector3(-hw, 1.6, 0), Vector3(hw, 1.72, 0.03))
-			var coats := 2 + vary % 2
-			for k in coats:
-				var x := lerpf(-hw + 0.25, hw - 0.25, (float(k) + 0.5) / float(coats))
-				p.call("brass", Vector3(x - 0.015, 1.62, 0.03), Vector3(x + 0.015, 1.66, 0.09))
-				var long := 0.85 + 0.15 * float((vary >> k) % 2)
-				p.call("coat", Vector3(x - 0.17, 1.64 - long, 0.03), Vector3(x + 0.17, 1.64, minf(d, 0.2)))
-			p.call("iron", Vector3(-hw + 0.1, 0, 0.02), Vector3(-hw + 0.38, 0.14, minf(d, 0.26)))
-		&"sink":
-			p.call("brick", Vector3(-hw + 0.02, 0, 0.04), Vector3(-hw + 0.14, h - 0.2, d - 0.06))
-			p.call("brick", Vector3(hw - 0.14, 0, 0.04), Vector3(hw - 0.02, h - 0.2, d - 0.06))
-			p.call("stone", Vector3(-hw, h - 0.2, 0), Vector3(hw, h - 0.17, d))
-			p.call("stone", Vector3(-hw, h - 0.17, 0), Vector3(-hw + 0.05, h, d))
-			p.call("stone", Vector3(hw - 0.05, h - 0.17, 0), Vector3(hw, h, d))
-			p.call("stone", Vector3(-hw, h - 0.17, d - 0.05), Vector3(hw, h, d))
-			p.call("stone", Vector3(-hw, h - 0.17, 0), Vector3(hw, h, 0.05))
-			p.call("brass", Vector3(-0.02, h - 0.17, 0.0), Vector3(0.02, h + 0.1, 0.05))
-		&"drawers", &"sideboard", &"cabinet":
-			p.call("trim", Vector3(-hw, 0, 0), Vector3(hw, 0.08, d - 0.02))
-			p.call("panel", Vector3(-hw, 0.08, 0), Vector3(hw, h - 0.04, d - 0.04))
-			p.call("trim", Vector3(-hw - 0.0, h - 0.04, 0), Vector3(hw, h, d))
-			if row.kind == &"drawers":
-				var rows := 3 if h < 1.0 else 4
-				var step := (h - 0.16) / float(rows)
-				for k in rows:
-					var y0 := 0.1 + float(k) * step
-					p.call("door", Vector3(-hw + 0.04, y0, d - 0.04), Vector3(hw - 0.04, y0 + step - 0.03, d - 0.02))
-					p.call("brass", Vector3(-0.04, y0 + step * 0.45, d - 0.02), Vector3(0.04, y0 + step * 0.45 + 0.03, d))
-			else:
-				var doors := 2 if w < 1.1 else 3
-				for k in doors:
-					var x0 := -hw + 0.04 + float(k) * (w - 0.08) / float(doors)
-					var x1 := x0 + (w - 0.08) / float(doors) - 0.03
-					p.call("door", Vector3(x0, 0.12, d - 0.02), Vector3(x1, h - 0.1, d))
-		&"shelf":
-			p.call("trim", Vector3(-hw, 0, 0), Vector3(-hw + 0.04, h, d))
-			p.call("trim", Vector3(hw - 0.04, 0, 0), Vector3(hw, h, d))
-			p.call("timber", Vector3(-hw, 0, 0), Vector3(hw, h, 0.02))
-			var boards := 3 if h < 1.4 else 4
-			for k in boards:
-				var y := 0.06 + float(k) * (h - 0.1) / float(boards - 1) - (0.03 if k == boards - 1 else 0.0)
-				p.call("timber", Vector3(-hw + 0.04, y, 0.02), Vector3(hw - 0.04, y + 0.03, d))
-				var things := 2 + (vary >> (k * 2)) % 3
-				for j in things:
-					var x := lerpf(-hw + 0.12, hw - 0.12, (float(j) + 0.5) / float(things))
-					var tall := 0.1 + 0.05 * float((vary >> (k + j)) % 3)
-					var key := ["iron", "brass", "stone", "panel"][(vary >> (j + k * 3)) % 4] as String
-					if y + 0.03 + tall < h:
-						p.call(key, Vector3(x - 0.05, y + 0.03, 0.06), Vector3(x + 0.05, y + 0.03 + tall, minf(d - 0.02, 0.18)))
-		&"toilet":
-			var cx := 0.0
-			p.call("stone", Vector3(cx - 0.13, 0, 0.12), Vector3(cx + 0.13, 0.36, minf(d, 0.5) - 0.04))
-			p.call("trim", Vector3(cx - 0.19, 0.36, 0.08), Vector3(cx + 0.19, 0.4, minf(d, 0.5)))
-			p.call("iron", Vector3(cx - 0.2, 0.48, 0.0), Vector3(cx + 0.2, h, 0.17))
-			p.call("iron", Vector3(cx - 0.02, 0.36, 0.08), Vector3(cx + 0.02, 0.48, 0.12))
-		&"drying_rack":
-			p.call("timber", Vector3(-hw, 0, 0), Vector3(-hw + 0.05, h, d))
-			p.call("timber", Vector3(hw - 0.05, 0, 0), Vector3(hw, h, d))
-			for z: float in [0.04, d - 0.04]:
-				p.call("timber", Vector3(-hw, h - 0.06, z - 0.02), Vector3(hw, h - 0.02, z + 0.02))
-				p.call("timber", Vector3(-hw, h * 0.5 - 0.02, z - 0.02), Vector3(hw, h * 0.5 + 0.02, z + 0.02))
-			var sheets := 2 + vary % 2
-			for k in sheets:
-				var x0 := -hw + 0.08 + float(k) * (w - 0.16) / float(sheets)
-				var x1 := x0 + (w - 0.16) / float(sheets) - 0.06
-				var z := 0.04 if k % 2 == 0 else d - 0.04
-				var drop := 0.6 + 0.3 * float((vary >> k) % 3) * 0.5
-				p.call("linen", Vector3(x0, h - 0.06 - drop, z - 0.006), Vector3(x1, h - 0.04, z + 0.006))
-		&"coal_bin":
-			p.call("iron", Vector3(-hw, 0, 0), Vector3(hw, h, 0.04))
-			p.call("iron", Vector3(-hw, 0, 0), Vector3(-hw + 0.04, h, d))
-			p.call("iron", Vector3(hw - 0.04, 0, 0), Vector3(hw, h, d))
-			p.call("iron", Vector3(-hw, 0, d - 0.04), Vector3(hw, h * 0.6, d))
-			p.call("iron", Vector3(-hw, 0, 0), Vector3(hw, 0.04, d))
-			p.call("rock", Vector3(-hw + 0.04, 0.04, 0.04), Vector3(hw - 0.04, h * 0.7, d - 0.04))
-		&"desk":
-			p.call("trim", Vector3(-hw, h - 0.05, 0), Vector3(hw, h, d))
-			p.call("panel", Vector3(-hw + 0.02, 0, 0.02), Vector3(-hw + 0.4, h - 0.05, d - 0.02))
-			for k in 3:
-				var y0 := 0.06 + float(k) * (h - 0.13) / 3.0
-				p.call("door", Vector3(-hw + 0.05, y0, d - 0.02), Vector3(-hw + 0.37, y0 + (h - 0.13) / 3.0 - 0.03, d))
-			p.call("trim", Vector3(hw - 0.06, 0, d - 0.08), Vector3(hw - 0.02, h - 0.05, d - 0.04))
-			p.call("trim", Vector3(hw - 0.06, 0, 0.04), Vector3(hw - 0.02, h - 0.05, 0.08))
-			p.call("panel", Vector3(-0.15, h, d * 0.3), Vector3(0.15, h + 0.04, d * 0.3 + 0.22))
-		&"lockers":
-			var n := maxi(1, int(round(w / 0.42)))
-			p.call("iron", Vector3(-hw, 0, 0), Vector3(hw, h, d - 0.03))
-			for k in n:
-				var x0 := -hw + float(k) * w / float(n) + 0.02
-				var x1 := -hw + float(k + 1) * w / float(n) - 0.02
-				p.call("cable", Vector3(x0, 0.08, d - 0.03), Vector3(x1, h - 0.06, d - 0.01))
-				p.call("brass", Vector3(x1 - 0.06, h * 0.5, d - 0.01), Vector3(x1 - 0.03, h * 0.5 + 0.06, d))
-		&"bench":
-			p.call("timber", Vector3(-hw, h - 0.07, 0), Vector3(hw, h, d))
-			for x: float in [-hw + 0.03, hw - 0.09]:
-				for z: float in [0.03, d - 0.09]:
-					p.call("trim", Vector3(x, 0, z), Vector3(x + 0.06, h - 0.07, z + 0.06))
-			p.call("timber", Vector3(-hw + 0.03, 0.18, 0.03), Vector3(hw - 0.03, 0.21, d - 0.03))
-			p.call("iron", Vector3(hw - 0.3, h - 0.2, d - 0.12), Vector3(hw - 0.08, h - 0.07, d))
-		&"tool_wall":
-			p.call("timber", Vector3(-hw, 0.8, 0), Vector3(hw, h, 0.03))
-			var tools := 3 + vary % 3
-			for k in tools:
-				var x := lerpf(-hw + 0.15, hw - 0.15, (float(k) + 0.5) / float(tools))
-				var long := 0.3 + 0.1 * float((vary >> k) % 4)
-				p.call("iron", Vector3(x - 0.025, h - 0.15 - long, 0.03), Vector3(x + 0.025, h - 0.15, 0.06))
-		&"under_stair":
-			p.call("panel", Vector3(-hw, 0, 0), Vector3(hw, h, d))
-		_:
-			p.call("panel", Vector3(-hw, 0, 0), Vector3(hw, h, d))
+	_part(node, mats, "panel", box.position, box.end)
 	for child: Node in node.get_children():
 		(child as Node3D).add_to_group(GROUP)
 

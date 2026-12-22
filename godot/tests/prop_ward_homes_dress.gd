@@ -61,6 +61,20 @@ static func _digest(rows: Array[Dictionary]) -> String:
 		parts.append("%s %s %s %s %s %s %s %s" % [row.kind, row.what, row.level, _r(b.position.x), _r(b.position.y), _r(b.position.z), _r(b.size.x + b.size.y + b.size.z), _r(float(row.get("yaw", 0.0)))])
 	return "|".join(parts)
 
+## The plan as it was recorded, before the plain pieces were models (WM1): each a plain box filling its rules box, its
+## front away from the nearest wall (an armchair, a toilet and a sink still are). What the rules and the dressing's own stream decide must still be as recorded.
+static func _before_wm1(h: House, rows: Array[Dictionary]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for row in rows:
+		var old := row.duplicate()
+		if int(row.piece) >= 0 and (WM1.has(row.kind) or [&"armchair", &"toilet", &"sink", &"wardrobe"].has(row.kind)):
+			var box: AABB = (h.furniture[int(row.piece)] as Dictionary).box
+			old.merge({"what": &"built", "box": box}, true)
+			if WM1.has(row.kind) or row.kind == &"wardrobe":
+				old["yaw"] = Dress._facings(box, Dress._room_rect(h, int(row.level), StringName(row.room)), &"", false)[0]
+		out.append(old)
+	return out
+
 ## The extras of a plan (not furniture): pictures, shelves, rugs and the pram.
 static func _extras(rows: Array[Dictionary]) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -107,7 +121,7 @@ func test_the_same_seed_dresses_the_same(t: T) -> void:
 		for i in a.size():
 			var one := _digest(Dress.plan(a[i], s, i))
 			t.eq(_digest(Dress.plan(b[i], s, i)), one, "seed %d house %d: dressed twice the same" % [s, i])
-			lines.append(one)
+			lines.append(_digest(_before_wm1(a[i], Dress.plan(a[i], s, i))))
 		var got := "%08x" % ("\n".join(lines)).hash()
 		if RECORD:
 			print("DRESS %d: \"%s\"," % [s, got])
@@ -167,6 +181,64 @@ func test_every_piece_is_drawn_in_its_box_and_every_room_furnished(t: T) -> void
 	t.check(outside.is_empty(), "every piece is drawn inside its rules box, filling most of it: %s" % str(outside.slice(0, 6)))
 	t.check(bare.is_empty(), "every room of every house gets something (%d rooms): %s" % [rooms, str(bare.slice(0, 6))])
 	t.note("%d rooms, %d modelled pieces" % [rooms, models])
+
+## WM1: every piece is a model, shows its long side to its room, and stands with its back to a wall when its box does.
+func test_every_piece_is_a_model_facing_its_room(t: T) -> void:
+	var plain := {}
+	var sideways: Array[String] = []
+	var to_wall: Array[String] = []
+	var shut: Array[String] = []
+	var wardrobes := {}
+	for s in _seeds(t, 12, 120):
+		var houses := _houses(s)
+		for i in houses.size():
+			var h := houses[i]
+			var rows := Dress.plan(h, s, i)
+			var hide := -1
+			for k in h.furniture.size():
+				var row: Dictionary = rows[k]
+				var is_hide := Hides.WARD_SPEC.has(StringName(row.get("hide", "")))
+				hide += 1 if is_hide else 0
+				if row.what != &"model":
+					plain[row.kind] = true
+					continue
+				var box: AABB = (h.furniture[k] as Dictionary).box
+				var front := Vector3(sin(float(row.yaw)), 0.0, cos(float(row.yaw)))
+				var across := box.size.z if absf(front.x) > 0.5 else box.size.x
+				var deep := box.size.x if absf(front.x) > 0.5 else box.size.z
+				var tag := "seed %d house %d %s" % [s, i, row.kind]
+				if row.kind == &"wardrobe":
+					wardrobes[row.model] = true
+					# The crack between its doors is no narrower than the hide's own, at the player's eyes.
+					var eye := HidesView.eye_local(h, hide)
+					var faces := _faces(row)
+					for side: float in [-0.48, 0.48]:
+						var from := eye + Vector3(-front.z, 0.0, front.x) * HidesView.CRACK * side
+						if _hits(faces, from, from + front * 0.4):
+							shut.append("%s: its crack is under %.2f m" % [tag, HidesView.CRACK])
+					if front.distance_to(HidesView.out_local(h, hide)) > 0.01:
+						shut.append(tag)
+					continue
+				if [&"armchair", &"toilet", &"sink"].has(row.kind) or is_hide or not WM1.has(row.kind):
+					continue
+				if across < deep - 0.01:
+					sideways.append("%s: %.2f across, %.2f deep" % [tag, across, deep])
+				# Half a metre out in front of its middle is still in its room.
+				var room := Dress._room_rect(h, int(row.level), StringName(row.room))
+				var at := box.get_center() + front * (deep * 0.5 + 0.3)
+				if row.kind != &"under_stair" and not room.has_point(Vector2(at.x, at.z)):
+					to_wall.append("%s faces a wall" % tag)
+	t.check(plain.is_empty(), "no piece is left a plain box: %s" % str(plain.keys()))
+	t.check(sideways.is_empty(), "every piece shows its long side (%d do not): %s" % [sideways.size(), str(sideways.slice(0, 6))])
+	t.check(to_wall.is_empty(), "every piece faces into its room (%d do not): %s" % [to_wall.size(), str(to_wall.slice(0, 6))])
+	t.check(shut.is_empty(), "every wardrobe's doors are where a player looks out: %s" % str(shut.slice(0, 6)))
+	t.eq(wardrobes.size(), 2, "both wardrobes are used")
+	for model: StringName in Dress.MODELS:
+		var n := (Dress.model_mesh(model)[0] as Mesh).get_faces().size() / 3
+		t.check(n > 100 and n < 12000, "%s: %d triangles" % [model, n])
+
+const WM1: Array[StringName] = [&"hearth", &"drawers", &"cabinet", &"sideboard", &"shelf", &"hooks", &"desk", &"lockers", &"bench", &"tool_wall",
+	&"coal_bin", &"drying_rack", &"under_stair"]
 
 func test_nothing_extra_stands_in_a_doorway_a_hide_or_its_view(t: T) -> void:
 	var in_door: Array[String] = []
@@ -250,7 +322,7 @@ func test_a_hides_model_leaves_its_camera_a_view_out(t: T) -> void:
 					var reach := far / maxf(0.2, cos(deg_to_rad(a)))
 					if _hits(faces, eye, eye + dir * reach):
 						blocked.append("seed %d house %d %s hide %d (%s) at %d degrees" % [s, i, kind, k, h.plan.type, int(a)])
-	for kind: StringName in [&"bed", &"table", &"bath"]:
+	for kind: StringName in [&"bed", &"table", &"bath", &"wardrobe"]:
 		t.check(int(tried.get(kind, 0)) > 0, "some %s hide drawn by its model (%d)" % [kind, int(tried.get(kind, 0))])
 	var total := 0
 	for kind: StringName in tried:
