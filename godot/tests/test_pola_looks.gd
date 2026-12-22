@@ -59,9 +59,16 @@ func test_clinic_furniture_lit_like_its_walls(t: T) -> void:
 		var far := 0
 		var hides_lit := 0
 		var hides_plain := 0
+		var lit_mats := {}
+		for lf: Array in lv.lit_furniture:
+			lit_mats[lf[0]] = true
 		for c: Node in lv.get_children():
-			if c is MeshInstance3D and String(c.name).contains("_hidelit"):
-				hides_lit += 1
+			# The beds and cabinets are models (MD1), each with this floor's own lit materials; a chunk is a bench's.
+			if String(c.name).begins_with("Hide") and _mats_of(c).size() > 0:
+				if _mats_of(c).all(func(m: ShaderMaterial) -> bool: return lit_mats.has(m)):
+					hides_lit += 1
+				else:
+					hides_plain += 1
 			elif c is MeshInstance3D and String(c.name).ends_with("_hidef"):
 				hides_plain += 1
 			if c is Node3D and not (c is MeshInstance3D) and c.find_children("*", "MeshInstance3D", true, false).size() > 0 and c.get_parent() == lv:
@@ -81,7 +88,7 @@ func test_clinic_furniture_lit_like_its_walls(t: T) -> void:
 					t.check(e == 0.0, "pola-%d %s on the far side has none (%.2f)" % [i, c.name, e])
 		t.check(near > 0, "pola-%d: furniture near the lift (%d)" % [i, near])
 		t.check(far > 0, "pola-%d: furniture on the far side (%d)" % [i, far])
-		t.check(hides_lit > 0, "pola-%d: the hides are drawn in lit chunks (%d)" % [i, hides_lit])
+		t.check(hides_lit > 0, "pola-%d: the hides are lit like the walls (%d)" % [i, hides_lit])
 		t.eq(hides_plain, 0, "pola-%d: no Clinic hide left unlit" % i)
 		# The lamps out: nothing keeps its own light.
 		lv.set_light_level(0.0)

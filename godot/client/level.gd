@@ -124,6 +124,8 @@ var furniture_drawn: Array[Dictionary] = []
 ## the spot is: none by the far side, as the walls), and it follows the lamps like the walls (update_lights).
 ## [material, share]; empty on every other floor.
 const FURNITURE_STEPS := 4
+## What a piece's colours are stained by on the far side of the floor (none near the lift).
+const FURNITURE_GRIME := Color(0.84, 0.77, 0.60)
 var lit_furniture: Array = []
 var _lit_hide_mats := {}
 var _lit_prop_mats := {}
@@ -907,7 +909,7 @@ func _build_furniture() -> void:
 	for pc: Furniture.Piece in pieces:
 		if pc.hide >= 0:
 			var h: PlayroomLib.Hide = hides[pc.hide]
-			ANNEX_VIEW.draw_hide_into(self, h, true, _hide_chunk(h.level, int(floor(h.inside.x / 100.0 / S)), int(floor(h.inside.y / 100.0 / S))))
+			_draw_clinic_hide(h)
 			furniture_drawn.append({"piece": pc.id, "kind": String(pc.kind), "rect": ANNEX_VIEW.boxes_rect(ANNEX_VIEW.hide_xf(h), ANNEX_VIEW.hide_boxes(h.kind, true)),
 				"top": _boxes_top(ANNEX_VIEW.hide_boxes(h.kind, true))})
 			continue
@@ -927,6 +929,7 @@ func _build_furniture() -> void:
 			var n := _make_prop(String(pc.kind), atan2(f.x, f.y), 0.0, furniture_share(pc.level, int(floor(cx / S)), int(floor(cz / S))))
 			var box := _prop_box(n)
 			n.position = Vector3(cx - (box.position.x + box.size.x * 0.5), pc.level * LH - box.position.y, cz - (box.position.z + box.size.z * 0.5))
+			_on_storey(n, pc.level)
 			add_child(n)
 			foot = Rect2(n.position.x + box.position.x, n.position.z + box.position.z, box.size.x, box.size.z)
 			top = box.size.y
@@ -949,6 +952,29 @@ static func _boxes_top(boxes: Array) -> float:
 	for b: Array in boxes:
 		top = maxf(top, (b[1] as Vector3).y + (b[0] as Vector3).y * 0.5)
 	return top
+
+## MD1: the Clinic's hides that are models (assets_src/blender/clinic/build_clinic.py), made in the hide's own frame:
+## the open side at -z, the wall at +z, a bed's head at -x. Their legs, slats and gaps are where hide_boxes has them,
+## so what you see out of one is unchanged; any other kind is still drawn as its boxes.
+const HIDE_MODELS := {&"bed": "clinic_bed", &"cabinet": "clinic_cabinet"}
+
+func _draw_clinic_hide(h: PlayroomLib.Hide) -> void:
+	var cx := int(floor(h.inside.x / 100.0 / S))
+	var cy := int(floor(h.inside.y / 100.0 / S))
+	if not HIDE_MODELS.has(h.kind):
+		ANNEX_VIEW.draw_hide_into(self, h, true, _hide_chunk(h.level, cx, cy))
+		return
+	var n := _make_prop(String(HIDE_MODELS[h.kind]), 0.0, 0.0, furniture_share(h.level, cx, cy))
+	n.transform = ANNEX_VIEW.hide_xf(h)
+	n.name = "Hide%d" % h.id
+	_on_storey(n, h.level)
+	add_child(n)
+
+## LT1 for a model: the lower storey's keep the upper storey's lamps off them, as its chunk meshes do (split_storeys).
+static func _on_storey(n: Node, level: int) -> void:
+	if level == 0:
+		for mi: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+			mi.layers = LOWER_LAYER
 
 static var _prop_scenes := {}
 static var _prop_mat_cache := {}
@@ -977,6 +1003,9 @@ func _make_prop(name: String, yaw: float, tip: float, share := -1.0) -> Node3D:
 			if not cache.has(key):
 				var col := src.albedo_color if src else Color.WHITE
 				var tex: Texture2D = src.albedo_texture if src else null
+				# Far from the lift the furniture is as filthy as the walls: spotless, it was the brightest thing there.
+				if share >= 0.0:
+					col *= FURNITURE_GRIME.lerp(Color.WHITE, share)
 				cache[key] = prop_material(col, tex, true)
 				if share >= 0.0:
 					lit_furniture.append([cache[key], share])

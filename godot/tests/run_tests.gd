@@ -199,6 +199,7 @@ const FILES: Array[String] = [
 	"prop_deal_read", "test_one_voice",
 	"prop_minder_instr",
 	"test_pola_looks",
+	"test_clinic_models",
 	"test_ward_names",
 	"test_station_signs",
 	"test_stale_lines",

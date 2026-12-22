@@ -349,6 +349,10 @@ static func _garden_drawer(kind: StringName) -> bool:
 static func _garden_top(kind: StringName) -> float:
 	return 0.37 if kind == &"garden_chest" else (0.58 if kind == &"garden_bin" else 0.72)
 
+## Where along a gurney its thrown-back sheet lies, from its middle toward its front, metres.
+const GURNEY_FOLD_Z := 0.42
+const DRAWER_PAINT := {&"side_table": Color(0.76, 0.77, 0.72), &"cabinet_tall": Color(0.76, 0.77, 0.72), &"drawers_low": Color(0.56, 0.65, 0.57)}
+
 ## One opened piece: built in the piece's own frame (x across its front, z out of its front).
 static func _open_node(p: Furniture.Piece, note: bool) -> Node3D:
 	var n := Node3D.new()
@@ -361,6 +365,7 @@ static func _open_node(p: Furniture.Piece, note: bool) -> Node3D:
 	var dark := _mat(Color(0.16, 0.15, 0.13))
 	var inside := _mat(Color(0.05, 0.05, 0.05))
 	var top := 0.9
+	var slip_z := d * 0.5 + 0.12
 	match p.kind:
 		&"garden_chest", &"garden_bin":
 			top = _garden_top(p.kind)
@@ -376,9 +381,12 @@ static func _open_node(p: Furniture.Piece, note: bool) -> Node3D:
 			n.add_child(lid)
 			top = 1.0
 		&"gurney":
-			# The sheet thrown back off the end.
-			n.add_child(_box(Vector3(w * 0.9, 0.04, 0.45), Vector3(0.0, 0.82, d * 0.5 + 0.1), _mat(Color(0.75, 0.78, 0.74)), 0.0))
-			top = 0.85
+			# The sheet thrown back: a thick fold of it lying on the pad (assets_src/blender/clinic gurney, its top at 0.79).
+			var fold := _box(Vector3(w * 0.80, 0.07, 0.34), Vector3(0.0, 0.825, GURNEY_FOLD_Z), _mat(Color(0.62, 0.63, 0.57)))
+			fold.name = "Fold"
+			n.add_child(fold)
+			top = 0.862
+			slip_z = GURNEY_FOLD_Z
 		&"boxes":
 			# The flaps open.
 			for side: float in [-1.0, 1.0]:
@@ -390,12 +398,18 @@ static func _open_node(p: Furniture.Piece, note: bool) -> Node3D:
 			# A drawer pulled out of its front.
 			var dh := 0.16
 			var dy := _garden_top(p.kind) - 0.085 if _garden_drawer(p.kind) else (0.55 if p.tall else 0.45)
-			n.add_child(_box(Vector3(w * 0.8, dh, 0.32), Vector3(0.0, dy, d * 0.5 + 0.14), dark))
+			n.add_child(_box(Vector3(w * 0.8, dh, 0.36), Vector3(0.0, dy, d * 0.5 + 0.12), dark))
+			# The Clinic's drawers keep their painted front.
+			if DRAWER_PAINT.has(p.kind):
+				var front := _box(Vector3(w * 0.8 + 0.02, dh + 0.01, 0.018), Vector3(0.0, dy, d * 0.5 + 0.305), _mat(DRAWER_PAINT[p.kind]))
+				front.name = "Front"
+				n.add_child(front)
+				n.add_child(_box(Vector3(0.13, 0.014, 0.022), Vector3(0.0, dy + 0.02, d * 0.5 + 0.322), _mat(Color(0.62, 0.65, 0.66))))
 			n.add_child(_box(Vector3(w * 0.7, 0.02, 0.26), Vector3(0.0, dy + dh * 0.5 - 0.005, d * 0.5 + 0.14), inside))
 			top = dy + dh * 0.5 + 0.01
 	if note:
 		# The slip of paper, lying where it was found.
-		var slip := _box(Vector3(0.16, 0.004, 0.22), Vector3(0.05, top + 0.01, d * 0.5 + 0.12), _mat(Color(0.92, 0.9, 0.82)), 0.3)
+		var slip := _box(Vector3(0.16, 0.004, 0.22), Vector3(0.05, top + 0.01, slip_z), _mat(Color(0.92, 0.9, 0.82)), 0.3)
 		slip.name = "Slip"
 		n.add_child(slip)
 	return n

@@ -1,5 +1,5 @@
 {
- "about": "Clinic props. glTF, +Y up, metres, front faces +Z. mount: floor = origin at the centre of the footprint on the floor; wall = origin at the centre of the back face; ceiling = origin at the centre of the top face. size_m is the bounding box (x width, y height, z depth). Built by assets_src/blender/props/build_props.py; see CREDITS.md.",
+ "about": "Clinic props. glTF, +Y up, metres, front faces +Z. mount: floor = origin at the centre of the footprint on the floor; wall = origin at the centre of the back face; ceiling = origin at the centre of the top face. size_m is the bounding box (x width, y height, z depth). Built by assets_src/blender/props/build_props.py, or where source says so by assets_src/blender/clinic/build_clinic.py; see CREDITS.md.",
  "props": [
   {
    "name": "bed_hospital",
@@ -22,56 +22,56 @@
   {
    "name": "gurney",
    "file": "gurney.glb",
-   "triangles": 406,
+   "triangles": 6120,
    "size_m": [
-    0.733,
+    0.732,
     0.953,
     1.95
    ],
    "mount": "floor",
-   "kit": "kenney",
-   "source": "bedSingle.glb",
-   "licence": "CC0 1.0 (Kenney, Furniture Kit)",
-   "textured": false,
-   "method": "as is, parts added by script",
+   "kit": "made here",
+   "source": "assets_src/blender/clinic/build_clinic.py",
+   "licence": "original work of this project",
+   "textured": true,
+   "method": "modelled from numbers, colours baked",
    "materials": 1,
-   "bytes": 30920
+   "bytes": 271780
   },
   {
    "name": "chair_waiting",
    "file": "chair_waiting.glb",
-   "triangles": 284,
+   "triangles": 1620,
    "size_m": [
     0.462,
     0.85,
-    0.425
+    0.426
    ],
    "mount": "floor",
-   "kit": "kenney",
-   "source": "chairModernFrameCushion.glb",
-   "licence": "CC0 1.0 (Kenney, Furniture Kit)",
-   "textured": false,
-   "method": "as is",
+   "kit": "made here",
+   "source": "assets_src/blender/clinic/build_clinic.py",
+   "licence": "original work of this project",
+   "textured": true,
+   "method": "modelled from numbers, colours baked",
    "materials": 1,
-   "bytes": 21576
+   "bytes": 72656
   },
   {
    "name": "chair_desk",
    "file": "chair_desk.glb",
-   "triangles": 436,
+   "triangles": 3376,
    "size_m": [
-    0.551,
+    0.55,
     1.0,
-    0.517
+    0.518
    ],
    "mount": "floor",
-   "kit": "kenney",
-   "source": "chairDesk.glb",
-   "licence": "CC0 1.0 (Kenney, Furniture Kit)",
-   "textured": false,
-   "method": "decimated",
+   "kit": "made here",
+   "source": "assets_src/blender/clinic/build_clinic.py",
+   "licence": "original work of this project",
+   "textured": true,
+   "method": "modelled from numbers, colours baked",
    "materials": 1,
-   "bytes": 34300
+   "bytes": 162204
   },
   {
    "name": "bench_waiting",
@@ -130,56 +130,56 @@
   {
    "name": "side_table",
    "file": "side_table.glb",
-   "triangles": 182,
+   "triangles": 2032,
    "size_m": [
-    0.627,
+    0.626,
     0.62,
     0.512
    ],
    "mount": "floor",
-   "kit": "kenney",
-   "source": "cabinetBedDrawer.glb",
-   "licence": "CC0 1.0 (Kenney, Furniture Kit)",
-   "textured": false,
-   "method": "as is",
+   "kit": "made here",
+   "source": "assets_src/blender/clinic/build_clinic.py",
+   "licence": "original work of this project",
+   "textured": true,
+   "method": "modelled from numbers, colours baked",
    "materials": 1,
-   "bytes": 12600
+   "bytes": 120500
   },
   {
    "name": "cabinet_tall",
    "file": "cabinet_tall.glb",
-   "triangles": 292,
+   "triangles": 4538,
    "size_m": [
     0.894,
     1.9,
-    0.559
+    0.56
    ],
    "mount": "floor",
-   "kit": "kenney",
-   "source": "bookcaseClosedDoors.glb",
-   "licence": "CC0 1.0 (Kenney, Furniture Kit)",
-   "textured": false,
-   "method": "as is",
+   "kit": "made here",
+   "source": "assets_src/blender/clinic/build_clinic.py",
+   "licence": "original work of this project",
+   "textured": true,
+   "method": "modelled from numbers, colours baked",
    "materials": 1,
-   "bytes": 19204
+   "bytes": 275428
   },
   {
    "name": "drawers_low",
    "file": "drawers_low.glb",
-   "triangles": 334,
+   "triangles": 2028,
    "size_m": [
-    1.147,
+    1.146,
     0.85,
-    0.459
+    0.458
    ],
    "mount": "floor",
-   "kit": "quaternius",
-   "source": "Drawer_4.fbx",
-   "licence": "CC0 1.0 (Quaternius, Ultimate House Interior Pack)",
-   "textured": false,
-   "method": "planar-dissolved",
+   "kit": "made here",
+   "source": "assets_src/blender/clinic/build_clinic.py",
+   "licence": "original work of this project",
+   "textured": true,
+   "method": "modelled from numbers, colours baked",
    "materials": 1,
-   "bytes": 32220
+   "bytes": 129976
   },
   {
    "name": "shelf_open",
@@ -328,20 +328,20 @@
   {
    "name": "wheelchair",
    "file": "wheelchair.glb",
-   "triangles": 924,
+   "triangles": 6632,
    "size_m": [
-    0.717,
+    0.718,
     0.95,
     0.928
    ],
    "mount": "floor",
-   "kit": "handbuilt",
-   "source": "wheelchair_01_1k.gltf",
-   "licence": "CC0 1.0 (built for this game; proportions from a Poly Haven CC0 scan)",
-   "textured": false,
-   "method": "hand-built",
+   "kit": "made here",
+   "source": "assets_src/blender/clinic/build_clinic.py",
+   "licence": "original work of this project",
+   "textured": true,
+   "method": "modelled from numbers, colours baked",
    "materials": 1,
-   "bytes": 67872
+   "bytes": 303964
   },
   {
    "name": "crutches",
@@ -468,6 +468,42 @@
    "method": "decimated, parts added by script",
    "materials": 1,
    "bytes": 44276
+  },
+  {
+   "name": "clinic_bed",
+   "file": "clinic_bed.glb",
+   "triangles": 7640,
+   "size_m": [
+    2.026,
+    1.005,
+    0.897
+   ],
+   "mount": "floor",
+   "kit": "made here",
+   "source": "assets_src/blender/clinic/build_clinic.py",
+   "licence": "original work of this project",
+   "textured": true,
+   "method": "modelled from numbers, colours baked",
+   "materials": 1,
+   "bytes": 349496
+  },
+  {
+   "name": "clinic_cabinet",
+   "file": "clinic_cabinet.glb",
+   "triangles": 3344,
+   "size_m": [
+    0.908,
+    2.0,
+    0.629
+   ],
+   "mount": "floor",
+   "kit": "made here",
+   "source": "assets_src/blender/clinic/build_clinic.py",
+   "licence": "original work of this project",
+   "textured": true,
+   "method": "modelled from numbers, colours baked",
+   "materials": 1,
+   "bytes": 254640
   }
  ],
  "total_bytes": 711208

@@ -1,5 +1,8 @@
 # Clinic props
 
+The bedside table, drawers, tall cabinet, chairs, gurney and wheelchair that ship are no longer these: they are built by
+`assets_src/blender/clinic/build_clinic.py`.
+
 Low-detail furniture and fittings for the Clinic floor. The game is drawn at 270 pixels tall
 through a VHS filter, so every prop is cut down to a few hundred triangles and one material.
 
