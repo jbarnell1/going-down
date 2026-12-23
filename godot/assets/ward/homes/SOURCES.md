@@ -7,9 +7,9 @@
 
 Made small by `assets_src/blender/ward/build_ward_meshy.py`: joined, decimated to 4,000-6,000 triangles, centred
 on the floor, colour cut to 1024 px (imported lossy, as the Playroom's). The game fits each to its piece's rules box
-(`client/ward/homes_dress.gd`). The pictures, crockery shelves and rugs
-are built in code from the Ward's own CC0 photographs.
+(`client/ward/homes_dress.gd`). The rugs are built in code from the Ward's own CC0 photographs.
 
 The plain pieces (armchair, hearth, drawers, cabinet, sideboard, shelf, sink, toilet, hooks, desk, lockers, workbench,
-tool_wall, coal_bin, drying_rack, under_stair, wardrobe, wardrobe_wide) are made from numbers by
+tool_wall, coal_bin, drying_rack, under_stair, wardrobe, wardrobe_wide), the wall pictures (`picture_*`, scenes and all)
+and the crockery shelves (china_a, china_b) are made from numbers by
 `assets_src/blender/ward/build_ward.py`: no source models and no pictures.

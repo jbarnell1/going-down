@@ -293,6 +293,122 @@ func test_nothing_extra_stands_in_a_doorway_a_hide_or_its_view(t: T) -> void:
 		t.check(int(counts.get(kind, 0)) > 0, "some %s placed (%d)" % [kind, int(counts.get(kind, 0))])
 	t.note("extras: %s" % str(counts))
 
+## WM2: a picture hangs inside the place the plan keeps for it, its back to the wall and its scene to the room, nearly its
+## own shape, never twice in a house; a room with a place for one is bare only when the house has hung its set; the two
+## there is one of on a floor hang once; every shelf's place has its shelf. The same every time.
+func test_the_walls_hang_pictures_and_shelves(t: T) -> void:
+	var bad: Array[String] = []
+	var hung := {}
+	var places := 0
+	var most := 0
+	var floors := 0
+	for s in _seeds(t, 12, 80):
+		var houses := _houses(s)
+		t.eq(houses.size(), Dress.HOUSES, "seed %d: as many houses as the pictures are dealt to" % s)
+		floors += 1
+		var once := {}
+		for i in houses.size():
+			var rows := _extras(Dress.plan(houses[i], s, i))
+			var same := _extras(Dress.plan(houses[i], s, i))
+			var seen := {}
+			var with := {}
+			var without := {}
+			for n in rows.size():
+				var row := rows[n]
+				if row.kind != &"picture" and row.kind != &"crockery":
+					continue
+				var tag := "seed %d house %d %s" % [s, i, row.kind]
+				if row.has("model") != same[n].has("model") or row.get("model") != same[n].get("model") or row.get("scale") != same[n].get("scale"):
+					bad.append(tag + ": another the second time")
+				var room := "%d %s" % [int(row.level), row.room]
+				if row.kind == &"picture":
+					places += 1
+					var there := with if row.has("model") else without
+					there[room] = int(there.get(room, 0)) + 1
+				if not row.has("model"):
+					if row.kind == &"crockery":
+						bad.append(tag + ": no shelf")
+					continue
+				var name := StringName(row.model)
+				hung[name] = int(hung.get(name, 0)) + 1
+				if not (Dress.PICTURES + Dress.ONLY_ONE if row.kind == &"picture" else Dress.SHELVES).has(name):
+					bad.append("%s: hangs %s" % [tag, name])
+				var place: AABB = row.box
+				if row.kind == &"picture":
+					place = place.grow(-Dress.PICTURE_GAP)
+				var front := Vector3(sin(float(row.yaw)), 0.0, cos(float(row.yaw)))
+				var drawn := AABB(row.at, Vector3.ZERO)
+				var faces := Dress.model_faces(row)
+				var inner := -INF
+				var outer := INF
+				var middle: Vector3 = (row.box as AABB).get_center()
+				for v in faces:
+					drawn = drawn.expand(v)
+					# The scene's nearest and furthest part, away from the frame (within a quarter of the middle).
+					var from := v - middle
+					if (from - front * from.dot(front) - Vector3.UP * from.y).length() < 0.05 and absf(from.y) < 0.09:
+						inner = maxf(inner, from.dot(front))
+						outer = minf(outer, from.dot(front))
+				# Along the wall and up it, within its place; off the wall, within the plan's box.
+				var allowed := AABB(place.position - front.abs(), place.size + 2.0 * front.abs()).intersection(row.box as AABB)
+				if not allowed.grow(0.004).encloses(drawn):
+					bad.append("%s: %s drawn at %s, its place %s" % [tag, name, drawn, allowed])
+				if absf((drawn.get_center() - (row.box as AABB).get_center()).dot(front)) > 0.004:
+					bad.append("%s: %s off its wall" % [tag, name])
+				if row.kind == &"crockery":
+					continue
+				# Seen from the room the scene lies deep in its frame; the board behind it is nearly flush with the wall.
+				if 0.0175 - inner < 0.0175 + outer + 0.004:
+					bad.append("%s: %s hangs with its face to the wall (its scene %.4f m behind the frame's front, %.4f m before its back)" % [tag, name, 0.0175 - inner, 0.0175 + outer])
+				var scale: Vector3 = row.scale
+				if maxf(scale.x / scale.y, scale.y / scale.x) > Dress.PICTURE_STRETCH + 0.001:
+					bad.append("%s: %s stretched %s" % [tag, name, scale])
+				if seen.has(name):
+					bad.append("%s: %s twice" % [tag, name])
+				seen[name] = true
+				if Dress.ONLY_ONE.has(name):
+					if once.has(name):
+						bad.append("seed %d: %s in house %d and in house %d" % [s, name, once[name], i])
+					once[name] = i
+			most = maxi(most, seen.size())
+			for room: String in without:
+				var common := 0
+				for name: StringName in Dress.PICTURES:
+					common += 1 if seen.has(name) else 0
+				if not with.has(room) and common < Dress.HOUSE_SET:
+					bad.append("seed %d house %d: %s is bare with a picture to spare" % [s, i, room])
+				if not with.has(room) and with.values().max() > 1:
+					bad.append("seed %d house %d: %s is bare and another room has two" % [s, i, room])
+	t.check(bad.is_empty(), "every picture and shelf hangs as it should: %s" % str(bad.slice(0, 6)))
+	for name: StringName in Dress.PICTURES + Dress.SHELVES:
+		t.check(int(hung.get(name, 0)) > 0, "%s hangs somewhere" % name)
+	for name in Dress.ONLY_ONE:
+		t.check(int(hung.get(name, 0)) >= floors * 0.9, "%s is on nearly every floor: %d of %d" % [name, int(hung.get(name, 0)), floors])
+	t.note("%d floors, %d places for a picture, at most %d in a house: %s" % [floors, places, most, str(hung)])
+
+## WM2: what the plan hangs is what the houses on the screen hold, and nothing is drawn at a place left bare.
+func test_the_pictures_are_on_the_screen(t: T) -> void:
+	for s: int in [8143, 26]:
+		var h := _houses(s)[2]
+		var rows := Dress.plan(h, s, 2)
+		var want := 0
+		for row in rows:
+			if (row.kind == &"picture" or row.kind == &"crockery") and row.has("model"):
+				want += 1
+		var root := Node3D.new()
+		(Engine.get_main_loop() as SceneTree).root.add_child(root)
+		var node := Dress.build(root, rows, {}, s, 2)
+		var drawn := 0
+		var kinds := []
+		for name: StringName in Dress.PICTURES + Dress.ONLY_ONE + Dress.SHELVES:
+			kinds.append(Dress.model_mesh(name)[0])
+		for child in node.get_children():
+			if str(child.name).contains("Extra_picture") or (child is MeshInstance3D and kinds.has((child as MeshInstance3D).mesh)):
+				drawn += 1
+		t.check(want > 3, "seed %d: the house hangs some (%d)" % [s, want])
+		t.eq(drawn, want, "seed %d: all of them are drawn" % s)
+		root.queue_free()
+
 func test_a_hides_model_leaves_its_camera_a_view_out(t: T) -> void:
 	var blocked: Array[String] = []
 	var tried := {}

@@ -5825,7 +5825,7 @@ func _ward_test_command(p: PackedStringArray) -> String:
 ##     storey), on its first side that is clear (`flip`: the other side first).
 ##   wardroom <house> <storey> <room> [corner]: WH3: the player stands in a corner of that room (the first clear one
 ##     from `corner`, 0-3; by default from the one farthest from its furniture), looking across it to the far corner and a
-##     little down, for a picture of its furniture; with a fifth word look=<kind> (a corner first), at that piece.
+##     little down, for a picture of its furniture; with a fifth word look=<kind or model> (a corner first), at that piece.
 func _ward_homes_test_command(p: PackedStringArray, model: Variant, room: LocalRoom) -> String:
 	if not model.houses[0].homes():
 		return JSON.stringify({"ok": false, "error": "this Ward has no homes (started with ward_homes=0)"})
@@ -5943,7 +5943,7 @@ func _ward_room_command(p: PackedStringArray, model: Variant, room: LocalRoom) -
 			# look=<kind>: at that piece of the room's dressing instead (client/ward/homes_dress.gd plan).
 			if p.size() > 5 and p[5].begins_with("look=") and _ward_floor.view != null:
 				for row: Dictionary in WardFloor.View.HomesDress.plan(h, _ward_floor.view.seed_value, i):
-					if str(row.kind) == p[5].trim_prefix("look=") and int(row.level) == level and str(row.room) == p[3]:
+					if p[5].trim_prefix("look=") in [str(row.kind), str(row.get("model", ""))] and int(row.level) == level and str(row.room) == p[3]:
 						target = h.to_world((row.box as AABB).get_center())
 			yaw = atan2(-(target.x - feet.x), -(target.z - feet.z))
 			pitch = clampf(atan2(target.y - (feet.y + 1.6), Vector2(target.x - feet.x, target.z - feet.z).length()), -0.9, 0.3)

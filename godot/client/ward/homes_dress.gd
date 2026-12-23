@@ -11,9 +11,11 @@
 #   - Besides, a few things that are not solid, so they change no rule: pictures and a crockery shelf high on the
 #     walls, rugs flat on the floor, and a pram stood against a hall wall. They keep out of every doorway's clear
 #     approach (sim/ward/homes.gd approaches), the front door's leaf, the stairs, the windows, every piece of furniture,
-#     every hide and the space in front of it (tests/prop_ward_homes_dress.gd also checks the arm's routes).
+#     every hide and the space in front of it (tests/prop_ward_homes_dress.gd also checks the arm's routes). The
+#     pictures and the shelves are models too since WM2 (23 Dec): twelve pictures, without a word on any.
 # All of it comes from the house's plan and one random stream of its own, "ward_homes_dress:<floor seed>:<house id>",
-# which no rule draws from: the same on every screen, and the floor's own streams are untouched.
+# which no rule draws from: the same on every screen, and the floor's own streams are untouched. (Which picture hangs in
+# which place is a second such stream's, "ward_pictures:...".)
 extends RefCounted
 
 const House = preload("res://sim/ward/house.gd")
@@ -55,6 +57,21 @@ const MODELS := {
 	&"under_stair": ["under_stair.glb", Vector3(1.95, 1.00, 1.06), "fill"],
 	&"wardrobe": ["wardrobe.glb", Vector3(0.72, 2.00, 0.60), "fill"],
 	&"wardrobe_wide": ["wardrobe_wide.glb", Vector3(1.42, 2.00, 0.45), "fill"],
+	# WM2 (23 Dec): what hangs on the walls, by the same script. No words on any.
+	&"picture_street": ["picture_street.glb", Vector3(0.56, 0.36, 0.035), "fit"],
+	&"picture_roped": ["picture_roped.glb", Vector3(0.36, 0.44, 0.035), "fit"],
+	&"picture_gang": ["picture_gang.glb", Vector3(0.50, 0.38, 0.035), "fit"],
+	&"picture_couple": ["picture_couple.glb", Vector3(0.34, 0.44, 0.035), "fit"],
+	&"picture_sea": ["picture_sea.glb", Vector3(0.56, 0.34, 0.035), "fit"],
+	&"picture_fruit": ["picture_fruit.glb", Vector3(0.40, 0.34, 0.035), "fit"],
+	&"picture_city": ["picture_city.glb", Vector3(0.44, 0.40, 0.035), "fit"],
+	&"picture_child": ["picture_child.glb", Vector3(0.34, 0.30, 0.035), "fit"],
+	&"picture_profile": ["picture_profile.glb", Vector3(0.32, 0.40, 0.035), "fit"],
+	&"picture_moths": ["picture_moths.glb", Vector3(0.46, 0.34, 0.035), "fit"],
+	&"picture_fern": ["picture_fern.glb", Vector3(0.32, 0.46, 0.035), "fit"],
+	&"picture_light": ["picture_light.glb", Vector3(0.36, 0.46, 0.035), "fit"],
+	&"china_a": ["china_a.glb", Vector3(0.90, 0.33, 0.20), "fit"],
+	&"china_b": ["china_b.glb", Vector3(1.12, 0.33, 0.20), "fit"],
 }
 ## Which model draws each kind of furniture, and how: [model, top (fill: metres; fit: the most it may stand above its
 ## box's floor; 0: as high as the box), stretch (fit), long axis of the model (fill: &"x" or &"z", laid along the box's longer side)].
@@ -98,7 +115,23 @@ const MODEL_GAIN := 1.15
 ## The hand-made pieces' (WM1) maps are painted as seen in daylight: held down to the houses' lamps, and to the old ones.
 const PLAIN_TINT := Color(0.86, 0.80, 0.74)
 const PLAIN: Array[StringName] = [&"armchair", &"hearth", &"drawers", &"cabinet", &"sideboard", &"shelf", &"sink", &"toilet", &"hooks", &"desk",
-	&"lockers", &"workbench", &"tool_wall", &"coal_bin", &"drying_rack", &"under_stair", &"wardrobe", &"wardrobe_wide"]
+	&"lockers", &"workbench", &"tool_wall", &"coal_bin", &"drying_rack", &"under_stair", &"wardrobe", &"wardrobe_wide",
+	&"picture_street", &"picture_roped", &"picture_gang", &"picture_couple", &"picture_sea", &"picture_fruit", &"picture_city", &"picture_child",
+	&"picture_profile", &"picture_moths", &"picture_fern", &"picture_light", &"china_a", &"china_b"]
+## The prints a house hangs from, HOUSE_SET of them and none twice, so no two houses look alike; the two there is only one of on a floor, each in a house
+## of its own; and the crockery shelves.
+const PICTURES: Array[StringName] = [&"picture_street", &"picture_roped", &"picture_couple", &"picture_sea", &"picture_fruit", &"picture_city",
+	&"picture_profile", &"picture_moths", &"picture_fern", &"picture_light"]
+const ONLY_ONE: Array[StringName] = [&"picture_child", &"picture_gang"]
+const SHELVES: Array[StringName] = [&"china_a", &"china_b"]
+const HOUSE_SET := 5
+## The houses of a floor (sim/ward/layout.gd), one of which each picture of ONLY_ONE is in.
+const HOUSES := 8
+## A picture is stretched no more than this one way; it is passed over for a place it would fill less of; and bare wall
+## is left round it in its place (metres), so none is jammed against a window's frame.
+const PICTURE_STRETCH := 1.1
+const PICTURE_FILLS := 0.55
+const PICTURE_GAP := 0.03
 ## Inside pieces are not drawn from farther than this (metres; the homes design's frame-rate budget).
 const FAR := 25.0
 ## The group every node this file adds is in.
@@ -141,7 +174,84 @@ static func plan(fixture: House, seed_value: int, house_id: int) -> Array[Dictio
 		var placed: Array[AABB] = []
 		for room: Dictionary in fixture.rooms_by_level[level]:
 			_extras(fixture, level, room, keep, placed, rng, out)
+	_hang(out, seed_value, house_id)
 	return out
+
+## Which picture hangs in each picture's place, and which shelf on each shelf's: "model", "at" and "scale" (as a model's
+## row has them). From streams of its own, so what is placed where is as it was before there were pictures to choose.
+## Every room gets its first picture before any gets a second; a place left when the house has hung its set stays bare
+## wall (its row has no model, and nothing is drawn).
+static func _hang(rows: Array[Dictionary], seed_value: int, house_id: int) -> void:
+	var first: Array[Dictionary] = []
+	var second: Array[Dictionary] = []
+	var rooms := {}
+	for row in rows:
+		if row.kind == &"crockery":
+			var w := _across(row)
+			var shelf := SHELVES[0]
+			for name in SHELVES:
+				if absf((MODELS[name][1] as Vector3).x - w) < absf((MODELS[shelf][1] as Vector3).x - w):
+					shelf = name
+			row.merge({"model": shelf, "at": _foot(row), "scale": Vector3(w / (MODELS[shelf][1] as Vector3).x, 1.0, 1.0)})
+		elif row.kind == &"picture":
+			var room := "%d %s" % [int(row.level), row.room]
+			(second if rooms.has(room) else first).append(row)
+			rooms[room] = true
+	# The two there is one of on the floor, where they fit best.
+	var floor_rng := RandomNumberGenerator.new()
+	floor_rng.seed = ("ward_pictures:%d" % seed_value).hash()
+	var house := floor_rng.randi_range(0, HOUSES - 1)
+	for name in ONLY_ONE:
+		if house == house_id and not first.is_empty():
+			var best := first[0]
+			for row in first:
+				if _fills(name, row) > _fills(name, best):
+					best = row
+			_hang_one(name, best)
+			first.erase(best)
+		house = (house + floor_rng.randi_range(1, HOUSES - 1)) % HOUSES
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("ward_pictures:%d:%d" % [seed_value, house_id]).hash()
+	var left: Array[StringName] = PICTURES.duplicate()
+	for row: Dictionary in first + second:
+		if left.size() <= PICTURES.size() - HOUSE_SET:
+			break
+		var from := rng.randi_range(0, left.size() - 1)
+		var chosen := left[from]
+		for k in left.size():
+			var name := left[(from + k) % left.size()]
+			if _fills(name, row) > _fills(chosen, row):
+				chosen = name
+			if _fills(chosen, row) >= PICTURE_FILLS:
+				break
+		left.erase(chosen)
+		_hang_one(chosen, row)
+
+static func _hang_one(name: StringName, row: Dictionary) -> void:
+	var s := _picture_scale(name, row)
+	row.merge({"model": name, "scale": s, "at": _foot(row) + Vector3.UP * ((row.box as AABB).size.y - (MODELS[name][1] as Vector3).y * s.y) * 0.5})
+
+## A thing on a wall: how wide its place is, and the middle of the place's foot.
+static func _across(row: Dictionary) -> float:
+	var size := (row.box as AABB).size
+	return size.x if is_zero_approx(sin(float(row.yaw))) else size.z
+
+static func _foot(row: Dictionary) -> Vector3:
+	var box: AABB = row.box
+	return Vector3(box.get_center().x, box.position.y, box.get_center().z)
+
+## A picture as large as its place allows, nearly its own shape; and how much of the place it then fills (0 to 1).
+static func _picture_scale(name: StringName, row: Dictionary) -> Vector3:
+	var size: Vector3 = MODELS[name][1]
+	var x := (_across(row) - 2.0 * PICTURE_GAP) / size.x
+	var y := ((row.box as AABB).size.y - 2.0 * PICTURE_GAP) / size.y
+	var even := minf(x, y)
+	return Vector3(minf(x, even * PICTURE_STRETCH), minf(y, even * PICTURE_STRETCH), 1.0)
+
+static func _fills(name: StringName, row: Dictionary) -> float:
+	var size: Vector3 = MODELS[name][1]
+	var s := _picture_scale(name, row)
+	return size.x * s.x * size.y * s.y / ((_across(row) - 2.0 * PICTURE_GAP) * ((row.box as AABB).size.y - 2.0 * PICTURE_GAP))
 
 ## Whether a row is a hide's piece, drawn under its hide's node (client/ward/view.gd _hide_piece) rather than by build():
 ## a bed, table, bath or wardrobe as its model.
@@ -399,7 +509,7 @@ static func _extras(fixture: House, level: int, room: Dictionary, keep: Array[AA
 		var spot := _wall_spot(fixture, level, r, w, h, 0.035, y, walls, holes, keep, placed, seen, rng)
 		if not spot.is_empty():
 			spot.merge({"kind": &"picture", "what": &"extra", "piece": -1, "level": level, "room": name,
-				"tone": rng.randi_range(0, 3)})
+				"tone": rng.randi_range(0, 3)})  # No longer drawn by; the draw stays, so everything after it is as it was.
 			placed.append(spot.box)
 			out.append(spot)
 	# A shelf of crockery high on a kitchen wall.
@@ -555,23 +665,22 @@ static func build(root: Node3D, rows: Array[Dictionary], colors: Dictionary, see
 	for row: Dictionary in rows:
 		if in_hide(row):
 			continue
-		if row.what == &"model":
+		if row.has("model"):
 			add_model(node, row)
+		elif row.kind == &"picture":
+			continue
 		elif row.what == &"built":
 			_built(node, row, mats)
 		else:
 			_extra(node, row, mats)
 	return node
 
-## The materials the built pieces use: the Ward's own (client/ward/skin.gd materials), and a few more made from the same
-## photographs: linen, stone, soot, worn upholstery (the wallpaper photograph, darkened) and a dark coat.
+## The materials the built pieces use: the Ward's own (client/ward/skin.gd materials), and three rugs' made from the same
+## photographs (the wallpaper's, darkened).
 static func _materials(colors: Dictionary) -> Dictionary:
 	var out := colors.duplicate()
 	if _extra_mats.is_empty():
 		_extra_mats = {
-			"linen": WardSkin._tri("plaster.webp", WardSkin.PLASTER_TILE, Color(0.95, 0.92, 0.84)),
-			"stone": WardSkin._tri("plaster.webp", WardSkin.PLASTER_TILE, Color(0.6, 0.58, 0.54)),
-			"soot": WardSkin._tri("rock.webp", 1.0, Color(0.16, 0.14, 0.13), 1.0),
 			"fabric": WardSkin._tri("paper.webp", 0.7, Color(0.55, 0.26, 0.22)),
 			"fabric_b": WardSkin._tri("paper.webp", 0.7, Color(0.3, 0.34, 0.27)),
 			"fabric_c": WardSkin._tri("paper.webp", 0.7, Color(0.42, 0.34, 0.45)),
@@ -602,40 +711,13 @@ static func _built(parent: Node3D, row: Dictionary, mats: Dictionary) -> void:
 	for child: Node in node.get_children():
 		(child as Node3D).add_to_group(GROUP)
 
-## A thing that is not furniture: a picture, a crockery shelf, a rug.
+## A thing that is not furniture and no model draws: a rug.
 static func _extra(parent: Node3D, row: Dictionary, mats: Dictionary) -> void:
 	var box: AABB = row.box
 	var node := Node3D.new()
 	node.name = "Extra_%s" % str(row.kind)
 	parent.add_child(node)
 	match StringName(row.kind):
-		&"picture":
-			var yaw := float(row.yaw)
-			var into := Vector3(sin(yaw), 0.0, cos(yaw))
-			var across := Vector3(-into.z, 0.0, into.x)
-			var w := absf(box.size.x * across.x) + absf(box.size.z * across.z)
-			node.transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(box.get_center().x, box.position.y, box.get_center().z) - into * box.size.dot(into.abs()) * 0.5)
-			var h := box.size.y
-			_part(node, mats, "trim", Vector3(-w * 0.5, 0, 0), Vector3(w * 0.5, h, 0.03))
-			var inside := ["fabric_b", "stone", "fabric_c", "soot"][int(row.get("tone", 0)) % 4] as String
-			_part(node, mats, inside, Vector3(-w * 0.5 + 0.04, 0.04, 0.03), Vector3(w * 0.5 - 0.04, h - 0.04, 0.035))
-		&"crockery":
-			var yaw := float(row.yaw)
-			var into := Vector3(sin(yaw), 0.0, cos(yaw))
-			var across := Vector3(-into.z, 0.0, into.x)
-			var w := absf(box.size.x * across.x) + absf(box.size.z * across.z)
-			var deep := box.size.dot(into.abs())
-			node.transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(box.get_center().x, box.position.y, box.get_center().z) - into * deep * 0.5)
-			_part(node, mats, "timber", Vector3(-w * 0.5, 0.12, 0), Vector3(w * 0.5, 0.15, deep))
-			for x: float in [-w * 0.5 + 0.1, w * 0.5 - 0.1]:
-				_part(node, mats, "trim", Vector3(x - 0.015, 0.0, 0), Vector3(x + 0.015, 0.12, deep * 0.8))
-			var n := int(w / 0.14)
-			for k in n:
-				var x := -w * 0.5 + 0.08 + float(k) * (w - 0.16) / maxf(1.0, float(n - 1))
-				if k % 3 == 2:
-					_part(node, mats, "stone", Vector3(x - 0.04, 0.15, deep * 0.4), Vector3(x + 0.04, 0.24, deep * 0.4 + 0.08))
-				else:
-					_part(node, mats, "linen", Vector3(x - 0.09, 0.15, 0.02), Vector3(x + 0.09, 0.33, 0.04))
 		&"rug":
 			var key := ["fabric", "fabric_b", "fabric_c"][int(row.get("tone", 0)) % 3] as String
 			_part(node, mats, key, box.position, box.end)
