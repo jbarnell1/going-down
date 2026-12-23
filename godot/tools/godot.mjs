@@ -8,7 +8,8 @@
 //                             records only the full-size property counts (slow: hours).
 // npm run godot:export -- server -> the dedicated server: godot/export/server/GoingDownServer.x86_64 (Linux, headless)
 // npm run godot:export     -> import the assets, export godot/export/web and godot/export/windows/GoingDown.exe,
-//                             then precompress the web build for the hub (node hub/precompress.mjs)
+//                             then give the web build its start-up helper (tools/web_ready.mjs) and
+//                             precompress it for the hub (node hub/precompress.mjs)
 // node godot/tools/godot.mjs golden-diff DIR -> the same summary, comparing the goldens in DIR with godot/tests/golden/
 // node godot/tools/godot.mjs import   -> only the import pass (assets, the global class list)
 // npm run godot:reference  -> HISTORICAL: the TypeScript dumpers that produced the reference the first
@@ -163,6 +164,7 @@ if (command === 'reference') {
     for (const l of errs.slice(0, 20)) console.log(`  ${l}`);
     if (code !== 0 || !fresh || errs.length > 0) ok = false;
   }
+  if (ok && want('web')) ok = run(process.execPath, [join(project, 'tools', 'web_ready.mjs')]) === 0;
   if (ok && want('web')) ok = run(process.execPath, [join(root, 'hub', 'precompress.mjs'), join('godot', 'export', 'web')]) === 0;
   process.exit(ok ? 0 : 1);
 } else {

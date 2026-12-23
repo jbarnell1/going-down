@@ -106,6 +106,13 @@ console.log(`plan ${W}x${H}, landing ${JSON.stringify(plan.landing)}, Orderly st
 // ---- 1. In the car, doors opening.
 let s = await until((s) => s.phase === 'unloading' && s.client.doors > 0.95, 15000);
 check('starts in the car, doors open onto the floor', s.me.aboard === true && s.doorsOpen === true, `phase ${s.phase}, doors ${s.client.doors.toFixed(2)}`);
+// The browser build's start-up helper (tools/web_ready.mjs), when the build has one: nearly every graphics program this
+// floor needs was ready made, so the page does not freeze while the engine makes them.
+if (opts.programs) {
+  const g = await opts.programs();
+  if (g) check('the graphics programs were ready before the floor needed them', g.used >= 60 && g.missed * 5 <= g.used, `${g.used} ready made, ${g.missed} made on the spot, of ${g.listed} listed`);
+  else console.log('  SKIP the ready-made graphics programs: this build was exported without them (no graphics card)');
+}
 await shot('in-the-car');
 // The car (North Star C5, V9): 4 m by 4 m with a 1.8 m door by the rules, and drawn that size, its floor
 // painted into a BANK half and a DOWN half 2 m wide each (measured from the lift's meshes on this screen).

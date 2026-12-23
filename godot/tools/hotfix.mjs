@@ -124,12 +124,13 @@ const steps = [
     console.log(`at ${head.stdout.trim()}`);
     return 0;
   }],
-  ['tests', 'npm run godot:test -- --quick --shards=auto (unless the commit hook passed this tree); node godot/tools/test_shards.test.mjs; node godot/tools/night_logs.test.mjs', async () => {
+  ['tests', 'npm run godot:test -- --quick --shards=auto (unless the commit hook passed this tree); node godot/tools/test_shards.test.mjs; node godot/tools/web_ready.test.mjs; node godot/tools/night_logs.test.mjs', async () => {
     const green = greenStamp();
     let code = 0;
     if (green) console.log(`tests: already green for this tree (stamp ${green.file}, tree ${green.tree}, ${green.when})`);
     else code = await run(node, [join(here, 'godot.mjs'), 'test', '--quick', '--shards=auto']);
     if (code === 0) code = await run(node, [join(here, 'test_shards.test.mjs')]);
+    if (code === 0) code = await run(node, [join(here, 'web_ready.test.mjs')]);
     return code !== 0 ? code : run(node, [join(here, 'night_logs.test.mjs')]);
   }],
   ['export', 'npm run godot:export', () => run(node, [join(here, 'godot.mjs'), 'export'])],
