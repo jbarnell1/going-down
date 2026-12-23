@@ -34,6 +34,11 @@ var bad_range: Dictionary = {}
 ## RC1, percentage stakes (the run's rec_pct): the pay limit is the stake times the plate's top pay (top_pay), not the
 ## data's max_pay.
 var pct := false
+## HS1: {play id: true} for the open plays whose player no longer stands at this bay, in bay_step only and only for a
+## machine that asks (Machine.watches_feet).
+var away: Dictionary = {}
+## HS1: {play id: true} for the undecided plays a machine hands back (hand_back): the base refunds them after bay_step.
+var back: Dictionary = {}
 
 ## A machine's broken promise (an unknown line, a wrong pay, a money field written by hand, a draw before deciding):
 ## an engine error, which fails every test file it happens in. A test that provokes one on purpose sets `capture`
@@ -198,6 +203,14 @@ func decide(play: Dictionary, line: String, pay: int, reveal_at: float) -> bool:
 	play["pay"] = pay
 	play["reveal"] = reveal
 	events.append({"type": "recDecided", "t": t, "play": id, "bay": int(play["bay"]), "line": line, "pay": pay, "reveal": reveal})
+	return true
+
+## Gives the stake of an undecided play back, whole, as lights out would (in bay_step only). Not once it was drawn for.
+func hand_back(play: Dictionary) -> bool:
+	var id := int(play.get("id", -1))
+	if str(play.get("line", "")) != "" or drew.has(id) or bool(play.get("drawn", false)):
+		return false
+	back[id] = true
 	return true
 
 ## More stake on this play (a double), booked by the base: refused past the allowance left or the wallet.

@@ -5237,7 +5237,7 @@ func _command(c: String) -> String:
 			if not in_game:
 				return JSON.stringify({"ok": false, "error": "no run"})
 			return JSON.stringify(link.teleport(int(p[1]), int(p[2]), int(p[3])))
-		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto", "credits", "standme", "recsecret", "nerveset":
+		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto", "credits", "standme", "recsecret", "nerveset", "hoistnext":
 			return _danger_test_command(p)
 		"walkto":
 			if not in_game:
@@ -5631,6 +5631,11 @@ func _danger_test_command(p: PackedStringArray) -> String:
 			var rz := float(p[3])
 			var rb := Move.Body.make(rx, rz, rl, Move.feet_height(link.plan, rl, rx, rz))
 			return JSON.stringify({"ok": (link.rc as LocalRoom).test_resident_to(rb), "at": [rb.x, rb.y, rb.z]})
+		"hoistnext":
+			# HS1: `hoistnext climb | slip` (alone only, TEST ONLY): how the hoist's next haul comes out, for a look run.
+			if not (link.local and link.rc is LocalRoom) or p.size() < 2 or not p[1] in ["climb", "slip"]:
+				return JSON.stringify({"ok": false, "error": "hoistnext climb | slip, playing alone"})
+			return JSON.stringify((link.rc as LocalRoom).test_hoist_next(p[1] == "climb"))
 		"standme":
 			# G1: `standme <x> <z>` (metres, the ground floor): the player stands exactly there (a staking spot).
 			if p.size() < 3 or link.body == null or link.plan == null:

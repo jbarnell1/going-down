@@ -81,6 +81,7 @@ const MACHINES := {
 	&"payroll": "res://sim/recreation/payroll.gd",
 	&"twenty_one": "res://sim/recreation/twenty_one.gd",
 	&"wheel": "res://sim/recreation/wheel.gd",
+	&"hoist": "res://sim/recreation/hoist.gd",
 	&"coin": "res://sim/recreation/coin.gd",
 }
 ## Never in a bay of the game unless a test or the start argument rec_bays= asks for it.
@@ -182,9 +183,12 @@ static func machine(name: StringName) -> Machine:
 	_machines[name] = m
 	return m
 
-## A machine's block in data/recreation.json.
+## A machine's block in data/recreation.json: in "machines", or in "east" (HS1: the east wall's bay, which is there only
+## when it is switched on, net/host_rules.gd hoist_by_arg; "machines" is what the room's three bays are made from).
 static func cfg(name: StringName) -> Dictionary:
 	var ms: Dictionary = data().get("machines", {})
+	if not ms.has(String(name)):
+		ms = data().get("east", {})
 	var c: Variant = ms.get(String(name), {})
 	return c if c is Dictionary else {}
 
@@ -221,6 +225,9 @@ static func with_recreation(s0: Run.RunState, bays: Array = [], secret: String =
 		if name != &"" and machine(name) == null:
 			name = &""
 		r.bays.append(_fresh_bay(i, name, 0.0))
+	# HS1: a fourth name is the east wall's bay. Without one there is no such bay at all.
+	if names.size() > Prison.REC_EAST_BAY and machine(StringName(str(names[Prison.REC_EAST_BAY]))) != null:
+		r.bays.append(_fresh_bay(Prison.REC_EAST_BAY, StringName(str(names[Prison.REC_EAST_BAY])), 0.0))
 	s.recreation = r
 	return s
 
@@ -379,6 +386,12 @@ static func bay_at(s: Run.RunState, r: RecState, b: Move.Body) -> int:
 			best_d = d
 	return best
 
+static func _body_of(s: Run.RunState, id: String) -> Move.Body:
+	for p in s.players:
+		if p.id == id:
+			return p.body
+	return null
+
 static func _open_play_of(r: RecState, id: String) -> Dictionary:
 	for p in r.plays:
 		if str(p["player"]) == id and not bool(p["done"]):
@@ -527,10 +540,17 @@ static func step(s: Run.RunState, inputs: Array[Run.PlayerInput], _dt: float, ev
 					at_bay.append(p)
 			var m := machine(name)
 			var a := _ask_for(s, r, t, name, events)
+			if m.watches_feet():
+				for p: Dictionary in at_bay:
+					if bay_at(s, r, _body_of(s, str(p["player"]))) != int(bay["bay"]):
+						a.away[int(p["id"])] = true
 			m.bay_step(bay, at_bay, t, a)
 			_guard(r, name, bay, a)
 			for p: Dictionary in at_bay:
-				if str(r.booked.get(int(p["id"]), {}).get("line", "")) == "":
+				if a.back.has(int(p["id"])):
+					_settle_one(s, r, p, t, events, true, "walked")
+			for p: Dictionary in at_bay:
+				if not bool(p["done"]) and str(r.booked.get(int(p["id"]), {}).get("line", "")) == "":
 					a = _ask_for(s, r, t, name, events)
 					m.step(p, t, a)
 					_guard(r, name, bay, a)

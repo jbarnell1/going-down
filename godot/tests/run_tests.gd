@@ -224,6 +224,9 @@ const FILES: Array[String] = [
 	# MACHINE wheel
 	"test_rec_wheel",
 	# END wheel
+	# MACHINE hoist
+	"test_rec_hoist",
+	# END hoist
 	"prop_terminal",
 	"prop_contract_rates",
 	"test_terminal_view", "test_text_cuts",

@@ -37,6 +37,11 @@ func seats(_cfg: Dictionary) -> int:
 func begin(_play: Dictionary, _ask: Ask) -> void:
 	pass
 
+## HS1: whether walking out of the bay's reach means something to this machine: the base then says who has, in bay_step's
+## ask (Ask.away). False: the base does not look.
+func watches_feet() -> bool:
+	return false
+
 ## The player's act (a code 0..15 of the machine's own: hit, stand, pull...).
 func act(_play: Dictionary, _action: int, _ask: Ask) -> void:
 	pass

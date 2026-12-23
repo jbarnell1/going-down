@@ -511,6 +511,9 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 			if not twenty_one_by_arg():
 				gone.append(&"twenty_one")
 			rec_bays = Recreation.data_bays().map(func(n: StringName) -> String: return "" if gone.has(n) else String(n))
+		# HS1: `hoist=1` adds the fourth bay on the east wall, whatever stands in the other three. Without it there is none.
+		if hoist_by_arg():
+			add_hoist()
 	days = days_
 	quota = quota_
 	_quota_cap = quota_cap_by_arg() if quota_ else 0
@@ -854,6 +857,27 @@ static func wheel_by_arg() -> bool:
 static func twenty_one_by_arg() -> bool:
 	return not _arg_off("twentyone")
 
+## HS1: THE HOIST on the Recreation Room's east wall only when started with `hoist=1` (or `?hoist=1` on the web page). The
+## home server is (server/run-on-host.sh).
+static func hoist_by_arg() -> bool:
+	return test_on.has("hoist") or _arg_on("hoist")
+
+## The room for playing alone (net/local_room.gd) has it unless started with `hoist=0` (or `?hoist=0` on the web page).
+static func hoist_alone_by_arg() -> bool:
+	return not _arg_off("hoist")
+
+## Puts the hoist in the fourth bay, whatever stands in the other three. Before the first prepare(); nothing without the
+## Recreation Room, and nothing twice.
+func add_hoist() -> void:
+	if not recreation or rec_bays.has("hoist"):
+		return
+	if rec_bays.is_empty():
+		rec_bays = Recreation.data_bays().map(func(n: StringName) -> String: return String(n))
+	rec_bays = rec_bays.slice(0, 3)
+	while rec_bays.size() < 3:
+		rec_bays.append("")
+	rec_bays.append("hoist")
+
 ## K1: the lift's terminal in the game's rooms (switched on for the owner's test build, 30 Nov) unless started with
 ## `terminal=0` (or `?terminal=0` on the web page).
 static func terminal_by_arg() -> bool:
@@ -938,6 +962,8 @@ static func _arg_on(name: String) -> bool:
 
 ## Tests only: start-argument names treated as given with =0 (as if the game had been started with name=0).
 static var test_off: Array[String] = []
+## Tests only: names treated as given with =1 (read by the switches that say so).
+static var test_on: Array[String] = []
 
 static func _arg_off(name: String) -> bool:
 	if test_off.has(name):

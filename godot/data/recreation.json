@@ -31,5 +31,16 @@
         {"id": "number", "text": "YOUR NUMBER", "short": "NUMBER", "pays": 22},
         {"id": "warden", "text": "THE WARDEN'S", "short": "WARDEN", "pays": 0},
         {"id": "lost", "text": "NOT YOURS", "pays": 0}]}
+  },
+  "east": {
+    "hoist": {"title": "THE HOIST", "stakes": [10, 20], "call": 3.0, "shut": 0.5, "climb": 1.6, "fall": 1.1, "rest": 3.0, "down": 4.0, "idle": 12.0, "max_pay": 160,
+      "rows": ["THE HOIST", "STAKE 10 OR 20", "RETURNS 94 IN 100"],
+      "notches": [
+        {"pays": 1, "slip": [1, 16]},
+        {"pays": [3, 2], "slip": [1, 3]},
+        {"pays": 2, "slip": [1, 4]},
+        {"pays": 3, "slip": [1, 3]},
+        {"pays": 4, "slip": [1, 4]},
+        {"pays": 8, "slip": [1, 2]}]}
   }
 }

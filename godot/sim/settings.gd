@@ -98,6 +98,7 @@ const SECTIONS: Array = [
 	[&"rec_payroll", &"earning", "THE PAYROLL (RECREATION)"],
 	[&"rec_twenty_one", &"earning", "TWENTY-ONE (RECREATION)"],
 	[&"rec_wheel", &"earning", "THE WHEEL (RECREATION)"],
+	[&"rec_hoist", &"earning", "THE HOIST (RECREATION)"],
 	[&"hiding", &"hiding", "HIDING"],
 	[&"pressure", &"deeper", "FLOOR 8 AND DEEPER"],
 	[&"deal", &"deal", "THE DEAL"],
@@ -416,6 +417,8 @@ const ROWS: Array = [
 	# END twenty_one rows
 	# MACHINE wheel rows
 	# END wheel rows
+	# MACHINE hoist rows
+	# END hoist rows
 	# Hiding.
 	[&"hide.in_slow", &"hiding", "GETTING IN, QUIETLY", "seconds to get into a hide quietly", "s", 1.5, 0.5, 4.0, 0.1, &"next", &"LS6", F],
 	[&"hide.in_fast", &"hiding", "GETTING IN, FAST AND LOUD", "seconds to get into a hide fast", "s", 0.5, 0.2, 2.0, 0.1, &"next", &"LS6", F],
@@ -737,6 +740,8 @@ const WIRED_IDS: Array[StringName] = [
 	# END twenty_one wired
 	# MACHINE wheel wired
 	# END wheel wired
+	# MACHINE hoist wired
+	# END hoist wired
 	# DG0: the dangers. Kinds list their rows only between their own markers.
 	&"danger.per_floor", &"danger.per_floor_deep", &"danger.deep_from", &"danger.door_max", &"danger.hold_max", &"danger.dark_max",
 	# DANGER badge_doors wired

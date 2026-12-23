@@ -10,7 +10,7 @@ extends Node3D
 
 const Recreation = preload("res://sim/recreation.gd")
 
-## The bay's number (0..2) and machine name, set by the base before build().
+## The bay's number (0..2; 3 the east wall's) and machine name, set by the base before build().
 var bay := -1
 var machine_name: StringName = &""
 

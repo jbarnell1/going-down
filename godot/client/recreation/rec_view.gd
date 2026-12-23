@@ -12,6 +12,7 @@ extends RefCounted
 const Recreation = preload("res://sim/recreation.gd")
 const Registry = preload("res://client/recreation/registry.gd")
 const Prison = preload("res://sim/prison.gd")
+const PrisonView = preload("res://client/prison_view.gd")
 
 ## F held this long at a bay is a hold (&"hold"), shorter a tap (&"use"), sent as F is let go.
 const HOLD_SECONDS := 0.6
@@ -113,6 +114,10 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	for row: Array in b["bays"]:
 		var i := int(row[0])
 		var name := StringName(str(row[1]))
+		# HS1: the east wall's bay is laid the first time the host's block has it (never while it is switched off).
+		if i == Prison.REC_EAST_BAY and name != &"" and i >= origins.size() and pv.has_method("open_east_bay"):
+			pv.call("open_east_bay")
+			origins = pv.get("rec_bay_origins")
 		if name == &"" or i >= origins.size():
 			continue
 		if not views.has(i):
@@ -122,6 +127,8 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 			v.set("bay", i)
 			v.set("machine_name", name)
 			v.position = origins[i]
+			if i == Prison.REC_EAST_BAY:
+				v.rotation.y = PrisonView.rec_bay_yaw(i)
 			level.add_child(v)
 			var plate := Recreation.plate_of(name)
 			v.call("build", row, {"plate": plate, "lines": Recreation.plate_lines(plate), "cfg": Recreation.cfg(name), "pct": pct})
@@ -245,7 +252,7 @@ func describe() -> Dictionary:
 	for i: int in views:
 		var v: Node3D = views[i]
 		var d := {}
-		for key: String in ["card_rows", "duty_lit", "turning", "card_emit", "picked", "calling", "lamp_lit", "lit", "table"]:
+		for key: String in ["card_rows", "duty_lit", "turning", "card_emit", "picked", "calling", "lamp_lit", "lit", "table", "notch", "foot", "hung"]:
 			var val: Variant = v.get(key)
 			if val != null:
 				d[key] = val
@@ -357,7 +364,7 @@ static func bay_near(b: Dictionary, x: float, z: float, lv: int) -> int:
 		if m == null:
 			continue
 		var d := Prison.rec_bay_front_dist(int(row[0]), x, z)
-		if d <= m.reach(Recreation.cfg(name)) and d < best_d:
+		if d <= m.reach(Recreation.cfg(name)) + 1e-6 and d < best_d:
 			best = int(row[0])
 			best_d = d
 	return best

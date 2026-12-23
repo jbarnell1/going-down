@@ -952,6 +952,8 @@ const REC_EYE := 1.6
 
 ## Bay `i`'s staking spot on the floor (x, z): in front of its front middle.
 static func rec_stake_spot(i: int) -> Vector2:
+	if i == Prison.REC_EAST_BAY:
+		return Prison.rec_bay_front(i) + Prison.rec_bay_facing(i) * REC_STAKE_SPOT
 	return Vector2(Prison.REC_BAY_X_M[i], Prison.REC_BAY_FRONT_Z_M - REC_STAKE_SPOT)
 
 ## The plate's centre: 0.88 m to the player's right of the bay's middle (west: the player faces south), just inside the
@@ -965,6 +967,10 @@ const REC_PLATE_RIGHT := 0.88
 const REC_PLATE_INSIDE := 0.02
 const REC_PLATE_TURN_DEG := 45.0
 static func rec_plate_centre(i: int) -> Vector3:
+	if i == Prison.REC_EAST_BAY:
+		# HS1: the same place the other way round, on the player's LEFT: the hoist's odds stand on its right-hand post.
+		var f := Prison.rec_bay_front(i)
+		return Vector3(f.x + REC_PLATE_INSIDE, REC_EYE, f.y - REC_PLATE_RIGHT)
 	return Vector3(Prison.REC_BAY_X_M[i] - REC_PLATE_RIGHT, REC_EYE, Prison.REC_BAY_FRONT_Z_M + REC_PLATE_INSIDE)
 
 ## The way the plate faces: towards the staking spot, turned REC_PLATE_TURN_DEG about the vertical so its outer edge
@@ -972,7 +978,48 @@ static func rec_plate_centre(i: int) -> Vector3:
 static func rec_plate_normal(i: int) -> Vector3:
 	var c := rec_plate_centre(i)
 	var sp := rec_stake_spot(i)
-	return Vector3(sp.x - c.x, 0.0, sp.y - c.z).normalized().rotated(Vector3.UP, deg_to_rad(REC_PLATE_TURN_DEG))
+	var turn := -REC_PLATE_TURN_DEG if i == Prison.REC_EAST_BAY else REC_PLATE_TURN_DEG
+	return Vector3(sp.x - c.x, 0.0, sp.y - c.z).normalized().rotated(Vector3.UP, deg_to_rad(turn))
+
+## HS1: how far a machine in bay `i` is turned about the vertical from the way the south wall's bays face.
+static func rec_bay_yaw(i: int) -> float:
+	return PI * 0.5 if i == Prison.REC_EAST_BAY else 0.0
+
+## HS1: lays the fourth bay on the east wall, as the other three are laid: its floor line, back panel, number, plate
+## holder and caged lamp. client/recreation/rec_view.gd asks for it when the host's block first has that bay, so a room
+## without it is drawn exactly as before. Once.
+func open_east_bay() -> void:
+	if rec_bay_origins.size() != Prison.REC_EAST_BAY:
+		return
+	var i := Prison.REC_EAST_BAY
+	var words: Dictionary = (preload("res://sim/recreation.gd").data().get("room", {}) as Dictionary)
+	var x_back := float(Prison.REC_ROOM.end.x) * S - T
+	var bz := Prison.REC_EAST_Z_M
+	var bw := Prison.REC_EAST_W_M
+	var bd := Prison.REC_BAY_D_M
+	rec_bay_origins.append(Vector3(x_back, 0.0, bz))
+	for e: Array in [[x_back - bd, bz, 0.05, bw], [x_back - bd * 0.5, bz - bw * 0.5, bd, 0.05], [x_back - bd * 0.5, bz + bw * 0.5, bd, 0.05]]:
+		_box(_mattress, Vector3(float(e[0]), 0.004, float(e[1])), Vector3(float(e[2]), 0.006, float(e[3])))
+	_box(_steel, Vector3(x_back - 0.02, 1.35, bz), Vector3(0.03, 2.5, bw - 0.2))
+	_box(_steel_dark, Vector3(x_back - 0.03, 2.62, bz), Vector3(0.05, 0.06, bw - 0.1))
+	_plate("RecBayNumber_%d" % (i + 1), "BAY %d" % (i + 1), Vector3(x_back - 0.012, 2.82, bz), Vector3(-1, 0, 0), 0.16, REC_PLATE_CREAM, REC_PLATE_INK, 0.12)
+	rec_plate_holders.append(rec_plate_centre(i))
+	rec_plate_normals.append(rec_plate_normal(i))
+	rec_plates.append(null)
+	rec_plate_rows.append(["-"])
+	rec_empty_cards.append(null)
+	_rec_plate_parts.append([])
+	_rec_plate_draw(i, [], str(words.get("empty", "OUT OF ORDER")))
+	var top := Level.LH
+	var lx := x_back - bd * 0.6
+	_box(_steel_dark, Vector3(lx, top - 0.02, bz), Vector3(0.32, 0.04, 0.46))
+	var lamp := _lamp("RecLamp_%d" % (i + 1), Vector3(lx, top - 0.065, bz), Vector3(0.22, 0.05, 0.36), HALL_LAMP, 1.15)
+	lamp.visible = not lights_out
+	lamp_meshes.append(lamp)
+	for k: float in [-0.12, 0.0, 0.12]:
+		_box(_steel_dark, Vector3(lx, top - 0.1, bz + k), Vector3(0.26, 0.012, 0.012))
+	rec_lights.append(_spot("RecLight_%d" % (i + 1), Vector3(lx, top - 0.12, bz), HALL_LAMP, 1.8, 7.0, 80.0))
+	_commit_boxes()
 
 ## The plate's rows: each line that fits REC_PLATE_CHARS kept exactly as it is (a table's rows keep their columns,
 ## G2F), a longer one wrapped on word breaks; then (after a gap row "") the footer rows.

@@ -6,6 +6,7 @@ const VIEWS := {
 	&"payroll": "res://client/recreation/payroll_view.gd",
 	&"twenty_one": "res://client/recreation/twenty_one_view.gd",
 	&"wheel": "res://client/recreation/wheel_view.gd",
+	&"hoist": "res://client/recreation/hoist_view.gd",
 	&"coin": "res://client/recreation/coin_view.gd",
 }
 

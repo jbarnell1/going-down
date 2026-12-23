@@ -414,6 +414,9 @@ func start_run() -> void:
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.resume_floors_by_arg(),
 		# RC1: purchases into the buyer's cabinet, the full deck (shop_cabinet=0 switches it off).
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.shop_cabinet_by_arg())
+	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
+	if HostRules.hoist_alone_by_arg():
+		rules.add_hoist()
 	if _orientation_playtest:
 		rules.enable_orientation()
 	elif orientation_campaign and _playtest_depth < 0:
@@ -681,6 +684,30 @@ func test_rec_secret(secret: String) -> Dictionary:
 	for key: String in r.counts:
 		next[key] = int(r.counts[key]) + 1
 	return {"ok": true, "night": ns.base_seed, "day": ns.day_index, "next": next}
+
+## HS1, TEST ONLY (client/main.gd `hoistnext`, behind testport= only): the next haul of the hoist climbs or slips as
+## asked, by giving the lowest riding play another seed, tried until its draw comes out so. {ok, notch (the haul's)}.
+## Someone must have a stake down. A real room has no such hook.
+func test_hoist_next(climb: bool) -> Dictionary:
+	if host == null or host.state == null or host.state.recreation == null:
+		return {"ok": false}
+	const Hoist = preload("res://sim/recreation/hoist.gd")
+	var ns := host.state.copy()
+	var r: Recreation.RecState = (ns.recreation as Recreation.RecState).copy()
+	for p in r.plays:
+		if StringName(p["machine"]) != &"hoist" or bool(p["done"]) or str(p["line"]) != "":
+			continue
+		var cfg := Recreation.cfg(&"hoist")
+		var next := int((p["k"] as Dictionary).get("notch", 0)) + 1
+		var row: Array = Hoist.notches(cfg)[next - 1]
+		for i in 1000:
+			var seed := "%s:look%d" % [str(p["seed"]), i]
+			if (Recreation.Ask.draw("%s:%s" % [seed, Hoist._label(next)], 1, int(row[3])) > int(row[2])) == climb:
+				p["seed"] = seed
+				ns.recreation = r
+				host.state = ns
+				return {"ok": true, "notch": next}
+	return {"ok": false}
 
 ## G1, test hook (`standin stake <n>`): the stand-in asks the host for a Recreation Room stake of n from where it
 ## stands (a second convict at a bay, for pictures). False with no stand-in.

@@ -96,6 +96,13 @@ const REC_BAY_FRONT_Z_M := 24.4
 ## A bay's footprint (metres): its width along the wall and its depth into the room. Machines build inside it.
 const REC_BAY_W_M := 3.2
 const REC_BAY_D_M := 1.6
+## HS1: the fourth bay, on the room's east wall and facing west, there only when a machine is switched on for it
+## (sim/recreation.gd with_recreation). Its front line is REC_EAST_W_M along the wall about REC_EAST_Z_M: narrower than
+## the others, so that nobody who plays at bay 3 is nearer to this one.
+const REC_EAST_BAY := 3
+const REC_EAST_FRONT_X_M := 38.4
+const REC_EAST_Z_M := 20.6
+const REC_EAST_W_M := 2.4
 
 static func _carve(cells: Array, x: int, y: int, w: int, h: int, k: StringName, width: int = WIDTH) -> void:
 	for yy in range(y, y + h):
@@ -154,11 +161,20 @@ static func in_rec_room(c: Vector2i) -> bool:
 
 ## G1: the front middle of bay `i` (0..2) on the floor, in metres (x, z).
 static func rec_bay_front(i: int) -> Vector2:
+	if i == REC_EAST_BAY:
+		return Vector2(REC_EAST_FRONT_X_M, REC_EAST_Z_M)
 	return Vector2(REC_BAY_X_M[i], REC_BAY_FRONT_Z_M)
+
+## HS1: the way bay `i` faces, out into the room (x, z).
+static func rec_bay_facing(i: int) -> Vector2:
+	return Vector2(-1, 0) if i == REC_EAST_BAY else Vector2(0, -1)
 
 ## G1: how far (m, flat) the point (x, z) is from bay `i`'s front line (the bay's whole width, not its middle), so a
 ## crowd can stand along it.
 static func rec_bay_front_dist(i: int, x: float, z: float) -> float:
+	if i == REC_EAST_BAY:
+		var nz := clampf(z, REC_EAST_Z_M - REC_EAST_W_M * 0.5, REC_EAST_Z_M + REC_EAST_W_M * 0.5)
+		return Vector2(x, z).distance_to(Vector2(REC_EAST_FRONT_X_M, nz))
 	var half := REC_BAY_W_M * 0.5
 	var nx := clampf(x, REC_BAY_X_M[i] - half, REC_BAY_X_M[i] + half)
 	return Vector2(x, z).distance_to(Vector2(nx, REC_BAY_FRONT_Z_M))
