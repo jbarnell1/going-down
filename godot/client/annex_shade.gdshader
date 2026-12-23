@@ -25,6 +25,31 @@ uniform float carpet_cross = 0.35;
 varying vec3 wpos;
 varying vec3 wnorm;
 
+#ifdef BREAKERS
+// PZ2: only on a floor with the breaker panel (client/dangers/breakers_cut.gd makes this variant and sets the boxes): the
+// blocks whose lights are out, each its low and high corner (x, z, x, z; none when empty), on the storey between cut_y.
+// Inside one, to the wall line exactly, this surface gives off nothing, takes no ambient light and none of the ceiling
+// lamps' (they cast no shadows, so a corridor's would come through the walls). A ceiling lamp is known by its specular,
+// which no other light has; carried lamps, flares and the near light still show everything.
+uniform vec4 cut_box[4];
+uniform vec2 cut_y;
+uniform float ceiling_mark = 0.875;
+// The near light (known the same way) is held to near_most at arm's length in there: these walls are pale, and one half a
+// metre off would glare white in a dark room. From two metres on it is as everywhere.
+uniform float near_mark = 0.4;
+uniform float near_most = 0.8;
+varying float cut;
+
+float in_cut(vec3 p) {
+	float k = 0.0;
+	for (int i = 0; i < 4; i++) {
+		vec4 b = cut_box[i];
+		k = max(k, step(b.x, p.x) * step(b.y, p.z) * step(p.x, b.z) * step(p.z, b.w) * step(0.001, b.z - b.x));
+	}
+	return k * step(cut_y.x, p.y) * step(p.y, cut_y.y);
+}
+#endif
+
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -50,4 +75,20 @@ void fragment() {
 	EMISSION = c * (self_light + glow * 2.5) * energy;
 	float d = length(VERTEX);
 	FOG = vec4(haze.rgb * energy, 1.0 - exp(-d * haze_density));
+#ifdef BREAKERS
+	cut = in_cut(wpos + wnorm * 0.01);
+	EMISSION *= 1.0 - cut;
+	FOG.rgb *= 1.0 - cut;
+	IRRADIANCE = vec4(0.0, 0.0, 0.0, 0.93 * cut);
+#endif
 }
+#ifdef BREAKERS
+
+void light() {
+	float gone = cut * step(abs(SPECULAR_AMOUNT - ceiling_mark), 0.01);
+	float near = cut * step(abs(SPECULAR_AMOUNT - near_mark), 0.01);
+	float a = ATTENUATION * clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	a /= sqrt(1.0 + near * a * a / (near_most * near_most));
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * a * (1.0 - gone);
+}
+#endif

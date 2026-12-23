@@ -233,6 +233,7 @@ func set_floor(plan: Floor.FloorPlan, lv: Level = null) -> void:
 	_plan = plan
 	if lv != null:
 		for m: ShaderMaterial in _body_mats + [_paper_mat]:
+			m.shader = load("res://client/annex_shade.gdshader")   # PZ2: a floor with the breakers put its own in
 			lv.panels.append({"mat": m, "dead": false, "k": 1.0})
 
 ## The run's seed and every crewmate's face in join order: the paper shows the face of crewmate

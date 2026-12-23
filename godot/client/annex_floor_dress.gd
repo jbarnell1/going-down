@@ -100,6 +100,8 @@ const KEEP_GRABBER := 1.05
 ## arms either face, and a hand (client/dangers/badge_doors_view.gd).
 const KEEP_BADGE_ALONG := 1.45
 const KEEP_BADGE_ACROSS := 0.6
+## PZ2, the breaker panel and its cabinet: their own width on their wall, and a hand (client/dangers/breakers_view.gd).
+const KEEP_BREAKERS := 0.6
 ## A kind this file does not know: a wide box, as before.
 const KEEP_OTHER := 2.0
 
@@ -177,6 +179,8 @@ static func danger_zones(block: Variant) -> Array:
 				half = Vector2(KEEP_TRAPDOOR, KEEP_TRAPDOOR)
 			"grabber":
 				half = Vector2(KEEP_GRABBER, KEEP_GRABBER)
+			"breakers":
+				half = Vector2(KEEP_BREAKERS, KEEP_BREAKERS)
 			"badge_doors":
 				# Its doorway (n: from cell a to cell b): the wall runs across that step.
 				var n: Array = r.get("n", [])

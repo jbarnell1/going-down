@@ -26,14 +26,16 @@
 #  - prompt and cue: what screens show and play.
 #  - found / carton (PZ1): credits into the asking player's found credits and a juice carton into their bag, both by
 #    the run's own rules for a searched drawer.
+#  - end_dark / flare (PZ2): a record's own dark ends now; a flare into the asking player's bag, as a find goes in.
+#    danger.dark_max is for the dangers: a kind that is not one keeps the time it asks for.
 #
-# PZ1, a kind that is not a danger (data/dangers.json "extra": true; today lens_lock, the two-view lock): it rides on this
+# PZ1, a kind that is not a danger (data/dangers.json "extra": true; today lens_lock, the two-view lock, and breakers): it rides on this
 # base for its place, its records, its wire and its noises, but it is never one of the floor's dangers. It is not drawn
 # with them, does not count to danger.per_floor, is not in `all`, and is placed after them, so with it on every danger
 # is the danger it was, id for id. A run gets it once ("once" in sim/dangers/effects.gd): on the first floor of its
 # places where place() finds a spot; a game over begins a new run for this ("needs_lamp": only in a run with carried
 # lamps, lamp=1). Off (the shipped list has none) unless
-# asked by name: dangers=lens_lock, or lens_lock=1 beside whatever dangers are on.
+# asked by name: dangers=lens_lock, or lens_lock=1 (PZ2: breakers=1) beside whatever dangers are on.
 extends RefCounted
 
 const Run = preload("res://sim/run.gd")
@@ -52,6 +54,7 @@ const DangerFloor = Effects.DangerFloor
 ## alphabetical; kinds never edit this list.
 const KINDS := {
 	&"badge_doors": "res://sim/dangers/badge_doors.gd",
+	&"breakers": "res://sim/dangers/breakers.gd",
 	&"failing_lights": "res://sim/dangers/failing_lights.gd",
 	&"grabber": "res://sim/dangers/grabber.gd",
 	&"gusts": "res://sim/dangers/gusts.gd",
@@ -326,6 +329,7 @@ static func _new_floor(c: Ctx, key: String) -> void:
 		if extras.has(k):
 			p.pieces = _floor_pieces(s)
 			p.hides = _floor_hides(s)
+			p.flares = _flares(s)
 		var placed: Array[Dictionary] = kind_of(k).place(p)
 		var first: StringName = kind_of(k).states()[0]
 		if extras.has(k) and not placed.is_empty():
@@ -576,7 +580,7 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 		&"dark":
 			# From `from` (now, or announced up to DARK_LEAD ahead, so every screen darkens on time), until `until`.
 			var from := clampf(float(a[6]) if a.size() > 6 and float(a[6]) >= 0.0 else t, t, t + DARK_LEAD)
-			var until := minf(float(a[5]), from + _f(s, &"danger.dark_max", DARK_MAX))
+			var until := float(a[5]) if is_extra(c.kind) else minf(float(a[5]), from + _f(s, &"danger.dark_max", DARK_MAX))
 			if until <= from:
 				return false
 			var row := [int(a[0]), minf(a[1], a[3]), minf(a[2], a[4]), maxf(a[1], a[3]), maxf(a[2], a[4]), until, rid, from]
@@ -586,6 +590,12 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 					dark.append(r)
 			dark.append(row)
 			d.dark = dark
+			return true
+		&"end_dark":
+			var kept := d.dark.filter(func(r: Array) -> bool: return int(r[6]) != rid)
+			if kept.size() == d.dark.size():
+				return false
+			d.dark = kept
 			return true
 		&"close_edge":
 			return _close_edge(c, rid, int(a[0]), int(a[1]), int(a[2]), int(a[3]), int(a[4]), float(a[5]), a.size() > 6 and bool(a[6]))
@@ -768,7 +778,26 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 				s.items = items
 			c.events.append({"type": "dangerCarton", "t": t, "id": rid, "playerId": id})
 			return true
+		&"flare":
+			# PZ2: one flare, as any find goes into a bag. A full bag leaves it where it is.
+			var id := str(a[0])
+			var k := _index_of(c.players, id)
+			if k < 0 or c.players[k].status != &"ok" or not _flares(s):
+				return false
+			var added := Run.Inventory.add(Run.Inventory.bag_of(s.bags, id), Run.Flare.ITEM, 1, Run.inventory_limit(s, id))
+			if added.added <= 0:
+				c.events.append({"type": "invRefused", "t": t, "playerId": id, "op": "take", "why": "full"})
+				return false
+			var bags := s.bags.duplicate()
+			bags[id] = added.bag
+			s.bags = bags
+			c.events.append({"type": "dangerFlare", "t": t, "id": rid, "playerId": id})
+			return true
 	return false
+
+## PZ2: whether this run's players carry flares, so one can be given.
+static func _flares(s: Run.RunState) -> bool:
+	return s.flare and s.inventory
 
 ## PZ1: what one drawer with credits holds on this floor, on average (sim/findables.gd's fill); with no findables, the
 ## same share of the floor's quota.

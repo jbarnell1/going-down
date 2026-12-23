@@ -32,6 +32,8 @@ class Place:
 	## PZ1: the floor's furniture as the run has it (sim/furniture.gd pieces_for); the Clinic's and the Annex's only.
 	var pieces: Array = []
 	var hides: Array = []
+	## PZ2: whether a flare can be given in this run (else a carton).
+	var flares := false
 
 	## Whether a disc of radius r at (level, x, z) touches none of keep_clear.
 	func clear(level: int, x: float, z: float, r: float) -> bool:
@@ -129,6 +131,10 @@ class Asks:
 	func dark(rec: Dictionary, level: int, x0: float, z0: float, x1: float, z1: float, until: float, from: float = -1.0) -> bool:
 		return _do.call(&"dark", rec, [level, x0, z0, x1, z1, until, from])
 
+	## PZ2: every dark region of this record is over now.
+	func end_dark(rec: Dictionary) -> bool:
+		return _do.call(&"end_dark", rec, [])
+
 	## `resident_passes` (DG0R3): the floor's resident plans and walks as if this door were open (the kind opens it as
 	## the resident comes, e.g. badge_doors); players, sight and screens still meet it shut.
 	func close_edge(rec: Dictionary, level: int, ax: int, ay: int, bx: int, by: int, until: float, resident_passes := false) -> bool:
@@ -179,6 +185,10 @@ class Asks:
 	## PZ1: a juice carton to player `id`; false (and it stays) when their hands are full.
 	func carton(rec: Dictionary, id: String) -> bool:
 		return _do.call(&"carton", rec, [id])
+
+	## PZ2: a flare to player `id`; false (and it stays) when their hands are full or the run has no flares.
+	func flare(rec: Dictionary, id: String) -> bool:
+		return _do.call(&"flare", rec, [id])
 
 	## DG0R4, the Playroom only (refused elsewhere): a lure at `at` for the Minder. Heard during a count's search (never
 	## in the 6 s or the time to hide, never outside a count) when the Minder is within `reach` metres on its level: it

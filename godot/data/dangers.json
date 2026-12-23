@@ -2,6 +2,7 @@
   "enabled": ["failing_lights", "roost", "steam", "badge_doors", "waking_toys", "snare", "grabber", "trapdoor", "gusts"],
   "kinds": {
     "badge_doors": {"places": ["annex"], "active": false, "test_only": false},
+    "breakers": {"places": ["annex"], "active": false, "test_only": false, "extra": true},
     "failing_lights": {"places": ["clinic"], "active": false, "test_only": false},
     "grabber": {"places": ["clinic", "annex", "reactor"], "active": true, "test_only": false},
     "gusts": {"places": ["ward"], "active": false, "test_only": false},

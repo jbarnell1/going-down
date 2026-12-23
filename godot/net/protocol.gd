@@ -1817,8 +1817,9 @@ static func decode(text: String) -> Variant:
 				elif op == "act":
 					out["invArg"] = _i(c, a[26], 0, REC_ACT_MAX)
 				elif op == "lock":
-					# PZ1: the number of the thing pressed at the two-view lock (sim/dangers/lens_lock.gd THINGS).
-					out["invArg"] = _i(c, a[26], 0, 7)
+					# PZ1: the number of the thing pressed at the two-view lock (sim/dangers/lens_lock.gd THINGS, 0 to 7);
+					# PZ2: at the breakers (sim/dangers/breakers.gd, 8 to 15).
+					out["invArg"] = _i(c, a[26], 0, 15)
 				else:
 					out["invArg"] = _i(c, a[26], 0, 0)
 		"J":

@@ -29,6 +29,12 @@ var flares := {}
 ## PZ1: the thing F would work this frame: its prompt ("" for none) and its number (-1), from a kind's press_of.
 var press_prompt := ""
 var press := -1
+## PZ2: whether the lights where the camera is are cut (client/dangers/breakers_view.gd), so the tubes' hum is gone there.
+var hush := false
+## PZ2: how much of the near light a cut block asks for where the camera is (0 to 1), in place of near_dark's own reach
+## round a dark region: only inside the block and in its doorways, so a lit corridor beside it never brightens and its
+## walls tell nobody which block is out. -1 on a floor without the breakers.
+var cut_near := -1.0
 var _ctx: Dictionary = {}
 var _views := {}
 var _recs := {}

@@ -3020,7 +3020,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	if str(s["phase"]) != "riding" and DealViewScript.lights_out(_deal_block(), _deal_depth(), _deal_day()):
 		light = minf(light, DEAL_DARK)
 	level.set_light_level(light)
-	sfx.set_hum(light, dark)
+	sfx.set_hum(light, dark or (dangers_view != null and is_instance_valid(dangers_view) and dangers_view.hush))
 	sfx.world(dt, s, emergency)
 	level.set_emergency(emergency)
 	level.update_lights(dt, cam.global_position)
@@ -3035,8 +3035,12 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var near := clampf(maxf(1.0 - light, float(level.get_meta(&"near_light", 0.0))), 0.0, 1.0)
 	# DG0D: a danger's dark region at the camera, or within the near light's reach of it, brings the near light on as
 	# the blink's dark does (and nothing else of the blink: the floor's lamps, the hum and the name tags go by `dark`).
+	var near_before := near
 	if dangers_view != null and is_instance_valid(dangers_view):
 		near = maxf(near, DANGER_DARK_NEAR * DangersView.near_dark(dangers_view.block, float(s.get("hostNow", 0.0)), int(me.get("level", 0)), cam.global_position, NEAR_LIGHT_REACH))
+		# PZ2: on a floor with the breakers, only inside the cut block and its doorways, in place of the line above.
+		if dangers_view.cut_near >= 0.0:
+			near = maxf(near_before, DANGER_DARK_NEAR * dangers_view.cut_near)
 	near_light.light_energy = NEAR_LIGHT_ENERGY * near * float(level.get_meta(&"near_light_gain", 1.0))
 	near_light.visible = near > 0.02
 	var steady: Dictionary = s.get("steady", {})
@@ -5107,14 +5111,19 @@ func _command(c: String) -> String:
 			return JSON.stringify({"struggling": _struggling, "prompt": hud.prompt, "fill": hud.prompt_fill})
 		"lock":
 			# PZ1: F at the two-view lock, as the key does; answers whether it was the lock's, and the prompt. `lock look`: only
-			# what F would do, and how much of each painted picture the lamps and flares bring out (0 to 1).
+			# what F would do, and how much of each painted picture the lamps and flares bring out (0 to 1); PZ2: the
+			# blocks this screen draws dark, and whether the hum is gone where it is.
 			var was := hud.prompt
 			if p.size() > 1 and p[1] == "look":
 				var shown: Array = []
+				var cut_now: Array = []
 				for lk: Node in (dangers_view._views.values() if dangers_view != null else []):
+					if lk.get("cut") != null:
+						cut_now = lk.get("cut").dark.map(func(b: Vector2) -> Array: return [b.x, b.y])
 					if lk.get("glows") != null and not (lk.get("quads") as Array).is_empty():
 						shown = Array(lk.get("glows"))
-				return JSON.stringify({"prompt": was, "press": dangers_view.press if dangers_view != null else -1, "paint": shown})
+				return JSON.stringify({"prompt": was, "press": dangers_view.press if dangers_view != null else -1, "paint": shown,
+					"dark": cut_now, "hush": dangers_view != null and dangers_view.hush})
 			return JSON.stringify({"ok": press_lock(), "prompt": was, "press": dangers_view.press if dangers_view != null else -1})
 		"mark":
 			# DR3: Q in the Annex, a crew mark at this player's feet where they face (the host checks the pad as for Q).

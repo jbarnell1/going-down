@@ -417,6 +417,9 @@ func start_run() -> void:
 	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
 	if HostRules.hoist_alone_by_arg():
 		rules.add_hoist()
+	# PZ2: the Annex's breakers, with the full deck (breakers=0 takes them out).
+	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.breakers_alone_by_arg():
+		rules.add_breakers()
 	if _orientation_playtest:
 		rules.enable_orientation()
 	elif orientation_campaign and _playtest_depth < 0:

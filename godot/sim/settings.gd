@@ -110,6 +110,7 @@ const SECTIONS: Array = [
 	[&"danger_grabber", &"dangers", "THE CEILING GRABBER"],
 	[&"danger_gusts", &"dangers", "GUSTS (THE WARD)"],
 	[&"danger_lens_lock", &"dangers", "THE TWO-VIEW LOCK (THE CLINIC)"],
+	[&"danger_breakers", &"dangers", "THE BREAKERS (THE ANNEX)"],
 	[&"danger_roost", &"dangers", "ROOSTS (THE ARBORETUM)"],
 	[&"danger_snare", &"dangers", "SNARES (THE ARBORETUM)"],
 	[&"danger_steam", &"dangers", "STEAM (THE REACTOR)"],
@@ -551,6 +552,13 @@ const ROWS: Array = [
 	[&"danger.lens_lock.scrape_loud", &"danger_lens_lock", "THE DOOR'S SCRAPE CARRIES", "the same, for the cabinet opening", "m", 10.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
 	[&"danger.lens_lock.from", &"danger_lens_lock", "NONE NEARER THE LIFT", "neither the cabinet nor the painting within this walk of the lift", "cells", 5.0, 0.0, 20.0, 1.0, &"floor", &"DG", W],
 	# END lens_lock rows
+	# DANGER breakers rows (PZ2, an extra: not one of the floor's dangers)
+	[&"danger.breakers.dark", &"danger_breakers", "A SWITCH KEEPS ITS BLOCK DARK", "then it throws itself back; the last three seconds tick", "s", 30.0, 5.0, 90.0, 1.0, &"now", &"DG", F],
+	[&"danger.breakers.pay", &"danger_breakers", "THE ENVELOPE PAYS", "in drawers: what one drawer with credits holds on that floor, this many times over", "drawers", 3.0, 0.5, 10.0, 0.5, &"now", &"DG", F],
+	[&"danger.breakers.clack_loud", &"danger_breakers", "A SWITCH'S CLACK CARRIES", "how far a resident that hunts by sound hears it (the Temp does not)", "m", 16.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.breakers.from", &"danger_breakers", "NONE NEARER THE LIFT", "neither the panel nor the cabinet within this walk of the lift", "cells", 5.0, 0.0, 20.0, 1.0, &"floor", &"DG", W],
+	[&"danger.breakers.walk", &"danger_breakers", "THE PANEL TO THE CABINET", "at most this long on foot, walking", "s", 18.0, 6.0, 40.0, 1.0, &"floor", &"DG", F],
+	# END breakers rows
 	# DANGER roost rows
 	[&"danger.roost.count", &"danger_roost", "ROOSTS A FLOOR", "trees with a roost of birds on an Arboretum floor (fewer when fewer fit)", "", 4.0, 0.0, 8.0, 1.0, &"floor", &"DG", W],
 	[&"danger.roost.trigger", &"danger_roost", "SETS IT OFF WITHIN", "walking or sprinting this near the tree sends the roost up (the pale ground under it)", "m", 2.5, 1.5, 4.0, 0.1, &"floor", &"DG", F],
@@ -774,6 +782,9 @@ const WIRED_IDS: Array[StringName] = [
 	# DANGER lens_lock wired
 	&"danger.lens_lock.pay", &"danger.lens_lock.stuck", &"danger.lens_lock.buzz_loud", &"danger.lens_lock.scrape_loud", &"danger.lens_lock.from",
 	# END lens_lock wired
+	# DANGER breakers wired
+	&"danger.breakers.dark", &"danger.breakers.pay", &"danger.breakers.clack_loud", &"danger.breakers.from", &"danger.breakers.walk",
+	# END breakers wired
 	# DANGER roost wired
 	&"danger.roost.count", &"danger.roost.trigger", &"danger.roost.stir", &"danger.roost.walk_floor", &"danger.roost.loud", &"danger.roost.cone", &"danger.roost.burst", &"danger.roost.away", &"danger.roost.settle", &"danger.roost.calm", &"danger.roost.lift_clear", &"danger.roost.spacing",
 	# END roost wired

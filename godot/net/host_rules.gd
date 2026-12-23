@@ -157,7 +157,7 @@
 #    the layout's options ("stairs": 1), so the block carries it and every screen walks by the same rule.
 #  - DG0, `dangers`, the last parameter, after `ward_stairs`: the enabled danger kinds (sim/dangers.gd), empty by
 #    default, and then nothing changes anywhere. The game's rooms pass data/dangers.json's "enabled" (shipped empty)
-#    or the start argument dangers=<kind,kind|all|0> (dangers_by_arg; lens_lock=1 adds PZ1's lock). prepare() gives the run its DangerFloor; step()
+#    or the start argument dangers=<kind,kind|all|0> (dangers_by_arg; lens_lock=1 adds PZ1's lock, breakers=1 PZ2's breakers). prepare() gives the run its DangerFloor; step()
 #    steps the base after the run's tick, before split reality; on the Hanging Ward net/host.gd calls step_dangers.
 #  - RX3, `reactor_seek`, the last parameter, after `dangers`: off unless asked, and only with `reactor_place`. The
 #    Reactor's four go only where they can walk (a noise or a lost player inside the crawl draws them to its mouth)
@@ -940,7 +940,20 @@ static func dangers_by_arg() -> Array[StringName]:
 	# PZ1: `lens_lock=1` adds the two-view lock to whatever dangers are on (it is off until judged).
 	if _arg_on("lens_lock"):
 		asked = str(asked) + ",lens_lock"
+	# PZ2: `breakers=1` adds the Annex's breaker panel the same way (the home server is: server/run-on-host.sh).
+	if _arg_on("breakers"):
+		asked = str(asked) + ",breakers"
 	return Dangers.resolve(str(asked).split(",", false))
+
+## PZ2: the room for playing alone (net/local_room.gd) has the breakers unless started with `breakers=0` (or `?breakers=0`).
+static func breakers_alone_by_arg() -> bool:
+	return not _arg_off("breakers")
+
+## Adds the breakers to whatever dangers are on. Before the first prepare(); nothing twice.
+func add_breakers() -> void:
+	if not dangers.has(&"breakers"):
+		dangers.append(&"breakers")
+		Dangers.sort_names(dangers)
 
 ## DG0 on the Hanging Ward (net/host.gd, after the Ward's tick): the dangers' step with the Ward's rules object.
 func step_dangers(state: Run.RunState, inputs: Array[Run.PlayerInput], dt: float, events: Array[Dictionary], ward: Variant) -> void:

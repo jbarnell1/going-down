@@ -12,8 +12,33 @@ uniform float energy = 1.0;
 uniform vec4 haze : source_color = vec4(0.62, 0.6, 0.45, 1.0);
 uniform float haze_density = 0.03;
 
+#ifdef BREAKERS
+// PZ2 (see annex_shade.gdshader): in a block whose lights are out this gives off nothing.
+uniform vec4 cut_box[4];
+uniform vec2 cut_y;
+varying vec3 wpos;
+
+float in_cut(vec3 p) {
+	float k = 0.0;
+	for (int i = 0; i < 4; i++) {
+		vec4 b = cut_box[i];
+		k = max(k, step(b.x, p.x) * step(b.y, p.z) * step(p.x, b.z) * step(p.z, b.w) * step(0.001, b.z - b.x));
+	}
+	return k * step(cut_y.x, p.y) * step(p.y, cut_y.y);
+}
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+#endif
+
 void fragment() {
 	ALBEDO = texture(tex, UV).rgb * COLOR.rgb * bright * energy;
 	float d = length(VERTEX);
 	FOG = vec4(haze.rgb * min(energy, 1.0), 1.0 - exp(-d * haze_density));
+#ifdef BREAKERS
+	float lit = 1.0 - in_cut(wpos);
+	ALBEDO *= lit;
+	FOG.rgb *= lit;
+#endif
 }
