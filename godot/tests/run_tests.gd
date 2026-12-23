@@ -174,6 +174,9 @@ const FILES: Array[String] = [
 	# DANGER gusts
 	"test_danger_gusts",
 	# END gusts
+	# PZ1 lens_lock
+	"prop_lens_lock", "test_danger_lens_lock", "test_lens_lock_view",
+	# END lens_lock
 	# DANGER roost
 	"test_danger_roost",
 	# END roost

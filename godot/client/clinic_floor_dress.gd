@@ -133,6 +133,8 @@ static func danger_zones(block: Variant) -> Array:
 			continue
 		var half := KEEP_OTHER
 		match str(r.get("kind", "")):
+			"lens_lock":
+				continue   # PZ1: on a wall (client/clinic_dress.gd keep_clear), nothing on the floor or the ceiling
 			"trapdoor":
 				half = KEEP_TRAPDOOR
 			"grabber":

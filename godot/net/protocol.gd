@@ -331,7 +331,7 @@ const EMOTES: Array[String] = ["wave", "look_behind", "pray", "dance_spin", "dan
 ## allow [[player, cap, staked]], ledger [[play, player, machine, stake, pay, line, how]], given [[player, credits
 ## given back tonight]] (, 1: RC1's percentage stakes, only with them on)]; events recStaked, recRaised,
 ## recDecided, recSettled, recRefused, recCue, plain like every event.
-const INV_OPS: Array[String] = ["", "drop", "take", "give", "stash", "fetch", "buy", "use", "throw", "skill", "lamp", "stake", "act"]
+const INV_OPS: Array[String] = ["", "drop", "take", "give", "stash", "fetch", "buy", "use", "throw", "skill", "lamp", "stake", "act", "lock"]
 ## G1: the largest stake and act code a request may carry (sim/recreation.gd STAKE_MAX, ACT_MAX; test_recreation checks).
 const REC_STAKE_MAX := 1000
 const REC_ACT_MAX := 63
@@ -1297,7 +1297,7 @@ static func encode(m: Dictionary) -> String:
 				inp.append(int(m.get("invSel", -1)))
 				inp.append(int(m.get("invs", 0)))
 				inp.append(INV_OPS.find(op))
-				inp.append(str(m["invArg"]) if op == "give" else (int(m["invArg"]) if op in ["take", "stash", "fetch", "buy", "skill", "lamp", "stake", "act"] else 0))
+				inp.append(str(m["invArg"]) if op == "give" else (int(m["invArg"]) if op in ["take", "stash", "fetch", "buy", "skill", "lamp", "stake", "act", "lock"] else 0))
 			if skip_at != null or deal_in != null or mic_on:
 				inp.append(q3(float(skip_at)) if skip_at != null else -1.0)
 			if deal_in != null:
@@ -1816,6 +1816,9 @@ static func decode(text: String) -> Variant:
 					out["invArg"] = _i(c, a[26], 1, REC_STAKE_MAX)
 				elif op == "act":
 					out["invArg"] = _i(c, a[26], 0, REC_ACT_MAX)
+				elif op == "lock":
+					# PZ1: the number of the thing pressed at the two-view lock (sim/dangers/lens_lock.gd THINGS).
+					out["invArg"] = _i(c, a[26], 0, 7)
 				else:
 					out["invArg"] = _i(c, a[26], 0, 0)
 		"J":

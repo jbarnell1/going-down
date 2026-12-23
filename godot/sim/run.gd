@@ -6953,7 +6953,7 @@ static func _step_inventory(s: RunState, players: Array[RunPlayer], input_of: Di
 			_:
 				# The shop's requests (S2) are the shop's step's, after this one.
 				# G1: the Recreation Room's two requests are its own step's (sim/recreation.gd), after the run's.
-				if not (s.shop and Shop.OPS.has(String(i.inv_op))) and i.inv_op not in [&"skill", &"lamp"] and not (s.flare and i.inv_op == &"use") and not (s.recreation != null and i.inv_op in [&"stake", &"act"]):
+				if not (s.shop and Shop.OPS.has(String(i.inv_op))) and i.inv_op not in [&"skill", &"lamp"] and not (s.flare and i.inv_op == &"use") and not (s.recreation != null and i.inv_op in [&"stake", &"act"]) and not (s.dangers != null and i.inv_op == &"lock"):
 					refuse.call("op")
 	if touched:
 		s.bags = bags

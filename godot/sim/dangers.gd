@@ -24,6 +24,16 @@
 #    the body pinned; a crewmate's heal is the cut down or the pull up; the down timer's "out" is the run's own. Each
 #    is refused when it would leave the crew nobody up (on their feet, not pinned, not in the car).
 #  - prompt and cue: what screens show and play.
+#  - found / carton (PZ1): credits into the asking player's found credits and a juice carton into their bag, both by
+#    the run's own rules for a searched drawer.
+#
+# PZ1, a kind that is not a danger (data/dangers.json "extra": true; today lens_lock, the two-view lock): it rides on this
+# base for its place, its records, its wire and its noises, but it is never one of the floor's dangers. It is not drawn
+# with them, does not count to danger.per_floor, is not in `all`, and is placed after them, so with it on every danger
+# is the danger it was, id for id. A run gets it once ("once" in sim/dangers/effects.gd): on the first floor of its
+# places where place() finds a spot; a game over begins a new run for this ("needs_lamp": only in a run with carried
+# lamps, lamp=1). Off (the shipped list has none) unless
+# asked by name: dangers=lens_lock, or lens_lock=1 beside whatever dangers are on.
 extends RefCounted
 
 const Run = preload("res://sim/run.gd")
@@ -45,6 +55,7 @@ const KINDS := {
 	&"failing_lights": "res://sim/dangers/failing_lights.gd",
 	&"grabber": "res://sim/dangers/grabber.gd",
 	&"gusts": "res://sim/dangers/gusts.gd",
+	&"lens_lock": "res://sim/dangers/lens_lock.gd",
 	&"roost": "res://sim/dangers/roost.gd",
 	&"snare": "res://sim/dangers/snare.gd",
 	&"steam": "res://sim/dangers/steam.gd",
@@ -72,6 +83,8 @@ const DOOR_CLEAR := 0.9
 ## The most a push moves a player (metres).
 const PUSH_MAX := 2.0
 const PLAYER_RADIUS := 0.3
+## PZ1: the "piece" number of a found reading that came from a record (no furniture list is this long).
+const FOUND_PIECE := 100000
 const EPS := 1e-9
 
 static var _data: Dictionary = {}
@@ -113,13 +126,17 @@ static func kind_of(kind: StringName) -> RefCounted:
 static func sort_names(names: Array) -> void:
 	names.sort_custom(func(a: Variant, b: Variant) -> bool: return String(a) < String(b))
 
-## Every kind `all` turns on: those with a file, not test_only, alphabetical.
+## PZ1: whether a kind is not a danger but rides on this base (see the header).
+static func is_extra(kind: StringName) -> bool:
+	return bool(info(kind).get("extra", false))
+
+## Every kind `all` turns on: those with a file, not test_only and not extra, alphabetical.
 static func all_kinds() -> Array[StringName]:
 	var out: Array[StringName] = []
 	var names: Array = KINDS.keys()
 	sort_names(names)
 	for k: StringName in names:
-		if exists(k) and not bool(info(k).get("test_only", false)):
+		if exists(k) and not bool(info(k).get("test_only", false)) and not is_extra(k):
 			out.append(k)
 	return out
 
@@ -264,13 +281,18 @@ static func _new_floor(c: Ctx, key: String) -> void:
 	var s := c.s
 	var place := place_of(s, c.ward)
 	var candidates: Array[StringName] = []
+	var extras: Array[StringName] = []
 	for k in d.kinds:
 		var places: Array = info(k).get("places", [])
 		if places.has(String(place)) and kind_of(k) != null:
 			if c.ward != null and bool(info(k).get("active", false)):
 				continue
+			if is_extra(k):
+				if _may_place_extra(s, d, k, key):
+					extras.append(k)
+				continue
 			candidates.append(k)
-	if candidates.is_empty():
+	if candidates.is_empty() and extras.is_empty():
 		return
 	var floor_seed := Run.day_seed(s.seed, s.day_index) + ":%d" % s.depth
 	var want := Settings.i(s.tuning, &"danger.per_floor_deep", PER_FLOOR_DEEP) if s.depth >= Settings.i(s.tuning, &"danger.deep_from", DEEP_FROM) \
@@ -283,6 +305,7 @@ static func _new_floor(c: Ctx, key: String) -> void:
 		chosen.append(pool[i])
 		pool.remove_at(i)
 	sort_names(chosen)
+	chosen.append_array(extras)
 	var clear := keep_clear_of(s, c.ward)
 	var steps := PackedInt32Array()
 	if s.plan != null and c.ward == null:
@@ -300,8 +323,15 @@ static func _new_floor(c: Ctx, key: String) -> void:
 		p.lift_steps = steps
 		p.keep_clear = clear
 		p.taken = d.records.duplicate()
+		if extras.has(k):
+			p.pieces = _floor_pieces(s)
+			p.hides = _floor_hides(s)
 		var placed: Array[Dictionary] = kind_of(k).place(p)
 		var first: StringName = kind_of(k).states()[0]
+		if extras.has(k) and not placed.is_empty():
+			var once := d.once.duplicate()
+			once[String(k)] = [key, s.day_index, _day_number(s)]
+			d.once = once
 		for r in placed:
 			var rec := r.duplicate(true)
 			rec["id"] = d.next_id
@@ -318,6 +348,36 @@ static func _new_floor(c: Ctx, key: String) -> void:
 			if not rec.has("k"):
 				rec["k"] = {}
 			d.records.append(rec)
+
+## The floor's furniture, made once a floor (it is slow to make).
+static var _pieces_of: Array = [null, false, []]
+static func _floor_pieces(s: Run.RunState) -> Array[Furniture.Piece]:
+	if s.plan == null or (s.plan.place != Places.CLINIC and s.plan.place != Places.ANNEX):
+		return []
+	if not (is_same(_pieces_of[0], s.plan) and _pieces_of[1] == s.furniture_layout):
+		_pieces_of = [s.plan, s.furniture_layout, Furniture.pieces_for(s.plan, s.plan.seed, s.plan.depth, s.furniture_layout)]
+	return _pieces_of[2]
+
+static var _hides_of: Array = [null, []]
+static func _floor_hides(s: Run.RunState) -> Array[Furniture.Playroom.Hide]:
+	if not is_same(_hides_of[0], s.plan):
+		_hides_of = [s.plan, Hides.hides_for(s.plan)]
+	return _hides_of[1]
+
+static func _day_number(s: Run.RunState) -> int:
+	return s.day_state.day if s.days and s.day_state != null else 1
+
+## Whether this run may get extra kind `k` on floor `key`: it has what the kind needs, and it has had none, or had it on this very floor (a host
+## who moves the crew back to it), or a game over since began the days again (a later day with a number no higher).
+static func _may_place_extra(s: Run.RunState, d: DangerFloor, k: StringName, key: String) -> bool:
+	# Its paint is read by a carried lamp: a run whose players have none (the lamp is a start argument of the room) has no
+	# lock, rather than one nobody can read.
+	if bool(info(k).get("needs_lamp", false)) and not s.lamp:
+		return false
+	if not d.once.has(String(k)):
+		return true
+	var had: Array = d.once[String(k)]
+	return str(had[0]) == key or (s.day_index > int(had[1]) and _day_number(s) <= int(had[2]))
 
 ## The discs nothing may be placed on: the lift and landing, both sides of every doorway, every hide, every piece of
 ## furniture (findables and hides among them), the Playroom's table, the Reactor's cabinet.
@@ -336,11 +396,11 @@ static func keep_clear_of(s: Run.RunState, ward: Variant) -> Array[Dictionary]:
 		out.append({"x": (door.ax + 0.5) * cs, "z": (door.ay + 0.5) * cs, "level": door.level, "r": 0.8})
 		out.append({"x": (door.bx + 0.5) * cs, "z": (door.by + 0.5) * cs, "level": door.level, "r": 0.8})
 	if plan.place != Places.REACTOR:
-		for h in Hides.hides_for(plan):
+		for h in _floor_hides(s):
 			out.append({"x": h.inside.x / 100.0, "z": h.inside.y / 100.0, "level": h.level, "r": 1.2})
 			out.append({"x": h.front.x / 100.0, "z": h.front.y / 100.0, "level": h.level, "r": 1.0})
 	if plan.place == Places.CLINIC or plan.place == Places.ANNEX:
-		for piece in Furniture.pieces_for(plan, plan.seed, plan.depth, s.furniture_layout):
+		for piece in _floor_pieces(s):
 			out.append({"x": piece.x / 100.0, "z": piece.y / 100.0, "level": piece.level, "r": maxf(piece.w, piece.d) / 200.0 + 0.6})
 	for key: String in plan.station:
 		var v: Variant = plan.station[key]
@@ -447,6 +507,8 @@ static func _tick(c: Ctx, inputs: Array[Run.PlayerInput], dt: float) -> Api.Tick
 		var inp: Run.PlayerInput = input_of.get(p.id)
 		w.yaw = inp.yaw if inp != null else 0.0
 		w.use = inp != null and inp.use
+		if inp != null and inp.inv_op == &"lock" and inp.inv_arg != null:
+			w.press = int(inp.inv_arg)
 		if k.plan != null and p.body != null:
 			w.cell = Move.cell_of(k.plan, p.body)
 		var before: Move.Body = last.get(p.id)
@@ -672,7 +734,50 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 			c.events.append({"type": "dangerCue", "t": t, "id": rid, "kind": String(c.kind), "cue": String(a[0]),
 				"x": at.x, "y": at.y, "z": at.z, "level": at.level})
 			return true
+		&"found":
+			# PZ1: `a[1]` drawers' worth of credits, by the run's own rule for a drawer's (never the floor quota).
+			var k := _index_of(c.players, str(a[0]))
+			if k < 0 or c.players[k].status != &"ok":
+				return false
+			var credits := roundi(float(a[1]) * drawer_worth(s))
+			if credits <= 0:
+				return false
+			Run._add_found(s, str(a[0]), credits, FOUND_PIECE + rid, t)
+			c.events.append({"type": "dangerFound", "t": t, "id": rid, "playerId": str(a[0]), "credits": credits})
+			return true
+		&"carton":
+			# PZ1: one juice carton, as a search finds it. A full bag leaves it where it is (and says so as a pickup would).
+			var id := str(a[0])
+			var k := _index_of(c.players, id)
+			if k < 0 or c.players[k].status != &"ok":
+				return false
+			var item := String(Run.Findables.JUICE)
+			if s.inventory:
+				var added := Run.Inventory.add(Run.Inventory.bag_of(s.bags, id), item, 1, Run.inventory_limit(s, id))
+				if added.added <= 0:
+					c.events.append({"type": "invRefused", "t": t, "playerId": id, "op": "take", "why": "full"})
+					return false
+				var bags := s.bags.duplicate()
+				bags[id] = added.bag
+				s.bags = bags
+			else:
+				var items := s.items.duplicate()
+				var mine: Dictionary = (items.get(id, {}) as Dictionary).duplicate()
+				mine[item] = int(mine.get(item, 0)) + 1
+				items[id] = mine
+				s.items = items
+			c.events.append({"type": "dangerCarton", "t": t, "id": rid, "playerId": id})
+			return true
 	return false
+
+## PZ1: what one drawer with credits holds on this floor, on average (sim/findables.gd's fill); with no findables, the
+## same share of the floor's quota.
+static func drawer_worth(s: Run.RunState) -> float:
+	if s.find != null:
+		var fill: Run.Findables.Fill = (s.find as Run.Findables.FindFloor).fill
+		if fill != null and fill.credit_pieces > 0:
+			return float(fill.credits) / float(fill.credit_pieces)
+	return maxf(1.0, 0.03 * float(s.floor_needed))
 
 ## Whether an active ask may take player `id` (index k): an active kind, not on the Ward, the down rule on, the
 ## player up, and someone else still up after.

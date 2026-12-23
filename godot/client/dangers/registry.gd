@@ -7,6 +7,7 @@ const VIEWS := {
 	&"failing_lights": "res://client/dangers/failing_lights_view.gd",
 	&"grabber": "res://client/dangers/grabber_view.gd",
 	&"gusts": "res://client/dangers/gusts_view.gd",
+	&"lens_lock": "res://client/dangers/lens_lock_view.gd",
 	&"roost": "res://client/dangers/roost_view.gd",
 	&"snare": "res://client/dangers/snare_view.gd",
 	&"steam": "res://client/dangers/steam_view.gd",

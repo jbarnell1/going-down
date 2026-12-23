@@ -5,6 +5,7 @@
     "failing_lights": {"places": ["clinic"], "active": false, "test_only": false},
     "grabber": {"places": ["clinic", "annex", "reactor"], "active": true, "test_only": false},
     "gusts": {"places": ["ward"], "active": false, "test_only": false},
+    "lens_lock": {"places": ["clinic"], "active": false, "test_only": false, "extra": true, "needs_lamp": true},
     "roost": {"places": ["arboretum"], "active": false, "test_only": false},
     "snare": {"places": ["arboretum"], "active": true, "test_only": false},
     "steam":{"places": ["reactor"], "active": false, "test_only": false},

@@ -1959,6 +1959,8 @@ func _input(event: InputEvent) -> void:
 		if deal_view != null and not _esc_menu and not wheel_open and deal_view.key(k):
 			get_viewport().set_input_as_handled()
 			return
+		if k.physical_keycode == KEY_F and press_lock():
+			return
 		if k.physical_keycode == KEY_F and hud.prompt == AnnexNotesView.PROMPT and not annex_note_focus.is_empty() and not _esc_menu and not wheel_open:
 			note_reader.open_wall(int(annex_note_focus["id"]), str(annex_note_focus["text"]))
 			sfx.play("search_paper")
@@ -2236,6 +2238,16 @@ func inv_key(key: String) -> bool:
 			return _rec_send(&"alt")
 		_:
 			return false
+	return true
+
+## PZ1: F at the two-view lock: asks the host to work the thing the prompt is about (sim/dangers/lens_lock.gd). False when
+## the prompt on screen is not the lock's.
+func press_lock() -> bool:
+	if mode != "game" or _esc_menu or wheel_open or dangers_view == null or not is_instance_valid(dangers_view) or dangers_view.press < 0 \
+			or hud.prompt != dangers_view.press_prompt:
+		return false
+	pending_inv_op = "lock"
+	pending_inv_arg = dangers_view.press
 	return true
 
 ## BRIGHTNESS (the Esc menu's B): the card over whatever is on screen; the game goes on behind it.
@@ -3296,6 +3308,8 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 			hud.prompt_fill = down_view.fill
 		elif dangers_view != null and dangers_view.prompt != "":
 			prompt = dangers_view.prompt
+		elif dangers_view != null and dangers_view.press >= 0:
+			prompt = dangers_view.press_prompt   # PZ1: the drum, the handle or the find you look at
 		elif cab_view.is_open() or shop_view.is_open() or skills_view.is_open():
 			prompt = ""
 		elif at_cab:
@@ -3908,6 +3922,7 @@ func _update_search(s: Dictionary, me: Dictionary, home: bool, station: String, 
 	var blocked := off or down_view.prompt != "" or (home and bed is Dictionary and (bool((bed as Dictionary)["inBed"]) or bool((bed as Dictionary)["atBunk"]))) \
 		or station != "" or bool(me.get("canCall", false)) or bool(me.get("nearHold", false)) or _tape_in_reach(me) or int(s.get("nearHide", -1)) >= 0 \
 		or inv_view.f_op == "take" or not annex_note_focus.is_empty() \
+		or (dangers_view != null and dangers_view.press >= 0) \
 		or (level != null and level.has_meta(&"station") and str(level.get_meta(&"station").get(&"prompt")) != "")
 	search_view.update(s, link.my_id(), yaw, f_held, sprint, moving, blocked)
 
@@ -3982,6 +3997,15 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 	dangers_view.blink_dark = bool(s.get("dark", false))
 	dangers_view.soft = caught_pref.soft
 	var feet: Variant = Vector3(float(me["x"]), float(me.get("y", 0.0)), float(me["z"])) if me.has("x") else null
+	# PZ1: the two-view lock: where this player looks (nothing while down, aboard, in a hide, searching or with a card or
+	# a page up), and the lamps and flares its paint answers to.
+	var my_hide: Variant = s.get("mySeek")
+	var can_work := mode == "game" and str(me.get("status", "")) == "ok" and not bool(me.get("aboard", false)) and search_view.mine < 0 \
+		and not (my_hide is Dictionary and str((my_hide as Dictionary)["phase"]) != "out") \
+		and not (hud.menu_on or wheel_open or note_reader.is_open() or kiosk.is_open() or settings_panel.is_open())
+	dangers_view.look = {"at": PlayLink.camera_point(me), "yaw": yaw, "pitch": pitch, "level": int(me["level"])} if can_work else {}
+	dangers_view.lamps = lamp_view.beams
+	dangers_view.flares = flare_view.lights
 	dangers_view.update(dg, float(s.get("hostNow", 0.0)), feet, dt)
 
 ## DG0: the down screen's words for a danger's pinned player (sim/dangers.gd pins): the helper's prompt says cut down
@@ -5081,6 +5105,17 @@ func _command(c: String) -> String:
 			ek.pressed = true
 			_input(ek)
 			return JSON.stringify({"struggling": _struggling, "prompt": hud.prompt, "fill": hud.prompt_fill})
+		"lock":
+			# PZ1: F at the two-view lock, as the key does; answers whether it was the lock's, and the prompt. `lock look`: only
+			# what F would do, and how much of each painted picture the lamps and flares bring out (0 to 1).
+			var was := hud.prompt
+			if p.size() > 1 and p[1] == "look":
+				var shown: Array = []
+				for lk: Node in (dangers_view._views.values() if dangers_view != null else []):
+					if lk.get("glows") != null and not (lk.get("quads") as Array).is_empty():
+						shown = Array(lk.get("glows"))
+				return JSON.stringify({"prompt": was, "press": dangers_view.press if dangers_view != null else -1, "paint": shown})
+			return JSON.stringify({"ok": press_lock(), "prompt": was, "press": dangers_view.press if dangers_view != null else -1})
 		"mark":
 			# DR3: Q in the Annex, a crew mark at this player's feet where they face (the host checks the pad as for Q).
 			pending_mark = true

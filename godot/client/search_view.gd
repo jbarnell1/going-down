@@ -227,6 +227,10 @@ func on_events(events: Array, my: String, sfx: Object, now: int) -> String:
 						sfx.call("play", "search_paper")
 					"credits":
 						sfx.call("play", "teller_ding")
+		elif (ty == "dangerFound" or ty == "dangerCarton") and str(e.get("playerId", "")) == my:
+			# PZ1: what the two-view lock held says so as a drawer's find does (its own view plays the sounds).
+			result = Findables.result_line("credits" if ty == "dangerFound" else "juice", int(e.get("credits", 0)))
+			result_until = now + RESULT_MS
 		elif ty == "searchStart" and not e.get("silent", false) and str(e.get("playerId", "")) == my and sfx != null and not bool(e.get("fast", false)):
 			match str(e["kind"]):
 				"drawers_low":

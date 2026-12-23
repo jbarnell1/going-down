@@ -40,6 +40,11 @@ func draws_pinned(_pin: Array) -> bool:
 func lurch(_e: Dictionary) -> Vector2:
 	return Vector2.ZERO
 
+## PZ1, optional: what F would do at this record for a player looking so ({at: the eye, yaw, pitch, level}; {} when
+## they cannot work anything now): [the prompt, the number sent to the host as the request "lock"], or [].
+func press_of(_rec: Dictionary, _look: Dictionary) -> Array:
+	return []
+
 # --- helpers --------------------------------------------------------------------------------------
 
 ## The game's mix (assets/sfx/MIX.md, client/sfx.gd): every sound plays at the voice's own level (Sfx.BASE_DB), its

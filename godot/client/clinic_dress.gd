@@ -30,6 +30,7 @@ const FloorLib = preload("res://sim/floor.gd")
 const PlayroomLib = preload("res://sim/playroom.gd")
 const ANNEX_VIEW = preload("res://client/annex_view.gd")
 const PixelFont = preload("res://client/pixel_font.gd")
+const LensLock = preload("res://sim/dangers/lens_lock.gd")
 
 ## A piece stands at most this far off its wall face (m).
 const PROUD_MAX := 0.15
@@ -226,11 +227,15 @@ var _dirt := 0.0
 
 ## Dresses a built Clinic level (walls, furniture and lights are already there). Returns the records, also kept as the
 ## level's "dressing" meta.
-static func build(level: Level) -> Array[Dictionary]:
+## `zones`: wall boxes kept bare (lock_zones(); see keep_clear).
+static func build(level: Level, zones: Array[Dictionary] = []) -> Array[Dictionary]:
 	if off:
 		return []
 	var k := new()
 	k.lv = level
+	for z in zones:
+		for s: String in z.slots:
+			k._taken[s] = true
 	k._seed = "%s:%s" % [str(level.plan.get("seed", "")), str(level.plan.get("depth", 0))]
 	k._index_furniture()
 	for r: Dictionary in level.plan.rooms:
@@ -239,6 +244,57 @@ static func build(level: Level) -> Array[Dictionary]:
 	k._commit()
 	level.set_meta(&"dressing", k.records)
 	return k.records
+
+## PZ1: the walls the two-view lock hangs on (sim/dangers/lens_lock.gd: the cabinet, the painting), from the "dangers"
+## block: {box (level space, a little more than the piece), slots (the wall slots it covers, as _slot keys)}.
+static func lock_zones(block: Variant) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for r: Variant in ((block as Dictionary).get("r", []) if block is Dictionary else []):
+		if not r is Dictionary or str(r.get("kind", "")) != "lens_lock":
+			continue
+		var paint := str(r["state"]) == "paint"
+		var half: float = (LensLock.PAINT_HALF if paint else LensLock.WIDE * 0.5) + 0.04
+		var basis := Basis(Vector3.UP, float(r["yaw"]))
+		var at := Vector3(float(r["x"]), float(r["y"]), float(r["z"]))
+		var lo := LensLock.PAINT_Y - LensLock.PAINT_SIZE * 0.5 if paint else LensLock.FOOT
+		var hi := LensLock.SIGN_Y + LensLock.SIGN_SIZE * 0.5 if paint else LensLock.FOOT + LensLock.TALL
+		var box := AABB(at + basis * Vector3(-half, lo - 0.04, -0.02), Vector3.ZERO).expand(at + basis * Vector3(half, hi + 0.04, 0.05 if paint else LensLock.DEEP))
+		var v := Vector2i(roundi(-basis.z.x), roundi(-basis.z.z))
+		var slots: Array[String] = []
+		for k in 9:
+			var p := at + basis * Vector3(half * (k - 4) / 4.0, 0, 0.5)
+			var key := "%d:%d:%d:%d:%d" % [int(r["level"]), floori(p.x / Level.S), floori(p.z / Level.S), v.x, v.y]
+			if not slots.has(key):
+				slots.append(key)
+		out.append({"box": box, "slots": slots, "level": int(r["level"])})
+	return out
+
+## Whether any piece hangs in one of the zones.
+static func in_the_way(level: Level, zones: Array[Dictionary]) -> bool:
+	for z in zones:
+		for rec: Dictionary in level.get_meta(&"dressing", []):
+			if int(rec.level) == int(z.level) and (rec.aabb as AABB).intersects(z.box):
+				return true
+	return false
+
+## PZ1: called with the "dangers" block when a record first shows (client/dangers/dangers_view.gd): where a clock, a board
+## or a notice hangs on the lock's walls, the floor's dressing is hung again without those walls. Nothing on a floor
+## with no lock, or where nothing is in its way.
+static func keep_clear(level: Variant, block: Variant) -> void:
+	if not level is Level or not (level as Level).has_meta(&"dressing"):
+		return
+	var lv0 := level as Level
+	var zones := lock_zones(block)
+	if zones.is_empty() or not in_the_way(lv0, zones):
+		return
+	for c in lv0.get_children():
+		if c is MeshInstance3D and String(c.name).ends_with("_ldress"):
+			lv0.remove_child(c)
+			c.free()
+	build(lv0, zones)
+	for c in lv0.get_children():
+		if c is MeshInstance3D and String(c.name).ends_with("_ldress") and String(c.name).begins_with("0_"):
+			(c as MeshInstance3D).layers = Level.LOWER_LAYER
 
 func _index_furniture() -> void:
 	var by_id := {}

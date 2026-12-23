@@ -29,6 +29,9 @@ class Place:
 	var keep_clear: Array[Dictionary] = []
 	## Records already placed on this floor by other kinds.
 	var taken: Array[Dictionary] = []
+	## PZ1: the floor's furniture as the run has it (sim/furniture.gd pieces_for); the Clinic's and the Annex's only.
+	var pieces: Array = []
+	var hides: Array = []
 
 	## Whether a disc of radius r at (level, x, z) touches none of keep_clear.
 	func clear(level: int, x: float, z: float, r: float) -> bool:
@@ -66,6 +69,8 @@ class Who:
 	var aboard := false
 	## F held this tick (read-only; the kind decides what it means, e.g. a pinned player kicking).
 	var use := false
+	## PZ1: the thing they pressed F at this tick (the inventory request "lock"'s number), -1 for none.
+	var press := -1
 	var held_until := -1.0
 	var blind_until := -1.0
 
@@ -166,6 +171,14 @@ class Asks:
 
 	func cue(rec: Dictionary, cue_name: StringName, at: Move.Body) -> bool:
 		return _do.call(&"cue", rec, [cue_name, at])
+
+	## PZ1: `drawers` drawers' worth of found credits to player `id`, by the rule of a searched drawer.
+	func found(rec: Dictionary, id: String, drawers: float) -> bool:
+		return _do.call(&"found", rec, [id, drawers])
+
+	## PZ1: a juice carton to player `id`; false (and it stays) when their hands are full.
+	func carton(rec: Dictionary, id: String) -> bool:
+		return _do.call(&"carton", rec, [id])
 
 	## DG0R4, the Playroom only (refused elsewhere): a lure at `at` for the Minder. Heard during a count's search (never
 	## in the 6 s or the time to hide, never outside a count) when the Minder is within `reach` metres on its level: it

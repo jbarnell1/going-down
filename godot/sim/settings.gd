@@ -108,6 +108,7 @@ const SECTIONS: Array = [
 	[&"danger_failing_lights", &"dangers", "FAILING LIGHTS (THE CLINIC)"],
 	[&"danger_grabber", &"dangers", "THE CEILING GRABBER"],
 	[&"danger_gusts", &"dangers", "GUSTS (THE WARD)"],
+	[&"danger_lens_lock", &"dangers", "THE TWO-VIEW LOCK (THE CLINIC)"],
 	[&"danger_roost", &"dangers", "ROOSTS (THE ARBORETUM)"],
 	[&"danger_snare", &"dangers", "SNARES (THE ARBORETUM)"],
 	[&"danger_steam", &"dangers", "STEAM (THE REACTOR)"],
@@ -540,6 +541,13 @@ const ROWS: Array = [
 	[&"danger.gusts.grace", &"danger_gusts", "SWAY FORGIVES FIRST", "stopping within the sway's first moment never stumbles (delay and reaction)", "s", 0.45, 0.0, 0.6, 0.05, &"now", &"DG", F],
 	[&"danger.gusts.loud", &"danger_gusts", "A STUMBLE IS HEARD WITHIN", "the bang of a stumble, this near the house the Rigger is at", "m", 80.0, 0.0, 80.0, 5.0, &"now", &"DG", F],
 	# END gusts rows
+	# DANGER lens_lock rows (PZ1: not a danger, a locked cabinet; sim/dangers/lens_lock.gd)
+	[&"danger.lens_lock.pay", &"danger_lens_lock", "THE ENVELOPE PAYS", "in drawers: what one drawer with credits holds on that floor, this many times over", "drawers", 3.0, 0.5, 10.0, 0.5, &"now", &"DG", F],
+	[&"danger.lens_lock.stuck", &"danger_lens_lock", "HANDLE STUCK AFTER A WRONG PULL", "the drums still turn", "s", 5.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.lens_lock.buzz_loud", &"danger_lens_lock", "WRONG PULL'S BUZZ CARRIES", "how far a resident that hunts by sound hears it (the Orderly does not)", "m", 16.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.lens_lock.scrape_loud", &"danger_lens_lock", "THE DOOR'S SCRAPE CARRIES", "the same, for the cabinet opening", "m", 10.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.lens_lock.from", &"danger_lens_lock", "NONE NEARER THE LIFT", "neither the cabinet nor the painting within this walk of the lift", "cells", 5.0, 0.0, 20.0, 1.0, &"floor", &"DG", W],
+	# END lens_lock rows
 	# DANGER roost rows
 	[&"danger.roost.count", &"danger_roost", "ROOSTS A FLOOR", "trees with a roost of birds on an Arboretum floor (fewer when fewer fit)", "", 4.0, 0.0, 8.0, 1.0, &"floor", &"DG", W],
 	[&"danger.roost.trigger", &"danger_roost", "SETS IT OFF WITHIN", "walking or sprinting this near the tree sends the roost up (the pale ground under it)", "m", 2.5, 1.5, 4.0, 0.1, &"floor", &"DG", F],
@@ -758,6 +766,9 @@ const WIRED_IDS: Array[StringName] = [
 	&"danger.gusts.gap_min", &"danger.gusts.gap_max", &"danger.gusts.hold_speed", &"danger.gusts.stumble_hold",
 	&"danger.gusts.grace", &"danger.gusts.loud", &"danger.gusts.creep_safe",
 	# END gusts wired
+	# DANGER lens_lock wired
+	&"danger.lens_lock.pay", &"danger.lens_lock.stuck", &"danger.lens_lock.buzz_loud", &"danger.lens_lock.scrape_loud", &"danger.lens_lock.from",
+	# END lens_lock wired
 	# DANGER roost wired
 	&"danger.roost.count", &"danger.roost.trigger", &"danger.roost.stir", &"danger.roost.walk_floor", &"danger.roost.loud", &"danger.roost.cone", &"danger.roost.burst", &"danger.roost.away", &"danger.roost.settle", &"danger.roost.calm", &"danger.roost.lift_clear", &"danger.roost.spacing",
 	# END roost wired

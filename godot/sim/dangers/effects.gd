@@ -47,6 +47,8 @@ class DangerFloor:
 	var forced: Dictionary = {}
 	## Where each player stood at the last step (a kind's "still"): id -> Move.Body.
 	var last: Dictionary = {}
+	## PZ1: extra kinds this run has had: kind -> [floor key, day index, day number] (sim/dangers.gd _may_place_extra).
+	var once: Dictionary = {}
 	var _solid_base: Move.Solids = null
 	var _solid_has_base := false
 	var _solid_cache: Move.Solids = null
@@ -68,6 +70,7 @@ class DangerFloor:
 		d.prompts = prompts
 		d.forced = forced
 		d.last = last
+		d.once = once
 		# The walk model's boxes stay valid until a writer changes doors or solids (it calls dirty()).
 		d._solid_base = _solid_base
 		d._solid_has_base = _solid_has_base

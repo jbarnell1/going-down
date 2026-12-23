@@ -8,6 +8,7 @@ extends Node3D
 const Registry = preload("res://client/dangers/registry.gd")
 const DownView = preload("res://client/down_view.gd")
 const Run = preload("res://sim/run.gd")
+const WallDress = preload("res://client/clinic_dress.gd")
 const FloorDress = preload("res://client/clinic_floor_dress.gd")
 const AnnexFloorDress = preload("res://client/annex_floor_dress.gd")
 const PlayroomFloorDress = preload("res://client/playroom_floor_dress.gd")
@@ -20,6 +21,14 @@ var block: Dictionary = {}
 var ht := 0.0
 ## The prompt for the local player this frame ("" for none), from a kind's ask.prompt.
 var prompt := ""
+## PZ1: set by client/main.gd each frame: where the local player looks from and to ({} when they can work nothing), the
+## carried lamps lit now (client/lamp_view.gd beams) and the flares burning (client/flare_view.gd lights).
+var look := {}
+var lamps := {}
+var flares := {}
+## PZ1: the thing F would work this frame: its prompt ("" for none) and its number (-1), from a kind's press_of.
+var press_prompt := ""
+var press := -1
 var _ctx: Dictionary = {}
 var _views := {}
 var _recs := {}
@@ -104,6 +113,8 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 	# and marks (client/clinic_floor_dress.gd keep_clear; nothing on other floors). Only when one first shows.
 	if first:
 		FloorDress.keep_clear(_ctx.get("level"), block)
+		# PZ1: and the Clinic's walls clear of the two-view lock (client/clinic_dress.gd keep_clear; nothing without one).
+		WallDress.keep_clear(_ctx.get("level"), block)
 		# DR3: the Annex's clocks and sprinklers likewise (client/annex_floor_dress.gd keep_clear; nothing elsewhere).
 		AnnexFloorDress.keep_clear(_ctx.get("level"), block)
 		# DR4: the Playroom's ceiling speakers and grilles likewise (client/playroom_floor_dress.gd keep_clear).
@@ -117,6 +128,14 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 			# DG0R3: its looping sounds muffled again through walls as the ear moves.
 			if (_views[id] as Node).has_method("wall_check"):
 				(_views[id] as Node).call("wall_check", Time.get_ticks_msec() / 1000.0)
+	press_prompt = ""
+	press = -1
+	for id: int in _views:
+		if seen.has(id):
+			var pr: Array = (_views[id] as Node).call("press_of", _recs[id], look)
+			if press < 0 and pr.size() == 2:
+				press_prompt = str(pr[0])
+				press = int(pr[1])
 	prompt = ""
 	if my_feet is Vector3:
 		for p: Array in block.get("prompts", []):
