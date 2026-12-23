@@ -462,6 +462,7 @@ static func _on_tell(tells: Array, r: Dictionary) -> String:
 func test_nothing_lies_on_or_over_a_danger_or_its_marks(t: T) -> void:
 	var floors := 0
 	var dangers := 0
+	var lower := 0
 	var cleared := 0
 	var kinds := {}
 	for i in (8 if t.quick else 20):
@@ -482,6 +483,13 @@ func test_nothing_lies_on_or_over_a_danger_or_its_marks(t: T) -> void:
 				before += 1 if _on_tell(tells, r) != "" else 0
 			var others := a.get_child_count() - _flush_meshes(a).size()
 			Flush.keep_clear(a, block)
+			var lit_wrong := PackedStringArray()
+			for mi in _flush_meshes(a):
+				var low := (mi.mesh as Mesh).get_aabb().position.y < LH - 0.0005
+				lower += 1 if low else 0
+				if (mi.layers & Level.UPPER_LAMP_MASK == 0) != low:
+					lit_wrong.append(String(mi.name))
+			t.check(lit_wrong.is_empty(), "the Clinic t14b-%d/%d: laid again, the lower storey's pieces are still out of the upper lamps' light: %s" % [i, depth, ", ".join(lit_wrong.slice(0, 3))])
 			var bad := PackedStringArray()
 			for r: Dictionary in records(a):
 				var why := _on_tell(tells, r)
@@ -503,6 +511,7 @@ func test_nothing_lies_on_or_over_a_danger_or_its_marks(t: T) -> void:
 			a.free()
 			b.free()
 	t.check(floors >= 4 and kinds.has("trapdoor") and kinds.has("grabber"), "floors with dangers checked: %d, %d dangers, kinds %s" % [floors, dangers, kinds.keys()])
+	t.check(lower > 0, "(%d of them on a lower storey)" % lower)
 	t.check(cleared > 0, "pieces that would have lain on a danger were left out (%d)" % cleared)
 	t.note("%d floors, %d dangers, %d pieces kept off them" % [floors, dangers, cleared])
 

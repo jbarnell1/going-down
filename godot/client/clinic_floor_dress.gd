@@ -644,5 +644,8 @@ func _commit() -> void:
 		mi.mesh = st.commit()
 		mi.material_override = far_mat if key.ends_with("_far_lflush") else mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# As Level.split_storeys does once for a new floor; keep_clear lays these again after that.
+		if key.begins_with("0_"):
+			mi.layers = Level.LOWER_LAYER
 		lv.add_child(mi)
 	_sts.clear()
