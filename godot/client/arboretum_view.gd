@@ -751,7 +751,7 @@ func _pieces() -> void:
 				_lamp(at, true)
 			&"fountain", &"statue", &"arch", &"sundial":
 				# LA4: the small landmarks' shapes (client/arboretum_dress.gd).
-				_dr.small(p.kind, at, r)
+				_dr.small(p.kind, at)
 				if p.kind == &"fountain":
 					_fireflies(at + Vector3(0, 0.9, 0))
 			&"shed", &"bench", &"under", &"log":
@@ -796,26 +796,6 @@ func _tree(at: Vector3, x: int, z: int, r: float, dead: bool) -> void:
 	if not dead:
 		_leaf_card(fork.lerp(tip, 0.45), along * 1.52 + Vector3.UP * 0.24,
 			Vector3(-along.z, -0.30, along.x) * 1.13, Color(0.075, 0.12, 0.068))
-
-func _rose_arch(at: Vector3, r: float) -> void:
-	var iron := Color(0.22, 0.24, 0.19)
-	for z: float in [-0.14, 0.14]:
-		for x: float in [-0.51, 0.51]:
-			_box("iron", Vector3(0.045, 1.94, 0.045), at + Vector3(x, 0, z), iron)
-		for k in 8:
-			var a := PI * k / 8.0
-			var b := PI * (k + 1) / 8.0
-			var start := at + Vector3(cos(a) * 0.51, 1.94 + sin(a) * 0.51, z)
-			var end := at + Vector3(cos(b) * 0.51, 1.94 + sin(b) * 0.51, z)
-			_taper("iron", PackedVector3Array([start, end]), PackedFloat32Array([0.027, 0.027]),
-				(end - start).normalized(), 0.0, iron, 4)
-	for k in 5:
-		var a := 0.24 + k * 0.53
-		var at_leaf := at + Vector3(cos(a) * 0.52, 1.94 + sin(a) * 0.54, 0.0)
-		_leaf_card(at_leaf, Vector3(0.08, 0.20, 0.07), Vector3(0.12, 0.02, 0.14), Color(0.125, 0.165, 0.088))
-		if k % 2 == 0:
-			_box("thicket", Vector3(0.09, 0.08, 0.12), at_leaf + Vector3(0.017, 0.08, -0.04),
-				Color(0.30, 0.095, 0.095), false, r + k)
 
 static func _facing(f: StringName) -> Vector3:
 	return Vector3(float(Floor.dir_dx(f)), 0, float(Floor.dir_dy(f)))

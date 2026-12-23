@@ -433,6 +433,17 @@ def paint_material(name):
     L(geo.outputs["Normal"], nrm.inputs[0])
 
     col = lin(base)
+    if "brick" in more:
+        # Coursed brick on upright walls that stand along x or y: (the other bricks' colour, the mortar's).
+        lie = N("ShaderNodeCombineXYZ")
+        L(math_("ADD", sep.outputs["X"], sep.outputs["Y"]), lie.inputs[0])
+        L(sep.outputs["Z"], lie.inputs[1])
+        bk = N("ShaderNodeTexBrick")
+        L(lie.outputs[0], bk.inputs["Vector"])
+        for k, v in (("Color1", col), ("Color2", lin(more["brick"][0])), ("Mortar", lin(more["brick"][1])), ("Scale", 1.0), ("Mortar Size", 0.007),
+                     ("Mortar Smooth", 0.2), ("Bias", -0.1), ("Brick Width", 0.225), ("Row Height", 0.075)):
+            bk.inputs[k].default_value = v
+        col = bk.outputs["Color"]
     # Its own unevenness, broad and fine.
     v = math_("ADD", math_("MULTIPLY", math_("SUBTRACT", noise(5.0), 0.5), uneven * 5.0), math_("MULTIPLY", math_("SUBTRACT", noise(60.0, 2.0), 0.5), uneven * 3.0))
     if "grain" in more:

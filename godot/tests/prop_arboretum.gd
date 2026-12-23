@@ -1091,9 +1091,10 @@ func _check_garden_meshes(t: T, g: Arboretum.Garden, view: Node3D, tag: String) 
 	t.check(gravel_edges > 0, "%s: gravel thins at exposed edges" % tag)
 	t.eq(floor_off_plane, 0, "%s: dressed ground stays on the movement plane" % tag)
 	t.eq(shadow_casters, 0, "%s: garden art batches add no shadow pass" % tag)
-	# (165,000 since MD4, 22 Dec 2026; 100,000 before. The garden drew some 98,000; the landmarks and the hides are models
-	# now, up to fifty thousand more, spread over the floor and each drawn only when it is in view.)
-	t.check(batched < 650 and triangles < 165000, "%s: %d mesh batches and %d triangles" % [tag, batched, triangles])
+	# (200,000 since MD5, 23 Dec 2026; 165,000 since MD4; 100,000 before. The garden drew some 98,000; the landmarks and
+	# the hides are models now, up to fifty thousand more, and MD5's bandstand, lodge, aviary and arch are up to forty-six
+	# thousand on a floor that has all four. They stand apart and each is drawn only when it is in view.)
+	t.check(batched < 650 and triangles < 200000, "%s: %d mesh batches and %d triangles" % [tag, batched, triangles])
 	if t.check(lantern != null, "%s: the park lanterns are drawn" % tag):
 		t.check(float(lantern.get_shader_parameter(&"energy")) > 0.0, "%s: park lanterns glow when lit" % tag)
 		view.call(&"_apply", 0.0)

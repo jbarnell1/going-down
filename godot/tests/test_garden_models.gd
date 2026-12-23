@@ -18,12 +18,12 @@ const Run = preload("res://sim/run.gd")
 const Models = preload("res://tests/test_clinic_models.gd")
 
 ## The most triangles of each: the landmarks stand once on a floor, the rest up to a dozen times.
-const BUDGET := {"statue": 14000, "fountain": 10000, "sundial": 6000, "sheds": 6000, "bench": 8000, "log": 9000, "shed": 4000,
+const BUDGET := {"statue": 14000, "fountain": 10000, "sundial": 6000, "sheds": 6000, "bandstand": 15000, "lodge": 13000, "aviary": 9000, "arch": 14000, "bench": 8000, "log": 9000, "shed": 4000,
 	"shed_roof": 1000, "under": 2000, "potting": 4000, "potting_open": 4000, "seeds": 4000, "seeds_open": 4000,
 	"chest": 4000, "chest_open": 5000, "bin": 4000, "bin_open": 5000}
 ## How far the wall behind each hide is from the spot a player crouches on (sim/arboretum.gd HIDE_SPEC), m.
 const HIDES: Array[StringName] = [&"shed", &"bench", &"under", &"log"]
-const SEEDS: Array[String] = ["lk1", "alpha", "night"]
+const SEEDS: Array[String] = ["lk1", "alpha", "night", "garden-1"]
 
 static func _of(name: String) -> PackedVector3Array:
 	return (ModelBatch.model(View.MODEL_DIR % name)[0] as Mesh).get_faces()
@@ -56,6 +56,8 @@ func test_a_hide_keeps_off_the_wall_behind_it(t: T) -> void:
 		t.check(b.size.x < 1.9 and b.end.z < 0.46, "%s: %.2f m across, %.2f m out in front" % [kind, b.size.x, b.end.z])
 
 func test_every_hide_and_landmark_on_a_floor_has_its_model(t: T) -> void:
+	var buildings := {}
+	var lodge_sheds := 0
 	for seed_: String in SEEDS:
 		var plan := Arboretum.generate_arboretum(seed_, 5)
 		var level := Level.new()
@@ -67,7 +69,7 @@ func test_every_hide_and_landmark_on_a_floor_has_its_model(t: T) -> void:
 				stood[String(c.name)] = c
 		var looked := 0
 		for p in Furniture.pieces_for(plan):
-			if not p.kind in HIDES and not p.kind in [&"fountain", &"statue", &"sundial"]:
+			if not p.kind in HIDES and not p.kind in [&"fountain", &"statue", &"sundial", &"arch"]:
 				continue
 			looked += 1
 			var key := "Model_%s_%d_%d" % [p.kind, p.x, p.y]
@@ -80,8 +82,25 @@ func test_every_hide_and_landmark_on_a_floor_has_its_model(t: T) -> void:
 				t.check((mi.basis * Vector3(0, 0, 1)).distance_to(f) < 0.001, "%s: %s opens the way it is used from" % [seed_, key])
 			if p.kind == &"shed":
 				t.check(stood.has("Model_shed_roof_%d_%d" % [p.x, p.y]), "%s: %s has its roof" % [seed_, key])
+		# The buildings: each its own model in the middle of its cell, the lodge's front away from the hide against it.
+		for l in Arboretum.garden_of(plan).landmarks:
+			if l.building < 0 or not l.kind in [&"bandstand", &"lodge", &"aviary", &"sheds"]:
+				continue
+			buildings[l.kind] = true
+			var mid := Vector3((l.building % Arboretum.W) * 2.0 + 1.0, 0, (l.building / Arboretum.W) * 2.0 + 1.0)
+			var key := "Model_%s_%d_%d" % [l.kind, roundi(mid.x * 100.0), roundi(mid.z * 100.0)]
+			if not t.check(stood.has(key), "%s: the %s has its model (%s)" % [seed_, l.kind, key]) or l.kind != &"lodge":
+				continue
+			var front := (stood[key] as Node3D).basis * Vector3(0, 0, 1)
+			for p in Furniture.pieces_for(plan):
+				var to := Vector3(p.x / 100.0, 0, p.y / 100.0) - mid
+				if p.kind == &"shed" and to.length() < 1.6:
+					lodge_sheds += 1
+					t.check(front.dot(to.normalized()) < -0.9, "%s: the lodge's windows look away from the shed against it (%s, %s)" % [seed_, front, to])
 		t.check(looked >= 10, "%s: %d hides and small landmarks looked at" % [seed_, looked])
 		level.free()
+	t.check(lodge_sheds >= 2, "%d lodges with a hide shed against them were looked at" % lodge_sheds)
+	t.eq(buildings.size(), 4, "the bandstand, the lodge, the aviary and the shed row were all seen (%s)" % [buildings.keys()])
 
 ## Lying down, in pieces: past the plinth nothing of the figure is higher than a knee but the one arm, and on the plinth
 ## nothing is left above the ankles.

@@ -2,7 +2,7 @@
 has looked after for decades, damp, mossed over, still where they were put down.
 
 Looks only. Each piece stands in the frame the game stands it in: its front looks along -Y (Godot +Z).
-  - the landmarks (statue, fountain, sundial, sheds) round the middle of their solid;
+  - the landmarks (statue, fountain, sundial, sheds, bandstand, lodge, aviary, arch) round the middle of their solid;
   - the hides (shed, shed_roof, bench, log, under) round the spot a player crouches on;
   - the storage (potting, seeds, chest, bin and each one opened) round the middle of its footprint.
 Out: godot/assets/props/garden/<name>.glb. Run from the checkout root (Blender 5.3):
@@ -69,11 +69,24 @@ kit.PAINTS.update({
     "torn": ("#33261a", 0.16, 0.0, "#33261a", 0.25),
     "fungus": ("#c39a5c", 0.12, 0.60, "#e0cfa2", 0.10),
     "packet": ("#c9bd98", 0.08, 0.0, "#c9bd98", 0.15),
+    "score": ("#74664a", 0.16, 0.0, "#74664a", 0.75),
     "packet_red": ("#9c4a38", 0.08, 0.0, "#9c4a38", 0.15),
     "ink": ("#4a463c", 0.05, 0.0, "#4a463c", 0.0),
     "brass": ("#a8843f", 0.10, 0.35, "#5f7f6c", 0.30),
     "glove": ("#8f7a4c", 0.12, 0.0, "#8f7a4c", 0.40),
     "steel": ("#7d8484", 0.12, 0.45, "#7a4a30", 0.30),
+    "brick": ("#8a4a35", 0.10, 0.0, "#8a4a35", 0.65, {"brick": ("#6b3a2c", "#9a9080"), "moss": (MOSS, 0.30)}),
+    "ironwork": ("#3f5147", 0.08, 0.70, "#7c5236", 0.35),
+    "lead": ("#66716f", 0.12, 0.30, "#8b9592", 0.50, {"moss": (MOSS, 0.35)}),
+    "ceiling": ("#8d846a", 0.10, 0.40, "#a99878", 0.30, {"grain": ALONG}),
+    "cream": ("#aaa58c", 0.07, 0.60, "#6d5b47", 0.55),
+    "slate": ("#4a5055", 0.12, 0.35, "#6a7074", 0.35, {"moss": (MOSS, 0.40)}),
+    "slate_b": ("#3d4247", 0.12, 0.35, "#6a7074", 0.35, {"moss": (MOSS, 0.55)}),
+    "ivy": ("#5a7a45", 0.22, 0.0, "#5a7a45", 0.0),
+    "ivy_b": ("#788f52", 0.22, 0.0, "#788f52", 0.0),
+    "rose": ("#c23a48", 0.16, 0.0, "#c23a48", 0.0),
+    "rose_dry": ("#8f5540", 0.20, 0.0, "#8f5540", 0.0),
+    "feather": ("#b9b4a4", 0.08, 0.0, "#b9b4a4", 0.0),
     "grip": ("#8b4b33", 0.08, 0.40, "#b8966a", 0.20),
 })
 
@@ -958,7 +971,498 @@ def bin_open():
     return bin_(True)
 
 
-PIECES = {f.__name__: (f, 1024) for f in (statue, fountain, sheds, bench)}
+# --- the landmarks a player steers by from across the garden -----------------------------------------------------------
+
+
+def octo(r, z, turn=22.5):
+    return [(r * math.cos(math.radians(turn + 45 * k)), r * math.sin(math.radians(turn + 45 * k)), z) for k in range(8)]
+
+
+def prism(p, poly, z0, z1, paint, xf=None):
+    """A flat shape (x, y), counter-clockwise, standing from z0 to z1."""
+    n = len(poly)
+    p.add([(x, y, z0) for x, y in poly] + [(x, y, z1) for x, y in poly],
+          [tuple(reversed(range(n))), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)], paint, False, xf)
+
+
+def upright(p, poly, y0, y1, paint, xf=None):
+    """A flat shape (x, z) standing up, from y0 (its face, towards -Y) to y1."""
+    prism(p, poly, -y1, -y0, paint, (xf or Matrix()) @ R(90, "X"))
+
+
+def sprigs(p, spots, paints, rnd):
+    """Living leaves at [(place, the way they look, size)]: a small closed fold each."""
+    for c, way, s in spots:
+        q = T(*c) @ Vector((0, 0, 1)).rotation_difference(Vector(way).normalized()).to_matrix().to_4x4() @ R(rnd.uniform(0, 360), "Z")
+        w = s * 0.62
+        v = [(-s, 0, 0.0), (0, -w, s * 0.25), (s, 0, -s * 0.10), (0, w, s * 0.25), (0, 0, s * 0.05), (0, 0, s * 0.05 - 0.004)]
+        p.add(v, [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4), (1, 0, 5), (2, 1, 5), (3, 2, 5), (0, 3, 5)], rnd.choice(paints), False, q)
+
+
+def bandstand():
+    """The bandstand: a brick base with a stone edge, a planked deck, eight cast-iron columns with their brackets, a
+    railing with rings in it, and a swept lead roof with a lyre on top. Somebody's music stand is still up."""
+    p = Piece("bandstand")
+    rnd = random.Random("bandstand")
+    p.slab((-0.985, -0.985, 0.040), (0.985, 0.985, 0.415), "brick")
+    p.slab((-1.005, -1.005, 0.0), (1.005, 1.005, 0.058), "stone_old", 0.012)
+    for i in range(4):
+        for j in range(4):
+            if i in (0, 3) or j in (0, 3):
+                x, y = -1.03 + 0.515 * i, -1.03 + 0.515 * j
+                p.slab((x + 0.002, y + 0.002, 0.408), (x + 0.513, y + 0.513, 0.486 + rnd.uniform(-0.003, 0.003)), "stone", 0.010)
+    for k in range(4):
+        q = R(90 * k, "Z")
+        p.slab((-0.215, -1.000, 0.150), (0.215, -0.970, 0.330), "iron", 0.006, 1, q)
+        for i in range(7):
+            p.slab((-0.180 + 0.055 * i - 0.014, -1.0015, 0.172), (-0.180 + 0.055 * i + 0.022, -0.990, 0.308), "dark", 0.0, 1, q)
+    # The deck.
+    p.loft([octo(1.120, 0.480), octo(1.126, 0.486), octo(1.126, 0.520), octo(1.118, 0.526)], "skirt", False)
+    n, a = 15, 1.036
+    for i in range(n):
+        y0, y1 = -a + 2 * a * i / n + 0.0004, -a + 2 * a * (i + 1) / n - 0.0004
+        h0, h1 = (min(a, a * math.sqrt(2) - abs(y)) for y in (y0, y1))
+        top = 0.548 + rnd.uniform(-0.003, 0.002)
+        cut = rnd.uniform(-0.6, 0.6)
+        for x0, x1, e0, e1 in ((-1, cut - 0.0004, h0, h1), (cut + 0.0004, 1, h0, h1)):
+            l0, l1 = (-e0, -e1) if x0 == -1 else (x0, x0)
+            r0, r1 = (e0, e1) if x1 == 1 else (x1, x1)
+            prism(p, [(l0, y0), (r0, y0), (r1, y1), (l1, y1)], 0.522, top, "deck")
+    # The columns.
+    feet = [Vector(v) for v in octo(0.980, 0.0)]
+    for f in feet:
+        p.lathe([(0.062, 0.540), (0.062, 0.585), (0.046, 0.600), (0.053, 0.630), (0.038, 0.660), (0.033, 0.760), (0.032, 1.440), (0.043, 1.465), (0.032, 1.490),
+                 (0.027, 2.290), (0.042, 2.315), (0.032, 2.345), (0.056, 2.420), (0.060, 2.460), (0.030, 2.462), (0.030, 2.680)], "ironwork", 8, T(f.x, f.y, 0))
+    for k in range(8):
+        a, b = feet[k], feet[(k + 1) % 8]
+        d = (b - a).normalized()
+        out = Vector((a + b)).normalized()
+        L = (b - a).length
+
+        def at(t, z):
+            v = a + d * t
+            return (v.x, v.y, z)
+        p.tube([at(0.0, 1.430), at(L, 1.430)], 0.022, "ironwork", 7)
+        p.tube([at(0.0, 1.285), at(L, 1.285)], 0.011, "ironwork", 5)
+        p.tube([at(0.0, 0.660), at(L, 0.660)], 0.014, "ironwork", 5)
+        for i in range(3):
+            p.ring(at(L * (i + 1) / 4, 1.357), out, 0.058, 0.0085, "ironwork", 12, 4)
+        for i in range(5):
+            t = L * (i + 1) / 6
+            if (k, i) == (2, 3):
+                continue
+            lean = 0.075 if (k, i) == (2, 2) else 0.0
+            p.tube([at(t, 0.660), at(t + lean, 0.980), at(t, 1.285)], 0.0095, "ironwork", 5)
+        # The brackets under the eaves: a quarter turn and a curl on each side of a column.
+        for t0, s in ((0.0, 1), (L, -1)):
+            p.tube([at(t0 + s * (0.030 + 0.250 * (1 - math.cos(u * PI / 2))), 2.080 + 0.390 * math.sin(u * PI / 2)) for u in (0, 0.2, 0.4, 0.6, 0.8, 1.0)], 0.0125, "ironwork", 5)
+            p.ring(at(t0 + s * 0.100, 2.375), out, 0.052, 0.0085, "ironwork", 11, 4)
+        turn = math.degrees(math.atan2(d.y, d.x))
+        m = (a + b) / 2
+        p.box((0, 0, 0), (L + 0.02, 0.060, 0.090), "door", 0.006, 1, T(m.x, m.y, 2.505) @ R(turn, "Z"))
+        # The valance: a board cut in scallops under the edge of the roof.
+        w = 1.500 * math.sin(PI / 8) * 2
+        edge = [(-w / 2, 2.740), (-w / 2, 2.640)]
+        for i in range(6):
+            c = -w / 2 + w * (i + 0.5) / 6
+            edge += [(c + w / 12 * math.cos(g), 2.632 - 0.068 * math.sin(g)) for g in (PI, PI * 0.78, PI * 0.5, PI * 0.22)]
+        edge += [(w / 2, 2.632), (w / 2, 2.740)]
+        o = out * 1.500 * math.cos(PI / 8)
+        upright(p, edge, -0.012, 0.012, "cream", T(o.x, o.y, 0) @ R(turn, "Z"))
+    # The ceiling, boarded, with its ribs, and the hook the lantern hangs from.
+    for k in range(8):
+        a, b = (Vector(v) for v in (octo(1.490, 0)[k], octo(1.490, 0)[(k + 1) % 8]))
+        turn = math.degrees(math.atan2(b.y - a.y, b.x - a.x))
+        q = R(turn, "Z")
+        r = 1.490 * math.cos(PI / 8)
+        half = math.tan(PI / 8)
+        for i in range(7):
+            y0, y1 = -r * (i + 1) / 7 + 0.002, -r * i / 7 - 0.002
+            prism(p, [(y0 * half, y0), (-y0 * half, y0), (-y1 * half, y1), (y1 * half, y1)], 2.690 + 0.004 * (i % 2), 2.712, "ceiling", q)
+        p.tube([(0, 0, 2.678), (a.x, a.y, 2.678)], 0.021, "door", 5)
+    p.lathe([(0.0, 2.600), (0.040, 2.610), (0.100, 2.660), (0.115, 2.700)], "door", 10)
+    p.tube([(0, 0, 2.625), (0, 0, 2.540)], 0.007, "iron", 5)
+    # The roof: swept like a bell, a lead roll on each hip.
+    sweep = [(1.545, 2.722), (1.580, 2.728), (1.580, 2.765), (1.500, 2.800), (1.300, 2.880), (1.060, 3.000), (0.810, 3.170), (0.580, 3.390), (0.390, 3.640), (0.245, 3.880), (0.160, 4.040), (0.120, 4.075)]
+    p.loft([octo(r, z) for r, z in sweep], "lead", False)
+    for k in range(8):
+        p.tube([octo(r + 0.004, z + 0.004)[k] for r, z in sweep[2:-1]], 0.021, "lead", 5)
+    p.lathe([(0.150, 4.050), (0.165, 4.075), (0.150, 4.100), (0.065, 4.130), (0.045, 4.190), (0.082, 4.240), (0.082, 4.270), (0.040, 4.320), (0.020, 4.350), (0.018, 4.420)], "ironwork", 10)
+    lyre = R(25, "Z") @ T(0, 0, 4.400)
+    for s in (-1, 1):
+        p.tube([(0.0, 0, 0.0), (s * 0.090, 0, 0.030), (s * 0.140, 0, 0.110), (s * 0.115, 0, 0.210), (s * 0.090, 0, 0.290), (s * 0.120, 0, 0.360), (s * 0.170, 0, 0.375)],
+               [0.020, 0.024, 0.022, 0.018, 0.016, 0.015, 0.011], "ironwork", 6, xf=lyre)
+        ball(p, (s * 0.172, 0, 0.372), 0.021, "ironwork", lyre, 7, 5)
+    p.tube([(-0.110, 0, 0.285), (0.110, 0, 0.285)], 0.013, "ironwork", 5, xf=lyre)
+    for i in range(3):
+        p.tube([(-0.042 + 0.042 * i, 0, 0.025), (-0.042 + 0.042 * i, 0, 0.285)], 0.0065, "ironwork", 4, xf=lyre)
+    # What the band left: a music stand, still up, and a chair that is not.
+    q = T(0.340, 0.260, 0.550) @ R(150, "Z")
+    for k in range(3):
+        p.tube([(0, 0, 0.200), (math.cos(TAU * k / 3) * 0.210, math.sin(TAU * k / 3) * 0.210, 0.006)], 0.007, "iron", 5, xf=q)
+    p.tube([(0, 0, 0.120), (0, 0, 0.960)], 0.008, "iron", 6, xf=q)
+    desk = q @ T(0, -0.020, 1.040) @ R(-24, "X")
+    p.slab((-0.215, -0.004, -0.150), (0.215, 0.004, 0.150), "iron", 0.002, 1, desk)
+    p.slab((-0.215, -0.050, -0.156), (0.215, 0.004, -0.146), "iron", 0.002, 1, desk)
+    for x0, x1, z1, turn in ((-0.170, -0.004, 0.100, 2), (0.004, 0.166, 0.096, -5)):
+        page = desk @ R(turn, "Y")
+        p.slab((x0, -0.010, -0.141), (x1, -0.004, z1), "score", 0.0, 1, page)
+        for k in range(5):
+            p.slab((x0 + 0.016, -0.0116, z1 - 0.040 - 0.042 * k), (x1 - 0.016, -0.009, z1 - 0.026 - 0.042 * k), "dark", 0.0, 1, page)
+    q = T(-0.300, -0.180, 0.765) @ R(200, "Z") @ R(90, "Y")
+    for x in (-0.180, 0.180):
+        p.tube([(x, 0.180, -0.440), (x, -0.200, 0.420)], 0.011, "iron", 6, xf=q)
+        p.tube([(x, -0.180, -0.440), (x, 0.140, 0.010)], 0.011, "iron", 6, xf=q)
+    for i in range(4):
+        p.slab((-0.185, -0.170 + 0.085 * i, 0.000), (0.185, -0.095 + 0.085 * i, 0.016), "board", 0.004, 1, q)
+    p.slab((-0.185, -0.205, 0.300), (0.185, -0.187, 0.400), "board", 0.004, 1, q)
+    spots = [(rnd.uniform(-0.7, 0.7), rnd.uniform(-0.7, 0.7), 0.552, rnd.uniform(0.030, 0.050)) for _ in range(22)]
+    leaves(p, spots, rnd)
+    return done(p)
+
+
+def sash(p, q, lit_side=1):
+    """A sash window on a wall face at y = 0 looking along -Y, its sill at 0.86."""
+    p.slab((-0.285, -0.075, 0.850), (0.285, 0.020, 0.900), "stone", 0.008, 1, q)
+    p.slab((-0.265, -0.020, 1.860), (0.265, 0.020, 1.985), "stone", 0.008, 1, q)
+    upright(p, [(-0.040, 1.850), (0.040, 1.850), (0.056, 2.010), (-0.056, 2.010)], -0.034, 0.010, "stone", q)
+    p.slab((-0.252, -0.006, 0.898), (0.252, 0.012, 1.862), "pane", 0.0, 1, q)
+    for x in (-0.236, 0.236):
+        p.slab((x - 0.018, -0.030, 0.898), (x + 0.018, 0.010, 1.862), "cream", 0.004, 1, q)
+    for z, y in ((0.918, -0.020), (1.384, -0.024), (1.842, -0.028)):
+        p.slab((-0.236, y - 0.006, z - 0.022), (0.236, 0.010, z + 0.022), "cream", 0.004, 1, q)
+    p.slab((-0.010, -0.020, 0.900), (0.010, 0.010, 1.860), "cream", 0.003, 1, q)
+    for z in (1.150, 1.613):
+        p.slab((-0.236, -0.020, z - 0.009), (0.236, 0.010, z + 0.009), "cream", 0.003, 1, q)
+
+
+def slates(p, frame, half, down, rows, width, rnd, lost=()):
+    """Slates on a slope: `frame` puts x along the ridge, y down the slope from it, z out of it."""
+    step = down / rows
+    for i in range(rows):
+        x = -half - (width / 2 if i % 2 else 0.0)
+        k = 0
+        while x < half - 0.02:
+            a, b = max(-half, x), min(half, x + width)
+            x += width
+            k += 1
+            if b - a < 0.04 or (i, k) in lost:
+                continue
+            slip = 0.075 if rnd.random() < 0.025 else rnd.uniform(-0.004, 0.006)
+            turn = rnd.uniform(4, 9) if slip > 0.05 else rnd.uniform(-0.7, 0.7)
+            q = frame @ T((a + b) / 2, step * i + slip, 0.0) @ R(turn, "Z") @ R(-2.2, "X")
+            p.slab((-(b - a) / 2 + 0.0022, 0.0, 0.010), ((b - a) / 2 - 0.0022, step * 1.45, 0.021), rnd.choice(("slate", "slate", "slate_b")), 0.0, 1, q)
+
+
+def lodge():
+    """The gate lodge: a brick box of a house with dressed corners, sash windows, a slate roof, cut bargeboards and a
+    chimney; its door boarded up under a little hood, and ivy that has started on it from the back."""
+    p = Piece("lodge")
+    rnd = random.Random("lodge")
+    p.loft([[(s[0] * h, s[1] * h, z) for s in ((1, 1), (-1, 1), (-1, -1), (1, -1))] for h, z in ((1.022, 0.0), (1.022, 0.250), (0.992, 0.292), (0.980, 0.292))], "stone_old", False)
+    w, rise = 0.985, 0.840
+    prism(p, [(-w, 0.270), (w, 0.270), (w, 2.400), (0.0, 2.400 + rise), (-w, 2.400)], -w, w, "brick", R(90, "Z") @ R(90, "X"))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            for k in range(7):
+                z = 0.300 + k * 0.297
+                lx, ly = (0.340, 0.190) if k % 2 == 0 else (0.190, 0.340)
+                e = 1.004 + rnd.uniform(-0.002, 0.003)
+                p.slab((sx * (e - lx), sy * (e - ly), z), (sx * e, sy * e, z + 0.285), "stone", 0.012)
+    # The roof.
+    out, ridge, eave = 1.200, 3.300, 2.320
+    down = math.hypot(out, ridge - eave)
+    tilt = math.degrees(math.atan2(ridge - eave, out))
+    for d in (0, 180):
+        frame = R(d, "Z") @ T(0, 0, ridge) @ R(180, "Z") @ R(-tilt, "X")
+        p.slab((-1.170, 0.0, -0.045), (1.170, down - 0.010, 0.004), "inside", 0.0, 1, frame)
+        slates(p, frame, 1.200, down + 0.020, 9, 0.200, rnd, ((4, 5), (6, 9)) if d == 0 else ((2, 8),))
+        # The gutter, and rafter feet over it.
+        q = R(d, "Z")
+        p.tube([(-1.190, -1.245, 2.285), (1.190, -1.245, 2.275)], 0.042, "iron", 7, xf=q)
+        for i in range(7):
+            x = -1.050 + 0.350 * i
+            p.slab((x - 0.022, -1.195, 2.245), (x + 0.022, -0.960, 2.310), "cream", 0.004, 1, q)
+    for i in range(7):
+        x = -1.215 + 0.348 * i
+        p.tube([(x, 0, ridge - 0.004), (x + 0.352, 0, ridge + 0.004 * (i % 2))], [0.070, 0.064], "terracotta", 8)
+    # The bargeboards: a cut edge, a turned finial at each peak.
+    for s in (-1, 1):
+        for d in (-1, 1):
+            def edge(t, drop):
+                return (d * out * t, ridge - 0.012 - (ridge - eave) * t - drop)
+            low = []
+            lobes = 6
+            for i in range(lobes):
+                low += [(x, max(z, 2.212)) for x, z in (edge(0.02 + 0.98 * (i + u) / lobes, 0.112 + 0.058 * math.sin(PI * u)) for u in (0.0, 0.2, 0.5, 0.8))]
+            poly = [edge(0.0, 0.0)] + [edge(0.0, 0.120)] + low + [edge(1.0, 0.094), edge(1.0, 0.0)]
+            q = T(s * 1.206, 0, 0) @ R(90, "Z")
+            if (poly[1][0] - poly[-1][0]) * d > 0:
+                poly = list(reversed(poly))
+            upright(p, poly if d < 0 else list(reversed(poly)), -0.014, 0.014, "cream", q)
+        p.lathe([(0.0, 2.980), (0.024, 3.010), (0.034, 3.050), (0.020, 3.080), (0.026, 3.120), (0.026, 3.330), (0.042, 3.350), (0.020, 3.385), (0.034, 3.430), (0.012, 3.500), (0.0, 3.580)], "cream", 8, T(s * 1.212, 0, 0))
+    # The chimney.
+    cx, cy = 0.740, 0.420
+    p.slab((cx - 0.215, cy - 0.205, 2.550), (cx + 0.215, cy + 0.205, 3.850), "brick")
+    for i, e in enumerate((0.025, 0.050, 0.075)):
+        p.slab((cx - 0.215 - e, cy - 0.205 - e, 3.700 + 0.075 * i), (cx + 0.215 + e, cy + 0.205 + e, 3.775 + 0.075 * i), "brick")
+    p.slab((cx - 0.255, cy - 0.245, 3.920), (cx + 0.255, cy + 0.245, 3.985), "stone_old", 0.014)
+    p.lathe([(0.105, 3.975), (0.112, 4.010), (0.088, 4.040), (0.078, 4.260), (0.100, 4.290), (0.100, 4.320), (0.066, 4.322), (0.062, 4.200), (0.0, 4.200)], "terracotta", 11, T(cx - 0.100, cy, 0))
+    p.lathe([(0.100, 3.975), (0.106, 4.005), (0.086, 4.030), (0.084, 4.095), (0.060, 4.080), (0.0, 4.040)], "terracotta", 9, T(cx + 0.120, cy + 0.030, 0))
+    # The windows: two on the front, clear of the lantern between them, one on the chimney's side.
+    for x in (-0.390, 0.390):
+        sash(p, T(x, -w, 0))
+    sash(p, R(90, "Z") @ T(-0.300, -w, 0))
+    # The iron cage and bracket of the lantern between them (the game hangs the light itself, 0.14 m square, 1.81 to 1.99 m up).
+    p.slab((-0.030, -w - 0.014, 1.990), (0.030, -w + 0.010, 2.150), "iron", 0.004)
+    p.tube([(0, -w - 0.010, 2.130), (0, -1.070, 2.115), (0, -1.070, 2.045)], 0.0085, "iron", 6, 0.03, 3)
+    p.tube([(0, -w - 0.010, 2.040), (0, -1.035, 2.075), (0, -1.060, 2.112)], 0.0060, "iron", 5, 0.02, 3)
+    p.loft([[(sx * r, -1.070 + sy * r, z) for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))] for r, z in ((0.077, 1.991), (0.077, 2.002), (0.026, 2.040), (0.010, 2.052))], "iron", False)
+    p.loft([[(sx * r, -1.070 + sy * r, z) for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))] for r, z in ((0.030, 1.784), (0.076, 1.798), (0.076, 1.809))], "iron", False)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            p.tube([(sx * 0.0735, -1.070 + sy * 0.0735, 1.802), (sx * 0.0735, -1.070 + sy * 0.0735, 1.998)], 0.0045, "iron", 5)
+    # The door, on the other side, boarded over.
+    q = R(-90, "Z") @ T(0.100, -w, 0)
+    p.slab((-0.460, -0.140, 0.0), (0.460, 0.0, 0.110), "stone", 0.014, 1, q)
+    for x in (-0.405, 0.405):
+        p.slab((x - 0.050, -0.045, 0.100), (x + 0.050, 0.020, 1.985), "stone", 0.008, 1, q)
+    p.slab((-0.480, -0.050, 1.970), (0.480, 0.020, 2.105), "stone", 0.008, 1, q)
+    for i in range(5):
+        x = -0.284 + 0.142 * i
+        p.slab((x - 0.0695, -0.018 - 0.003 * (i % 2), 0.118 + 0.007 * ((i * 3) % 4)), (x + 0.0695, 0.012, 1.972), "door", 0.006, 1, q)
+    for z in (0.420, 1.720):
+        strap(p, -0.350, z, 0.480, -0.022, 1, q)
+    p.lathe([(0.030, 0.0), (0.030, 0.006), (0.016, 0.012), (0.024, 0.040), (0.014, 0.052), (0.0, 0.054)], "brass", 9, q @ T(0.285, -0.020, 1.030) @ R(90, "X"))
+    for tilt_, z, y in ((13, 0.720, -0.062), (-9, 1.250, -0.062), (17, 1.560, -0.084)):
+        b = q @ T(0, y, z) @ R(tilt_, "Y")
+        p.box((0, 0, 0), (0.900, 0.024, 0.125), rnd.choice(("board", "board_b")), 0.004, 1, b)
+        for e in (-0.400, 0.400):
+            for dz in (-0.030, 0.030):
+                p.lathe([(0.009, 0.0), (0.007, 0.004), (0.0, 0.005)], "iron", 5, b @ T(e, -0.012, dz) @ R(90, "X"))
+    # Its hood, on two brackets.
+    for x in (-0.420, 0.420):
+        upright(p, [(-0.004, 2.120), (-0.040, 2.130), (-0.125, 2.215), (-0.330, 2.290), (-0.330, 2.335), (-0.004, 2.480)], -0.022, 0.022, "cream", q @ T(x, 0, 0) @ R(90, "Z"))
+    hood = math.degrees(math.atan2(0.190, 0.400))
+    frame = q @ T(0, 0.010, 2.520) @ R(180, "Z") @ R(-hood, "X")
+    p.slab((-0.520, 0.0, -0.030), (0.520, 0.430, 0.004), "cream", 0.004, 1, frame)
+    slates(p, frame, 0.535, 0.440, 3, 0.178, rnd)
+    # A downpipe on a back corner.
+    p.tube([(-0.900, 1.240, 2.285), (-0.900, 1.110, 2.245), (-0.900, 1.050, 2.120), (-0.900, 1.050, 0.140), (-0.900, 1.100, 0.070)], 0.030, "iron", 7, 0.05, 3)
+    for z in (0.700, 1.800):
+        p.box((-0.900, 1.040, z), (0.110, 0.070, 0.030), "iron", 0.004)
+    # The ivy, up the chimney's side from the back corner.
+    spots = []
+    for k, (y, top, sway) in enumerate(((0.960, 2.250, 0.30), (0.800, 1.900, -0.22), (0.620, 1.350, 0.26), (0.900, 1.150, -0.40), (0.420, 0.800, 0.20))):
+        path = [Vector((1.004 + 0.010 * math.sin(3 * i + k), y - 0.55 * (i / 10) ** 1.4 * (0.5 + 0.2 * k) + 0.045 * math.sin(i * 1.7 + k) * sway * 3, 0.0 + top * i / 10)) for i in range(11)]
+        p.tube(path, [0.016 - 0.0011 * i for i in range(11)], "bark", 5)
+        for i in range(56):
+            t = rnd.random() ** 0.8 * 9.99
+            c = path[int(t)].lerp(path[int(t) + 1], t % 1.0) + Vector((rnd.uniform(0.012, 0.050), rnd.uniform(-0.130, 0.130), rnd.uniform(-0.060, 0.090)))
+            if c.y < 1.0 and c.z > 0.05:
+                spots.append((c, (1.0, rnd.uniform(-0.6, 0.6), rnd.uniform(-0.1, 0.7)), rnd.uniform(0.042, 0.074)))
+    sprigs(p, spots, ("ivy", "ivy", "ivy_b"), rnd)
+    return done(p)
+
+
+def aviary():
+    """The aviary: a round cage on a stone base, its bars gathered into a dome with an iron bird on top. Its door stands
+    open on a corner; inside are a dead tree with a nest box, a swing, a dish, and feathers. No birds."""
+    p = Piece("aviary")
+    rnd = random.Random("aviary")
+    p.slab((-0.985, -0.985, 0.0), (0.985, 0.985, 0.215), "stone_old", 0.018)
+    for i in range(2):
+        for j in range(2):
+            x, y = -1.02 + 1.02 * i, -1.02 + 1.02 * j
+            p.slab((x + 0.002, y + 0.002, 0.205), (x + 1.018, y + 1.018, 0.292 + rnd.uniform(-0.003, 0.003)), "stone", 0.016)
+    p.lathe([(0.955, 0.285), (0.955, 0.322), (0.940, 0.334), (0.860, 0.334), (0.848, 0.324), (0.0, 0.312)], "stone_old", 28)
+    N, rr = 20, 0.900
+
+    def bar(m, z, r=rr):
+        a = math.radians(225 + 360 / N * m)
+        return Vector((math.cos(a) * r, math.sin(a) * r, z))
+    dome = [(0.900, 2.500), (0.925, 2.600), (0.905, 2.740), (0.815, 2.900), (0.655, 3.050), (0.450, 3.180), (0.250, 3.290), (0.120, 3.390), (0.070, 3.480)]
+    door_top = 1.950
+    for m in range(N):
+        foot = door_top + 0.130 if m == 0 else 0.320
+        path = [bar(m, foot), bar(m, 2.500)]
+        if m % 2 == 0:
+            path += [bar(m, z, r) for r, z in dome[1:]]
+        else:
+            path += [bar(m, z, r) for r, z in dome[1:4]]
+        p.tube(path, 0.0175 if m in (1, N - 1) else 0.0125, "ironwork", 5)
+    for z, r in ((2.360, 0.0125), (2.500, 0.018)):
+        p.ring((0, 0, z), (0, 0, 1), rr, r, "ironwork", 40, 5)
+    p.ring((0, 0, dome[3][1]), (0, 0, 1), dome[3][0], 0.014, "ironwork", 40, 5)
+    p.ring((0, 0, dome[5][1]), (0, 0, 1), dome[5][0], 0.012, "ironwork", 24, 5)
+    for z in (0.352, 1.250):
+        p.tube([bar(1 + (N - 2) * i / 36, z) for i in range(37)], 0.0135, "ironwork", 5)
+    for m in range(N):
+        c = bar(m + 0.5, 2.430, rr)
+        p.ring(c, (c.x, c.y, 0), 0.056, 0.0080, "ironwork", 11, 4)
+    # The doorway: a pointed head, and the leaf standing open.
+    j0, j1 = bar(-1, 0), bar(1, 0)
+    p.tube([j0 + Vector((0, 0, door_top - 0.09)), bar(-0.6, door_top + 0.030), bar(0, door_top + 0.130), bar(0.6, door_top + 0.030), j1 + Vector((0, 0, door_top - 0.09))], 0.0150, "ironwork", 5)
+    away = Vector((math.cos(math.radians(225)), math.sin(math.radians(225)), 0))
+    way = max((Matrix.Rotation(math.radians(s * 48), 3, "Z") @ (j1 - j0) for s in (-1, 1)), key=lambda v: v.dot(away)) * 0.930
+    up = Vector((0, 0, 1))
+    lo, hi = 0.375, door_top - 0.110
+    near, far = j0 + way * 0.030, j0 + way
+
+    def leaf(t, z):
+        return near.lerp(far, t) + up * z
+    p.tube([leaf(0, lo), leaf(0, hi), leaf(0.5, hi + 0.110), leaf(1, hi), leaf(1, lo)], 0.0130, "ironwork", 5, closed=True)
+    for t in (0.25, 0.5, 0.75):
+        p.tube([leaf(t, lo), leaf(t, hi + 0.110 * (1 - abs(2 * t - 1)))], 0.0095, "ironwork", 5)
+    p.tube([leaf(0, 1.050), leaf(1, 1.050)], 0.0115, "ironwork", 5)
+    p.box((0, 0, 0), (0.090, 0.030, 0.070), "iron", 0.006, 1, T(*leaf(0.93, 1.110)) @ R(math.degrees(math.atan2(way.y, way.x)), "Z"))
+    # The finial, and its bird.
+    p.lathe([(0.075, 3.440), (0.095, 3.475), (0.060, 3.510), (0.030, 3.545), (0.060, 3.590), (0.030, 3.635), (0.014, 3.660), (0.012, 3.730)], "ironwork", 10)
+    b = T(0, 0, 3.790) @ R(-60, "Z") @ R(-16, "Y")
+    ball(p, (0, 0, 0), (0.115, 0.052, 0.060), "ironwork", b, 10, 7)
+    ball(p, (0.105, 0, 0.060), 0.040, "ironwork", b, 9, 6)
+    p.lathe([(0.014, 0.0), (0.0, 0.052)], "ironwork", 6, b @ T(0.138, 0, 0.060) @ R(96, "Y"))
+    p.loft([[(x, y * wd, z0 + z * 0.010) for y, z in ((-1, 0), (1, 0), (1, 1), (-1, 1))] for x, wd, z0 in ((-0.070, 0.026, 0.0), (-0.160, 0.030, 0.010), (-0.250, 0.046, 0.016))], "ironwork", False, True, b)
+    # The dead tree and what was put on it.
+    trunk = [(0.02, 0.0, 0.300), (0.050, 0.020, 0.750), (-0.010, 0.050, 1.250), (0.045, 0.030, 1.750), (0.000, 0.080, 2.250)]
+    p.tube(trunk, [0.050, 0.038, 0.032, 0.024, 0.010], "bark", 8, 0.10, 3)
+    for pts, r in ((((0.048, 0.020, 0.800), (0.260, 0.100, 0.960), (0.420, 0.060, 1.200)), 0.021), (((0.000, 0.040, 1.180), (-0.240, 0.140, 1.360), (-0.350, 0.080, 1.660)), 0.019),
+                   (((0.030, 0.036, 1.600), (0.180, -0.140, 1.750), (0.300, -0.200, 1.980)), 0.015), (((-0.215, 0.130, 1.340), (-0.400, 0.260, 1.400)), 0.012),
+                   (((0.250, 0.096, 0.955), (0.330, 0.270, 1.060)), 0.012)):
+        p.tube(list(pts), [r * (1 - 0.62 * i / (len(pts) - 1)) for i in range(len(pts))], "bark", 6, 0.05, 2)
+    q = T(0.020, -0.012, 1.330) @ R(-45, "Z")
+    p.slab((-0.085, -0.150, 0.0), (0.085, -0.010, 0.200), "board", 0.004, 1, q)
+    p.add([(-0.105, -0.175, 0.190), (0.105, -0.175, 0.190), (0.105, 0.000, 0.262), (-0.105, 0.000, 0.262), (-0.105, -0.175, 0.206), (0.105, -0.175, 0.206), (0.105, 0.000, 0.278), (-0.105, 0.000, 0.278)],
+          [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], "board_b", False, q)
+    p.lathe([(0.029, 0.0), (0.029, 0.003)], "dark", 12, q @ T(0, -0.149, 0.125) @ R(90, "X"))
+    p.tube([(0, -0.145, 0.070), (0, -0.205, 0.070)], 0.006, "ringwood", 5, xf=q)
+    for k in range(3):
+        p.ring((0.262, 0.100, 0.985 + 0.018 * k), (0.1 * k, 0.06, 1), 0.058 + 0.008 * k, 0.017, "rope", 13, 5)
+    c = Vector((-0.330, -0.330, 1.560))
+    for s in (-1, 1):
+        o = Vector((0.110, -0.110, 0)) * s
+        p.tube([c + o, c + o * 0.9 + up * 1.360], 0.0055, "iron", 4)
+    p.tube([c + Vector((0.150, -0.150, 0)), c - Vector((0.150, -0.150, 0))], 0.0140, "ringwood", 7)
+    p.lathe([(0.0, 0.0), (0.090, 0.0), (0.120, 0.045), (0.108, 0.045), (0.082, 0.012), (0.0, 0.012)], "terracotta", 14, T(0.420, -0.330, 0.318))
+    p.slab((-0.170, -0.090, 0.0), (0.170, 0.090, 0.040), "board", 0.004, 1, T(-0.360, 0.430, 0.318) @ R(20, "Z"))
+    sprigs(p, [((math.cos(a) * r, math.sin(a) * r, 0.336), (rnd.uniform(-0.3, 0.3), rnd.uniform(-0.3, 0.3), 1), rnd.uniform(0.026, 0.044)) for _ in range(16) for a, r in ((rnd.uniform(0, TAU), rnd.uniform(0.15, 0.80)),)], ("feather",), rnd)
+    leaves(p, [(math.cos(a) * r, math.sin(a) * r, 0.332, rnd.uniform(0.026, 0.042)) for _ in range(20) for a, r in ((rnd.uniform(0, TAU), rnd.uniform(0.20, 0.82)),)], rnd)
+    return done(p)
+
+
+def arch():
+    """The rose arch: an iron arch on a stone sill, grown through by roses nobody has cut back, and a pair of iron gates
+    under it, chained shut."""
+    p = Piece("arch")
+    rnd = random.Random("arch")
+    for i in range(3):
+        x = -0.620 + 0.4134 * i
+        p.slab((x + 0.002, -0.220, 0.0), (x + 0.4114, 0.220, 0.092 + rnd.uniform(-0.004, 0.003)), "stone_old", 0.014)
+    H, A = 1.900, 0.510
+
+    def way(t, r=A):
+        """Along the arch, 0 at one foot, 1 at the top, 2 at the other foot."""
+        side = math.pi / 2 * r
+        run_ = t * (H + side)
+        if t > 1.0:
+            x, y, z = way(2.0 - t, r)
+            return Vector((-x, 0, z))
+        if run_ < H:
+            return Vector((-r, 0, run_))
+        a = (run_ - H) / r
+        return Vector((-r * math.cos(a), 0, H + r * math.sin(a)))
+    hoop = [(-A, 0.080)] + [(-A * math.cos(PI * i / 12), H + A * math.sin(PI * i / 12)) for i in range(13)] + [(A, 0.080)]
+    for y in (-0.150, 0.150):
+        p.tube([(x, y, z) for x, z in hoop], 0.0205, "ironwork", 6)
+        for s in (-1, 1):
+            p.lathe([(0.042, 0.080), (0.042, 0.110), (0.024, 0.130)], "ironwork", 8, T(s * A, y, 0))
+    for i in range(23):
+        c = way(0.10 + 1.80 * i / 22)
+        p.tube([(c.x, -0.150, c.z), (c.x, 0.150, c.z)], 0.0095, "ironwork", 5)
+    for s in (-1, 1):
+        for k in range(4):
+            z0, z1 = 0.250 + 0.410 * k, 0.660 + 0.410 * k
+            p.tube([(s * A, -0.150, z0), (s * A, 0.150, z1)], 0.0075, "ironwork", 4)
+            p.tube([(s * A, 0.150, z0), (s * A, -0.150, z1)], 0.0075, "ironwork", 4)
+    p.lathe([(0.030, H + A), (0.044, H + A + 0.030), (0.018, H + A + 0.060), (0.040, H + A + 0.110), (0.0, H + A + 0.200)], "ironwork", 8)
+    # The gates.
+    for s in (-1, 1):
+        inner, outer = s * 0.020, s * 0.455
+
+        def top(x):
+            return 1.180 + 0.260 * (1 - (abs(x) / 0.455) ** 2)
+        for x, r in ((inner, 0.0145), (outer, 0.0175)):
+            p.tube([(x, 0, 0.130), (x, 0, top(x))], r, "ironwork", 6)
+        p.tube([(inner + (outer - inner) * i / 6, 0, top(inner + (outer - inner) * i / 6)) for i in range(7)], 0.0145, "ironwork", 6)
+        for z in (0.170, 0.560, 0.700):
+            p.tube([(inner, 0, z), (outer, 0, z)], 0.0120, "ironwork", 5)
+        for i in range(4):
+            x = inner + (outer - inner) * (i + 1) / 5
+            p.tube([(x, 0, 0.170), (x, 0, top(x) + 0.060)], 0.0090, "ironwork", 5)
+            p.lathe([(0.0, 0.0), (0.021, 0.022), (0.0, 0.085)], "ironwork", 6, T(x, 0, top(x) + 0.045))
+            p.ring((x, 0, 0.630), (0, 1, 0), 0.040, 0.0075, "ironwork", 11, 4)
+        for z in (0.300, 1.050):
+            p.tube([(outer, 0, z), (s * A, 0, z)], 0.0110, "iron", 5)
+            p.tube([(s * A, -0.150, z), (s * A, 0.150, z)], 0.0120, "iron", 5)
+    # The chain round the two inner stiles, and its padlock.
+    for k in range(12):
+        a = TAU * k / 12
+        p.ring((0.058 * math.cos(a), 0.040 * math.sin(a), 0.960 - 0.020 * math.sin(a)), (math.cos(a), math.sin(a) * 1.4, 0.9 if k % 2 else -0.9), 0.0165, 0.0050, "steel", 9, 4)
+    for k in range(3):
+        p.ring((0.004 * k, -0.052, 0.948 - 0.026 * k), (1, 0, 0) if k % 2 else (0, 1, 0), 0.0165, 0.0050, "steel", 9, 4)
+    p.tube([(-0.018, -0.056, 0.838), (-0.018, -0.056, 0.890), (0.026, -0.056, 0.890), (0.026, -0.056, 0.838)], 0.0060, "steel", 6, 0.02, 3)
+    p.box((0.004, -0.056, 0.808), (0.074, 0.032, 0.070), "brass", 0.008, 2)
+    p.lathe([(0.008, 0.0), (0.008, 0.002)], "dark", 8, T(0.004, -0.072, 0.806) @ R(90, "X"))
+    # The roses: old canes from both feet, twisted up the sides and meeting over the top, and what they carry.
+    spots, heads = [], []
+
+    def cane(start, end, r0, phase, swing, wide, leafy, blooms, n=20):
+        path = []
+        for i in range(n + 1):
+            t = start + (end - start) * i / n
+            c = way(t, A + 0.030 + 0.030 * math.sin(4 * t + phase))
+            path.append(Vector((c.x + 0.020 * math.sin(9 * t + phase), swing * math.sin(5.2 * t + phase), max(0.060, c.z))))
+        p.tube(path, [r0 * (1 - 0.70 * i / n) for i in range(n + 1)], "bark", 6)
+        for i in range(leafy):
+            t = rnd.uniform(0.10, 1.0) ** 0.8 * n * 0.999
+            c = path[int(t)].lerp(path[int(t) + 1], t % 1.0)
+            out = Vector((c.x, rnd.uniform(-0.35, 0.35), max(0.0, c.z - H) + 0.10))
+            c = c + Vector((rnd.uniform(-wide, wide), rnd.uniform(-wide, wide) * 1.1, rnd.uniform(-wide, wide)))
+            c.x, c.y = max(-0.740, min(0.740, c.x)), max(-0.330, min(0.330, c.y))
+            spots.append((c, out.normalized() + Vector((rnd.uniform(-0.7, 0.7), rnd.uniform(-0.9, 0.9), rnd.uniform(-0.3, 0.8))), rnd.uniform(0.050, 0.094)))
+        for i in range(blooms):
+            t = rnd.uniform(0.25, 1.0) * n * 0.999
+            c = path[int(t)].lerp(path[int(t) + 1], t % 1.0)
+            side = rnd.choice((-1, 1))
+            heads.append((Vector((max(-0.70, min(0.70, c.x * rnd.uniform(0.92, 1.14))), max(-0.31, min(0.31, c.y + side * rnd.uniform(0.08, 0.17))), c.z + rnd.uniform(-0.05, 0.08))), side))
+    cane(0.02, 1.25, 0.030, 0.0, 0.110, 0.120, 150, 7)
+    cane(1.98, 0.80, 0.028, 1.9, 0.120, 0.120, 150, 7)
+    cane(0.03, 0.95, 0.021, 3.4, 0.140, 0.115, 105, 4)
+    cane(1.97, 1.10, 0.022, 5.0, 0.130, 0.115, 105, 4)
+    # Runners that found the gates.
+    for pts in (((-0.520, -0.030, 0.100), (-0.340, -0.040, 0.420), (-0.200, 0.035, 0.760), (-0.080, -0.045, 1.020), (0.060, 0.030, 1.330)),
+                ((0.530, 0.040, 0.100), (0.360, 0.040, 0.300), (0.230, -0.040, 0.520), (0.110, 0.040, 0.640), (-0.060, -0.030, 0.560)),
+                ((0.500, -0.020, 0.900), (0.330, -0.045, 1.040), (0.200, 0.035, 1.250))):
+        p.tube([Vector(v) for v in pts], [0.013 - 0.0022 * i for i in range(len(pts))], "bark", 5, 0.08, 3)
+        for i in range(26):
+            t = rnd.random() * (len(pts) - 1) * 0.999
+            c = Vector(pts[int(t)]).lerp(Vector(pts[int(t) + 1]), t % 1.0) + Vector([rnd.uniform(-0.05, 0.05) for _ in range(3)])
+            spots.append((c, (rnd.uniform(-0.5, 0.5), rnd.choice((-1, 1)), rnd.uniform(-0.2, 0.8)), rnd.uniform(0.032, 0.058)))
+        heads.append((Vector(pts[-2]) + Vector((0, -0.045, 0.03)), -1))
+    sprigs(p, spots, ("ivy", "ivy_b", "ivy", "ivy_b", "leaf_c"), rnd)
+    for c, side in heads:
+        q = T(*c) @ Vector((0, 0, 1)).rotation_difference(Vector((c.x * 0.6, side, rnd.uniform(0.0, 0.7))).normalized()).to_matrix().to_4x4()
+        k = rnd.uniform(0.85, 1.25)
+        paint = "rose" if rnd.random() < 0.72 else "rose_dry"
+        p.lathe([(r * k, z * k) for r, z in ((0.0, -0.012), (0.022, -0.004), (0.046, 0.020), (0.050, 0.036), (0.034, 0.030), (0.034, 0.044), (0.020, 0.036), (0.014, 0.046), (0.0, 0.040))], paint, 7, q, False)
+    fallen = [((rnd.uniform(-0.55, 0.55), rnd.uniform(-0.19, 0.19), 0.097), (rnd.uniform(-0.2, 0.2), rnd.uniform(-0.2, 0.2), 1), rnd.uniform(0.012, 0.020)) for _ in range(22)]
+    sprigs(p, fallen, ("rose", "rose_dry"), rnd)
+    leaves(p, [(rnd.uniform(-0.55, 0.55), rnd.uniform(-0.19, 0.19), 0.096, rnd.uniform(0.024, 0.036)) for _ in range(14)], rnd)
+    return done(p)
+
+
+PIECES = {f.__name__: (f, 1024) for f in (statue, fountain, sheds, bench, bandstand, aviary, arch)}
+PIECES["lodge"] = (lodge, 2048)
 PIECES.update({f.__name__: (f, 512) for f in (sundial, shed, log, under, potting, potting_open, seeds, seeds_open, chest, chest_open)})
 PIECES.update({f.__name__: (f, 256) for f in (shed_roof,)})
 PIECES["bin"] = (bin_, 512)

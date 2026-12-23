@@ -4,7 +4,8 @@
 no pictures), with the shapes and the baking in `../clinic/kit.py`. Run it from the checkout root with the command at
 the top of the file; `--draft --shots DIR` makes pictures without baking, `--only a,b` a few pieces.
 
-- `statue`, `fountain`, `sundial`, `sheds`: the landmarks, round the middle of the solid the rules block.
+- `statue`, `fountain`, `sundial`, `sheds`, `bandstand`, `lodge`, `aviary`, `arch`: the landmarks, round the middle of
+  the solid the rules block. The lodge's front keeps its middle clear: the game hangs a lantern there.
 - `shed`, `shed_roof`, `bench`, `log`, `under`: the hides, round the spot a player crouches on. What the player looks out
   through (the crack between the doors, under the sacking, the split in the log, the missing skirt) is part of the model.
 - `potting`, `seeds`, `chest`, `bin` and each one `_open`: the storage, closed and searched. Where a found slip lies on an
