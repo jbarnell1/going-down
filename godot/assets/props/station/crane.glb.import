@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cdf02vad1wmh8"
-path="res://.godot/imported/rotor_b.glb-f482b3d6754c1c2f4cb7e76352ae223d.scn"
+uid="uid://co6va3bntlsxb"
+path="res://.godot/imported/crane.glb-14ce82095efbbb63f7a2ca81ece060b5.scn"
 
 [deps]
 
-source_file="res://assets/reactor/rotor_b.glb"
-dest_files=["res://.godot/imported/rotor_b.glb-f482b3d6754c1c2f4cb7e76352ae223d.scn"]
+source_file="res://assets/props/station/crane.glb"
+dest_files=["res://.godot/imported/crane.glb-14ce82095efbbb63f7a2ca81ece060b5.scn"]
 
 [params]
 

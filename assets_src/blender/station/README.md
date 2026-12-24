@@ -10,6 +10,8 @@ quarter of an hour.
 - `desk_run`, `desk_call`: sections of the control desk under the wired glass; the second has the telephone.
 - `cabinet`: the fuse cabinet. It keeps flat the places where the game draws its lettered plate, its stripes and its lamp,
   and its clips meet the fuse the game puts in them (`godot/client/station_view.gd` _cabinet).
+- `turbine`: the stopped engine at the end of the hall, its great wheel toward the lift; it stays inside the box the rules
+  keep for it. `crane`: the hall's crane over it, from runway to runway.
 - `hook`, `card_slot`, `table`: the landing. The table's top is where the cassette lies.
 
 Nothing on them glows or is a word: the marks are bars. A piece's front looks along Blender's -Y, the game's +Z.

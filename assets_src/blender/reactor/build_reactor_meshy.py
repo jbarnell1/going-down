@@ -1,4 +1,4 @@
-"""Make the Reactor's two Meshy pieces small enough to ship (AR1, 21 Nov 2026).
+"""Make the Reactor's Meshy growth small enough to ship (AR1, 21 Nov 2026).
 
 Sources (generated with Meshy on the owner's paid plan, 21 Nov 2026, from the concept pictures beside them):
     assets_src/meshy/reactor/reactor_growth_c_meshy.glb   a growth round a flanged pipe section, strands hanging
@@ -6,8 +6,7 @@ Sources (generated with Meshy on the owner's paid plan, 21 Nov 2026, from the co
 Out:
     godot/assets/reactor/growth_c.glb   about 7,500 triangles, 1024 px WebP colour, the pipe along +X (glTF),
                                         centred on the pipe's axis, the pipe 1 m long
-    godot/assets/reactor/rotor_b.glb    about 9,500 triangles, 1024 px WebP colour, the shaft along +X,
-                                        centred over the origin, its lowest point at 0
+The rotor is not made any more: the hall has the turbine of assets_src/blender/station/build_station.py.
 
 Each mesh is joined, decimated (collapse) to its budget, re-centred and scaled as above; the texture is cut to
 1024 px. Nothing random. Run from the checkout root (Blender 5.3):
@@ -29,7 +28,6 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 TEX = 1024
 PIECES = (
     ("assets_src/meshy/reactor/reactor_growth_c_meshy.glb", "godot/assets/reactor/growth_c.glb", 7500, "growth"),
-    ("assets_src/meshy/reactor/reactor_rotor_b_meshy.glb", "godot/assets/reactor/rotor_b.glb", 9500, "rotor"),
 )
 
 

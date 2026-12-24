@@ -89,3 +89,96 @@ func test_they_stand_at_their_places_and_go_dark_with_the_rest(t: T) -> void:
 			t.check(near < 0.001, "%s: %s stands at its own place (%.3f off)" % [sd, what, near])
 		t.eq(str(n), str({"hook": 4, "card_slot": 4, "table": 1, "cabinet": 1}), "%s: each as often as the rules have it" % sd)
 		lv.free()
+
+# --- the turbine and the crane -------------------------------------------------------------------------------------------
+
+## The turbine stands with its back on the end wall in the middle of the hall, on the floor, inside the box the rules keep
+## for it (2.5 m wide, 2.75 m deep from the wall's line); its wheel looks down the hall at the lift, pale enough to be
+## made out from there, and three of its blades are gone.
+func test_the_turbine_stands_in_its_box_and_looks_at_the_lift(t: T) -> void:
+	for sd: String in ["dr6", "md7-1", "md7-2", "md7-3"]:
+		var plan := Station.generate_station(sd, 7)
+		var lv := Dress._built(plan)
+		var view := Dress._view(lv)
+		var node: Node3D = (view.get(&"dresser") as Node).get(&"rotor_node")
+		var box: AABB = node.get_meta(&"bounds")
+		var hall: Rect2 = Dress._rects(lv)[0]
+		var mid := hall.get_center().x
+		var keep := AABB(Vector3(mid - 1.25, 0.0, hall.position.y), Vector3(2.5, 2.6, 2.75)).grow(0.001)
+		t.check(keep.encloses(box), "%s: %s to %s stays in %s" % [sd, box.position, box.end, keep])
+		t.check(absf(box.position.y) < 0.001 and box.position.z - hall.position.y < 0.1, "%s: on the floor and against the wall" % sd)
+		var mi: MeshInstance3D = node.get_child(0)
+		var img := (ModelBatch.model("res://assets/props/station/turbine.glb")[1] as Texture2D).get_image()
+		img.decompress()
+		var arr := mi.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var pale := 0.0
+		var n := 0
+		var steps := {}
+		for i in v.size():
+			var p := mi.transform * v[i]
+			var r := Vector2(p.x - mid, p.y - 1.40)
+			if r.length() > 0.55 and r.length() < 1.03 and p.z > hall.position.y + 2.05 and p.z < hall.position.y + 2.40:
+				var c := img.get_pixel(clampi(int(uv[i].x * img.get_width()), 0, img.get_width() - 1), clampi(int(uv[i].y * img.get_height()), 0, img.get_height() - 1))
+				pale += c.srgb_to_linear().get_luminance()
+				n += 1
+				if r.length() > 0.98:
+					steps[roundi(rad_to_deg(r.angle()) / 5.0)] = true
+		t.check(n > 200 and pale / maxf(1.0, n) > 0.2, "%s: the wheel toward the lift is pale (%.2f over %d points)" % [sd, pale / maxf(1.0, n), n])
+		t.check(steps.size() > 25, "%s: its blades go all round (%d of 72 steps have a tip)" % [sd, steps.size()])
+		lv.free()
+
+func test_the_crane_reaches_from_runway_to_runway(t: T) -> void:
+	var lv := Dress._built(Station.generate_station("dr6", 7))
+	var view := Dress._view(lv)
+	var hall: Rect2 = Dress._rects(lv)[0]
+	var crane := view.find_child("Station_crane_sdr6", true, false) as MeshInstance3D
+	var box := crane.transform * crane.get_aabb()
+	t.check(box.position.x > hall.position.x + 0.1 and box.end.x < hall.end.x - 0.1, "it is clear of both walls (%.2f to %.2f)" % [box.position.x, box.end.x])
+	t.check(box.position.x < hall.position.x + 0.5 and box.end.x > hall.end.x - 0.5, "and hangs under both runways")
+	t.check(box.end.y < 3.2, "it stays under the ceiling (%.2f)" % box.end.y)
+	lv.free()
+
+func test_they_go_dark_in_the_cut(t: T) -> void:
+	var lv := Dress._built(Station.generate_station("dr6", 7))
+	var view := Dress._view(lv)
+	var node: Node3D = (view.get(&"dresser") as Node).get(&"rotor_node")
+	var crane := view.find_child("Station_crane_sdr6", true, false) as MeshInstance3D
+	var seen := []
+	for p: int in [0, 1]:
+		view.call(&"set_power", p)
+		view.call(&"_apply")
+		for mi: MeshInstance3D in [node.get_child(0), crane]:
+			seen.append(float((mi.material_override as ShaderMaterial).get_shader_parameter("emit")))
+	t.check(seen[0] > 0.3 and seen[1] > 0.1 and seen[2] < 0.001 and seen[3] < 0.001, "both show nothing of themselves when the power is cut: %s" % str(seen))
+	# With the mains on but the lamps nearly out (a dark floor, a blink) the wheel goes down with them.
+	view.call(&"set_power", 0)
+	lv._level = 0.09
+	view.call(&"_apply")
+	var dim := float(((node.get_child(0) as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("emit"))
+	t.check(dim < 0.25, "and the turbine goes down with the lamps (%.2f at a level of 0.09)" % dim)
+	lv.free()
+
+## From the lift one sees the end of the hall: the lamps over it do not go out with the player's distance, and those
+## nearer do, as everywhere.
+func test_the_halls_end_is_lit_from_the_lift(t: T) -> void:
+	for sd: String in ["dr6", "md7-1", "md7-2"]:
+		var lv := Dress._built(Station.generate_station(sd, 7))
+		var view := Dress._view(lv)
+		var hall: Rect2 = Dress._rects(lv)[0]
+		var lift: Vector3 = view.get(&"anchors")["lift_door"]
+		var at_end := 0
+		var near := 0
+		var lights: Array = lv.main_lights.duplicate()
+		for d: Dictionary in view.get(&"lamps"):
+			lights.append(d["light"])
+		for l: Light3D in lights:
+			var seen := l.distance_fade_begin > l.position.distance_to(lift)
+			if hall.has_point(Vector2(l.position.x, l.position.z)) and l.position.z < hall.position.y + View.END_LIT:
+				at_end += 1
+				t.check(seen, "%s: the lamp at %s is drawn from the lift, %.0f m off" % [sd, l.position, l.position.distance_to(lift)])
+			else:
+				near += int(l.distance_fade_begin < 25.0)
+		t.check(at_end >= 2 and at_end <= 6 and near > 10, "%s: %d lamps burn at the hall's end; the other %d fade with distance" % [sd, at_end, near])
+		lv.free()

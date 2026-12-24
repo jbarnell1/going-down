@@ -464,6 +464,14 @@ func _walls() -> void:
 
 ## Warm battens on the ceiling with the mains: along the corridors every third cell, in the rooms on a 3-cell
 ## grid. They are the level's main lights (Level.update_lights dims them in a blink; this view cuts them).
+## The hall is up to 36 m from the lift to the turbine, further than a lamp is drawn (it fades out with its distance from
+## the player): its end was black from the landing. The lamps over the last END_LIT metres of the hall burn from anywhere.
+const END_LIT := 8.0
+const END_SEEN := 60.0
+
+func _by_the_turbine(at: Vector3) -> bool:
+	return test_break != "end" and _hall.has_area() and _hall.has_point(Vector2(at.x, at.z)) and at.z < _hall.position.y + END_LIT
+
 func _battens() -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(0.16, 0.08, 1.25)
@@ -495,7 +503,7 @@ func _battens() -> void:
 				l.light_color = BATTEN
 				l.light_energy = BATTEN_ENERGY
 				l.distance_fade_enabled = true
-				l.distance_fade_begin = 18.0
+				l.distance_fade_begin = 18.0 if not _by_the_turbine(pos) else END_SEEN
 				l.distance_fade_length = 6.0
 				add_child(l)
 				lv.main_lights.append(l)
@@ -545,7 +553,7 @@ func _lamps() -> void:
 		o.omni_range = LAMP_REACH
 		o.omni_attenuation = 1.2
 		o.distance_fade_enabled = true
-		o.distance_fade_begin = 22.0
+		o.distance_fade_begin = 22.0 if not _by_the_turbine(at) else END_SEEN
 		o.distance_fade_length = 6.0
 		add_child(o)
 		lamps.append({"light": o, "globe": gm, "emergency": em, "at": at})
@@ -750,6 +758,7 @@ func _apply() -> void:
 		var m: ShaderMaterial = e[0]
 		if not is_equal_approx(float(m.get_shader_parameter(e[1])), want):
 			m.set_shader_parameter(e[1], want)
+	FloorDress.light_turbine(lv, on, level_k)
 	if _applied == power:
 		return
 	_applied = power
@@ -822,19 +831,16 @@ static func _cyl(r_top: float, r_bot: float, h: float, seg := 16) -> CylinderMes
 	c.rings = 1
 	return c
 
-## The stopped rotor at the hall's far end, its axis down the hall's long side so the sightline from the landing
-## ends on its face (AR1: client/station_dress.gd rotor(): bedplate, pedestals, the open casing, five stages of
-## pitched blades, inside the old rotor's box).
+## The stopped turbine at the hall's far end, its shaft down the hall's long side so the sightline from the landing
+## ends on the face of its great wheel (client/station_dress.gd rotor()).
 func _rotor() -> void:
 	var at := _anchor_at(anchors.get("rotor"))
 	if at == Vector3.INF:
 		return
 	at.y = floorf((at.y + 0.5) / LH) * LH
 	var along_x := _hall.has_area() and _hall.size.x >= _hall.size.y
-	var ra: Variant = anchors.get("rotor")
-	var r := minf(float((ra as Dictionary).get("radius", 1.05)) if ra is Dictionary else 1.05, 1.15)
 	var wall_z := _hall.position.y if _hall.has_area() and not along_x else -INF
-	dresser.rotor(at, along_x, r, wall_z)
+	dresser.rotor(at, along_x, wall_z)
 	_place("rotor", at)
 
 ## The landing at shift change: the striped sill at the lift door, a board of four locker hooks over four

@@ -1,4 +1,4 @@
-"""The generating station's control room, its service cabinet and what hangs and stands on its landing.
+"""The generating station's control room, its service cabinet, what hangs and stands on its landing, its turbine and crane.
 
 Looks only. Frames: +Z up, the front along -Y (Godot +Z), the wall at y = 0. A switchboard bay is BAY wide, BOARD_H tall and
 stands out no further than PROUD (client/station_floor_dress.gd); a desk section is DESK_W wide, its slope from DESK_TOP at
@@ -60,6 +60,25 @@ kit.PAINTS.update({
     "wood_dark": ("#573a22", 0.18, 0.45, "#36240f", 0.45),
     "iron": ("#3a3f3e", 0.10, 0.60, "#6b4530", 0.45),
     "card": ("#cfc7a6", 0.05, 0.0, "#cfc7a6", 0.25),
+    "bed": ("#4a5a4e", 0.14, 0.75, "#5f4431", 0.60),
+    "bed_dark": ("#2f3833", 0.12, 0.60, "#4d3a2b", 0.55),
+    "case": ("#5f7a67", 0.14, 0.75, "#6b4a33", 0.65),
+    "rim": ("#6d7a69", 0.16, 0.95, "#6b4a33", 0.75),
+    "hollow": ("#121412", 0.06, 0.0, "#121412", 0.0),
+    "blade": ("#b9bbb0", 0.10, 0.35, "#7d5a3c", 0.40),
+    "blade_b": ("#968e7b", 0.16, 0.75, "#7a4f30", 0.55),
+    "blade_torn": ("#7d6a55", 0.16, 0.70, "#5c3820", 0.40),
+    "blade_far": ("#767568", 0.14, 0.60, "#5c3f2a", 0.60),
+    "drum": ("#4d4f4a", 0.12, 0.60, "#5a3b26", 0.55),
+    "disc": ("#8b8c83", 0.12, 0.50, "#6b4530", 0.55),
+    "shaft": ("#85857b", 0.12, 0.55, "#6b4a33", 0.65),
+    "stud": ("#90928a", 0.10, 0.50, "#6b4530", 0.35),
+    "wheel_red": ("#7d2c20", 0.12, 0.70, "#4a3a30", 0.40),
+    "lagging": ("#a39c84", 0.12, 0.30, "#6d6450", 0.60),
+    "band": ("#6f736c", 0.08, 0.30, "#5a4636", 0.40),
+    "crane": ("#a9842f", 0.12, 0.90, "#5f4530", 0.55),
+    "crane_dark": ("#6f5a2c", 0.12, 0.80, "#4d3a2b", 0.55),
+    "rope": ("#4a4438", 0.12, 0.0, "#4a4438", 0.20),
 })
 
 
@@ -694,8 +713,245 @@ def table():
     return done(p)
 
 
+# --- the turbine hall ------------------------------------------------------------------------------------------------------
+
+TURB_W, TURB_D, TURB_TOP = 1.25, 2.68, 2.50      # half its width, how far it stands out of the end wall, its height
+AXIS = 1.40                                       # the shaft's height
+
+
+def revolve(p, prof, paints, a0=0.0, a1=360.0, n=32, z=AXIS):
+    """A closed outline of (radius, y) turned about the shaft from a0 to a1 degrees (0 along +X, 90 up). `paints`: one, or
+    one for each side of the outline. A part turn is closed at both ends."""
+    full = abs(a1 - a0) >= 359.9
+    m = len(prof)
+    if isinstance(paints, str):
+        paints = [paints] * m
+    cols = n if full else n + 1
+    verts = []
+    for k in range(cols):
+        a = math.radians(a0 + (a1 - a0) * k / n)
+        verts += [(r * math.cos(a), y, z + r * math.sin(a)) for r, y in prof]
+    for paint in dict.fromkeys(paints):
+        faces = []
+        for k in range(n):
+            q = (k + 1) % cols
+            faces += [(k * m + i, k * m + (i + 1) % m, q * m + (i + 1) % m, q * m + i) for i in range(m) if paints[i] == paint]
+        if not full and paint == paints[0]:
+            faces += [tuple(range(m)), tuple(reversed(range((cols - 1) * m, cols * m)))]
+        p.add(verts, faces, paint, False)
+
+
+def blade(p, turn, y, r0, r1, chord, lean, paint, steps=4, bent=0.0, thick=0.16, tip=True):
+    """One blade of a wheel: `lean` its angle to the shaft at the root and at the tip, `chord` its breadth at both. Its root is
+    open (it stands in the drum), and so is its tip where a band closes the wheel."""
+    a = math.radians(turn)
+    er, et = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+    verts = []
+    for i in range(steps):
+        t = i / (steps - 1)
+        r = r0 + (r1 - r0) * t
+        c = chord[0] + (chord[1] - chord[0]) * t
+        b = math.radians(lean[0] + (lean[1] - lean[0]) * t)
+        # Along the chord, and across it: the belly stands off to one side.
+        u, w = (math.sin(b), -math.cos(b)), (math.cos(b), math.sin(b))
+        off = bent * t * t
+        for s, h in ((-0.5, 0.0), (0.02, thick), (0.5, 0.0), (0.02, thick * 0.35)):
+            q, d = c * (u[0] * s + w[0] * h) + off, c * (u[1] * s + w[1] * h)
+            verts.append((er[0] * r + et[0] * q, y + d - abs(off) * 0.6, AXIS + er[1] * r + et[1] * q))
+    faces = []
+    for i in range(steps - 1):
+        for k in range(4):
+            l = (k + 1) % 4
+            faces.append((i * 4 + k, i * 4 + l, i * 4 + 4 + l, i * 4 + 4 + k))
+    if tip:
+        faces.append(tuple(range(steps * 4 - 4, steps * 4)))
+    p.add(verts, faces, paint, False)
+
+
+def bolts(p, n, r, y, size, paint, start=0.0, span=360.0, z=AXIS):
+    """Hexagon heads in a ring on a face that looks along -Y."""
+    for k in range(n):
+        a = math.radians(start + span * k / n)
+        p.lathe([(size, 0.0), (size * 0.92, size * 0.80), (0.0, size * 0.95)], paint, 6, fore(r * math.cos(a), y, z + r * math.sin(a)), False, False)
+
+
+def turbine():
+    """The stopped engine at the hall's end, seen from the lift: the last wheel's blades face down the hall, the casing's top
+    half gone from the three great wheels, the steam end still shut. Origin on the end wall's foot; nothing of it wider than
+    TURB_W to a side, further out than TURB_D or higher than TURB_TOP. Three blades of the first wheel have let go."""
+    p = Piece("turbine")
+    rnd = random.Random("turbine")
+    W, D = TURB_W, TURB_D
+    # The bed: a cast box with sunk panels, a lip round its head, feet bolted down.
+    p.slab((-W + 0.05, -D + 0.05, 0.0), (W - 0.05, -0.002, 0.36), "bed", 0.012, 1)
+    p.slab((-W, -D, 0.0), (W, -0.002, 0.060), "bed_dark", 0.010, 1)
+    p.slab((-W + 0.015, -D + 0.015, 0.350), (W - 0.015, -0.002, 0.412), "bed", 0.012, 1)
+    for x0, x1 in ((-1.09, -0.42), (-0.33, 0.33), (0.42, 1.09)):
+        p.slab((x0, -D + 0.040, 0.095), (x1, -D + 0.055, 0.325), "bed_dark")
+        p.slab((x0 + 0.030, -D + 0.036, 0.120), (x1 - 0.030, -D + 0.045, 0.300), "bed")
+    p.slab((-0.150, -D + 0.032, 0.165), (0.150, -D + 0.040, 0.255), "iron", 0.003)
+    for s in (-1, 1):
+        for k in range(4):
+            y0 = -D + 0.13 + 0.63 * k
+            p.slab((s * (W - 0.056), y0, 0.095), (s * (W - 0.040), y0 + 0.52, 0.325), "bed_dark")
+            p.slab((s * (W - 0.050), y0 + 0.03, 0.120), (s * (W - 0.036), y0 + 0.49, 0.300), "bed")
+        for k in range(6):
+            p.lathe([(0.026, 0.0), (0.024, 0.024), (0.0, 0.026)], "iron", 6, T(s * (W - 0.026), -D + 0.16 + 0.46 * k, 0.058), False, False)
+    for x in (-0.95, -0.35, 0.35, 0.95):
+        p.lathe([(0.026, 0.0), (0.024, 0.024), (0.0, 0.026)], "iron", 6, T(x, -D + 0.026, 0.058), False, False)
+    # The lower casing: a deep cradle, thick at its mouth, stepping in toward the steam end, black inside.
+    mouth, waist, back = -2.36, -1.62, -1.00
+    revolve(p, [(1.045, mouth), (1.150, mouth), (1.150, mouth + 0.120), (1.105, mouth + 0.150), (1.105, waist), (0.965, waist + 0.130), (0.965, back),
+                (0.800, back), (0.800, waist + 0.150), (1.045, waist - 0.060)],
+            ["rim", "case", "case", "case", "case", "case", "case", "hollow", "hollow", "hollow"], 180, 360, 26)
+    for y in (-2.02, -1.80):
+        revolve(p, [(1.100, y), (1.145, y), (1.145, y + 0.045), (1.100, y + 0.045)], "case", 184, 356, 24)
+    revolve(p, [(0.960, -1.27), (1.010, -1.27), (1.010, -1.225), (0.960, -1.225)], "case", 184, 356, 20)
+    # Its split line: a flange down each side with the studs still standing in it, the nuts off.
+    for s in (-1, 1):
+        p.slab((s * 1.040, mouth, AXIS - 0.085), (s * (W - 0.004), waist + 0.02, AXIS + 0.004), "rim", 0.010, 1)
+        p.slab((s * 0.800, waist, AXIS - 0.085), (s * 1.120, back, AXIS + 0.004), "rim", 0.010, 1)
+        for k in range(7):
+            x, y = s * 1.185, mouth + 0.065 + 0.108 * k
+            p.lathe([(0.0165, 0.0), (0.0150, 0.122 + 0.004 * (k % 3)), (0.0, 0.127)], "stud", 6, T(x, y, AXIS), True, False)
+            if k in (0, 4) if s > 0 else k == 2:
+                p.lathe([(0.034, 0.0), (0.034, 0.030), (0.028, 0.034), (0.017, 0.034)], "steel", 6, T(x, y, AXIS + 0.003), False, False)
+        for k in range(4):
+            p.lathe([(0.0145, 0.0), (0.0130, 0.106), (0.0, 0.112)], "stud", 6, T(s * 1.055, waist + 0.10 + 0.145 * k, AXIS), True, False)
+        # Its feet on the bed.
+        for y in (-2.20, -1.30):
+            p.slab((s * 0.700, y - 0.10, 0.405), (s * 1.120, y + 0.10, 0.450), "case", 0.006)
+            p.add([(s * 0.76, y, 0.44), (s * 1.10, y, 0.44), (s * 1.10, y, 0.88), (s * 0.98, y, 0.88), (s * 0.76, y + 0.05, 0.44), (s * 1.10, y + 0.05, 0.44), (s * 1.10, y + 0.05, 0.88), (s * 0.98, y + 0.05, 0.88)],
+                  [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], "case")
+    # The wheels: the first one great and pale, the next ones less and darker behind it.
+    n, y1 = 34, -2.20
+    gone = {5: 0.30, 6: 0.0, 7: 0.16}             # what is left of the three that let go
+    for k in range(n):
+        turn = 8.0 + 360.0 * k / n
+        if k in gone:
+            if gone[k] > 0.0:
+                blade(p, turn, y1, 0.425, 0.425 + 0.59 * gone[k], (0.098, 0.112), (30, 42), "blade_torn", 2)
+            continue
+        bent = {4: 0.045, 8: -0.085, 9: -0.025}.get(k, 0.0)
+        blade(p, turn, y1, 0.425, 1.018, (0.098, 0.158), (28, 63), "blade" if rnd.random() < 0.72 else "blade_b", 3, bent)
+    p.tube([(0.77 * math.cos(math.radians(8 + 360 * (k + 0.5) / n)), y1 - 0.012, AXIS + 0.77 * math.sin(math.radians(8 + 360 * (k + 0.5) / n))) for k in range(8, n + 4)], 0.0085, "stud", 4)
+    for y, r, count, start in ((-1.84, 0.905, 30, 3.0), (-1.50, 0.785, 28, 9.0), (-1.19, 0.690, 26, 5.0)):
+        for k in range(count):
+            blade(p, start + 360.0 * k / count, y, 0.415, r, (0.092, 0.132), (32, 56), "blade_far", 2, tip=False)
+        revolve(p, [(r - 0.004, y - 0.050), (r + 0.012, y - 0.050), (r + 0.012, y + 0.050), (r - 0.004, y + 0.050)], "blade_b", 0, 360, 26)
+    # The drum they stand on; the first wheel's face, dished, with its ring of holes.
+    revolve(p, [(0.0001, -2.10), (0.350, -2.10), (0.350, -1.02), (0.0001, -1.02)], "drum", 0, 360, 14)
+    for y in (-2.20, -1.84, -1.50, -1.19):
+        revolve(p, [(0.330, y - 0.062), (0.432, y - 0.062), (0.432, y + 0.062), (0.330, y + 0.062)], "drum", 0, 360, 20)
+    p.lathe([(0.425, 0.0), (0.418, 0.026), (0.372, 0.030), (0.340, 0.004), (0.262, -0.006), (0.236, 0.030), (0.215, 0.044), (0.0, 0.044)], "disc", 34, fore(0, y1 - 0.050, AXIS), False, False)
+    for k in range(9):
+        a = math.radians(40.0 * k + 10)
+        p.lathe([(0.024, 0.0), (0.0, 0.0)], "hollow", 10, fore(0.300 * math.cos(a), y1 - 0.0470, AXIS + 0.300 * math.sin(a)), False, False)
+    bolts(p, 17, 0.395, y1 - 0.079, 0.0125, "stud")
+    # The shaft's end: a coupling with nothing on it, bolt holes round its face, bright where it ran.
+    p.lathe([(0.112, 0.0), (0.112, 0.090), (0.104, 0.094), (0.104, 0.200), (0.198, 0.206), (0.204, 0.214), (0.204, 0.282), (0.196, 0.290), (0.090, 0.290), (0.082, 0.276), (0.0, 0.276)], "shaft", 26, fore(0, y1 - 0.090, AXIS), False, False)
+    for k in range(10):
+        a = math.radians(36.0 * k)
+        p.lathe([(0.0185, 0.0), (0.0, 0.0)], "hollow", 9, fore(0.148 * math.cos(a), y1 - 0.3812, AXIS + 0.148 * math.sin(a)), False, False)
+    # The bearing under it: a tapered pedestal on the bed, its lower half round the shaft, the cap off.
+    yb0, yb1 = -2.47, -2.32
+    p.loft([[(-0.300, yb0 - 0.035, 0.405), (0.300, yb0 - 0.035, 0.405), (0.300, yb1 + 0.0, 0.405), (-0.300, yb1 + 0.0, 0.405)],
+            [(-0.215, yb0 - 0.010, 0.700), (0.215, yb0 - 0.010, 0.700), (0.215, yb1, 0.700), (-0.215, yb1, 0.700)],
+            [(-0.180, yb0, 1.160), (0.180, yb0, 1.160), (0.180, yb1, 1.160), (-0.180, yb1, 1.160)]], "case", False)
+    revolve(p, [(0.108, yb0), (0.198, yb0), (0.198, yb1), (0.108, yb1)], ["brass", "rim", "rim", "rim"], 180, 360, 14)
+    for s in (-1, 1):
+        p.slab((s * 0.108, yb0, AXIS - 0.050), (s * 0.262, yb1, AXIS), "rim", 0.006)
+        p.lathe([(0.0135, 0.0), (0.0135, 0.130), (0.008, 0.138)], "stud", 7, T(s * 0.230, (yb0 + yb1) / 2, AXIS), True, True)
+    p.tube([(0.225, yb0 - 0.004, 1.090), (0.330, yb0 + 0.010, 1.060), (0.350, yb0 + 0.020, 0.640), (0.420, yb0 + 0.030, 0.418)], 0.014, "iron", 7, 0.040, 3)
+    # The steam end, still shut: a ribbed barrel, its bolted flanges, a neck to the wall.
+    revolve(p, [(0.120, back - 0.030), (0.900, back - 0.030), (0.900, back + 0.055), (0.780, back + 0.070), (0.760, -0.600), (0.690, -0.420), (0.690, -0.200), (0.120, -0.200)],
+            ["case", "rim", "rim", "case", "case", "case", "case", "case"], 0, 360, 34)
+    revolve(p, [(0.300, -0.210), (0.420, -0.210), (0.420, -0.002), (0.300, -0.002)], "case", 0, 360, 14)
+    bolts(p, 20, 0.845, back - 0.030, 0.021, "stud", 4, 360)
+    for y in (-0.78, -0.62):
+        revolve(p, [(0.740, y), (0.800, y), (0.800, y + 0.040), (0.740, y + 0.040)], "case", 0, 360, 30)
+    for s in (-1, 1):
+        p.slab((s * 0.700, back + 0.02, AXIS - 0.062), (s * 0.905, -0.20, AXIS + 0.062), "rim", 0.010, 1)
+        for k in range(5):
+            p.lathe([(0.026, 0.0), (0.026, 0.026), (0.012, 0.030), (0.0, 0.054)], "stud", 6, T(s * 0.858, back + 0.105 + 0.145 * k, AXIS + 0.061), False, False)
+        p.slab((s * 0.52, -0.86, 0.405), (s * 0.86, -0.30, 0.480), "case", 0.008)
+        p.slab((s * 0.60, -0.80, 0.470), (s * 0.80, -0.36, 0.960), "case", 0.012)
+    # On its back: the valve chest, three stems with their wheels, and two great steam pipes over to the wall.
+    p.slab((-0.420, -0.800, 2.020), (0.420, -0.400, 2.235), "case", 0.016, 2)
+    p.slab((-0.445, -0.825, 2.225), (0.445, -0.375, 2.262), "rim", 0.008, 1)
+    for k, x in enumerate((-0.270, 0.0, 0.270)):
+        p.lathe([(0.050, 0.0), (0.050, 0.026), (0.024, 0.034), (0.020, 0.090), (0.011, 0.096), (0.011, 0.196)], "steel", 10, T(x, -0.600, 2.260), False)
+        p.ring((x, -0.600, 2.420 + 0.018 * (k % 2)), (0, 0, 1), 0.085, 0.0100, "wheel_red", 16, 6)
+        for q in range(2):
+            c, s = math.cos(0.5 + k + q * PI / 2), math.sin(0.5 + k + q * PI / 2)
+            p.tube([(x - 0.083 * c, -0.600 - 0.083 * s, 2.420 + 0.018 * (k % 2)), (x + 0.083 * c, -0.600 + 0.083 * s, 2.420 + 0.018 * (k % 2))], 0.0072, "wheel_red", 5)
+    for s in (-1, 1):
+        p.tube([(s * 0.400, -0.560, 2.120), (s * 0.780, -0.560, 2.120), (s * 0.780, -0.002, 2.120)], 0.112, "lagging", 14, 0.200, 6)
+        p.lathe([(0.150, -0.022), (0.150, 0.022)], "rim", 16, T(s * 0.445, -0.560, 2.120) @ R(90, "Y"), False)
+        for y in (-0.300, -0.100):
+            p.lathe([(0.1155, -0.012), (0.1155, 0.012)], "band", 14, T(s * 0.780, y, 2.120) @ R(90, "X"), False)
+    # What the last shift left: a long spanner over two studs.
+    m = T(1.170, -1.985, AXIS + 0.012) @ R(97, "Z")
+    p.box((0, 0, 0.012), (0.520, 0.034, 0.015), "steel", 0.004, xf=m)
+    for s in (-1, 1):
+        p.lathe([(0.044, 0.0), (0.044, 0.024), (0.026, 0.024), (0.026, 0.0)], "steel", 12, m @ T(s * 0.275, 0, 0.0), False, False)
+    return done(p)
+
+
+CRANE_W, CRANE_D = 9.0, 1.5          # between the runways' middles; along the hall
+CRANE_LO, CRANE_HI = 2.62, 3.14
+
+
+def crane():
+    """The hall's crane, parked: two riveted girders from runway to runway, the carriages that carry them, a trolley with its
+    rope wound on the drum: no hook, nothing hangs. Origin on the floor under its middle; the span runs along X."""
+    p = Piece("crane")
+    hw, lo = CRANE_W / 2, 0.0
+    for s in (-1, 1):
+        # A girder: a web with flanges, stiffeners outside, a deeper middle than ends.
+        y = s * 0.36
+        top = 0.330
+        for a, b in ((-hw + 0.10, -hw + 1.00), (hw - 1.00, hw - 0.10)):
+            deep = (0.130, 0.0) if a < 0 else (0.0, 0.130)
+            p.add([(a, y - 0.012, lo + deep[0]), (b, y - 0.012, lo + deep[1]), (b, y - 0.012, top), (a, y - 0.012, top), (a, y + 0.012, lo + deep[0]), (b, y + 0.012, lo + deep[1]), (b, y + 0.012, top), (a, y + 0.012, top)],
+                  [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], "crane")
+            p.add([(a, y - 0.085, lo + deep[0]), (b, y - 0.085, lo + deep[1]), (b, y + 0.085, lo + deep[1]), (a, y + 0.085, lo + deep[0]), (a, y - 0.085, lo + deep[0] + 0.020), (b, y - 0.085, lo + deep[1] + 0.020), (b, y + 0.085, lo + deep[1] + 0.020), (a, y + 0.085, lo + deep[0] + 0.020)],
+                  [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], "crane_dark")
+        p.slab((-hw + 1.00, y - 0.012, lo + 0.010), (hw - 1.00, y + 0.012, top), "crane")
+        p.slab((-hw + 1.00, y - 0.085, lo), (hw - 1.00, y + 0.085, lo + 0.020), "crane_dark")
+        p.slab((-hw + 0.10, y - 0.085, top - 0.020), (hw - 0.10, y + 0.085, top), "crane")
+        p.slab((-hw + 0.10, y - 0.022, top), (hw - 0.10, y + 0.022, top + 0.026), "stud")
+        for k in range(15):
+            x = -3.36 + 0.48 * k
+            # Outside only: nobody sees between the girders.
+            p.slab((x - 0.012, y + s * 0.020, lo + 0.020), (x + 0.012, y + s * 0.080, top - 0.020), "crane")
+        # The carriage under the runway, on two wheels, a buffer at each end.
+        x = s * hw
+        p.slab((x - 0.130, -CRANE_D / 2 + 0.05, 0.050), (x + 0.130, CRANE_D / 2 - 0.05, 0.215), "crane", 0.010, 1)
+        for q in (-1, 1):
+            p.lathe([(0.105, -0.045), (0.105, 0.030), (0.125, 0.034), (0.125, 0.050)], "iron", 14, T(x, q * 0.50, 0.125) @ R(90, "Y"), False)
+            p.slab((x - 0.150, q * 0.50 - 0.050, 0.075), (x + 0.150, q * 0.50 + 0.050, 0.175), "crane_dark")
+            p.lathe([(0.045, 0.0), (0.045, 0.050), (0.0, 0.056)], "wood_dark", 10, T(x, q * (CRANE_D / 2 - 0.056), 0.130) @ R(-90 * q, "X"), False, False)
+    # The trolley: a frame on four wheels, a grooved drum with its rope, the motor and gear box, a bell on top.
+    for q in (-1, 1):
+        p.slab((-0.560, q * 0.46 - 0.035, 0.372), (0.560, q * 0.46 + 0.035, 0.422), "crane_dark")
+        p.slab((q * 0.520 - 0.035, -0.46, 0.372), (q * 0.520 + 0.035, 0.46, 0.422), "crane_dark")
+        for x in (-0.42, 0.42):
+            p.lathe([(0.052, -0.030), (0.052, 0.030)], "iron", 12, T(x, q * 0.36, 0.376) @ R(90, "X"), False)
+        p.slab((-0.400 + 0.0, q * 0.250 - 0.014, 0.372), (0.080, q * 0.250 + 0.014, 0.515), "crane", 0.004)
+    prof = []
+    for k in range(7):
+        y = -0.225 + 0.0643 * k
+        prof += [(0.086, y), (0.097, y + 0.032)]
+    prof.append((0.088, 0.225))
+    p.lathe(prof, "rope", 10, T(-0.160, 0, 0.425) @ R(90, "X"), True)
+    p.lathe([(0.062, -0.150), (0.080, -0.130), (0.080, 0.130), (0.062, 0.150)], "crane_dark", 14, T(0.250, 0, 0.440) @ R(90, "X"), True)
+    p.slab((0.130, 0.200, 0.372), (0.360, 0.330, 0.512), "crane", 0.010, 1)
+    return done(p)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     run({"board_gen": (board_gen, 1024), "board_feed": (board_feed, 1024), "board_rec": (board_rec, 1024), "board_relay": (board_relay, 1024), "board_burnt": (board_burnt, 1024), "board_open": (board_open, 1024),
          "desk_run": (desk_run, 1024), "desk_call": (desk_call, 1024), "cabinet": (cabinet, 1024), "hook": (hook, 256), "card_slot": (card_slot, 256),
-         "table": (table, 512)}, OUT)
+         "table": (table, 512), "turbine": (turbine, 2048), "crane": (crane, 1024)}, OUT)

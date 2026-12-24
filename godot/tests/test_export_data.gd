@@ -68,11 +68,13 @@ const FLOOR_FILES: Array[String] = [
 	"assets/entities/minder_v2.glb",
 	# MO1: the Orderly's second model (drawn with figures=new) and the texture Godot takes out of it.
 	"assets/entities/orderly_v2.glb", "assets/entities/orderly_v2_Orderly_v2_albedo.webp",
-	# AR1: the Reactor's photo maps (loaded by name, client/station_dress.gd tex) and its two Meshy pieces with the
-	# colour maps Godot takes out of them.
+	# AR1: the Reactor's photo maps (loaded by name, client/station_dress.gd tex) and its Meshy growth with the
+	# colour map Godot takes out of it.
 	"assets/reactor/wall_concrete.webp", "assets/reactor/wall_paint.webp", "assets/reactor/floor_concrete.webp",
 	"assets/reactor/ceiling_concrete.webp", "assets/reactor/steel_plate.webp", "assets/arboretum/painted_iron.webp",
-	"assets/reactor/growth_c.glb", "assets/reactor/growth_c_Image_0.webp", "assets/reactor/rotor_b.glb", "assets/reactor/rotor_b_Image_0.webp",
+	"assets/reactor/growth_c.glb", "assets/reactor/growth_c_Image_0.webp",
+	# MD7: the turbine and the crane of the Reactor's hall (client/station_dress.gd, station_floor_dress.gd).
+	"assets/props/station/turbine.glb", "assets/props/station/turbine_turbine_colour.webp", "assets/props/station/crane.glb", "assets/props/station/crane_crane_colour.webp",
 	# AW1: the Hanging Ward's CC0 photographs (client/ward/skin.gd loads them by name).
 	"assets/ward/surfaces/brick.webp", "assets/ward/surfaces/plaster.webp", "assets/ward/surfaces/planks.webp",
 	"assets/ward/surfaces/floorboards.webp", "assets/ward/surfaces/slates.webp", "assets/ward/surfaces/rock.webp",

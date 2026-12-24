@@ -823,7 +823,6 @@ help, meshy AI will help and free resources for packs that are cc0 will help". E
 | `godot/assets/reactor/ceiling_concrete.webp` | Concrete Wall 006, Poly Haven, https://polyhaven.com/a/concrete_wall_006 | CC0 (stated on the asset's page) | 2026-11-21 |
 | `godot/assets/reactor/steel_plate.webp` | Metal Plate 02, Poly Haven, https://polyhaven.com/a/metal_plate_02 | CC0 (stated on the asset's page) | 2026-11-21 |
 | `godot/assets/reactor/growth_c.glb` | Generated with Meshy on the owner's paid plan, 21 Nov 2026, from `assets_src/meshy/reactor/reactor_growth_c_concept.jpg` | the owner's (paid plan) | 2026-11-21 |
-| `godot/assets/reactor/rotor_b.glb` | Generated with Meshy on the owner's paid plan, 21 Nov 2026, from `assets_src/meshy/reactor/reactor_rotor_b_concept.jpg` | the owner's (paid plan) | 2026-11-21 |
 
 The pipes also reuse the Arboretum's `painted_iron.webp` (Green Metal Rust, Poly Haven, CC0).
 
@@ -834,6 +833,9 @@ pieces were decimated to about 7,500 and 9,500 triangles with 1024 px colour by
 `assets_src/blender/reactor/build_reactor_meshy.py`. Three other Meshy pieces were made and not used: growth A
 (faceted lumps and floating fragments), growth B (a fungus shelf, not this floor's growth) and the first rotor (a
 closed drum that shows no blades).
+
+The rotor was taken out of the game on 23 Dec 2026: the hall has a hand-made turbine and crane now
+(`assets_src/blender/station/build_station.py`), with no outside source.
 
 Rules learned:
 

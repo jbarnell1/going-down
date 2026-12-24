@@ -2,25 +2,25 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dau18e7fka8xj"
-path="res://.godot/imported/rotor_b_Image_0.webp-77b63edb13f164f22e1cca041c135073.ctex"
+uid="uid://csaw2wgecmo6h"
+path="res://.godot/imported/crane_crane_colour.webp-4f683b660f817b1c8555098c9a8e7893.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "c7667acada1a651edc154a4b215ebced"
+"md5": "dc9bb6d7bafb752ac0ac8a913be08392"
 }
 
 [deps]
 
-source_file="res://assets/reactor/rotor_b_Image_0.webp"
-dest_files=["res://.godot/imported/rotor_b_Image_0.webp-77b63edb13f164f22e1cca041c135073.ctex"]
+source_file="res://assets/props/station/crane_crane_colour.webp"
+dest_files=["res://.godot/imported/crane_crane_colour.webp-4f683b660f817b1c8555098c9a8e7893.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
-compress/lossy_quality=0.8
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,4 +40,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

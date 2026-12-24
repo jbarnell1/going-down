@@ -29,7 +29,7 @@
 # Placed from the plan's geometry and anchors only, no randomness: the same on every screen, mirrored with the plan.
 #
 # Dangers on this floor: the grabber hangs only over the hall's inner cells, off its centre line, never in its first
-# row (sim/dangers/grabber.gd candidate_ok), so it is always more than GRABBER_CLEAR from a runway and from the crane;
+# row (sim/dangers/grabber.gd candidate_ok), so it is always more than GRABBER_CLEAR from a runway, and the crane parks that far from its first place;
 # the steam's hall jet crosses the hall at a row at least two rows from its end (sim/dangers/steam.gd hall_bands) at
 # the steam main's height, below the runways, and its crawl jet is in the crawl, where nothing here goes. So no
 # keep-clear zone is drawn (and no gap can hint at anything); tests/test_station_floor_dress.gd proves it on placed
@@ -67,6 +67,10 @@ const CRANE_LOW := 2.62
 const CRANE_HALF := 0.75
 ## How far the grabber's lamp always is from any piece (m, flat).
 const GRABBER_CLEAR := 1.5
+## The nearest a grabber hangs to the hall's end (the middle of its second row), and how far the crane's girders and
+## trolley reach from its middle: the crane parks clear of it.
+const GRABBER_FIRST := 3.0
+const CRANE_REACH := 0.52
 ## The models: a bay's length and height, a desk section's length and its front edge's height (build_station.py).
 const DIR := "res://assets/props/station/"
 const BOARD_TOP := 2.0
@@ -84,9 +88,8 @@ const DESK_CALL := "desk_call"
 ## Margins: from a room's corner, from a doorway's row.
 const CORNER := 0.3
 const DOOR_GAP := 0.2
-## Colours (the landing props' material takes them as they are): the station's old green paint on the crane and its
-## runways (client/station_dress.gd C_FRAME). All dull.
-const C_CRANE := Color(0.46, 0.58, 0.49)
+## Colours (the landing props' material takes them as they are): the station's old green paint on the crane's runways
+## (client/station_dress.gd C_FRAME). All dull.
 const C_RUNWAY := Color(0.4, 0.5, 0.43)
 const C_SEAM := Color(0.1, 0.11, 0.11)
 
@@ -102,6 +105,19 @@ var _model_mats := {}
 ## The walls' baked-in light with the mains and in the cut (client/station_view.gd SELF_LIT, SELF_CUT; a test holds
 ## them equal).
 const OWN_LIT := 0.22
+## The turbine shows more of itself: the battens point straight down past its wheel, which looks along the hall and must be
+## made out from the lift, through the haze of the whole hall.
+const TURBINE_LIT := 0.42
+
+## What the turbine shows of itself now: with the mains on it goes down with the lamps (`level_k`, 0 to 1), in the cut it
+## is as the walls are.
+static func light_turbine(level: Level, on: bool, level_k: float) -> void:
+	if level == null or not level.has_meta(&"station_turbine_mat"):
+		return
+	var m: ShaderMaterial = level.get_meta(&"station_turbine_mat")
+	var want := lerpf(OWN_LIT, TURBINE_LIT, level_k) if on or test_break == "cut" else OWN_CUT
+	if not is_equal_approx(float(m.get_shader_parameter("emit")), want):
+		m.set_shader_parameter("emit", want)
 const OWN_CUT := 0.0
 
 ## The pieces' material: the prop shader in vertex colours, no texture; its own light is set by set_lit.
@@ -134,7 +150,10 @@ static func build(view: Node3D) -> Array[Dictionary]:
 	var gal: Rect2 = view.call(&"rect", k.anchors.get("gallery"))
 	if not hall.has_area():
 		return []
-	var zc := crane_z(hall, dresser.get(&"rotor_node"))
+	var rotor: Node3D = dresser.get(&"rotor_node")
+	if rotor != null:
+		lvl.set_meta(&"station_turbine_mat", rotor.get_meta(&"mat"))
+	var zc := crane_z(hall, rotor)
 	k._runways(hall, zc)
 	k._crane(hall, zc)
 	if gal.has_area():
@@ -228,25 +247,15 @@ static func crane_z(hall: Rect2, rotor: Node3D) -> float:
 		zc = b.get_center().z
 		if b.end.y > CRANE_LOW - 0.08:
 			zc = b.end.z + CRANE_HALF + 0.1
+		elif test_break != "crane_near":
+			zc = minf(zc, hall.position.y + GRABBER_FIRST - GRABBER_CLEAR - CRANE_REACH)
 	return clampf(zc, hall.position.y + CRANE_HALF + 0.1, hall.end.y - CRANE_HALF)
 
-## The crane parked at z = zc.
+## The crane parked at z = zc, its girders from runway to runway (assets_src/blender/station/build_station.py, crane).
 func _crane(hall: Rect2, zc: float) -> void:
-	var x0 := hall.position.x + RUNWAY_D
-	var x1 := hall.end.x - RUNWAY_D
-	# The end carriages under each runway's underside, their wheels dark.
-	for x: float in [x0, x1]:
-		_abox(Vector3(x, RUNWAY_LOW - 0.12, zc), Vector3(0.32, 0.2, CRANE_HALF * 2.0), _dk(C_CRANE, 0.85))
-		for dz: float in [-CRANE_HALF + 0.2, CRANE_HALF - 0.2]:
-			_abox(Vector3(x, RUNWAY_LOW - 0.03, zc + dz), Vector3(0.36, 0.06, 0.2), C_SEAM)
-	# The twin bridge girders across the hall, hung from the carriages: deep enough to read from the landing.
-	for dz: float in [-0.36, 0.36]:
-		_abox(Vector3((x0 + x1) * 0.5, CRANE_LOW + 0.16, zc + dz), Vector3(x1 - x0 + 0.32, 0.32, 0.22), C_CRANE)
-	# The trolley on the girders at the middle: a frame, the hoist's drum across it, its motor.
-	var mx := (x0 + x1) * 0.5
-	_abox(Vector3(mx, CRANE_LOW + 0.35, zc), Vector3(1.1, 0.06, 0.96), _dk(C_CRANE, 0.85))
-	_drum(Vector3(mx - 0.34, CRANE_LOW + 0.47, zc), Vector3(mx + 0.22, CRANE_LOW + 0.47, zc), 0.09, _dk(C_CRANE, 0.6))
-	_abox(Vector3(mx + 0.38, CRANE_LOW + 0.46, zc), Vector3(0.22, 0.18, 0.32), C_SEAM)
+	var mx := hall.get_center().x
+	var mi := _put("crane", Transform3D(Basis.IDENTITY, Vector3(mx, CRANE_LOW - (0.3 if test_break == "hangs" else 0.0), zc)))
+	mi.name = "Station_crane_sdr6"
 	_record("crane", Vector3(mx, CRANE_LOW, zc), {"z": zc})
 
 # --- the gallery ----------------------------------------------------------------------------------------------------
@@ -289,8 +298,8 @@ static func bay_kinds(n: int, sd: String) -> Array[String]:
 			out.append(line.pop_front())
 	return out
 
-## One model on a wall whose normal is (nx, 0, 0), its back on the wall's face, its middle at z.
-func _stand(what: String, X: float, nx: float, z: float) -> void:
+## One model at `xf`, in the landing props' shader and its own painted colours.
+func _put(what: String, xf: Transform3D) -> MeshInstance3D:
 	var made := ModelBatch.model(DIR + what + ".glb")
 	if not _model_mats.has(what):
 		_model_mats[what] = Level.prop_material(Color.WHITE, made[1])
@@ -299,9 +308,14 @@ func _stand(what: String, X: float, nx: float, z: float) -> void:
 	mi.mesh = made[0]
 	mi.material_override = _model_mats[what]
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var out := WALL_HALF + (0.5 if test_break == "proud" else 0.0)
-	mi.transform = Transform3D(Basis(Vector3.UP, PI * 0.5 * nx), Vector3(X + nx * out, 0.12 if test_break == "high" else 0.0, z))
+	mi.transform = xf
 	v.add_child(mi)
+	return mi
+
+## One model on a wall whose normal is (nx, 0, 0), its back on the wall's face, its middle at z.
+func _stand(what: String, X: float, nx: float, z: float) -> void:
+	var out := WALL_HALF + (0.5 if test_break == "proud" else 0.0)
+	_put(what, Transform3D(Basis(Vector3.UP, PI * 0.5 * nx), Vector3(X + nx * out, 0.12 if test_break == "high" else 0.0, z)))
 
 ## The switchboard on the gallery's back wall, on its plain stretches.
 func _boards(hall: Rect2, gal: Rect2) -> void:
@@ -360,29 +374,6 @@ func _bar(a: Vector3, b: Vector3, w: float, col: Color) -> void:
 	var z := x.cross(y).normalized()
 	var xf := Transform3D(Basis(x, y, z), (a + b) * 0.5)
 	AnnexView.box(_st(), xf, Vector3(w, len, w), Vector3.ZERO, col)
-
-## A closed drum along x from a to b.
-func _drum(a: Vector3, b: Vector3, r: float, col: Color) -> void:
-	var st := _st()
-	var n := 10
-	for i in n:
-		var a0 := TAU * i / n
-		var a1 := TAU * (i + 1) / n
-		var d0 := Vector3(0, cos(a0), sin(a0))
-		var d1 := Vector3(0, cos(a1), sin(a1))
-		var nn := (d0 + d1).normalized()
-		AnnexView.quad(st, a + d0 * r, b + d0 * r, b + d1 * r, a + d1 * r, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, nn, col)
-		for end: Array in [[a, Vector3.LEFT], [b, Vector3.RIGHT]]:
-			var o: Vector3 = end[0]
-			var en: Vector3 = end[1]
-			var tri: Array[Vector3] = [o, o + d0 * r, o + d1 * r]
-			if (tri[1] - o).cross(tri[2] - o).dot(en) > 0.0:
-				tri = [o, o + d1 * r, o + d0 * r]
-			for q in tri:
-				st.set_normal(en)
-				st.set_color(col)
-				st.set_uv(Vector2.ZERO)
-				st.add_vertex(q)
 
 static func _dk(c: Color, f: float) -> Color:
 	return Color(c.r * f, c.g * f, c.b * f, c.a)

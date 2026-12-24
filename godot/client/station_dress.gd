@@ -51,7 +51,10 @@ const ROOTS := {"pipe_collar": ["steam", "high"], "cracked_insulation": ["lagged
 ## The Meshy growth (generated on the owner's paid plan, 21 Nov 2026; assets_src/blender/reactor/build_reactor_meshy.py)
 ## and the radius of its bare pipe in its own units (that script prints it), the most drawn on one floor.
 const HERO_GLB := "res://assets/reactor/growth_c.glb"
-const ROTOR_GLB := "res://assets/reactor/rotor_b.glb"
+const ModelBatch = preload("res://client/model_batch.gd")
+const TURBINE_GLB := "res://assets/props/station/turbine.glb"
+## Where the turbine's back stands from the rotor's anchor, down the hall.
+const TURBINE_BACK := -1.34
 const GROWTH_PIPE_R := 0.135
 const HERO_MAX := 9
 const C_PAINT := Color(0.86, 0.95, 0.88)
@@ -1414,161 +1417,26 @@ func _plate_lamp(side: Dictionary, s: float, y: float, words: Label3D) -> void:
 
 # --- the rotor ---------------------------------------------------------------------------------------------
 
-## The stopped rotor at `at` (its foot), its axis down the hall (`along_x` false: along z): bedplate and
-## pedestals, the open lower casing with flanges and bolts, the shaft and five stages of pitched blades. Kept
-## inside the old rotor's box, trimmed to the hall's end wall. Returns its node; its "bounds" meta is its box.
-func rotor(at: Vector3, along_x: bool, r: float, wall_z: float) -> Node3D:
+## The stopped turbine at the hall's end (assets_src/blender/station/build_station.py, turbine): its bed's back against the
+## end wall, the great wheel's blades toward the lift. It keeps inside the old rotor's box, whose "at" is the anchor.
+## Returns its node; its "bounds" meta is its box.
+func rotor(at: Vector3, along_x: bool, wall_z: float) -> Node3D:
 	var node := Node3D.new()
 	node.name = "Rotor"
 	add_child(node)
-	var yaw := PI * 0.5 if along_x else 0.0
-	var xf := Transform3D(Basis(Vector3.UP, yaw), at)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("%s:%d:rotor" % [lv.plan.get("seed", ""), int(lv.plan.get("depth", 0))])
-	var steel := SurfaceTool.new()
-	steel.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var paint := SurfaceTool.new()
-	paint.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var cy := 0.45 + r
-	var z_lo := -1.33
+	var made := ModelBatch.model(TURBINE_GLB)
+	var mi := MeshInstance3D.new()
+	mi.name = "Rotor_model"
+	mi.mesh = made[0]
+	mi.material_override = Level.prop_material(Color.WHITE, made[1])
+	var back := TURBINE_BACK
 	if not along_x and wall_z > -INF:
-		z_lo = maxf(z_lo, wall_z - at.z + 0.06)
-	var z_hi := 1.33
-	var green := Color(0.95, 1.0, 0.95)
-	# Bedplate and the plates and bolts on its top.
-	AnnexView.box(paint, xf, Vector3(2.5, 0.45, z_hi - z_lo), Vector3(0, 0.225, (z_lo + z_hi) * 0.5), green.darkened(0.25))
-	for sx: float in [-1.12, 1.12]:
-		var z := z_lo + 0.15
-		while z < z_hi - 0.1:
-			AnnexView.box(steel, xf, Vector3(0.06, 0.05, 0.06), Vector3(sx, 0.47, z), C_DARK)
-			z += 0.3
-	# The Meshy rotor in its open casing when it is there (godot/assets/reactor/rotor_b.glb), else drawn here.
-	if not _rotor_model(node, xf, z_lo, z_hi):
-		# Pedestals and bearing caps.
-		for pz: float in [z_lo + 0.2, z_hi - 0.2]:
-			AnnexView.box(paint, xf, Vector3(0.7, cy - 0.45, 0.24), Vector3(0, 0.45 + (cy - 0.45) * 0.5, pz), green.darkened(0.1))
-			_rotor_ring(steel, xf, cy, pz - 0.13, pz + 0.13, 0.27, 0.0, C_STEEL.darkened(0.15), 12)
-		# The shaft and its couplings.
-		_rotor_ring(steel, xf, cy, z_lo + 0.05, z_hi - 0.05, 0.15, 0.0, C_STEEL, 10)
-		# The open lower casing: outer and inner shells of the bottom half, end walls, the split-line flanges.
-		var rc := r + 0.13
-		var cz0 := z_lo + 0.36
-		var cz1 := z_hi - 0.36
-		_half_shell(paint, xf, cy, cz0, cz1, rc, false, green)
-		_half_shell(paint, xf, cy, cz0, cz1, rc - 0.05, true, green.darkened(0.45))
-		for end: Array in [[cz0, -1.0], [cz1, 1.0]]:
-			_half_annulus(paint, xf, cy, end[0], 0.2, rc, end[1], green.darkened(0.15))
-		for sx: float in [-1.0, 1.0]:
-			AnnexView.box(paint, xf, Vector3(0.11, 0.07, cz1 - cz0 + 0.1), Vector3(sx * (rc + 0.03), cy - 0.035, (cz0 + cz1) * 0.5), green.darkened(0.05))
-			var z := cz0 + 0.1
-			while z < cz1:
-				AnnexView.box(steel, xf, Vector3(0.05, 0.06, 0.05), Vector3(sx * (rc + 0.035), cy + 0.03, z), C_DARK)
-				z += 0.22
-		for k in 3:
-			var z := lerpf(cz0 + 0.3, cz1 - 0.3, k * 0.5)
-			_half_shell(paint, xf, cy, z - 0.03, z + 0.03, rc + 0.035, false, green.darkened(0.1))
-		# The rotor: a drum and five stages of pitched blades, each stage with its shroud. Stopped, worn.
-		var hub := 0.42
-		_rotor_ring(steel, xf, cy, cz0 + 0.12, cz1 - 0.12, hub, 0.0, C_STEEL.darkened(0.1), 16)
-		for stage in 5:
-			var z := lerpf(cz0 + 0.25, cz1 - 0.25, stage / 4.0)
-			var tip := lerpf(0.78, rc - 0.1, stage / 4.0)
-			var count := 22 + stage * 2
-			var turn := rng.randf() * TAU
-			for b in count:
-				var ang := turn + TAU * b / count
-				var basis_r := Basis(Vector3.BACK, ang)
-				var pitch := Basis(Vector3.UP, deg_to_rad(32.0 + stage * 4.0))
-				var length := tip - hub
-				var wear := C_STEEL.lerp(C_RUST, clampf(rng.randf() * 0.9 - 0.2, 0.0, 1.0))
-				var bxf := xf * Transform3D(basis_r * pitch, Vector3(0, cy, z) + basis_r * Vector3(0, hub + length * 0.5, 0))
-				AnnexView.box(steel, bxf, Vector3(0.13, length, 0.012), Vector3.ZERO, wear)
-			_rotor_ring(steel, xf, cy, z - 0.07, z + 0.07, tip + 0.012, tip, C_STEEL.darkened(0.2), count)
-			_rotor_ring(steel, xf, cy, z - 0.05, z + 0.05, hub + 0.05, 0.0, C_STEEL.darkened(0.3), 16)
-	for st: Array in [[steel, "steel"], [paint, "paint"]]:
-		var mi := MeshInstance3D.new()
-		mi.name = "Rotor_" + str(st[1])
-		mi.mesh = (st[0] as SurfaceTool).commit()
-		mi.material_override = _mats[st[1]]
-		node.add_child(mi)
-	var box := AABB()
-	var first := true
-	for mi: MeshInstance3D in node.get_children():
-		var bb := mi.transform * mi.get_aabb()
-		box = bb if first else box.merge(bb)
-		first = false
-	node.set_meta(&"bounds", box)
+		back = maxf(back, wall_z - at.z + 0.06)
+	var turn := Basis(Vector3.UP, PI * 0.5 if along_x else 0.0)
+	mi.transform = Transform3D(turn, at + turn * Vector3(0, 0, back))
+	node.add_child(mi)
+	node.set_meta(&"bounds", mi.transform * mi.get_aabb())
+	node.set_meta(&"mat", mi.material_override)
 	rotor_node = node
 	_block_rotor()
 	return node
-
-## The Meshy rotor (generated on the owner's paid plan, 21 Nov 2026; the shaft along +X, centred, its foot at 0),
-## its shaft across the hall, scaled to fit the old rotor's box and set on the bedplate. False when the file is missing.
-func _rotor_model(node: Node3D, xf: Transform3D, z_lo: float, z_hi: float) -> bool:
-	if not ResourceLoader.exists(ROTOR_GLB):
-		return false
-	var scene: Node = (load(ROTOR_GLB) as PackedScene).instantiate()
-	var found := _first_mesh(scene)
-	if found == null:
-		scene.free()
-		return false
-	var base := _global_xf(found, scene)
-	var box := base * found.mesh.get_aabb()
-	# Across the hall, so the long view from the lift ends on the open casing's side and its blades.
-	var s := minf(2.5 / box.size.x, minf((z_hi - z_lo - 0.1) / box.size.z, 2.45 / box.size.y))
-	var mi := MeshInstance3D.new()
-	mi.name = "Rotor_model"
-	mi.mesh = found.mesh
-	var m: Material = found.get_active_material(0)
-	if m is BaseMaterial3D:
-		var mat := Level.prop_material(Color(1.35, 1.35, 1.3), (m as BaseMaterial3D).albedo_texture)
-		mi.material_override = mat
-	mi.transform = xf * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), Vector3(0, 0.45, (z_lo + z_hi) * 0.5)) * base
-	node.add_child(mi)
-	scene.free()
-	counts["rotor_model"] = 1
-	return true
-
-## A closed ring (outer radius r, inner radius r_in; r_in 0: a solid cylinder with ends) about the rotor axis.
-func _rotor_ring(st: SurfaceTool, xf: Transform3D, cy: float, z0: float, z1: float, r: float, r_in: float, col: Color, segs: int) -> void:
-	for j in segs:
-		var a0 := TAU * j / segs
-		var a1 := TAU * (j + 1) / segs
-		var d0 := Vector3(cos(a0), sin(a0), 0)
-		var d1 := Vector3(cos(a1), sin(a1), 0)
-		var c0 := Vector3(0, cy, z0)
-		var c1 := Vector3(0, cy, z1)
-		AnnexView.quad(st, xf * (c0 + d0 * r), xf * (c1 + d0 * r), xf * (c1 + d1 * r), xf * (c0 + d1 * r), Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, xf.basis * ((d0 + d1) * 0.5).normalized(), col)
-		if r_in > 0.0:
-			AnnexView.quad(st, xf * (c0 + d0 * r_in), xf * (c1 + d0 * r_in), xf * (c1 + d1 * r_in), xf * (c0 + d1 * r_in), Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, xf.basis * -((d0 + d1) * 0.5).normalized(), col)
-		for end: Array in [[c0, -1.0], [c1, 1.0]]:
-			var c: Vector3 = end[0]
-			var nn := xf.basis * Vector3(0, 0, float(end[1]))
-			AnnexView.quad(st, xf * (c + d0 * r_in), xf * (c + d0 * r), xf * (c + d1 * r), xf * (c + d1 * r_in), Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, nn, col)
-
-## The bottom half of a cylinder shell about the rotor axis, facing out (or in).
-func _half_shell(st: SurfaceTool, xf: Transform3D, cy: float, z0: float, z1: float, r: float, inward: bool, col: Color) -> void:
-	var segs := 14
-	for j in segs:
-		var a0 := PI + PI * j / segs
-		var a1 := PI + PI * (j + 1) / segs
-		var d0 := Vector3(cos(a0), sin(a0), 0)
-		var d1 := Vector3(cos(a1), sin(a1), 0)
-		var nn := ((d0 + d1) * 0.5).normalized() * (-1.0 if inward else 1.0)
-		AnnexView.quad(st, xf * (Vector3(0, cy, z0) + d0 * r), xf * (Vector3(0, cy, z1) + d0 * r), xf * (Vector3(0, cy, z1) + d1 * r), xf * (Vector3(0, cy, z0) + d1 * r),
-			Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, xf.basis * nn, col)
-		if not inward:
-			AnnexView.quad(st, xf * (Vector3(0, cy, z0) + d0 * r), xf * (Vector3(0, cy, z1) + d0 * r), xf * (Vector3(0, cy, z1) + d1 * r), xf * (Vector3(0, cy, z0) + d1 * r),
-				Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, xf.basis * -nn, col.darkened(0.4))
-
-## The casing's half-annulus end wall round the shaft.
-func _half_annulus(st: SurfaceTool, xf: Transform3D, cy: float, z: float, r_in: float, r: float, facing: float, col: Color) -> void:
-	var segs := 14
-	for j in segs:
-		var a0 := PI + PI * j / segs
-		var a1 := PI + PI * (j + 1) / segs
-		var d0 := Vector3(cos(a0), sin(a0), 0)
-		var d1 := Vector3(cos(a1), sin(a1), 0)
-		var c := Vector3(0, cy, z)
-		for f: float in [facing, -facing]:
-			AnnexView.quad(st, xf * (c + d0 * r_in), xf * (c + d0 * r), xf * (c + d1 * r), xf * (c + d1 * r_in), Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, xf.basis * Vector3(0, 0, f), col)

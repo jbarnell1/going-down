@@ -33,7 +33,9 @@ const S := 2.0
 ## Budget: meshes this file adds and the triangles in all.
 ## MD6 raised them from 2 and 9,000: the gallery's flat boards and desk are modelled bays and sections now.
 const MESH_BUDGET := 24
-const TRI_BUDGET := 48000
+## MD7 raised the triangles from 48,000: the crane was seven boxes and is a model of about 2,000 now. The whole floor's
+## own limit (test_reactor_look) is as it was.
+const TRI_BUDGET := 50000
 ## Dull only: no vertex colour brighter (luminance) or more saturated than these.
 const LUM_MAX := 0.7
 const SAT_MAX := 0.3
@@ -331,6 +333,12 @@ func test_the_crane_is_parked_at_the_rotor_and_nothing_hangs(t: T) -> void:
 					if b.grow(0.02).has_point(p):
 						into += 1
 		t.check(into == 0, "%s: the crane clears the rotor (%d vertices in it)" % [sd, into])
+		var far := 0.0
+		for p in _verts(lv.find_child("Station_crane_sdr6", true, false) as MeshInstance3D):
+			# The carriages at the walls are out of a grabber's reach: it hangs a cell or more from them.
+			if absf(p.x - hall.get_center().x) < hall.size.x * 0.5 - 2.0:
+				far = maxf(far, p.z)
+		t.check(hall.position.y + FD.GRABBER_FIRST - far >= FD.GRABBER_CLEAR, "%s: the crane is parked clear of the first place a grabber hangs (%.2f m)" % [sd, hall.position.y + FD.GRABBER_FIRST - far])
 		t.check(low >= FD.CRANE_LOW - 0.001, "%s: nothing of the crane hangs under %.2f m (lowest %.2f)" % [sd, FD.CRANE_LOW, low])
 		t.note("%s: rotor top %.2f, crane at z %.1f (rotor %.1f..%.1f)" % [sd, b.end.y, zc, b.position.z, b.end.z])
 		lv.free()
