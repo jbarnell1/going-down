@@ -31,8 +31,9 @@ const GrabberTests = preload("res://tests/test_danger_grabber.gd")
 
 const S := 2.0
 ## Budget: meshes this file adds and the triangles in all.
-const MESH_BUDGET := 2
-const TRI_BUDGET := 9000
+## MD6 raised them from 2 and 9,000: the gallery's flat boards and desk are modelled bays and sections now.
+const MESH_BUDGET := 24
+const TRI_BUDGET := 48000
 ## Dull only: no vertex colour brighter (luminance) or more saturated than these.
 const LUM_MAX := 0.7
 const SAT_MAX := 0.3
@@ -82,7 +83,9 @@ static func _tri_list(mi: MeshInstance3D) -> PackedVector3Array:
 static func _colors(mi: MeshInstance3D) -> PackedColorArray:
 	if mi.mesh == null or mi.mesh.get_surface_count() == 0:
 		return PackedColorArray()
-	return mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	# A model has none: its colours are in its picture (test_it_gives_no_light... reads that).
+	var c: Variant = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	return c if c is PackedColorArray else PackedColorArray()
 
 static func _count_class(n: Node, cls: String) -> int:
 	var k := 1 if n.is_class(cls) else 0
@@ -195,6 +198,7 @@ func test_it_gives_no_light_and_nothing_reads_as_a_rule_object(t: T) -> void:
 	var lv := _built(Station.generate_station("dr6", 7))
 	var view := _view(lv)
 	var own: Material = lv.get_meta(&"station_dr6_mat") if lv.has_meta(&"station_dr6_mat") else null
+	var all: Array = lv.get_meta(&"station_dr6_mats", [])
 	var mats := {}
 	var loud: Array[String] = []
 	var seen := 0
@@ -206,14 +210,34 @@ func test_it_gives_no_light_and_nothing_reads_as_a_rule_object(t: T) -> void:
 			if _lum(c) > LUM_MAX or sat > SAT_MAX:
 				if loud.size() < 3:
 					loud.append(str(c))
-	t.check(mats.size() == 1 and mats.has(own) and own != view.get(&"mat_props"), "every added mesh wears one material of its own (%d materials)" % mats.size())
+	t.check(mats.size() == all.size() and mats.has_all(all) and all.has(own) and not all.has(view.get(&"mat_props")), "every added mesh wears a material of its own (%d of %d)" % [mats.size(), all.size()])
+	# The models' painted pictures: old paint, bakelite and paper. Nothing in them is as bright as a lamp or a signal.
+	for m: ShaderMaterial in all:
+		if m == own:
+			continue
+		var tex := m.get_shader_parameter("tex") as Texture2D
+		if not t.check(tex != null and String(m.shader.resource_path).ends_with("prop.gdshader"), "a model wears the lit prop shader and its own picture"):
+			continue
+		var img := tex.get_image()
+		if img.is_compressed():
+			img.decompress()
+		# Every texel, not a smaller copy: a painted lamp three centimetres wide is a few hundred of them.
+		var pale := 0
+		var hot := 0
+		for y in img.get_height():
+			for x in img.get_width():
+				var c := img.get_pixel(x, y)
+				pale += int(_lum(c) > 0.85)
+				hot += int(c.s > 0.75 and c.v > 0.75)
+		t.check(pale <= 20 and hot <= 100, "%s: dull paint (%d pale, %d loud texels)" % [tex.resource_path.get_file(), pale, hot])
 	t.eq(FD.OWN_LIT, View.SELF_LIT, "its own light with the mains is the walls' baked-in light")
 	t.eq(FD.OWN_CUT, View.SELF_CUT, "and in the cut the walls' too")
 	if own is ShaderMaterial:
 		var sm := own as ShaderMaterial
 		t.check(String(sm.shader.resource_path).ends_with("prop.gdshader") and sm.get_shader_parameter("tex") == null and float(sm.get_shader_parameter("use_vcol")) == 1.0,
 			"it is the lit prop shader in vertex colours")
-		t.check(is_equal_approx(float(sm.get_shader_parameter("emit")), View.SELF_LIT), "with the mains it carries the walls' own light (%.2f)" % float(sm.get_shader_parameter("emit")))
+	for m: ShaderMaterial in all:
+		t.check(is_equal_approx(float(m.get_shader_parameter("emit")), View.SELF_LIT), "with the mains it carries the walls' own light (%.2f)" % float(m.get_shader_parameter("emit")))
 	t.check(seen > 500 and loud.is_empty(), "every colour is dull: none brighter than %.2f or more saturated than %.2f (%s)" % [LUM_MAX, SAT_MAX, ", ".join(loud)])
 	# No side room's fill reaches a piece (the hall and the gallery have none), so the pieces are lit by the station's own
 	# lights alone; at the cut the battens go out and only the emergency lamps and the near light are left.
@@ -231,11 +255,11 @@ func test_it_gives_no_light_and_nothing_reads_as_a_rule_object(t: T) -> void:
 	for l: Light3D in lv.main_lights:
 		lit += int(l.visible and l.light_energy > 0.0)
 	t.check(lit == 0 and view.get(&"fill_k") == 0.0, "at the cut every batten is out (%d on) and no fill is drawn" % lit)
-	t.check(own is ShaderMaterial and float((own as ShaderMaterial).get_shader_parameter("emit")) == 0.0
+	t.check(all.all(func(m: ShaderMaterial) -> bool: return float(m.get_shader_parameter("emit")) == 0.0)
 		and float((view.get(&"mat_wall_c") as ShaderMaterial).get_shader_parameter("self_light")) == 0.0, "at the cut the pieces lose their own light with the walls")
 	view.call(&"set_power", 2)
 	view.call(&"_apply")
-	t.check(is_equal_approx(float((own as ShaderMaterial).get_shader_parameter("emit")), View.SELF_LIT), "and get it back when the power is restored")
+	t.check(all.all(func(m: ShaderMaterial) -> bool: return is_equal_approx(float(m.get_shader_parameter("emit")), View.SELF_LIT)), "and get it back when the power is restored")
 	lv.free()
 
 # --- 3 ----------------------------------------------------------------------------------------------------------------
@@ -324,6 +348,56 @@ func test_every_station_gets_every_piece(t: T) -> void:
 		lv.free()
 
 # --- 6 ----------------------------------------------------------------------------------------------------------------
+
+## The switchboard: whole bays side by side, one generator's bay, one that stands open and not next to it, and no bay
+## but the common ones twice; the desk's sections side by side with one telephone; every needle's bay faces the room.
+func test_the_switchboard_and_the_desk(t: T) -> void:
+	for sd: String in (QUICK_SEEDS if t.quick else SEEDS):
+		var lv := _built(Station.generate_station(sd, 7))
+		var rs := _rects(lv)
+		var w := FD.gallery_walls(rs[0], rs[1])
+		for kind: String in ["board", "desk"]:
+			var at: Array[float] = []
+			var what: Array[String] = []
+			for r: Dictionary in lv.get_meta(&"station_dr6", []):
+				if r["kind"] == kind:
+					at.append((r["at"] as Vector3).z)
+					what.append(r["what"])
+			var long: float = FD.BAY if kind == "board" else FD.DESK_W
+			for i in range(1, at.size()):
+				t.check(at[i] - at[i - 1] > long - 0.001, "%s: %s %d does not run into the one before it" % [sd, kind, i])
+			if kind == "desk":
+				t.eq(what.count(FD.DESK_CALL), 1, "%s: one telephone" % sd)
+				continue
+			t.eq(what.count(FD.GENERATOR), 1, "%s: one generator's bay (%s)" % [sd, str(what)])
+			t.eq(what.count(FD.BURNT), 1, "%s: one burnt bay (%s)" % [sd, str(what)])
+			if what.size() >= 4:
+				t.eq(what.count(FD.OPENED), 1, "%s: one bay stands open (%s)" % [sd, str(what)])
+				t.check(absi(what.find(FD.OPENED) - what.find(FD.GENERATOR)) > 1, "%s: not beside the generator's" % sd)
+			for i in what.size() - 1:
+				t.check(not [what[i], what[i + 1]] in [[FD.RELAYS, FD.BURNT], [FD.BURNT, FD.RELAYS]], "%s: the burnt relays do not stand beside the whole ones (%s)" % [sd, str(what)])
+			for one in FD.COMMON:
+				t.check(what.has(one) or what.size() < 6, "%s: %s is there" % [sd, one])
+		var turned := 0
+		for mi in _mine(lv):
+			for side: Array in [["board_", w["back_n"]], ["desk_", w["glass_n"]]]:
+				if String(mi.name).contains(side[0]):
+					turned += 1
+					t.check(mi.transform.basis.z.is_equal_approx(Vector3(side[1], 0, 0)), "%s: %s faces the room" % [sd, mi.name])
+		t.check(turned >= 6, "%s: %d pieces looked at" % [sd, turned])
+		lv.free()
+	# For any length of wall and any seed, and not every floor in the same order.
+	var many := {}
+	for n in range(1, 13):
+		for q in 24:
+			var kinds := FD.bay_kinds(n, "bays-%d" % q)
+			t.eq(kinds.size(), n, "%d bays asked, %d given" % [n, kinds.size()])
+			t.check(kinds.count(FD.GENERATOR) == 1 and kinds.count(FD.BURNT) == int(n >= 3) and kinds.count(FD.OPENED) == int(n >= 4), "%d bays: each of the three once (%s)" % [n, str(kinds)])
+			for i in n - 1:
+				t.check(not [kinds[i], kinds[i + 1]] in [[FD.RELAYS, FD.BURNT], [FD.BURNT, FD.RELAYS]], "%d bays: %s" % [n, str(kinds)])
+			if n == 8:
+				many[str(kinds)] = true
+	t.eq(many.size(), 3, "a wall of eight has three orders")
 
 func test_the_same_seed_draws_the_same(t: T) -> void:
 	var a := _built(Station.generate_station("dr6-b", 7))

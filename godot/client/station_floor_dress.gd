@@ -8,17 +8,20 @@
 #    brackets under the ceiling beams' ends, with an end stop at each end.
 #  - The crane (_crane): the hall's maintenance crane parked at the rotor's end, hung under the two runways: two end
 #    carriages, a twin girder bridge across the hall and its trolley on top. Nothing hangs from it (no hook, no rope).
-#  - Instrument boards (_boards): the gallery's back wall carries a run of panel boards: bays split by dark seams, each
-#    with dead gauges (needles at rest), a painted line diagram and a row of black switches. No lamps, no words.
-#  - The control desk (_desk): a narrow sloping desk on the low wall under the wired glass, with black knobs.
+#  - The switchboard (_boards, MD6): the gallery's back wall carries a run of switchboard bays from the floor up, modelled
+#    in Blender (assets_src/blender/station): the generator's with its great dial and wheel (one, in the middle), the
+#    lines out, the recorders whose pens drew the last night, the relays, one of them burnt (once), and one
+#    bay somebody had open (once, never beside the generator's). Every needle lies dead or stuck. No lamps, no words.
+#  - The control desk (_desk, MD6): sections of a narrow sloping desk on the low wall under the wired glass; at one of
+#    them the telephone lies off its rest.
 #
 # Nothing here is a rule and nothing can be walked into, hidden behind or seen through:
 #  - overhead pieces lie wholly above HIGH (over every point of a figure the rules look at, over the doors' heads and
 #    the wired glass's head), on the hall's side of its walls and within RUNWAY_OUT of a wall, or in the crane's bay;
 #  - wall pieces stand at most PROUD out from a wall's face (inside the station's own wall band: bodies keep 0.3 m off a
 #    wall line), clear of every doorway, and the desk stays under the glass's sill, so the view through it is as it was.
-# No collision, no light, no shadow, no text. One material, the game's lit prop shader with the station walls' own
-# baked-in light (client/station_view.gd SELF_LIT, as station_surface.gdshader's self_light: the same share of its own
+# No collision, no light, no shadow, no text. One material for what is made here and one a model, all the game's lit prop
+# shader with the station walls' own baked-in light (client/station_view.gd SELF_LIT, as station_surface.gdshader's self_light: the same share of its own
 # colour, never more) while the mains are on and none in the cut (set_lit, from the view's _apply on the same frame as
 # the walls), so the pieces read as the walls read and go dark with them; in the cut only the emergency lamps and the
 # player's own near light show them, as they show the walls. Nothing pale on the floor, nothing hanging, nothing like a lamp, a
@@ -35,6 +38,7 @@ extends RefCounted
 
 const Floor = preload("res://sim/floor.gd")
 const AnnexView = preload("res://client/annex_view.gd")
+const ModelBatch = preload("res://client/model_batch.gd")
 
 ## Off for the tests that compare the floor with and without this dressing.
 static var enabled := true
@@ -63,28 +67,28 @@ const CRANE_LOW := 2.62
 const CRANE_HALF := 0.75
 ## How far the grabber's lamp always is from any piece (m, flat).
 const GRABBER_CLEAR := 1.5
-## The instrument boards: from BOARD_LOW to BOARD_TOP, BOARD_D proud, bays about BAY long.
-const BOARD_LOW := 0.8
+## The models: a bay's length and height, a desk section's length and its front edge's height (build_station.py).
+const DIR := "res://assets/props/station/"
 const BOARD_TOP := 2.0
-const BOARD_D := 0.09
 const BAY := 1.15
-## The desk under the glass: its back top edge under the glass's sill (1.0 m), its front lower edge.
-const DESK_TOP := 0.96
+const DESK_W := 1.2
 const DESK_FRONT := 0.78
-const DESK_D := 0.15
+const GENERATOR := "board_gen"
+const OPENED := "board_open"
+const BURNT := "board_burnt"
+const RELAYS := "board_relay"
+## The bays that may stand anywhere and more than once, in turn.
+const COMMON: Array[String] = ["board_feed", "board_rec", RELAYS]
+const DESK := "desk_run"
+const DESK_CALL := "desk_call"
 ## Margins: from a room's corner, from a doorway's row.
 const CORNER := 0.3
 const DOOR_GAP := 0.2
 ## Colours (the landing props' material takes them as they are): the station's old green paint on the crane and its
-## runways (client/station_dress.gd C_FRAME), the boards' darker green, dead gauges, black switches. All dull.
+## runways (client/station_dress.gd C_FRAME). All dull.
 const C_CRANE := Color(0.46, 0.58, 0.49)
 const C_RUNWAY := Color(0.4, 0.5, 0.43)
-const C_BOARD := Color(0.3, 0.42, 0.35)
 const C_SEAM := Color(0.1, 0.11, 0.11)
-const C_BEZEL := Color(0.07, 0.07, 0.07)
-const C_FACE := Color(0.66, 0.65, 0.58)
-const C_LINE := Color(0.58, 0.64, 0.56)
-const C_KNOB := Color(0.06, 0.06, 0.06)
 
 var v: Node3D
 var lv: Level
@@ -92,6 +96,8 @@ var anchors := {}
 var records: Array[Dictionary] = []
 var _sts := {}
 var _mat: Material
+## The models' materials, one a model file.
+var _model_mats := {}
 
 ## The walls' baked-in light with the mains and in the cut (client/station_view.gd SELF_LIT, SELF_CUT; a test holds
 ## them equal).
@@ -105,10 +111,10 @@ static func material() -> ShaderMaterial:
 ## With the mains (on) the pieces carry the walls' baked-in light, in the cut none (called by client/station_view.gd
 ## _apply whenever the power changes).
 static func set_lit(level: Level, on: bool) -> void:
-	var m: Variant = level.get_meta(&"station_dr6_mat") if level != null and level.has_meta(&"station_dr6_mat") else null
-	if m is ShaderMaterial:
-		var own: float = OWN_LIT if on or test_break == "cut" else OWN_CUT
-		(m as ShaderMaterial).set_shader_parameter("emit", own)
+	var mats: Array = level.get_meta(&"station_dr6_mats") if level != null and level.has_meta(&"station_dr6_mats") else []
+	var own: float = OWN_LIT if on or test_break == "cut" else OWN_CUT
+	for m: ShaderMaterial in mats:
+		m.set_shader_parameter("emit", own)
 
 ## Dresses the hall and the gallery of `view` (client/station_view.gd). Returns the records of what was drawn.
 static func build(view: Node3D) -> Array[Dictionary]:
@@ -124,7 +130,6 @@ static func build(view: Node3D) -> Array[Dictionary]:
 	k.anchors = view.get(&"anchors")
 	k._mat = material()
 	lvl.set_meta(&"station_dr6_mat", k._mat)
-	set_lit(lvl, bool(view.call(&"lit")))
 	var hall: Rect2 = view.call(&"rect", k.anchors.get("hall"))
 	var gal: Rect2 = view.call(&"rect", k.anchors.get("gallery"))
 	if not hall.has_area():
@@ -136,6 +141,8 @@ static func build(view: Node3D) -> Array[Dictionary]:
 		k._boards(hall, gal)
 		k._desk(hall, gal)
 	k._commit()
+	lvl.set_meta(&"station_dr6_mats", [k._mat] + k._model_mats.values())
+	set_lit(lvl, bool(view.call(&"lit")))
 	lvl.set_meta(&"station_dr6", k.records)
 	return k.records
 
@@ -250,73 +257,82 @@ static func gallery_walls(hall: Rect2, gal: Rect2) -> Dictionary:
 	return {"glass": gal.position.x if east else gal.end.x, "glass_n": 1.0 if east else -1.0,
 		"back": gal.end.x if east else gal.position.x, "back_n": -1.0 if east else 1.0}
 
-## A run of instrument boards on the gallery's back wall, on its plain stretches.
+## How many whole pieces `w` long stand in the span, and where the first one's middle is: the run is centred.
+static func run_of(sp: Vector2, w: float) -> Vector2:
+	var n := floorf((sp.y - sp.x + 0.001) / w)
+	return Vector2(n, (sp.x + sp.y) * 0.5 - (n - 1.0) * w * 0.5)
+
+## Which models stand in a run of n bays: the generator's in the middle, the burnt one beside it, the opened one a little
+## way off, each once; the others in turn, beginning where the floor's seed says. The plain relays never stand beside the
+## burnt ones: they are the same bay but for the scorch.
+static func bay_kinds(n: int, sd: String) -> Array[String]:
+	var mid := n / 2
+	var once := {mid: GENERATOR}
+	if n >= 3:
+		once[mid - 1] = BURNT
+	if n >= 4 and test_break != "opened":
+		once[mid + 2 if mid + 2 < n else mid - 2] = OPENED
+	var line: Array[String] = []
+	# Dice of its own: the hash itself, divided by three, hardly differs from one name to the next.
+	var dice := RandomNumberGenerator.new()
+	dice.seed = ("%s:bays" % sd).hash()
+	var from := dice.randi_range(0, COMMON.size() - 1)
+	for i in n:
+		line.append(COMMON[(from + i) % COMMON.size()])
+	var out: Array[String] = []
+	for i in n:
+		if once.has(i):
+			out.append(once[i])
+		elif line[0] == RELAYS and once.get(i + 1, "") == BURNT:
+			out.append(line.pop_at(1))
+		else:
+			out.append(line.pop_front())
+	return out
+
+## One model on a wall whose normal is (nx, 0, 0), its back on the wall's face, its middle at z.
+func _stand(what: String, X: float, nx: float, z: float) -> void:
+	var made := ModelBatch.model(DIR + what + ".glb")
+	if not _model_mats.has(what):
+		_model_mats[what] = Level.prop_material(Color.WHITE, made[1])
+	var mi := MeshInstance3D.new()
+	mi.name = "Station_%s_%d_sdr6" % [what, records.size()]
+	mi.mesh = made[0]
+	mi.material_override = _model_mats[what]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var out := WALL_HALF + (0.5 if test_break == "proud" else 0.0)
+	mi.transform = Transform3D(Basis(Vector3.UP, PI * 0.5 * nx), Vector3(X + nx * out, 0.12 if test_break == "high" else 0.0, z))
+	v.add_child(mi)
+
+## The switchboard on the gallery's back wall, on its plain stretches.
 func _boards(hall: Rect2, gal: Rect2) -> void:
 	var w := gallery_walls(hall, gal)
 	var X: float = w["back"]
 	var nx: float = w["back_n"]
-	var face := X + nx * WALL_HALF
+	var at: Array[float] = []
 	for sp in _spans(X, floori(gal.position.y / S), floori(gal.end.y / S) - 1, "wall"):
-		var n := maxi(1, roundi((sp.y - sp.x) / BAY))
-		var bay := (sp.y - sp.x) / n
-		var d := BOARD_D if test_break != "proud" else 0.6
-		_abox(Vector3(face + nx * d * 0.5, (BOARD_LOW + BOARD_TOP) * 0.5, (sp.x + sp.y) * 0.5), Vector3(d, BOARD_TOP - BOARD_LOW, sp.y - sp.x), C_BOARD)
-		var front := face + nx * d
-		for i in n:
-			var z0 := sp.x + bay * i
-			var zm := z0 + bay * 0.5
-			# The seam between bays, and a top rail.
-			if i > 0:
-				_abox(Vector3(front + nx * 0.006, (BOARD_LOW + BOARD_TOP) * 0.5, z0), Vector3(0.012, BOARD_TOP - BOARD_LOW, 0.025), C_SEAM)
-			# Two gauges, needles at rest.
-			for gz: float in [-0.24, 0.24]:
-				_gauge(Vector3(front, 1.72, zm + gz * bay / BAY), nx, 0.13)
-			# The line diagram: a bus across the bay, a drop to a square breaker, a tee on.
-			_flat(Vector3(front, 1.38, zm), nx, 0.018, bay - 0.1, C_LINE)
-			_flat(Vector3(front, 1.29, zm - 0.18), nx, 0.18, 0.018, C_LINE)
-			_flat(Vector3(front, 1.2, zm - 0.18), nx, 0.07, 0.07, C_LINE)
-			_flat(Vector3(front, 1.29, zm + 0.2), nx, 0.18, 0.018, C_LINE)
-			_flat(Vector3(front, 1.2, zm + 0.2), nx, 0.07, 0.07, C_LINE)
-			# A row of black switches.
-			for k in 4:
-				_abox(Vector3(front + nx * 0.02, 0.98, zm + (k - 1.5) * 0.2 * bay / BAY), Vector3(0.04, 0.07, 0.05), C_KNOB)
-			_record("board", Vector3(front, 1.4, zm))
+		var run := run_of(sp, BAY)
+		for i in int(run.x):
+			at.append(run.y + BAY * i)
+	var kinds := bay_kinds(at.size(), str(lv.plan.get("seed", "")))
+	for i in at.size():
+		var kind := kinds[i]
+		_stand(kind, X, nx, at[i])
+		_record("board", Vector3(X + nx * WALL_HALF, BOARD_TOP * 0.5, at[i]), {"what": kind})
 
-## A gauge on the board: a dark bezel, a dull face and a dark needle lying at its rest.
-func _gauge(at: Vector3, nx: float, r: float) -> void:
-	_disc(at + Vector3(nx * 0.012, 0, 0), nx, r, C_BEZEL, 12)
-	_disc(at + Vector3(nx * 0.02, 0, 0), nx, r * 0.82, C_FACE, 12)
-	# The needle: from the hub down-left to its rest, the same on every gauge (the station is stopped).
-	var hub := at + Vector3(nx * 0.024, 0, 0)
-	var tip := hub + Vector3(0, -r * 0.45, -r * 0.55 * nx)
-	_bar(hub, tip, 0.012, C_BEZEL, true)
-
-## The control desk on the low wall under the wired glass: a sloping face from under the sill out to its front edge, a
-## front skirt to the floor, black knobs on the slope.
+## The control desk on the low wall under the wired glass. The section with the telephone is the second.
 func _desk(hall: Rect2, gal: Rect2) -> void:
 	var w := gallery_walls(hall, gal)
 	var X: float = w["glass"]
 	var nx: float = w["glass_n"]
-	var face := X + nx * WALL_HALF
+	var k := 0
 	for sp in _spans(X, floori(gal.position.y / S), floori(gal.end.y / S) - 1, "glass"):
-		var st := _st()
-		var top := DESK_TOP if test_break != "high" else 1.3
-		var a := Vector3(face, top, sp.x)
-		var b := Vector3(face, top, sp.y)
-		var c := Vector3(face + nx * DESK_D, DESK_FRONT, sp.y)
-		var d := Vector3(face + nx * DESK_D, DESK_FRONT, sp.x)
-		var slope_n := Vector3(nx * (top - DESK_FRONT), DESK_D, 0).normalized()
-		AnnexView.quad(st, a, b, c, d, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, slope_n, C_BOARD)
-		_abox(Vector3(face + nx * (DESK_D - 0.01), DESK_FRONT * 0.5 + 0.06, (sp.x + sp.y) * 0.5), Vector3(0.02, DESK_FRONT - 0.12, sp.y - sp.x), _dk(C_BOARD, 0.8))
-		# End cheeks.
-		for z: float in [sp.x, sp.y]:
-			_abox(Vector3(face + nx * DESK_D * 0.5, (DESK_FRONT + 0.06) * 0.5 + 0.03, z), Vector3(DESK_D, DESK_FRONT - 0.06, 0.03), _dk(C_BOARD, 0.8))
-		var z := sp.x + 0.25
-		while z < sp.y - 0.2:
-			var p := Vector3(face + nx * DESK_D * 0.5, (top + DESK_FRONT) * 0.5, z)
-			_abox(p + slope_n * 0.015, Vector3(0.04, 0.04, 0.04), C_KNOB)
-			z += 0.3
-		_record("desk", Vector3(face, DESK_FRONT, (sp.x + sp.y) * 0.5), {"z0": sp.x, "z1": sp.y})
+		var run := run_of(sp, DESK_W)
+		for i in int(run.x):
+			var what := DESK_CALL if k == 1 else DESK
+			var z := run.y + DESK_W * i
+			_stand(what, X, nx, z)
+			_record("desk", Vector3(X + nx * WALL_HALF, DESK_FRONT, z), {"what": what})
+			k += 1
 
 # --- geometry -------------------------------------------------------------------------------------------------------
 
@@ -333,7 +349,7 @@ func _abox(c: Vector3, size: Vector3, col: Color) -> void:
 	AnnexView.box(_st(), Transform3D.IDENTITY, size, c, col)
 
 ## A square bar from a to b, `w` across.
-func _bar(a: Vector3, b: Vector3, w: float, col: Color, flat := false) -> void:
+func _bar(a: Vector3, b: Vector3, w: float, col: Color) -> void:
 	var axis := b - a
 	var len := axis.length()
 	if len < 0.001:
@@ -343,32 +359,7 @@ func _bar(a: Vector3, b: Vector3, w: float, col: Color, flat := false) -> void:
 	var x := ref.cross(y).normalized()
 	var z := x.cross(y).normalized()
 	var xf := Transform3D(Basis(x, y, z), (a + b) * 0.5)
-	AnnexView.box(_st(), xf, Vector3(w, len, w * 0.4 if flat else w), Vector3.ZERO, col)
-
-## A flat rectangle on the board facing nx (height h, length along the wall l).
-func _flat(at: Vector3, nx: float, h: float, l: float, col: Color) -> void:
-	var p := at + Vector3(nx * 0.004, 0, 0)
-	AnnexView.quad(_st(), p + Vector3(0, -h * 0.5, -l * 0.5), p + Vector3(0, -h * 0.5, l * 0.5), p + Vector3(0, h * 0.5, l * 0.5), p + Vector3(0, h * 0.5, -l * 0.5),
-		Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector3(nx, 0, 0), col)
-
-## A flat n-gon facing nx (x) at `at`.
-func _disc(at: Vector3, nx: float, r: float, col: Color, n: int) -> void:
-	var st := _st()
-	var nn := Vector3(nx, 0, 0)
-	for i in n:
-		var a0 := TAU * i / n
-		var a1 := TAU * (i + 1) / n
-		var p0 := at + Vector3(0, cos(a0) * r, sin(a0) * r)
-		var p1 := at + Vector3(0, cos(a1) * r, sin(a1) * r)
-		# Clockwise seen from the front, as the engine's front faces are (client/annex_view.gd quad).
-		var tri: Array[Vector3] = [at, p0, p1]
-		if (p0 - at).cross(p1 - at).dot(nn) > 0.0:
-			tri = [at, p1, p0]
-		for q in tri:
-			st.set_normal(nn)
-			st.set_color(col)
-			st.set_uv(Vector2.ZERO)
-			st.add_vertex(q)
+	AnnexView.box(_st(), xf, Vector3(w, len, w), Vector3.ZERO, col)
 
 ## A closed drum along x from a to b.
 func _drum(a: Vector3, b: Vector3, r: float, col: Color) -> void:

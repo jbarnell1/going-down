@@ -217,7 +217,9 @@ func test_the_fill_follows_the_power_and_the_blink(t: T) -> void:
 	var level := _level("alpha")
 	var view := _view(level)
 	var mats: Array = view.get(&"_fill_mats")
-	t.check(mats.size() == 5, "the fill drives the two wall materials, the ceiling and the dressing's two (%d)" % mats.size())
+	# MD6: and one for each modelled piece of the landing and the switch room.
+	var models: Dictionary = view.get(&"model_mats")
+	t.check(models.size() == 4 and mats.size() == 5 + models.size(), "the fill drives the two wall materials, the ceiling, the dressing's two and the models' (%d)" % mats.size())
 	for power: int in [0, 1, 2]:
 		for k: float in [1.0, 0.6, 0.28, 0.1, 0.03, 0.01, 0.0]:
 			level.set_light_level(k)

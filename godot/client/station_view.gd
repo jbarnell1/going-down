@@ -24,6 +24,7 @@
 extends Node3D
 
 const AnnexView = preload("res://client/annex_view.gd")
+const ModelBatch = preload("res://client/model_batch.gd")
 const Marks = preload("res://client/reactor_marks.gd")
 const CrewFour = preload("res://client/station_crew_view.gd")
 const Point = preload("res://client/station_point.gd")
@@ -51,8 +52,6 @@ const C_STEEL := Color(0.42, 0.44, 0.45)
 const C_RUST := Color(0.42, 0.24, 0.14)
 const C_YELLOW := Color(0.86, 0.68, 0.12)
 const C_BLACK := Color(0.07, 0.07, 0.07)
-const C_CARD := Color(0.86, 0.84, 0.74)
-const C_WOOD := Color(0.42, 0.30, 0.19)
 const C_GROWTH := Color(0.64, 0.47, 0.44)
 const C_GROWTH_DARK := Color(0.38, 0.22, 0.24)
 const AMBER := Color(1.0, 0.62, 0.22)
@@ -125,6 +124,10 @@ var mat_ceil: ShaderMaterial
 var mat_props: ShaderMaterial
 var mat_glass: ShaderMaterial
 var mat_sill: ShaderMaterial
+## MD6: the landing's and the cabinet's modelled pieces (assets_src/blender/station), one material a model.
+const MODELS := "res://assets/props/station/"
+const MODEL_KINDS: Array[String] = ["cabinet", "hook", "card_slot", "table"]
+var model_mats := {}
 ## Amber lamps: {light: OmniLight3D, globe: ShaderMaterial, emergency: bool}.
 var lamps: Array[Dictionary] = []
 var _batten_mats: Array[ShaderMaterial] = []
@@ -356,6 +359,8 @@ func _materials() -> void:
 	mat_ceil = _surface(ceil_tex(), 0.5, CEIL_TILE)
 	mat_props = Level.prop_material(Color.WHITE, null, true)
 	mat_sill = Level.prop_material(Color.WHITE, stripe_tex())
+	for what in MODEL_KINDS:
+		model_mats[what] = Level.prop_material(Color.WHITE, ModelBatch.model(MODELS + what + ".glb")[1])
 	mat_glass = ShaderMaterial.new()
 	mat_glass.shader = load("res://client/wire_glass.gdshader")
 
@@ -684,6 +689,8 @@ func _side_fill() -> void:
 		_fill_mats.append([m, "fill", FILL_REF])
 	# The dressing's two materials (the landing props' and the station dressing's steel): only its own cells have any.
 	var props: Array[ShaderMaterial] = [mat_props]
+	for m: ShaderMaterial in model_mats.values():
+		props.append(m)
 	if dresser != null and (dresser.get(&"_mats") as Dictionary).has("steel"):
 		props.append((dresser.get(&"_mats") as Dictionary)["steel"])
 	for m in props:
@@ -786,6 +793,16 @@ func _box(level: int, at: Vector3, size: Vector3, yaw: float, centre: Vector3, c
 	var xf := Transform3D(Basis(Vector3.UP, yaw), at)
 	AnnexView.box(lv._st(level, at.x, at.z, what), xf, size, centre, col)
 
+## One modelled piece, in the landing props' shader and its own painted colours.
+func _model(what: String, xf: Transform3D) -> void:
+	var made := ModelBatch.model(MODELS + what + ".glb")
+	var mi := MeshInstance3D.new()
+	mi.name = "Station_%s_%d_smodel" % [what, get_child_count()]
+	mi.mesh = made[0]
+	mi.material_override = model_mats[what]
+	mi.transform = xf
+	add_child(mi)
+
 func _lvl(at: Vector3) -> int:
 	return clampi(int(floorf((at.y + 0.5) / LH)), 0, 1)
 
@@ -855,7 +872,7 @@ func _landing() -> void:
 	for tc: Variant in anchors.get("time_cards", []):
 		_card(tc)
 
-## One locker hook on the wall: a wooden plate and a steel peg.
+## One locker hook on the wall: an iron peg on a wooden board.
 func _hook(h: Variant) -> void:
 	var at := _anchor_at(h)
 	if at == Vector3.INF:
@@ -863,9 +880,7 @@ func _hook(h: Variant) -> void:
 	var yaw := _facing(h, at)
 	var lvl := _lvl(at)
 	var base := Vector3(at.x, lvl * LH, at.z)
-	_box(lvl, base, Vector3(0.3, 0.3, 0.03), yaw, Vector3(0, 1.72, 0.015), C_WOOD)
-	_box(lvl, base, Vector3(0.03, 0.03, 0.12), yaw, Vector3(0, 1.7, 0.08), C_STEEL)
-	_box(lvl, base, Vector3(0.03, 0.07, 0.03), yaw, Vector3(0, 1.73, 0.13), C_STEEL)
+	_model("hook", Transform3D(Basis(Vector3.UP, yaw), base + Vector3(0, 1.72, 0)))
 	_place("locker", at)
 
 ## One time-card slot on the wall with its card standing in it (at the anchor's own height).
@@ -879,10 +894,7 @@ func _card(c: Variant) -> void:
 	if y < 0.5:
 		y = 1.3
 	var base := Vector3(at.x, lvl * LH, at.z)
-	_box(lvl, base, Vector3(0.16, 0.3, 0.04), yaw, Vector3(0, y, 0.02), C_STEEL.darkened(0.3))
-	_box(lvl, base, Vector3(0.12, 0.05, 0.03), yaw, Vector3(0, y - 0.1, 0.055), C_STEEL)
-	_box(lvl, base, Vector3(0.09, 0.2, 0.006), yaw, Vector3(0, y, 0.06), C_CARD)
-	_box(lvl, base, Vector3(0.07, 0.01, 0.007), yaw, Vector3(0, y + 0.05, 0.064), C_BLACK)
+	_model("card_slot", Transform3D(Basis(Vector3.UP, yaw), base + Vector3(0, y, 0)))
 	_place("time_card", at)
 
 ## The cassette's table beside the lift door.
@@ -893,10 +905,7 @@ func _plinth_table() -> void:
 	var lvl := _lvl(at)
 	var base := Vector3(at.x, lvl * LH, at.z)
 	var top := PLINTH_TOP
-	_box(lvl, base, Vector3(0.66, 0.04, 0.5), 0.0, Vector3(0, top - 0.02, 0), C_WOOD)
-	for sx: float in [-0.29, 0.29]:
-		for sz: float in [-0.2, 0.2]:
-			_box(lvl, base, Vector3(0.04, top - 0.04, 0.04), 0.0, Vector3(sx, (top - 0.04) * 0.5, sz), C_STEEL.darkened(0.3))
+	_model("table", Transform3D(Basis.IDENTITY, base))
 	_plinth = base
 	_plinth_top = base.y + top
 	_place("plinth", at)
@@ -940,9 +949,7 @@ func _cabinet() -> void:
 	var yaw := _facing(ca, at)
 	var lvl := _lvl(at)
 	var base := Vector3(at.x, lvl * LH, at.z)
-	_box(lvl, base, Vector3(0.8, 1.6, 0.36), yaw, Vector3(0, 0.8, 0.18), C_STEEL)
-	_box(lvl, base, Vector3(0.82, 0.1, 0.38), yaw, Vector3(0, 1.62, 0.18), C_YELLOW)
-	_box(lvl, base, Vector3(0.18, 0.12, 0.05), yaw, Vector3(0, 1.05, 0.38), C_BLACK)
+	_model("cabinet", Transform3D(Basis(Vector3.UP, yaw), base))
 	var stripe := MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2(0.78, 0.12)
