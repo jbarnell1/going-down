@@ -167,7 +167,7 @@ func test_the_host_and_every_screen_walk_the_same_floor(t: T) -> void:
 	for i in 12:
 		var sd := "sk1-net-%d" % i
 		var rules := HostRules.new(true, 1, Places.with_skeletons(Places.FULL))
-		var host := rules.prepare(Run.create_run(sd, ids(2), rules.deck)).plan
+		var host := rules.prepare(Run.create_run(sd, ids(2))).plan  # as net/host.gd makes it: without the deck
 		var rc := RoomClient.new()
 		rc._join_run(1, 0.0, true, false, false, false, false, false, true)
 		var mine := Session.plan_for(sd, 1, rc.client.floor_deck)
@@ -176,6 +176,47 @@ func test_the_host_and_every_screen_walk_the_same_floor(t: T) -> void:
 	t.check(spines > 2 and spines < 10, "both kinds were compared (%d of 12 on the spine)" % spines)
 	var src := FileAccess.get_file_as_string("res://net/room_client.gd")
 	t.check(src.contains("p.get(\"skeletons\") == true"), "and the lobby's word is what tells it")
+
+## Whether everyone's instrument has them where the run has them.
+static func bodies_agree(s: Run.RunState) -> bool:
+	for i in s.players.size():
+		var a := s.players[i].body
+		var b: Move.Body = s.crew.members[i].body
+		if b != null and (a.level != b.level or not is_equal_approx(a.x, b.x) or not is_equal_approx(a.z, b.z)):
+			return false
+	return true
+
+## A run begun as the game begins one, alone on floor 1: the host's floor, the floor the screen draws, the car and the
+## player's own body are all of one layout. (Until 24 Dec the host kept the old layout's floor 1 whenever the seed drew
+## the new one, and the player began in the dark outside the car: the tests above made the run their own way.)
+func test_a_run_alone_begins_on_the_floor_it_draws(t: T) -> void:
+	var saved := Session.deck
+	Session.deck = Places.FULL
+	var seen := {}
+	for k in (6 if t.quick else 24):
+		var room := LocalRoom.new()
+		room.open_local("sk1-begin-%d" % k, "T", true)
+		room.late_archive_root = ""
+		room.start_run()
+		var st := room.host.state
+		for i in 40:
+			room.poll(float(i) * 0.05)
+		t.eq(room.client.seed, st.seed, "the screen has been told the seed")
+		var mine := Session.plan_for(str(room.client.seed), 1, room.client.floor_deck, room.client.garden_dense)
+		seen[mine.skeleton] = true
+		var what := "%s, laid as \"%s\"" % [room.client.seed, mine.skeleton]
+		t.eq(st.depth, 1, what + ": begins on floor 1")
+		t.eq(bytes_of(st.plan), bytes_of(mine), what + ": the host's floor 1 is the screen's")
+		t.check(Run.in_car(Run.car_geometry(mine), st.players[0].body), what + ": the player stands in the car the screen draws")
+		t.check(bodies_agree(st), what + ": and the instruments know them to stand there")
+		var o := st.orderly.body
+		var cx := int(o.x / mine.cell_size)
+		var cy := int(o.z / mine.cell_size)
+		t.check(Floor.is_walkable(mine, o.level, cx, cy) and is_equal_approx(o.x, (cx + 0.5) * mine.cell_size), what + ": the Orderly waits in the middle of a cell of the drawn floor")
+		t.check(Run.in_car(Run.car_geometry(mine), room.host.state.players[0].body), what + ": two seconds in, still in that car")
+		room.leave()
+	t.eq(seen.size(), 2, "runs of both layouts were begun")
+	Session.deck = saved
 
 ## The view makes its furniture from the plan it is given (client/level.gd): it must be the rules' furniture.
 func test_the_drawn_furniture_is_the_rules_furniture(t: T) -> void:

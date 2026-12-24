@@ -580,7 +580,8 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 		s.deck = deck
 	if days and not s.days:
 		s = Run.with_days(s)
-	if _depth > 1:
+	# The host makes floor 1 before it is told the deck, so a deck that lays floor 1 another way (SK1) makes it again here.
+	if _depth > 1 or deck.has(Places.SKELETONS):
 		var plan := Places.generate(s.seed, _depth, deck, garden_search and (findables or s.findables))
 		s = s.copy()
 		s.depth = _depth
@@ -600,7 +601,7 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 			np.body = bodies[p.id]
 		players.append(np)
 	s.players = players
-	if _depth > 1:
+	if _depth > 1 or deck.has(Places.SKELETONS):
 		var c := s.crew.copy()
 		var members: Array[Instr.CrewMember] = []
 		for m in s.crew.members:
