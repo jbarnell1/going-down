@@ -557,6 +557,9 @@ func _start(now: float) -> void:
 		not (ward_review or reactor_review or orientation_review) and HostRules.shop_cabinet_by_arg(),
 		# SK1: a second Clinic skeleton (off unless started with skeletons=1).
 		not (ward_review or reactor_review or orientation_review) and HostRules.skeletons_by_arg())
+	# RX4: the Reactor's stopped engine is solid when started with engine_solid=1 (the home server is).
+	if not (ward_review or reactor_review or orientation_review) and HostRules.engine_solid_by_arg():
+		rules.add_engine_solid()
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:

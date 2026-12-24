@@ -30,6 +30,10 @@
 #    a place (a noise, or where it lost someone) goes to the nearest cell it can walk to (never the crawl), and gives
 #    up after reactor.seek_time seconds: then it searches there as if it had arrived. Off: a goal inside the crawl
 #    is never reached and the body seeks it for ever (running on the spot at the crawl's mouth).
+#  - RX4, the stopped engine is solid (StationFloor.engine_solid, the run's engine_solid; sim/station.gd engine_box): the
+#    four never enter it, crawling, searching or running. Their route leaves out the cell it fills, crosses before its
+#    face (Station.engine_way), and they slide along it; a place to go that lies in it is the nearest one beside it.
+#    Speeds, wake order, senses and the catch are as they were: they see and hear through it, as they always did.
 # Nothing here draws a random number after the floor is made; the four's moves depend on the crew only.
 extends RefCounted
 
@@ -198,6 +202,8 @@ class StationFloor:
 	var seq_t: float = 0.0
 	## RX3 seek fix (see the header): set by the run from its reactor_seek. Off: today's seek.
 	var seek_fix: bool = false
+	## RX4 (see the header): set by the run from its engine_solid. Off: the four walk through the engine.
+	var engine_solid: bool = false
 
 	func copy() -> StationFloor:
 		var c := StationFloor.new()
@@ -228,6 +234,7 @@ class StationFloor:
 		c.restored_at = restored_at
 		c.seq_t = seq_t
 		c.seek_fix = seek_fix
+		c.engine_solid = engine_solid
 		return c
 
 ## One player as the rules see them this tick.
@@ -615,6 +622,8 @@ static func _sense(st: StationFloor, b: Body4, crawl: bool, prey: Array[Crew], m
 		if st.seek_fix:
 			_begin_seek(st, b, b.goal, tuning)
 	if noise != Vector2.INF:
+		if st.engine_solid:
+			noise = Station.beside_engine(st.plan, noise)
 		b.mode = "seek"
 		b.goal = noise
 		b.replan_in = 0.0
@@ -649,13 +658,13 @@ static func _sense(st: StationFloor, b: Body4, crawl: bool, prey: Array[Crew], m
 ## RX3 seek fix: a seek to `goal` starts: to the nearest place it can walk to (seek_goal), for reactor.seek_time.
 static func _begin_seek(st: StationFloor, b: Body4, goal: Vector2, tuning: Settings.Values) -> void:
 	if goal != Vector2.INF:
-		b.goal = seek_goal(st.plan, b.body, goal)
+		b.goal = seek_goal(st.plan, b.body, goal, st.engine_solid)
 	b.seek_left = Settings.f(tuning, &"reactor.seek_time", SEEK_TIME)
 
 ## RX3 seek fix: `goal` if a body at `from` can walk to its cell (never through or into the crawl); else the centre
 ## of the cell it can walk to nearest `goal` (the first found, walking outwards, on a tie). `goal` when it stands
-## nowhere walkable.
-static func seek_goal(plan: Floor.FloorPlan, from: Move.Body, goal: Vector2) -> Vector2:
+## nowhere walkable. `engine` (RX4): never through or to the cell the engine fills.
+static func seek_goal(plan: Floor.FloorPlan, from: Move.Body, goal: Vector2, engine: bool = false) -> Vector2:
 	var start := Move.cell_of(plan, from)
 	if not Floor.is_walkable(plan, 0, start.x, start.y):
 		return goal
@@ -664,6 +673,9 @@ static func seek_goal(plan: Floor.FloorPlan, from: Move.Body, goal: Vector2) -> 
 	var crawl := {}
 	for c: Vector2i in plan.station["crawl"]:
 		crawl[c.y * plan.width + c.x] = true
+	if engine:
+		var ec := Station.engine_cell(plan)
+		crawl[ec.y * plan.width + ec.x] = true
 	var adj := Floor.adjacency_of(plan)
 	var seen := PackedByteArray()
 	seen.resize(n)
@@ -692,6 +704,8 @@ static func seek_goal(plan: Floor.FloorPlan, from: Move.Body, goal: Vector2) -> 
 			queue.append(to)
 	if best < 0:
 		return goal
+	if engine:
+		return Station.engine_way(plan, best % plan.width, best / plan.width)
 	return Vector2(Station.wc(best % plan.width), Station.wc(best / plan.width))
 
 static func _start_search(b: Body4, tuning: Settings.Values) -> void:
@@ -713,12 +727,16 @@ static func _wander_point(st: StationFloor, b: Body4) -> Vector2:
 			var cx := centre.x + dx
 			var cy := centre.y + dy
 			if cx >= 0 and cy >= 0 and cx < plan.width and cy < plan.height and Floor.is_walkable(plan, 0, cx, cy) and not Station.creep_only(plan, cx, cy):
+				if st.engine_solid and Vector2i(cx, cy) == Station.engine_cell(plan):
+					continue
 				cells.append(Vector2i(cx, cy))
 	b.wander += 1
 	if cells.is_empty():
 		return g
 	var h := ("station-wander:%d:%d:%d" % [st.seed_value, b.seat, b.wander]).hash() & 0x7fffffff
 	var c := cells[h % cells.size()]
+	if st.engine_solid:
+		return Station.engine_way(plan, c.x, c.y)
 	return Vector2(Station.wc(c.x), Station.wc(c.y))
 
 ## Whom `_move` walks to: its hunted player, or a stand-in at the place it goes.
@@ -753,10 +771,14 @@ static func _nearest(prey: Array[Crew], at: Move.Body) -> float:
 ## Moves one body up to `dist` metres toward the nearest prey it can walk to (never through the crawl).
 static func _move(st: StationFloor, b: Body4, prey: Array[Crew], dist: float, dt: float) -> void:
 	var plan := st.plan
+	# RX4: the engine's box alone (the four pass through furniture), or null when it is not solid.
+	var engine: Move.Solids = Station.with_engine(plan, null) if st.engine_solid else null
+	if engine != null:
+		b.body = Move.settle(plan, engine, b.body, RADIUS)
 	b.replan_in -= dt
 	if b.replan_in <= 1e-9 or b.path.is_empty():
 		b.replan_in = REPLAN
-		b.path = _route(plan, b.body, prey)
+		b.path = _route(plan, b.body, prey, engine != null)
 		b.path_next = 1 if b.path.size() > 1 else 0
 	if b.path.is_empty():
 		return
@@ -779,7 +801,9 @@ static func _move(st: StationFloor, b: Body4, prey: Array[Crew], dist: float, dt
 		var d2 := M.hypot2(dx, dz)
 		var step := minf(dist, d2 - 0.35)
 		if step > 1e-6:
-			b.body = Move.move_with_collision(plan, before, dx / d2 * step, dz / d2 * step, RADIUS)
+			b.body = Move.move_with_collision(plan, before, dx / d2 * step, dz / d2 * step, RADIUS, engine)
+	elif engine != null:
+		b.body = _walk_round(plan, b, before, dist, engine)
 	else:
 		var walk := Follow.PathWalk.make(b.path, b.path_next)
 		b.body = Follow.step_path_walk(plan, walk, before, dist, RADIUS)
@@ -791,9 +815,34 @@ static func _move(st: StationFloor, b: Body4, prey: Array[Crew], dist: float, dt
 	else:
 		b.replan_in = 0.0
 
+## RX4: Follow.step_path_walk along the body's route with the engine solid: through each cell where the way round the
+## engine runs (Station.engine_way), sliding along its box.
+static func _walk_round(plan: Floor.FloorPlan, b: Body4, from: Move.Body, dist: float, engine: Move.Solids) -> Move.Body:
+	var cur := from
+	var budget := dist
+	while budget > 1e-9 and b.path_next >= 0 and b.path_next < b.path.size():
+		var wp := b.path[b.path_next]
+		var to := Station.engine_way(plan, wp.x, wp.y)
+		var d := M.hypot2(to.x - cur.x, to.y - cur.z)
+		var c := Move.cell_of(plan, cur)
+		if d <= Follow.REACHED and c.x == wp.x and c.y == wp.y:
+			if b.path_next >= b.path.size() - 1:
+				break
+			b.path_next += 1
+			continue
+		var step := minf(budget, d)
+		var moved := Move.move_with_collision(plan, cur, (to.x - cur.x) / d * step, (to.y - cur.z) / d * step, RADIUS, engine)
+		var progress := M.hypot2(moved.x - cur.x, moved.z - cur.z)
+		cur = moved
+		budget -= step
+		if progress < 1e-6:
+			break
+	return cur
+
 ## The cell route from a body to the nearest prey by walking, crawl cells excluded; prey off the plan (in the car)
-## is reached at the landing. Empty when nobody can be reached.
-static func _route(plan: Floor.FloorPlan, from: Move.Body, prey: Array[Crew]) -> Array[Floor.Pos]:
+## is reached at the landing. Empty when nobody can be reached. `engine` (RX4): never through the engine's cell; prey
+## in it (an old position) is reached beside it.
+static func _route(plan: Floor.FloorPlan, from: Move.Body, prey: Array[Crew], engine: bool = false) -> Array[Floor.Pos]:
 	var none: Array[Floor.Pos] = []
 	if prey.is_empty():
 		return none
@@ -803,6 +852,10 @@ static func _route(plan: Floor.FloorPlan, from: Move.Body, prey: Array[Crew]) ->
 		var cell := Move.cell_of(plan, c.body)
 		if not Floor.is_walkable(plan, 0, cell.x, cell.y):
 			cell = plan.landing
+		if engine and Vector2i(cell.x, cell.y) == Station.engine_cell(plan):
+			var beside := Station.beside_engine(plan, Vector2(c.body.x, c.body.z))
+			var bc := Station.cell_of(beside.x, beside.y)
+			cell = Floor.Pos.make(0, bc.x, bc.y)
 		if Station.creep_only(plan, cell.x, cell.y):
 			continue
 		want[cell.y * plan.width + cell.x] = true
@@ -814,6 +867,9 @@ static func _route(plan: Floor.FloorPlan, from: Move.Body, prey: Array[Crew]) ->
 	var crawl := {}
 	for c: Vector2i in plan.station["crawl"]:
 		crawl[c.y * plan.width + c.x] = true
+	if engine:
+		var ec := Station.engine_cell(plan)
+		crawl[ec.y * plan.width + ec.x] = true
 	var adj := Floor.adjacency_of(plan)
 	var parent := PackedInt32Array()
 	parent.resize(n)

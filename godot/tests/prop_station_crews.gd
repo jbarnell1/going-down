@@ -24,6 +24,8 @@ const M = preload("res://sim/jsmath.gd")
 const Settings = preload("res://sim/settings.gd")
 const Sight = preload("res://sim/sight.gd")
 const HostRules = preload("res://net/host_rules.gd")
+const FloorPlans = preload("res://sim/floor.gd")
+const StationPlan = preload("res://sim/station.gd")
 
 const DT := 0.05
 ## A run longer than this (host seconds) is a stall: counted as not finished.
@@ -45,10 +47,27 @@ static func crew_rules(seek: bool) -> HostRules:
 	r.reactor_seek = seek and r.reactor_place
 	return r
 
+## RX4: the plan's walkable steps without those into or out of the cell the engine fills.
+static func _round_engine(plan: FloorPlans.FloorPlan) -> FloorPlans.Adjacency:
+	var from := FloorPlans.adjacency_of(plan)
+	var ec := StationPlan.engine_cell(plan)
+	var shut := ec.y * plan.width + ec.x
+	var out := FloorPlans.Adjacency.new()
+	for at in from.start.size() - 1:
+		out.start.append(out.list.size())
+		for k in range(from.start[at], from.start[at + 1]):
+			if at != shut and from.list[k] != shut:
+				out.list.append(from.list[k])
+	out.start.append(out.list.size())
+	return out
+
 ## One run of a bot crew on floor 7. `given`: live settings for the run ({} = the game's numbers). `seek`: RX3's
-## seek fix (on in the game's rooms).
-static func measure(seed: String, size: int, skill: StringName, given: Dictionary = {}, seek := true) -> Dictionary:
+## seek fix (on in the game's rooms). `engine`: RX4, the stopped engine is solid (the bots plan round it, and their
+## bodies slide along it as a player's screen makes them).
+static func measure(seed: String, size: int, skill: StringName, given: Dictionary = {}, seek := true, engine := false) -> Dictionary:
 	var r := crew_rules(seek)
+	if engine:
+		r.add_engine_solid()
 	var s := r.prepare(Run.create_run(seed, _ids(size), r.deck, true, true, true))
 	if not given.is_empty():
 		s = Run.with_tuning(s, given)
@@ -63,7 +82,15 @@ static func measure(seed: String, size: int, skill: StringName, given: Dictionar
 		var st: SR.StationFloor = s.station
 		if st != null and lift == Vector3.ZERO:
 			lift = st.plan.station["lift_door"]
+		if engine and st != null and mind.plan != st.plan:
+			Bot._station_reset(mind, s, st)
+			mind.adj = _round_engine(st.plan)
 		var inputs := Bot.station_inputs(s, mind, DT)
+		if engine and st != null:
+			for i in s.players.size():
+				if s.players[i].status == &"ok":
+					var b0 := s.players[i].body
+					inputs[i].body = Run.move_in_run(s, b0, inputs[i].body.x - b0.x, inputs[i].body.z - b0.z, Bot.BOT_RADIUS)
 		var phase_before := "search"
 		if st != null:
 			if st.power == SR.Power.RESTORED:
@@ -649,7 +676,7 @@ func test_crew_bands(t: T) -> void:
 	t.note("careless 4: %d of %d finished, %.2f lost a run" % [int(careless["finished"]), seeds, float(careless["lost"]) / seeds])
 
 ## A cell of the table: `seeds` runs; finish rate, tape out, players lost, cut to restore, chased, catches.
-static func cell(size: int, skill: StringName, seeds: int, given: Dictionary = {}, first := 0, seek := true) -> Dictionary:
+static func cell(size: int, skill: StringName, seeds: int, given: Dictionary = {}, first := 0, seek := true, engine := false) -> Dictionary:
 	var fin := 0
 	var tape := 0
 	var lost := 0
@@ -663,10 +690,11 @@ static func cell(size: int, skill: StringName, seeds: int, given: Dictionary = {
 	var tell_min := INF
 	var tape_fin := 0
 	var caught_fin := 0
+	var caught_runs := 0
 	var left_fin := 0
 	var calm := 0
 	for i in range(first, first + seeds):
-		var res := measure("rx2-%d" % i, size, skill, given, seek)
+		var res := measure("rx2-%d" % i, size, skill, given, seek, engine)
 		if bool(res["finished"]):
 			fin += 1
 		if bool(res["tape"]):
@@ -678,6 +706,7 @@ static func cell(size: int, skill: StringName, seeds: int, given: Dictionary = {
 			restores += 1
 			restore_sum += float(res["restore"]) - float(res["cut"])
 		catches.append_array(res["catches"])
+		caught_runs += 0 if (res["catches"] as Array).is_empty() else 1
 		if bool(res["near"]) or not (res["catches"] as Array).is_empty():
 			tense += 1
 		tell_min = minf(tell_min, float(res["tell"]))
@@ -693,6 +722,6 @@ static func cell(size: int, skill: StringName, seeds: int, given: Dictionary = {
 			lead_min = minf(lead_min, float(res["stand"]) - float(res["stir"]))
 		if float(res["reach"]) > 0.0:
 			reach_min = minf(reach_min, float(res["reach"]) - float(res["stir"]))
-	return {"size": size, "skill": skill, "seeds": seeds, "finished": fin, "tape": tape, "lost": lost, "chased": chased,
+	return {"size": size, "skill": skill, "seeds": seeds, "caught_runs": caught_runs, "finished": fin, "tape": tape, "lost": lost, "chased": chased,
 		"restore": restore_sum / maxf(1.0, float(restores)), "catches": catches, "lead": lead_min, "reach": reach_min,
 		"tense": tense, "tell": tell_min, "tape_fin": tape_fin, "caught_fin": caught_fin, "calm": calm, "left_fin": left_fin}

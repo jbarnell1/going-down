@@ -17,7 +17,8 @@ static func encode(s: Dictionary) -> Array:
 		payload.append([s.get("cassetteHolder",""),s.get("extracted",false),s.archive.recovered,s.archive.discovered,s.archive.playing])
 		# RN1, the Reactor as a place: slot 15 [native, holdLeft, seats]. Absent on the old floor (14 or 15 slots, as before).
 		if s.get("native", false):
-			payload.append([true,s.holdLeft,s.seats])
+			# RX4: a fourth item, true, only when the stopped engine is solid.
+			payload.append([true,s.holdLeft,s.seats,true] if s.get("engine",false) else [true,s.holdLeft,s.seats])
 	return payload
 
 static func number(value: Variant, lo: float, hi: float) -> bool:
@@ -69,10 +70,14 @@ static func decode(raw: Variant) -> Variant:
 		"tapeAt":raw[11],"crew":actors,"players":players,"status":states,"low":low}
 	if raw.size()==16:
 		var n: Variant = raw[15]
-		if not n is Array or n.size()!=3 or n[0]!=true or not number(n[1],-1,86400) or not n[2] is Array or n[2].size()!=4:
+		if not n is Array or n.size() not in [3,4] or n[0]!=true or not number(n[1],-1,86400) or not n[2] is Array or n[2].size()!=4:
 			return null
 		for seat: Variant in n[2]:
 			if not integer(seat,1,4): return null
+		if n.size()==4:
+			if not n[3] is bool or not n[3]:
+				return null
+			out["engine"] = true
 		out["native"] = true
 		out["holdLeft"] = n[1]
 		var seats := []

@@ -516,6 +516,7 @@ const Noises = preload("res://sim/noise.gd")
 const Hearing = preload("res://sim/hearing.gd")
 ## The Reactor's rules on the generated station (RN1; see "The Reactor" below).
 const StationRules = preload("res://sim/station_floor.gd")
+const StationPlan = preload("res://sim/station.gd")
 const Findables = preload("res://sim/findables.gd")
 const Inventory = preload("res://sim/inventory.gd")
 const Shop = preload("res://sim/shop.gd")
@@ -1444,6 +1445,9 @@ class RunState:
 	## RX3, the Reactor's seek fix (with_reactor_seek; net/host_rules.gd reactor_seek; sim/station_floor.gd seek_fix).
 	## Off: today's seek, which never ends on a goal inside the crawl.
 	var reactor_seek := false
+	## RX4, the Reactor's stopped engine is solid (with_engine_solid; net/host_rules.gd add_engine_solid; sim/station.gd
+	## engine_box). Off: everyone walks through it.
+	var engine_solid := false
 	## PT4-LIFT, time to read the deal's card (with_deal_read; net/host_rules.gd deal_read; sim/deal.gd "Time to read
 	## it"). Off: today's deal.
 	var deal_read := false
@@ -1475,6 +1479,7 @@ class RunState:
 		s.voice = voice
 		s.ward_homes = ward_homes
 		s.reactor_seek = reactor_seek
+		s.engine_solid = engine_solid
 		s.pressures = pressures
 		s.pressure_heals_key = pressure_heals_key
 		s.pressure_heals_used = pressure_heals_used
@@ -2052,6 +2057,13 @@ static func with_minder_instr(s0: RunState) -> RunState:
 static func with_reactor_seek(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.reactor_seek = true
+	return s
+
+## Turns RX4 on: the stopped engine at the end of the Reactor's turbine hall is solid, for the crew (solids_in) and for
+## the four (sim/station_floor.gd engine_solid) alike.
+static func with_engine_solid(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.engine_solid = true
 	return s
 
 ## Turns PT4-LIFT on: the deal's card stays up long enough to read and answer (sim/deal.gd "Time to read it";
@@ -2643,11 +2655,17 @@ static func with_garden_cones(s0: RunState) -> RunState:
 	s.garden_cones = true
 	return s
 
+## The floor's own solid boxes: its furniture (null when that is off) and, with engine_solid on the Reactor, the stopped
+## engine (RX4; sim/station.gd with_engine).
+static func _floor_solids(state: RunState) -> Move.Solids:
+	var base: Move.Solids = Furniture.solids_of(state.plan, state.furniture_layout) if state.furniture else null
+	return StationPlan.with_engine(state.plan, base) if state.engine_solid else base
+
 ## The floor's solid pieces for players in this run (Furniture.solids_of), or null when furniture is off.
 static func solids_in(state: RunState) -> Move.Solids:
 	if state == null or state.plan == null:
 		return null
-	var base: Move.Solids = Furniture.solids_of(state.plan, state.furniture_layout) if state.furniture else null
+	var base := _floor_solids(state)
 	# DG0: closed door edges and a danger's own boxes, host and screens alike (unchanged without any).
 	if state.dangers != null:
 		return DangerFx.solids_with(state.dangers, state.plan, base)
@@ -2666,7 +2684,7 @@ static func _resident_solids(s: RunState) -> Move.Solids:
 	var solids := solids_in(s) if s.resident_navigation else null
 	# DG0R3: a shut danger door its kind lets the resident through is not in the resident's way (unchanged without one).
 	if s.resident_navigation and s.dangers != null and s.plan != null:
-		solids = DangerFx.resident_solids_with(s.dangers, s.plan, Furniture.solids_of(s.plan, s.furniture_layout) if s.furniture else null)
+		solids = DangerFx.resident_solids_with(s.dangers, s.plan, _floor_solids(s))
 	return solids if solids != null and solids.count() > 0 else null
 
 static func _settled_resident(s: RunState, o: Entity.OrderlyState) -> Entity.OrderlyState:
@@ -3826,13 +3844,16 @@ static func _sync_station(s: RunState) -> void:
 		return
 	if s.station != null and (s.station as StationRules.StationFloor).plan == s.plan:
 		return
-	s.station = StationRules.make(s.plan)
+	var made := StationRules.make(s.plan)
+	made.engine_solid = s.engine_solid
+	s.station = made
 
 ## One tick of the station's rules. Updates `s` (station) and `players` (statuses), appends the events.
 static func _step_station(s: RunState, players: Array[RunPlayer], input_of: Dictionary, t: float, dt: float, events: Array[Dictionary]) -> void:
 	var st := (s.station as StationRules.StationFloor).copy()
 	# RX3 seek fix: the run's flag, read by the four's senses (off: today's seek).
 	st.seek_fix = s.reactor_seek
+	st.engine_solid = s.engine_solid
 	var crew: Array[StationRules.Crew] = []
 	for p in players:
 		var inp: PlayerInput = input_of.get(p.id)
@@ -6758,7 +6779,9 @@ static func _burst_flare(s: RunState, p: RunPlayer, yaw: float, players: Array[R
 	var direction := Flare.forward(yaw)
 	var reach := Settings.f(s.tuning, &"flare.throw", Flare.THROW)
 	var ward := land.is_valid()
-	var at: Move.Body = land.call(p.body, direction * reach) if ward else Move.move_with_collision(s.plan, p.body, direction.x * reach, direction.y * reach, 0.08)
+	# RX4: the Reactor's stopped engine stops a flare as a wall does; furniture never has.
+	var engine: Move.Solids = StationPlan.with_engine(s.plan, null) if s.engine_solid else null
+	var at: Move.Body = land.call(p.body, direction * reach) if ward else Move.move_with_collision(s.plan, p.body, direction.x * reach, direction.y * reach, 0.08, engine)
 	var struck := ""
 	var nearest := reach + 0.001
 	for other in players:

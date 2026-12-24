@@ -47,13 +47,21 @@
 #   players {id: [x,y,z]}, crew Array of 4 [x, y, z, yaw, roll, phase, clock] (phase "still", "zombie_crawl" or
 #   "zombie_run"), status {id: "up"|"down"|"out"}, low {id: bool}, cassetteHolder (id or ""), extracted bool,
 #   fuseAt [x,y,z], tapeAt [x,y,z], archive {recovered, discovered, playing}, and new on this place:
-#   native true, holdLeft float (seconds of light left, -1 before anyone passes the landing), seats [1,2,3,4].
+#   native true, holdLeft float (seconds of light left, -1 before anyone passes the landing), seats [1,2,3,4], and
+#   engine true only when the stopped engine is solid (RX4, below; absent otherwise).
+#
+# RX4, the stopped engine is solid (the run's engine_solid, off by default; net/host_rules.gd add_engine_solid). Its
+# footprint is engine_box: ENGINE_WIDE across the rotor's anchor, from the hall's end wall ENGINE_DEEP down the hall,
+# the full height. It stands against the end wall, so there is no way behind it. Players slide along it as along solid
+# furniture (sim/run.gd solids_in, on the host and on the screens alike) and the four walk round it
+# (sim/station_floor.gd). Sight and hearing do not know it.
 extends RefCounted
 
 const Floor = preload("res://sim/floor.gd")
 const Rng = preload("res://sim/rng.gd")
 const Sight = preload("res://sim/sight.gd")
 const Entity = preload("res://sim/entity.gd")
+const Move = preload("res://sim/move.gd")
 
 const PLACE := &"reactor"
 const CELL := 2
@@ -82,8 +90,78 @@ const FUSE_WALK_MIN := 7
 const MIN_FUSE_SPOTS := 5
 const GROWTH_KINDS: Array[StringName] = [&"pipe_collar", &"cracked_insulation", &"split_cable_tray"]
 
+## RX4: the stopped engine's footprint, metres: its width about the rotor's anchor, its depth from the hall's end wall.
+const ENGINE_WIDE := 2.5
+const ENGINE_DEEP := 2.75
+## RX4: how far from its sides the four's way round it runs (their radius is 0.3), and how far south of its face they
+## cross in front of it.
+const ENGINE_CLEAR := 0.4
+const ENGINE_FRONT := 0.65
+
 static func wc(c: int) -> float:
 	return (float(c) + 0.5) * CELL
+
+## RX4: the stopped engine's footprint on this plan (x, z, width, depth); an empty Rect2 off the station.
+static func engine_box(plan: Floor.FloorPlan) -> Rect2:
+	if plan == null or plan.station.is_empty():
+		return Rect2()
+	var at: Vector3 = (plan.station["rotor"] as Dictionary)["at"]
+	var hall: Rect2 = plan.station["hall"]
+	return Rect2(at.x - ENGINE_WIDE / 2.0, hall.position.y, ENGINE_WIDE, ENGINE_DEEP)
+
+## RX4: the cell the engine fills from side to side (nothing can stand in it).
+static func engine_cell(plan: Floor.FloorPlan) -> Vector2i:
+	var at: Vector3 = (plan.station["rotor"] as Dictionary)["at"]
+	return cell_of(at.x, at.z)
+
+## RX4: `p` when it is ENGINE_CLEAR of the engine, else the nearest point beside or before it that is.
+static func beside_engine(plan: Floor.FloorPlan, p: Vector2) -> Vector2:
+	var b := engine_box(plan).grow(ENGINE_CLEAR)
+	if not b.has_point(p):
+		return p
+	var west := p.x - b.position.x
+	var east := b.end.x - p.x
+	var south := b.end.y - p.y
+	if south <= west and south <= east:
+		return Vector2(p.x, b.end.y)
+	return Vector2(b.position.x if west <= east else b.end.x, p.y)
+
+## RX4: where the four's way through a cell runs: its centre, or, where the engine reaches over that, a point before
+## the engine's face.
+static func engine_way(plan: Floor.FloorPlan, cx: int, cy: int) -> Vector2:
+	var c := Vector2(wc(cx), wc(cy))
+	var b := engine_box(plan)
+	if b.grow(ENGINE_CLEAR).has_point(c):
+		return Vector2(c.x, b.end.y + ENGINE_FRONT)
+	return c
+
+static var _engine_solids := {}
+static var _engine_order: Array = []
+
+## RX4: the boxes `base` (the floor's furniture, or null) with the engine's added; `base` itself off the station. Kept
+## per plan and base for the last 16 plans, as sim/furniture.gd keeps its own, so the same boxes come back every tick.
+static func with_engine(plan: Floor.FloorPlan, base: Move.Solids) -> Move.Solids:
+	var box := engine_box(plan)
+	if not box.has_area():
+		return base
+	if not _engine_solids.has(plan):
+		_engine_solids[plan] = []
+		_engine_order.append(plan)
+		if _engine_order.size() > 16:
+			_engine_solids.erase(_engine_order.pop_front())
+	for kept: Array in _engine_solids[plan]:
+		if is_same(kept[0], base):
+			return kept[1]
+	var s := Move.Solids.new()
+	s.cell_size = float(plan.cell_size)
+	if base != null:
+		for level in 2:
+			var b: PackedFloat64Array = base.boxes[level]
+			for i in b.size() / 4:
+				s.add(level, b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3])
+	s.add(0, box.position.x, box.position.y, box.end.x, box.end.y)
+	(_engine_solids[plan] as Array).append([base, s])
+	return s
 
 ## The plan of the station for this floor seed and depth.
 static func generate_station(seed: String, depth: int) -> Floor.FloorPlan:

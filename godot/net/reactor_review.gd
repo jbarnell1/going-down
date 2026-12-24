@@ -27,11 +27,15 @@ static func native_snapshot(sf: StationRules.StationFloor, players: Dictionary, 
 	var seats := []
 	for b in sf.bodies:
 		seats.append(b.seat)
-	return {"seed": sf.seed_value, "seq": sf.seq, "rev": sf.rev, "power": sf.power, "time": sf.awake,
+	var out := {"seed": sf.seed_value, "seq": sf.seq, "rev": sf.rev, "power": sf.power, "time": sf.awake,
 		"holder": sf.holder if not sf.holder.is_empty() else 0, "fuseUses": sf.fuse_uses, "cassette": sf.collected,
 		"lift": sf.returned, "players": peers, "crew": StationRules.seat_poses(sf, tuning), "status": states, "low": low,
 		"cassetteHolder": sf.cassette_holder, "extracted": sf.extracted, "fuseAt": [sf.fuse.x, sf.fuse.y, sf.fuse.z],
 		"tapeAt": [sf.tape.x, sf.tape.y, sf.tape.z], "native": true, "holdLeft": sf.hold_left, "seats": seats}
+	# RX4: the stopped engine is solid (sim/station.gd engine_box): the screens walk round it as the host's rules say.
+	if sf.engine_solid:
+		out["engine"] = true
+	return out
 const SPAWN := [Vector3(-3,0,-4),Vector3(1,0,-3),Vector3(6,2,-8),Vector3(6,0,-3)]
 ## RX1: where the fuse can be, one chosen from the floor seed (the same for every player; late joiners get it
 ## in the block's fuseAt). Each is out of plain sight in the room the ReactorCampaign pack draws: on the floor

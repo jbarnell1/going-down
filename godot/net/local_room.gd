@@ -425,6 +425,9 @@ func start_run() -> void:
 	# PZ3: the Arboretum's standpipes, with the full deck (standpipes=0 takes them out).
 	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.standpipes_alone_by_arg():
 		rules.add_standpipes()
+	# RX4: the Reactor's stopped engine is solid, with the full deck (engine_solid=0 takes it out).
+	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.engine_solid_alone_by_arg():
+		rules.add_engine_solid()
 	if _orientation_playtest:
 		rules.enable_orientation()
 	elif orientation_campaign and _playtest_depth < 0:

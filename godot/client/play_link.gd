@@ -294,7 +294,8 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 			auto_status = "done"
 		else:
 			# With solid furniture the walk plans its way round the pieces (sim/follow.gd).
-			body = Follow.step_path_walk(plan, _auto, b0, _auto_pace * dt, PLAYER_RADIUS, Furniture.solids_of(plan, furniture_layout) if solid else null)
+			body = Follow.step_path_walk(plan, _auto, b0, _auto_pace * dt, PLAYER_RADIUS, Run.solids_in(Session.walk_view(plan, phase, solid, furniture_layout, null, true)) if Session.engine_solid(latest) \
+				else (Furniture.solids_of(plan, furniture_layout) if solid else null))
 			var mx := body.x - b0.x
 			var mz := body.z - b0.z
 			if M.hypot2(mx, mz) > 1e-4:
@@ -341,7 +342,7 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 					fall_lip = wo.get("fall_lip_new")
 					wo.set("fall_lip_new", null)
 			else:
-				body = Session.move_local(plan, Session.walk_phase(plan, phase, latest.get("bellLeft"), body), body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, PLAYER_RADIUS, solid, furniture_layout, latest.get("dangers"))
+				body = Session.move_local(plan, Session.walk_phase(plan, phase, latest.get("bellLeft"), body), body, (-sn * nf + cs * nr) * sp * dt, (-cs * nf - sn * nr) * sp * dt, PLAYER_RADIUS, solid, furniture_layout, latest.get("dangers"), Session.engine_solid(latest))
 			# RN3: standing or sprinting, the crawl's mouth stops you (the host refuses the same step).
 			var from: Move.Body = before
 			if from != null and not Station.crawl_step_ok(plan, body.level, from.x, from.z, body.x, body.z, gait == &"creep"):
@@ -1173,7 +1174,7 @@ func nudge(dx: float, dz: float) -> Dictionary:
 	if not local and M.hypot2(dx, dz) > 0.7:
 		return {"ok": false, "error": "too far for the server"}
 	var furniture_code: Variant = (rc.client.latest as Dictionary).get("solid")
-	body = Session.move_local(plan, rc.client.latest["phase"], body, dx, dz, PLAYER_RADIUS, furniture_code != null, furniture_code == Protocol.SOLID_RESTORED, (rc.client.latest as Dictionary).get("dangers"))
+	body = Session.move_local(plan, rc.client.latest["phase"], body, dx, dz, PLAYER_RADIUS, furniture_code != null, furniture_code == Protocol.SOLID_RESTORED, (rc.client.latest as Dictionary).get("dangers"), Session.engine_solid(rc.client.latest))
 	return {"ok": true, "body": _body_plain(body)}
 
 ## Walks along the rules' own path to a cell. With friends no faster than walking (the server checks),

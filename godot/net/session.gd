@@ -109,18 +109,27 @@ static func walk_phase(plan: Floor.FloorPlan, phase: Variant, bell_left: Variant
 ## the doors are open). move_in_run takes a whole RunState but reads only the plan, the car, the phase and
 ## which furniture layout the host selected (the world's "solid" code, Protocol).
 ## `dangers` (DG0): the world's "dangers" block, or null: its closed doors and solids are boxes in the walk, as on the host.
-static func move_local(plan: Floor.FloorPlan, phase: Variant, body: Move.Body, dx: float, dz: float, radius: float = PLAYER_RADIUS, solid: bool = false, furniture_layout: bool = false, dangers: Variant = null) -> Move.Body:
-	return Run.move_in_run(walk_view(plan, phase, solid, furniture_layout, dangers), body, dx, dz, radius)
+## `engine` (RX4): the host says the Reactor's stopped engine is solid (engine_solid below).
+static func move_local(plan: Floor.FloorPlan, phase: Variant, body: Move.Body, dx: float, dz: float, radius: float = PLAYER_RADIUS, solid: bool = false, furniture_layout: bool = false, dangers: Variant = null, engine: bool = false) -> Move.Body:
+	return Run.move_in_run(walk_view(plan, phase, solid, furniture_layout, dangers, engine), body, dx, dz, radius)
+
+## RX4: whether the host's world says the Reactor's stopped engine is solid (its "reactor" block's "engine"; absent: no).
+static func engine_solid(world: Variant) -> bool:
+	if not world is Dictionary:
+		return false
+	var block: Variant = (world as Dictionary).get("reactor")
+	return block is Dictionary and (block as Dictionary).get("engine", false) == true
 
 ## The little RunState a screen walks in (move_local): the plan, the car, the phase, the furniture layout and the
 ## dangers block. Run.solids_in of it is the screen's walk model (tests/prop_furniture_layout.gd compares it with the host's).
-static func walk_view(plan: Floor.FloorPlan, phase: Variant, solid: bool, furniture_layout: bool, dangers: Variant) -> Run.RunState:
+static func walk_view(plan: Floor.FloorPlan, phase: Variant, solid: bool, furniture_layout: bool, dangers: Variant, engine: bool = false) -> Run.RunState:
 	var view := Run.RunState.new()
 	view.plan = plan
 	view.car = car_for(plan)
 	view.phase = StringName(phase)
 	view.furniture = solid
 	view.furniture_layout = furniture_layout
+	view.engine_solid = engine
 	if dangers is Dictionary:
 		if not is_same(dangers, _danger_block):
 			_danger_block = dangers

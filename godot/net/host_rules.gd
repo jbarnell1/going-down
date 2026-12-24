@@ -359,6 +359,8 @@ var ward_stairs: bool
 var dangers: Array[StringName] = []
 ## RX3, the Reactor's seek fix (the parameter after dangers_; see the header). Off: today's seek.
 var reactor_seek: bool
+## RX4, the Reactor's stopped engine is solid (add_engine_solid; not a parameter). Off: everyone walks through it.
+var engine_solid := false
 ## PT4-LIFT, time to read the deal's card (the last parameter, after reactor_seek_; see the header). Only with `deal`.
 var deal_read: bool
 ## PT4, the Playroom's instrument (the parameter after deal_read_; see the header). Only with minder_hunt.
@@ -628,6 +630,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	# RX3: the Reactor's seek fix (sim/station_floor.gd seek_fix).
 	if reactor_seek and not s.reactor_seek:
 		s = Run.with_reactor_seek(s)
+	# RX4: the Reactor's stopped engine is solid (sim/station.gd engine_box).
+	if engine_solid and not s.engine_solid:
+		s = Run.with_engine_solid(s)
 	# PT4: the Playroom's instrument (sim/run.gd "PT4").
 	if minder_instr and not s.minder_instr:
 		s = Run.with_minder_instr(s)
@@ -839,6 +844,19 @@ static func voice_by_arg() -> bool:
 ## RX3: the Reactor's seek fix in the game's rooms unless started with `reactor_seek=0` (or `?reactor_seek=0` on the web page).
 static func reactor_seek_by_arg() -> bool:
 	return not _arg_off("reactor_seek")
+
+## RX4: the Reactor's stopped engine is solid for the crew and the four on a server started with `engine_solid=1` (the
+## home server is: server/run-on-host.sh). The screens learn it from the host (the "reactor" block's "engine").
+static func engine_solid_by_arg() -> bool:
+	return test_on.has("engine_solid") or _arg_on("engine_solid")
+
+## RX4: the room for playing alone (net/local_room.gd) has it unless started with `engine_solid=0` (or `?engine_solid=0`).
+static func engine_solid_alone_by_arg() -> bool:
+	return not _arg_off("engine_solid")
+
+## RX4: makes the engine solid. Before the first prepare(); nothing without the Reactor as a place.
+func add_engine_solid() -> void:
+	engine_solid = reactor_place
 
 ## PT4-LIFT: the deal's card stays up long enough to read in the game's rooms unless started with `deal_read=0`.
 static func deal_read_by_arg() -> bool:
