@@ -326,7 +326,7 @@ func _probe(t: float) -> void:
 				if kind == "oversize":
 					ws.send_text("m|" + "x".repeat(20000))
 				else:
-					for i in 400:
+					for i in 1200:
 						ws.send_text("m|{\"t\":\"ping\"}")
 			if ws.get_ready_state() == WebSocketPeer.STATE_CLOSED:
 				finish({"kind": kind, "code": ws.get_close_code(), "sent": probe_stage == 1})

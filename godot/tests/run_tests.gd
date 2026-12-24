@@ -74,6 +74,9 @@ const FILES: Array[String] = [
 	"test_figures",
 	"prop_late_admit",
 	"prop_leave_net",
+	"prop_drop_save",
+	"prop_drop_net",
+	"prop_gone",
 	"prop_host_start_on",
 	"test_prison_deck",
 	"test_intercom",
@@ -234,6 +237,7 @@ const FILES: Array[String] = [
 	# END wheel
 	# MACHINE hoist
 	"test_rec_hoist",
+	"test_rec_models",
 	# END hoist
 	"prop_terminal",
 	"prop_contract_rates",
@@ -250,6 +254,7 @@ const FILES: Array[String] = [
 	"test_pixel_font_runs",
 	# UX1: a brand-new player's first five minutes (arrival facing, one-time key prompts, goal lines, fits at 640x360).
 	"test_new_player",
+	"test_first_night_lines",
 	"test_warm_floor",
 ]
 

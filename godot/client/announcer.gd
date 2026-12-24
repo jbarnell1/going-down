@@ -30,7 +30,15 @@
 # per refusal, never the same twice running) in place of that bell's ride line, and "dayMet" for "day_met";
 # both with the caption "EARNED 1650 OF 2400" from the event (the recordings carry no numbers); a day_met
 # line stands in for the floor's quota line only on the same tick (the caption explains both gates). hint_day
-# stands in for the ride line on the night's first ride down of its first day (days on).
+# stands in for the ride line on the night's first ride down of its first day (days on), never in a night that began
+# on the practice floor.
+#
+# FT1, the first floors of a night. On the practice floor the lines about the car, BANK and DOWN, and the day are neither
+# asked for nor counted (client/hints.gd TABLE "never"): the first real boarding is the night's first. The first real
+# floor opens with the job line (hint_job), then the Tenant's (tenant_beat waits for it). The BANK and DOWN line
+# (hint_vote) stands in for "your car is here" at the first boarding where BANK is open. As the doors open at home, after
+# the banked line, hint_home says where to spend, once a night and only while the windows are open; hint_bed comes later.
+# Your own down line asks for a friend only while one is on their feet.
 #
 # The Tenant clock at zero (TT1, "tenantArrived"; client/tenant_clock.gd): TENANT_DELAY_MS after the door slam, the
 # moment "tenant" (tenant_1: the crew failed to reach quota in time) or, when the floor's quota was already met,
@@ -58,7 +66,7 @@ const FLOOR_STILL_NEEDED := " FLOOR QUOTA STILL NEEDED TO CALL."
 const SAVE_PATH := "user://hints.cfg"
 ## Lines dealt only on some places: id -> the places it may be dealt on ("only") or never ("never").
 const PLACE_ONLY := {"doors_1": ["clinic"], "slip_2": ["clinic"]}
-const PLACE_NEVER := {"arrived_5": ["playroom"], "blackout_3": ["playroom"], "bell_3": ["reactor"]}
+const PLACE_NEVER := {"arrived_3": ["orientation"], "arrived_5": ["playroom"], "blackout_3": ["playroom"], "bell_3": ["reactor"]}
 ## The Tenant clock's line comes this long after the door slam, and its words when no line is recorded.
 const TENANT_DELAY_MS := 1000
 const TENANT_CAPTIONS := {"tenant": "Time's up! Your crew has failed to reach quota in time. The Tenant will see you now.",
@@ -101,6 +109,14 @@ var tenant_said: Array = []
 ## never cut a line the old rules would not cut (announcer-hints.md 4: hints never cut): they outlive it.
 const DANGER := ["taken", "hint_down_crew", "hint_down_you"]
 const DANGER_LIFE_MS := 30000
+## FT1: the practice floor's place, and how long the first floor's job line and the line at home wait in the queue for the
+## line before them (and for the gate's spacing) in place of a hint's few seconds.
+const PRACTICE := "orientation"
+const JOB_WAIT_MS := 12000
+const HOME_WAIT_MS := 40000
+## FT1: the lines at the car wait this long (the line about the lights coming back can outlast a hint's few seconds).
+const BOARD_WAIT_MS := 12000
+const BOARDING: Array[String] = ["hint_vote", "hint_board"]
 ## POL-C: lines that outlive what they describe. A danger line may wait 30 s, and any line waits behind a long one, so a
 ## line whose state has ended by the time it would start is dropped from the queue, and cut if it is being said (the
 ## pattern of quotaMet and hint_call_dead). On these events (the down hints, the Tenant's clock and the Ward's lift have
@@ -259,18 +275,27 @@ var request_log: Array = []
 ## Hints and lines due later [{at, id, unless}] and hints waiting for a count line to end [{id, delay}].
 var _later: Array = []
 var _after_count: Array = []
-# What the hints' triggers remember: days since the night began, boardings this night, the vote hint
-# asked for, an Annex seen tonight, marks placed this floor, someone in bed since home, a wipe today and
+# What the hints' triggers remember: days since the night began, rides down this night, whether it began on the
+# practice floor, an Annex seen tonight, marks placed this floor, someone in bed since home, a wipe today and
 # whether it took an upgrade.
 var _day_n := 0
 var _rides := 0
-var _boardings := 0
-var _vote_cued := false
+var _practice := false
 var _annex_seen := false
 var _marks_floor := 0
 var _bed_seen := false
 var _wiped_day := false
 var _day_took := false
+## FT1: what this screen's snapshot says (see()): BANK would take the crew home, the windows that sell and the ones that
+## train are open, and a crewmate is on their feet.
+var bank_open := false
+var shop_open := false
+var skills_open := false
+var friend_up := true
+## The first floor's Tenant line, waiting for the job line: its minutes (-1: none waiting).
+var _tenant_after_job := -1
+## Tests: the Tenant clock's lines are "recorded" in a fake announcer too (they take their turn in the queue).
+var fake_beats := false
 
 func _ready() -> void:
 	_rng.randomize()
@@ -339,8 +364,21 @@ func _ms() -> int:
 func hold_lines(ms: int) -> void:
 	_gap_until = maxi(_gap_until, _ms() + maxi(ms, 0))
 
+## FT1: takes from this frame's snapshot what the lines above need to be true (client/main.gd, before on_events).
+func see(s: Dictionary) -> void:
+	var lock: Variant = DayCaption.lock_of(s.get("day"))
+	bank_open = lock == null or not bool((lock as Dictionary).get("locked", false))
+	var shop: Variant = s.get("shop")
+	shop_open = shop is Dictionary and float((shop as Dictionary).get("wake", -1.0)) < 0.0   # shut in the morning
+	skills_open = s.get("skills") != null
+	friend_up = (s.get("others", []) as Array).any(func(o: Dictionary) -> bool:
+		return str(o.get("status", "")) == "ok" and bool(o.get("active", true)))
+
 ## A run begins (a new night), or a new day's morning (new_night false): the boarding line.
 func start_run(new_night := true, night_key := "") -> void:
+	# FT1: a night with no practice floor opens on its first floor before the welcome: the job line follows the welcome,
+	# it is not lost to the clearing below.
+	var job := new_night and queue.any(func(q: Dictionary) -> bool: return str(q.moment) == "hint_job")
 	queue.clear()
 	_later.clear()
 	_after_count.clear()
@@ -350,13 +388,13 @@ func start_run(new_night := true, night_key := "") -> void:
 		hints.new_night(night_key if night_key != "" else "%d-%d" % [int(Time.get_unix_time_from_system()), _rng.randi() % 100000], now)
 		_day_n = 0
 		_rides = 0
-		_boardings = 0
-		_vote_cued = false
+		_practice = false
 		_annex_seen = false
 	else:
 		hints.new_day(now)
 		_day_n += 1
 	_marks_floor = 0
+	_tenant_after_job = -1
 	_wiped_day = false
 	_day_took = false
 	_places_today = {}
@@ -365,6 +403,8 @@ func start_run(new_night := true, night_key := "") -> void:
 	_ward_alone.clear()
 	_ward_stop_said.clear()
 	request("board", EXPIRE_BOARD_MS)
+	if job:
+		hint("hint_job", JOB_WAIT_MS)
 
 ## POL-C: drops every queued line of `moments`, and cuts the one being said when it is one of them and in STALE_CUT
 ## (or `cut_all`). A hint cut this way is given back to the gate (it was not heard).
@@ -399,6 +439,8 @@ func _is_beat_caption(text: String) -> bool:
 ## The run's events from a frame.
 func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> void:
 	var now := _ms()
+	if place == PRACTICE:
+		_practice = true
 	var wiped := false
 	# Down first, then out: a catch that puts its player down is not yet a loss (a crewmate may get them
 	# up), so the "taken" line waits for the "out".
@@ -438,13 +480,18 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 			"rodeDown", "rodeUp":
 				_new_floor()
 			"carLeft":
+				if e.reason != "unloaded" and e.reason != "empty":
+					# FT1: the crew has left the floor: the line about marking it is past, and would hold back the next.
+					_later = _later.filter(func(l: Dictionary) -> bool: return str(l.get("unless", "")) != "marks")
 				if e.reason == "unloaded" or e.reason == "empty":
 					request("left")
 				elif e.reason == "ride" and not refused:
 					# The night's first ride down of its first day (with the day quota on the monitor): hint_day
-					# in place of the ride line; refused, the ride line plays.
-					_rides += 1
-					if not (day_lock_on and _day_n == 0 and _rides == 1 and hint("hint_day")) and not dealt:
+					# in place of the ride line; refused, the ride line plays. FT1: the practice car's ride is not
+					# one, and after a practice floor the day line stays unsaid (the monitor shows it).
+					if place != PRACTICE:
+						_rides += 1
+					if not (day_lock_on and not _practice and _day_n == 0 and _rides == 1 and hint("hint_day")) and not dealt:
 						request("ride")
 			"bankRefused":
 				# The vote said BANK, the day is not paid: the car goes down anyway, and says so. The line
@@ -479,19 +526,14 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 					blackout_on = true
 					request("blackout")
 			"carArrived":
-				_boardings += 1
+				# FT1: BANK and DOWN are explained where there is a choice: at the first boarding with BANK open.
 				if blackout_on:
 					queue = queue.filter(func(q: Dictionary) -> bool: return q.moment != "blackout")
 					request("lights", EXPIRE_LONG_MS)
-					hint("hint_board")
-				elif not hint("hint_board"):
+					_boarding_hint()
+				elif not _boarding_hint():
 					request("arrived")
 				blackout_on = false
-			"voteChanged":
-				# The night's first boarding: 3 s after the first player steps onto a side.
-				if e.get("side") != null and _boardings == 1 and not _vote_cued:
-					_vote_cued = true
-					later("hint_vote", 3000)
 			"banked":
 				request("banked", EXPIRE_LONG_MS)
 			"wiped":
@@ -509,7 +551,11 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 					request("taken")
 			"downed":
 				_down[str(e.get("playerId", ""))] = str(e.get("by", ""))
-				hint("hint_down_you" if str(e.get("playerId", "")) == my_id else "hint_down_crew")
+				# FT1: my own line asks for a friend: only while one is on their feet.
+				if str(e.get("playerId", "")) != my_id:
+					hint("hint_down_crew")
+				elif friend_up:
+					hint("hint_down_you")
 			"healed":
 				_drop_stale_downs(str(e.get("playerId", "")))
 			"out":
@@ -551,18 +597,31 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 					caption = QUOTA_CAPTION
 					caption_until = now + EXPIRE_MS
 
+## FT1: the car is here: the BANK and DOWN line while BANK is open, else the one about boarding; false when neither may.
+func _boarding_hint() -> bool:
+	if not ((bank_open and hint("hint_vote")) or hint("hint_board")):
+		return false
+	for q: Dictionary in queue:
+		if BOARDING.has(str(q.moment)):
+			q["expires"] = maxi(int(q.expires), _ms() + BOARD_WAIT_MS)
+	return true
+
 static func _floor_caption(e: Dictionary) -> String:
 	return "FLOOR RECORDED %d OF %d. CALL READY." % [int(e.get("earned", 0)), int(e.get("needed", 0))]
 
 ## The doors open on arrival at `depth` (0: home in the prison).
 func _arrival(depth: int, first_depth: int, now: int) -> void:
 	if depth == 0:
+		if place == PRACTICE:
+			return   # FT1: not home, though it is numbered as home is
 		# Home. After a wipe that took an upgrade, "nobody came back" (true only then).
 		if _wiped_day and _day_took:
 			request("day_wiped", EXPIRE_LONG_MS)
 		_wiped_day = false
 		_day_took = false
 		_bed_seen = false
+		if shop_open:
+			hint("hint_home", HOME_WAIT_MS)
 		later("hint_bed", 30000, "bed")
 		return
 	# "You may recognise the staff here" only on a place already met today (the Arboretum, the Ward and the Reactor
@@ -581,7 +640,10 @@ func _arrival(depth: int, first_depth: int, now: int) -> void:
 		if not asked:
 			request("doors")
 	if depth == first_depth and _day_n == 0:
-		later("hint_job", 6000)
+		# FT1: the job first, whatever the practice floor said just before; the Tenant's line waits for it.
+		if _practice:
+			hints.forget_gap()
+		hint("hint_job", JOB_WAIT_MS)
 	if place == "annex" and not _annex_seen:
 		_annex_seen = true
 		later("hint_marks", 75000, "marks")
@@ -599,17 +661,19 @@ func _new_floor() -> void:
 	var ward_lines: Array = WARD_LINES.keys()
 	drop_stale(FLOOR_BOUND + ward_lines, true)
 	hints.new_floor()
+	_tenant_after_job = -1
 	_marks_floor = 0
 	_later = _later.filter(func(l: Dictionary) -> bool: return str(l.get("unless", "")) == "keep")
 	_after_count.clear()
 
 ## Asks for hint `id` (client/hints.gd TABLE) through the gate: queued, or refused (false). A refused
-## hint is not heard and may be asked for again at its next trigger.
-func hint(id: String) -> bool:
+## hint is not heard and may be asked for again at its next trigger. `wait_ms` (FT1): it may wait in the queue this
+## long, and the gate's spacing does not refuse it (checked again when it starts, as a danger hint's).
+func hint(id: String, wait_ms := 0) -> bool:
 	var now := _ms()
 	var why := hints.may_request(id, now, place)
 	# A danger hint is queued over the gate's spacing (checked again when it starts: it waits, it is not lost).
-	if DANGER.has(id) and why == "spacing":
+	if (DANGER.has(id) and why == "spacing") or (wait_ms > 0 and why in ["spacing", "run start"]):
 		why = ""
 	if why == "" and not by_moment.has(id):
 		why = "no recording"
@@ -620,7 +684,7 @@ func hint(id: String) -> bool:
 	if line == "":
 		return false
 	queue = queue.filter(func(q: Dictionary) -> bool: return q.moment != id)
-	queue.append({"id": line, "moment": id, "priority": Hints.priority(id), "expires": now + (DANGER_LIFE_MS if DANGER.has(id) else Hints.life_ms(id)), "hint": true})
+	queue.append({"id": line, "moment": id, "priority": Hints.priority(id), "expires": now + maxi(wait_ms, DANGER_LIFE_MS if DANGER.has(id) else Hints.life_ms(id)), "hint": true})
 	_sort_queue()
 	_log({"what": "requested", "id": line, "moment": id, "at": now, "place": place})
 	if Hints.test_break == "heard_on_request":
@@ -965,6 +1029,10 @@ func _ward_entry(cue: String) -> void:
 func tenant_beat(moment: String, minutes: int) -> String:
 	if not TENANT_BEAT_LINES.has(moment):
 		return ""
+	# FT1: on the first floor the job line comes first (update() says this one after it).
+	if moment == "tenant_doors" and _waiting("hint_job"):
+		_tenant_after_job = minutes
+		return ""
 	var options: Array = TENANT_BEAT_LINES[moment]
 	var pick := _rng.randi_range(0, options.size() - 1)
 	if options.size() > 1 and pick == int(_tenant_beat_last.get(moment, -1)):
@@ -975,7 +1043,7 @@ func tenant_beat(moment: String, minutes: int) -> String:
 	var now := _ms()
 	tenant_said.append({"moment": moment, "id": id, "text": text, "at": now})
 	var path := voice_path(id)
-	var recorded := not fake and ResourceLoader.exists(path) and (moment != "tenant_doors" or minutes == 10)
+	var recorded := (fake_beats or not fake) and ResourceLoader.exists(path) and (moment != "tenant_doors" or minutes == 10)
 	if recorded:
 		if not lines.has(id):
 			lines[id] = {"id": id, "moment": moment, "plain": text, "path": path}
@@ -986,6 +1054,10 @@ func tenant_beat(moment: String, minutes: int) -> String:
 		caption = text
 		caption_until = now + EXPIRE_LONG_MS
 	return text
+
+## Whether a line of `moment` is queued or being said.
+func _waiting(moment: String) -> bool:
+	return str(current.get("moment", "")) == moment or queue.any(func(q: Dictionary) -> bool: return str(q.moment) == moment)
 
 ## The place for the lines a place makes wrong: the late floor shown, else the plan's place.
 func _where() -> String:
@@ -1087,6 +1159,9 @@ func line_ok(id: String) -> bool:
 		return false
 	if RETIRED.has(id):
 		return false
+	# FT1: it says what windows three and four do.
+	if id == "hint_home_2" and not skills_open:
+		return false
 	var where := _where()
 	if CALL_ANY_TIME.has(id) and (call_locked or where == "reactor"):
 		return false
@@ -1162,6 +1237,10 @@ func update() -> void:
 			"bed":
 				if _bed_seen or place != "prison":
 					continue
+				# FT1: after the line at home, not lost to the gate's spacing.
+				if _waiting("hint_home") or hints.may_request(str(l.id), now, place) == "spacing":
+					later(str(l.id), 1000, "bed")
+					continue
 		if Hints.is_hint(str(l.id)):
 			hint(str(l.id))
 		elif TENANT_CAPTIONS.has(str(l.id)) and not by_moment.has(str(l.id)):
@@ -1169,6 +1248,12 @@ func update() -> void:
 			caption_until = now + EXPIRE_LONG_MS
 		else:
 			request(str(l.id), int(l.get("expire", EXPIRE_MS)))
+	if not friend_up and _waiting("hint_down_you"):
+		drop_stale(["hint_down_you"])
+	if _tenant_after_job >= 0 and not _waiting("hint_job"):
+		var minutes := _tenant_after_job
+		_tenant_after_job = -1
+		tenant_beat("tenant_doors", minutes)
 	if not _after_count.is_empty() and not _busy("count"):
 		for a: Dictionary in _after_count:
 			if a.id == "hint_play_instruments" and bool(count_ctx.get("last", false)):

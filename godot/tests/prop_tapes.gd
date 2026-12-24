@@ -325,7 +325,7 @@ func test_payday_notice_and_shop_preview_preserve_their_distinct_facts(t: T) -> 
 	t.check(author.size() > 1 and Array(author).all(func(row: String) -> bool: return row.length() <= Reader.PAGE_COLS), "footer wraps to card width")
 	var card := ShopCard.new()
 	card.credits = 2000
-	t.eq(card.balance_label(), "SPENDABLE CREDITS 2000", "wallet label")
+	t.eq(card.balance_label(), "CREDITS 2000", "one word for money")
 	t.eq(card.after_buy_label(60), "AFTER BUY 1940", "preview uses wallet less advertised price")
 	t.eq(card.after_buy_label(2001), "", "no preview for an unaffordable price")
 	card.shut = true

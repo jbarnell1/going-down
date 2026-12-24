@@ -54,9 +54,8 @@ const GANTRY_Z := -0.64
 
 const CREAM := Color(0.83, 0.79, 0.64)
 const GREEN := Color(0.33, 0.42, 0.37)
-const FELT := Color(0.16, 0.3, 0.22)
-const STEEL := Color(0.44, 0.48, 0.49)
-const STEEL_DARK := Color(0.22, 0.25, 0.26)
+## The felt's green, as the table's piece is painted (build_recreation.py "felt"): the tiles are checked against it.
+const FELT := Color(0.14, 0.25, 0.18)
 const BRASS := Color(0.72, 0.56, 0.28)
 const INK := Color(0.14, 0.15, 0.13)
 const RED_INK := Color(0.62, 0.02, 0.0)
@@ -179,27 +178,9 @@ static func _tex(img: Image, mips := true) -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 func _build_cabinet() -> void:
-	var dark := Level.prop_material(STEEL_DARK)
-	var depth := absf(CAB_Z) - 0.03
-	var zc := -0.03 - depth * 0.5
-	# The body: grey-green below the tray, a cream band, then the wire-glass case with the shoe inside.
-	_box(Level.prop_material(GREEN), Vector3(TX, 0.55, zc), Vector3(TW, 1.1, depth), null, "Cabinet")
-	_box(Level.prop_material(CREAM), Vector3(TX, 1.17, zc), Vector3(TW, 0.14, depth))
-	_box(Level.prop_material(GREEN.darkened(0.35)), Vector3(TX, 1.58, zc - 0.03), Vector3(TW - 0.06, 0.68, depth - 0.06), null, "Case")
-	_box(Level.prop_material(CREAM), Vector3(TX, CAB_H - 0.015, zc), Vector3(TW, 0.07, depth))
-	for sx: float in [-1.0, 1.0]:
-		_box(Level.prop_material(CREAM), Vector3(TX + sx * (TW * 0.5 - 0.03), 1.58, zc), Vector3(0.06, 0.7, depth))
-	# The shoe in the case: a steel box angled towards the slot, a few card backs showing.
-	_box(Level.prop_material(STEEL), Vector3(TX, 1.36, CAB_Z + 0.12), Vector3(0.26, 0.18, 0.2), null, "Shoe")
-	_box(Level.prop_material(GREEN.darkened(0.2)), Vector3(TX, 1.46, CAB_Z + 0.12), Vector3(0.2, 0.02, 0.17))
-	# The wire glass: a steel frame and a grid of wires across the case's front.
-	var wire := Level.prop_material(STEEL)
-	var gz := CAB_Z - 0.005
-	for k in 9:
-		var x := TX - TW * 0.5 + 0.06 + float(k) * (TW - 0.12) / 8.0
-		_box(wire, Vector3(x, 1.58, gz), Vector3(0.008, 0.66, 0.008))
-	for k in 6:
-		_box(wire, Vector3(TX, 1.26 + float(k) * 0.128, gz), Vector3(TW - 0.12, 0.008, 0.008))
+	# MD8: the dealer is one hand-made piece (assets_src/blender/recreation/build_recreation.py dealer_cabinet): the painted
+	# case, the wired glass with the shoe and the coin tubes behind it, the beam the arm runs on, the table's legs.
+	stand("dealer_cabinet", Vector3(TX, 0, CAB_Z), null, "Cabinet")
 	# The call lamps: two amber bulbs on the case's top corners.
 	_lamp_off = Level.prop_material(LAMP_OFF)
 	_lamp_on = Level.prop_material(LAMP_ON, null, false, 0.0, 1.0)
@@ -208,6 +189,8 @@ func _build_cabinet() -> void:
 		var sm := SphereMesh.new()
 		sm.radius = 0.05
 		sm.height = 0.1
+		sm.radial_segments = 12
+		sm.rings = 6
 		l.mesh = sm
 		l.material_override = _lamp_off
 		l.position = Vector3(TX + sx * (TW * 0.5 - 0.12), CAB_H + 0.05, CAB_Z + 0.08)
@@ -222,21 +205,13 @@ func _build_tray() -> void:
 	tray.position = Vector3(TX, TRAY_Y, TRAY_Z)
 	tray.rotation = Vector3(-TILT, 0, 0)
 	add_child(tray)
-	var dark := Level.prop_material(STEEL_DARK)
-	# The felt on a steel pan with a raised lip all round; a cream line marks each seat.
-	_box(dark, Vector3(0, -0.03, 0), Vector3(TW, 0.05, TD), tray, "Pan")
-	_box(Level.prop_material(FELT), Vector3(0, -0.004, 0), Vector3(TW - 0.04, 0.004, TD - 0.04), tray, "Felt")
-	for sx: float in [-1.0, 1.0]:
-		_box(dark, Vector3(sx * (TW * 0.5 - 0.01), 0.0, 0), Vector3(0.03, 0.04, TD), tray)
-	_box(Level.prop_material(BRASS.darkened(0.25)), Vector3(0, 0.0, -TD * 0.5 + 0.015), Vector3(TW, 0.035, 0.03), tray, "Lip")
+	# The felt on a steel pan with a rolled rim and a brass lip (MD8: one piece); a cream line marks each seat.
+	stand("dealer_table", Vector3.ZERO, tray, "Table")
 	var line := Level.prop_material(CREAM.darkened(0.35))
 	for i in 5:
 		var x := (2.0 - float(i)) * SEAT_W
 		_box(line, Vector3(x, 0.0, (HAND_Z + TILE_Z) * 0.5 - 0.02), Vector3(0.008, 0.002, 0.5), tray)
 	_box(line, Vector3(0, 0.0, (HAND_Z + DEALER_TILE_Z) * 0.5 + 0.005), Vector3(4.0 * SEAT_W, 0.002, 0.008), tray)
-	# Legs under the front of the tray.
-	for sx: float in [-1.0, 1.0]:
-		_box(dark, Vector3(TX + sx * (TW * 0.5 - 0.06), 0.42, TRAY_Z - 0.38), Vector3(0.05, 0.84, 0.05), null, "Leg")
 	_cards_root = Node3D.new()
 	_cards_root.name = "Cards"
 	tray.add_child(_cards_root)
@@ -252,7 +227,7 @@ func _build_tray() -> void:
 		bar.name = "Clock%d" % i
 		bar.visible = false
 		_bars.append(bar)
-		var np := _flat(_tex(name_image("")), Vector3(seat_x(i), 0.02, NAME_Z), Vector2(0.36, 0.036), tray)
+		var np := _flat(_tex(name_image("")), Vector3(seat_x(i), 0.029, NAME_Z), Vector2(0.36, 0.036), tray)
 		np.rotation = Vector3(-0.9, PI, 0)
 		np.name = "Name%d" % i
 		_names.append(np)
@@ -261,19 +236,13 @@ func _build_tray() -> void:
 	_dealer_tile.name = "DealerTile"
 
 func _build_gantry() -> void:
-	var dark := Level.prop_material(STEEL_DARK)
-	var steel := Level.prop_material(STEEL)
-	# A steel beam across the tray's back on two arms from the case, a carriage on it, the arm hanging from the carriage.
-	_box(steel, Vector3(TX, GANTRY_Y, GANTRY_Z), Vector3(TW - 0.1, 0.04, 0.04), null, "Gantry")
-	for sx: float in [-1.0, 1.0]:
-		_box(dark, Vector3(TX + sx * (TW * 0.5 - 0.08), GANTRY_Y, (GANTRY_Z + CAB_Z) * 0.5), Vector3(0.04, 0.04, absf(GANTRY_Z - CAB_Z) + 0.02))
+	# The carriage on the case's beam, across the tray's back; the arm hangs from the carriage.
 	carriage = Node3D.new()
 	carriage.name = "Carriage"
 	carriage.position = Vector3(TX, GANTRY_Y, GANTRY_Z)
 	add_child(carriage)
-	_box(dark, Vector3(0, 0, 0), Vector3(0.12, 0.08, 0.08), carriage)
-	arm = _box(steel, Vector3(0, -0.12, 0), Vector3(0.025, 0.2, 0.025), carriage, "Arm")
-	_box(Level.prop_material(INK), Vector3(0, -0.12, 0), Vector3(0.06, 0.02, 0.06), arm, "Pad")
+	stand("dealer_carriage", Vector3.ZERO, carriage, "Saddle")
+	arm = stand("dealer_arm", Vector3(0, -0.12, 0), carriage, "Arm")
 
 ## Seat i's slot on the tray: the first two in the middle (nearest the staking spot), then the left, then the right.
 const SLOT_OF: Array[int] = [1, 2, 0, 3]

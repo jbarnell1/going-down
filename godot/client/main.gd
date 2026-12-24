@@ -388,9 +388,6 @@ var ready_arg := true
 ## Ready-up: whether the tape has been decided for this room (once per join); the welcome waiting for its
 ## hold (armed at a new run), and when (seconds, _now) it is due: WELCOME_HOLD after the first frame of the car.
 var _tape_decided := false
-## UX1: this join began with the orientation tape (a first launch): the solo F6/F8 notice is not shown on arrival (the
-## keys still work, and the controls card still lists them).
-var _tape_join := false
 var _welcome_armed := false
 var _welcome_due := -1.0
 ## Esc pressed in the game: the controls menu shows until the mouse is captured again.
@@ -777,12 +774,22 @@ func _ready() -> void:
 		_show_start("title")
 	# THE BRIGHTNESS HOOK: the card once on a PC's first launch, over the title, before any game is joined and
 	# so before the orientation tape (_pre_run also holds the tape while the card is open). Never under auto=1.
-	if not automated and not brightness.saved: bright_card.start()
+	# FT1: one card at a time: it opens once the microphone's is answered.
+	_bright_due = not automated and not brightness.saved
+	_bright_when_free()
 	load_ms = Time.get_ticks_msec() - t0
 	print("client ready in %d ms; quality %s" % [load_ms, quality])
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bench="):
 			_bench(float(a.substr(8)))
+
+## FT1: the first launch's brightness card is still to come (after the microphone's cards).
+var _bright_due := false
+
+func _bright_when_free() -> void:
+	if _bright_due and not (mic_hud != null and (mic_hud.consent_open() or mic_hud.calib_open())):
+		_bright_due = false
+		bright_card.start()
 
 # Desktop measurement: play alone, stand in the clean corridor nearest the lift for `secs`, print frame
 # times (and the in-process room's cost per frame), quit.
@@ -1123,8 +1130,8 @@ func _on_screen_shown(which: String) -> void:
 	if which != "" and mode != "game":
 		mode = which
 
-## The host's tools (PT6): what F6 and F8 do, said once to the host as a game starts and on the controls card.
-const HOST_KEYS_ALONE := "F6 JUMP TO A FLOOR   F8 SETTINGS"
+## The host's tools (PT6): what F6 and F8 do, said once to the host of a shared room as a game starts. FT1: alone they
+## are only on the controls card (F6 and F8 work there as ever).
 const HOST_KEYS_ROOM := "YOU ARE THE HOST. F6 MOVES THE CREW, F8 CHANGES SETTINGS"
 const F6_IN_ROOM := "THE FLOOR PICKER IS IN THE LOBBY: START ON"
 const HOST_KEYS_MS := 6000
@@ -1133,27 +1140,24 @@ const HOST_KEYS_MS := 6000
 func _solo_game() -> bool:
 	return link != null and link.local and mode == "game"
 
-## The host's line as a game starts: alone, F6 and F8; the host of a shared room, F8; anyone else, nothing.
+## The host's line as a game starts: the host of a shared room; alone, or anyone else, nothing.
 func _host_keys_line() -> String:
-	if link == null or not bool(link.rc.is_host()):
+	if link == null or link.local or not bool(link.rc.is_host()):
 		return ""
-	return HOST_KEYS_ALONE if link.local and start.playtest_available else HOST_KEYS_ROOM
+	return HOST_KEYS_ROOM
 
 func _host_keys_notice() -> void:
-	var line := host_keys_shown(_host_keys_line(), _tape_join)
+	var line := _host_keys_line()
 	if not line.is_empty():
 		hud.note = line
 		_note_until = Time.get_ticks_msec() + HOST_KEYS_MS
-
-## UX1: the host's line as shown on arrival: the solo F6/F8 line is left out of a join that began with the tape.
-static func host_keys_shown(line: String, tape_join: bool) -> String:
-	return "" if tape_join and line == HOST_KEYS_ALONE else line
 
 ## The controls card's F6 and F8 rows follow where they work (client/hud.gd menu_rows).
 func _host_tools_hud() -> void:
 	hud.f6_row = start.playtest_available and _solo_game()
 	hud.f8_row = "" if link == null else ("host" if bool(link.rc.is_host()) else "guest")
 	hud.hop_row = _hops_on()
+	hud.lamp_row = mode == "game" and snap.get("lamps") != null   # FT1: only in a run with lamps
 
 ## F6: alone, the floor picker (a solo game becomes the sandbox when a floor is chosen); in a shared room, the
 ## host's MOVE THE CREW during a run (PT4-HOST: the whole crew rides to the floor chosen, the same run goes on); a
@@ -1389,7 +1393,6 @@ func _play_alone() -> void:
 	link = PlayLink.new(lr, true)
 	start.error = ""
 	_tape_decided = false
-	_tape_join = false
 	if automated and ready_arg and not tape_arg:
 		# Under automation READY is pressed at once (the scripted playthroughs start in the car as before).
 		lr.set_ready(true)
@@ -1410,7 +1413,6 @@ func _join(address: String, player_name: String, passphrase: String) -> void:
 	rc.delay = delay_arg
 	link = PlayLink.new(rc, false)
 	_tape_decided = false
-	_tape_join = false
 	_connect_at = _now()
 	_ever_connected = false
 	_leaving = false
@@ -1499,11 +1501,10 @@ static func run_view_on(my_ready: bool, _run_on: bool, playing: bool) -> bool:
 func _pre_run(rc: RoomClient, now: float) -> void:
 	if not _tape_decided:
 		# The brightness card first (a first launch), then the tape: it waits until the card is done.
-		if bright_card.is_open():
+		if _bright_due or bright_card.is_open():
 			return
 		_tape_decided = true
 		if StartScreen.wants_tape(start.tape_seen, automated, tape_arg):
-			_tape_join = true
 			rc.set_ready(false, true)
 			_clear_world()
 			menu_overlay = false
@@ -2591,6 +2592,7 @@ func _process(delta: float) -> void:
 	_frame_script_ms = (Time.get_ticks_usec() - us) / 1000.0
 
 func _frame(delta: float) -> void:
+	_bright_when_free()
 	_sync_esc_menu()
 	_poll_test()
 	_music_frame()
@@ -2912,6 +2914,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		and quota_client != null and QuotaView.floor_met(quota_client.quota())
 	announcer.days_on = s.get("day") != null
 	announcer.day_lock_on = DayView.lock_of(s.get("day")) != null
+	announcer.see(s)   # FT1: BANK open, the windows open, a friend standing
 	announcer.my_id = link.my_id()
 	hud.mark_line = ""
 	var pad: Variant = s.get("annexPad")
@@ -4462,7 +4465,7 @@ func _present(events: Array, now: int) -> void:
 					(orderly as OrientationView).honk()
 			"orientationPaid":
 				var credited := int(e.get("shares", {}).get(my, 0))
-				hud.note = "%d PRACTICE CREDITS TO YOUR WALLET" % credited
+				hud.note = "+%d CREDITS" % credited
 				_note_until = now + 5500
 			"wiped":
 				if snap.get("day") == null:
@@ -4553,7 +4556,7 @@ func _show_end(now: int) -> void:
 			var next := "PRESS A KEY TO RETURN TO TITLE" if link.local else "BACK TO THE ROOM IN A MOMENT"
 			hud.end_lines = [{"text": "PRACTICE COMPLETE", "strong": true}, {"text": ""},
 				{"text": "READINGS %d" % int(sm["readings"])},
-				{"text": "PRACTICE CREDITS BANKED %d" % floori(float(sm["total"])), "strong": true},
+				{"text": "CREDITS %d" % floori(float(sm["total"])), "strong": true},
 				{"text": ""}, {"text": next}]
 		else:
 			var shares: Dictionary = sm["shares"]

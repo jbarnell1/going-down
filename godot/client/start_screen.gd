@@ -50,8 +50,9 @@ const TAPE_SAVE := "user://tape.cfg"
 const OrientationTape = preload("res://client/orientation_tape.gd")
 ## The controls card (findables-and-day.md section 2): what a first-timer needs in the first minute. The
 ## design's Q (STICK AN ARROW) and G (DRINK) rows are left out: neither does anything in the game yet. The
-## four-slot inventory (S1, skill-tree.md) adds its two rows after F; its brief gives G to dropping what you hold. The shop
-## (S2) adds the left mouse button, which uses what you hold (it does nothing else during play).
+## four-slot inventory (S1, skill-tree.md) adds its row after F, and the shop (S2) the left mouse button, which uses what
+## you hold (it does nothing else during play). FT1: what a first floor does not need is only on the Esc list
+## (client/hud.gd MENU_ROWS): the right mouse button, G, the emotes and the lift's deal.
 const CARD_ROWS: Array[Array] = [
 	["W A S D, MOUSE", "WALK, LOOK"],
 	["SHIFT", "SPRINT. IT TIRES YOU"],
@@ -59,14 +60,9 @@ const CARD_ROWS: Array[Array] = [
 	# MOVE3: the hop (on by default; the room's flag is not known here before a run, so the card always shows it).
 	["SPACE", "HOP. LOUD"],
 	["E", "INSTRUMENT OUT / AWAY"],
-	["RIGHT MOUSE", "HOLD IT UP TO RECORD"],
 	["F", "USE: CALL THE LIFT, SEARCH, HIDE, PICK UP"],
 	["1 2 3 4, WHEEL", "PICK WHAT YOU HOLD"],
-	["G", "DROP WHAT YOU HOLD"],
 	["LEFT MOUSE", "USE WHAT YOU HOLD"],
-	["HOLD R", "EMOTES"],
-	# TEXT2: what the lift's card is and how the crew answers it (no longer printed on the card).
-	["LIFT DEAL", "A BET ON THE NEXT FLOOR. MAJORITY DECIDES. NO ANSWER IS A PASS"],
 	["ESC", "THIS CARD AGAIN"],
 ]
 ## The three lines under the card: the job, and nothing about how recording works (North Star C2).

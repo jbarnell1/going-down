@@ -47,22 +47,24 @@ static var test_break := ""
 ## The table (section 2). pri: the announcer's priority 1..5. night/day/floor/count: the most times it is
 ## heard per night, day, floor, count (0: no cap). who: "C" (the whole crew: a shared event) or "Y" (only
 ## this screen). replaces: the moment it is asked for instead of. only/never: places it may / may not
-## play on. wired: its trigger exists in the code today; otherwise waits names the piece that brings it.
+## play on (FT1: "orientation", the practice floor: its car waits for everybody, BANK does not go home from it and it
+## owes no day, so the lines about those are not for it; the Reactor's lift has no DOWN to choose). wired: its trigger exists in the code
+## today; otherwise waits names the piece that brings it.
 const TABLE := {
 	"hint_job": {"pri": 2, "night": 1, "who": "C", "wired": true},
 	"hint_quiet_needle": {"pri": 2, "night": 1, "who": "C", "wired": true},
 	"hint_call_dead": {"pri": 2, "floor": 1, "day": 2, "who": "C", "wired": true},
 	"hint_floor_not_day": {"pri": 2, "day": 1, "who": "C", "wired": true},
-	"hint_board": {"pri": 3, "day": 1, "who": "C", "replaces": "arrived", "wired": true},
-	"hint_straggler": {"pri": 3, "day": 2, "who": "C", "wired": true},
+	"hint_board": {"pri": 3, "day": 1, "who": "C", "replaces": "arrived", "never": ["orientation"], "wired": true},
+	"hint_straggler": {"pri": 3, "day": 2, "who": "C", "never": ["orientation"], "wired": true},
 	"hint_left_crew": {"pri": 3, "day": 1, "who": "C", "wired": true},
 	"hint_left_you": {"pri": 4, "who": "Y", "wired": true},
-	"hint_car_stay": {"pri": 2, "day": 1, "who": "C", "wired": true},
-	"hint_car_no_record": {"pri": 2, "day": 1, "who": "Y", "wired": true},
+	"hint_car_stay": {"pri": 2, "day": 1, "who": "C", "never": ["orientation"], "wired": true},
+	"hint_car_no_record": {"pri": 2, "day": 1, "who": "Y", "never": ["orientation"], "wired": true},
 	"hint_car_here": {"pri": 2, "day": 1, "who": "C", "waits": "a refused call while the car is held (no event yet)"},
-	"hint_vote": {"pri": 2, "night": 1, "who": "C", "wired": true},
-	"hint_bank_locked": {"pri": 3, "day": 1, "who": "C", "wired": true},
-	"hint_day": {"pri": 2, "night": 1, "who": "C", "replaces": "ride", "wired": true},
+	"hint_vote": {"pri": 2, "night": 1, "who": "C", "replaces": "arrived", "never": ["orientation", "reactor"], "wired": true},
+	"hint_bank_locked": {"pri": 3, "day": 1, "who": "C", "never": ["orientation"], "wired": true},
+	"hint_day": {"pri": 2, "night": 1, "who": "C", "replaces": "ride", "never": ["orientation"], "wired": true},
 	"hint_stakes": {"pri": 2, "night": 1, "who": "C", "wired": true},
 	"hint_last_miss": {"pri": 3, "who": "C", "wired": true},
 	"hint_down_crew": {"pri": 4, "day": 2, "who": "C", "wired": true},
@@ -85,7 +87,7 @@ const TABLE := {
 	"hint_listen": {"pri": 2, "night": 1, "who": "C", "wired": true},
 	"hint_new_floor": {"pri": 2, "night": 1, "who": "C", "replaces": "doors", "wired": true},
 	"hint_reroll": {"pri": 2, "day": 1, "who": "C", "replaces": "doors", "never": ["playroom"], "wired": true},
-	"hint_home": {"pri": 2, "night": 1, "who": "C", "only": ["prison"], "waits": "the prison's shop windows (CLOSED today: the line says spend there)"},
+	"hint_home": {"pri": 2, "night": 1, "who": "C", "only": ["prison"], "wired": true},   # FT1: as the doors open at home, while the windows are open
 	"hint_bed": {"pri": 2, "night": 1, "who": "C", "only": ["prison"], "wired": true},
 }
 
@@ -253,6 +255,10 @@ func new_day(now: int) -> void:
 	heard_day = {}
 	run_at = now
 	new_floor()
+
+## FT1: the practice floor's hints do not hold back the first real floor's (client/announcer.gd _arrival).
+func forget_gap() -> void:
+	last_any = -1
 
 func new_floor() -> void:
 	heard_floor = {}

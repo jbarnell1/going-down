@@ -242,3 +242,51 @@ func test_the_noise_meter_bands_and_flash(t: T) -> void:
 	t.eq(m.level, 6, "the loudest source is shown")
 	m.feed(&"steps", 0, 2100)
 	t.eq(m.level, 2, "then the next")
+
+## A microphone that is never really opened.
+class ShutMic extends Mic:
+	func _open() -> void:
+		pass
+
+## FT1: on the consent card only Y (or a click) turns the microphone on; Enter, which somebody presses to get on, does
+## nothing; and the first launch's brightness card comes after the microphone's cards, not under them.
+func test_enter_is_not_a_yes_and_the_brightness_card_waits(t: T) -> void:
+	const Main = preload("res://client/main.gd")
+	const MicHud = preload("res://client/mic_hud.gd")
+	const BrightCard = preload("res://client/brightness_card.gd")
+	var press := func(code: Key) -> InputEventKey:
+		var k := InputEventKey.new()
+		k.physical_keycode = code
+		k.pressed = true
+		return k
+	for yes: bool in [true, false]:
+		var mic := ShutMic.new()
+		mic.setup(true)
+		mic.allowed = true
+		var game := Main.new()
+		game.mic_hud = MicHud.new()
+		game.mic_hud.mic = mic
+		game.bright_card = BrightCard.new()
+		game._bright_due = true
+		game._bright_when_free()
+		t.check(game.mic_hud.consent_open() and not game.bright_card.is_open(), "the microphone's card alone")
+		game._pre_run(null, 0.0)
+		t.check(not game._tape_decided, "the tape waits for the brightness card that is still to come")
+		for code: Key in [KEY_ENTER, KEY_KP_ENTER]:
+			t.check(game.mic_hud.key(press.call(code)), "Enter goes no further")
+			t.check(game.mic_hud.consent_open() and not mic.meter.enabled, "and answers nothing")
+		game.mic_hud.key(press.call(KEY_Y if yes else KEY_N))
+		t.eq([mic.meter.asked, mic.meter.enabled], [true, yes], "Y is yes, N is not now")
+		game._bright_when_free()
+		if yes:
+			t.check(mic.calib_open and not game.bright_card.is_open(), "yes: the calibration first")
+			mic.close_calibration(false)
+			game._bright_when_free()
+		t.check(game.bright_card.is_open(), "answered: now the brightness card")
+		game.bright_card.open = false
+		game._bright_when_free()
+		t.check(not game.bright_card.is_open(), "once")
+		game.bright_card.free()
+		game.mic_hud.free()
+		mic.free()
+		game.free()

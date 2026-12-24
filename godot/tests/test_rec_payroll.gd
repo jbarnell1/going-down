@@ -457,6 +457,11 @@ static func _in_frame(n: Node3D, top: Node3D) -> Transform3D:
 		p = p.get_parent()
 	return tr
 
+## Whether any triangle of `mi` stands between two points of `top`'s frame.
+static func _hides(mi: MeshInstance3D, top: Node3D, from: Vector3, to: Vector3) -> bool:
+	var back := _in_frame(mi, top).affine_inverse()
+	return not mi.mesh.generate_triangle_mesh().intersect_segment(back * from, back * to).is_empty()
+
 static func _meshes(n: Node, out: Array[MeshInstance3D]) -> Array[MeshInstance3D]:
 	for c: Node in n.get_children():
 		if c is MeshInstance3D:
@@ -519,10 +524,10 @@ func test_the_cabinet_keeps_clear_of_the_plate_and_reads(t: T) -> void:
 		for mi in _meshes(v, [] as Array[MeshInstance3D]):
 			if drum_faces.has(mi) or (mi.material_override is BaseMaterial3D and (mi.material_override as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED):
 				continue
-			var box := _in_frame(mi, v) * mi.get_aabb()
-			if box.intersects_segment(eye_l, at):
+			# MD8: the case is one hollow piece, so by its triangles, not by the box round it.
+			if _hides(mi, v, eye_l, at):
 				blocked += 1
-				t.note("drum %d hidden by %s %s" % [i + 1, mi.name, str(box)])
+				t.note("drum %d hidden by %s" % [i + 1, mi.name])
 	t.eq(blocked, 0, "from the staking spot every drum's face is in sight through the window")
 	t.check(least_icon >= PayrollView.ICON_PX, "every drum's pictogram covers at least %.0f tape rows from the staking spot (%.1f)" % [PayrollView.ICON_PX, least_icon])
 	var size := (v.card.mesh as QuadMesh).size
@@ -858,14 +863,14 @@ func test_the_pay_line_and_the_lever_are_plain(t: T) -> void:
 	# The lever's knob, from the staking spot at eye height: nothing of the cabinet stands between.
 	var sp := PrisonView.rec_stake_spot(0)
 	var eye_l := Vector3(sp.x - Prison.REC_BAY_X_M[0], PrisonView.REC_EYE, sp.y - (Prison.REC_BAY_FRONT_Z_M + Prison.REC_BAY_D_M))
-	var knob := v.lever.find_child("Knob", true, false) as MeshInstance3D
-	var at := _in_frame(knob, v).origin
+	# MD8: the arm and its ball are one piece, the ball's middle LEVER_LEN up it (tests/test_rec_models.gd).
+	var at := v.lever.transform * Vector3(0, PayrollView.LEVER_LEN, 0)
 	var lever_parts := _meshes(v.lever, [] as Array[MeshInstance3D])
 	var blocked := 0
 	for mi in _meshes(v, [] as Array[MeshInstance3D]):
 		if lever_parts.has(mi) or (mi.material_override is BaseMaterial3D and (mi.material_override as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED):
 			continue
-		if (_in_frame(mi, v) * mi.get_aabb()).intersects_segment(eye_l, at):
+		if _hides(mi, v, eye_l, at):
 			blocked += 1
 			t.note("the knob is hidden by %s" % mi.name)
 	t.eq(blocked, 0, "the lever's knob is in sight from the staking spot (%s)" % str(at))

@@ -56,7 +56,7 @@ const MENU_ROWS: Array[Array] = [
 	["W IN A HIDE", "LEAN TO THE GAP"],
 	["T", "TAPE LOOK ON / OFF"],
 	["HOLD R", "EMOTE WHEEL: AIM, LET GO"],
-	["TAP R", "CLOSE THE WHEEL"],
+	WHEEL_ROW,
 	# HUD1: the camcorder's DISPLAY button: every count, rate and the nerve while held.
 	["HOLD TAB", "DISPLAY: EVERY COUNT"],
 	# TEXT2: the lift's card, no longer explained on the card itself.
@@ -73,6 +73,10 @@ var f6_row := false
 ## MOVE3: Space hops, loudly: the row shows only while the room's jumping is on (client/main.gd _hops_on).
 const HOP_ROW: Array = ["SPACE", "HOP. LOUD"]
 var hop_row := false
+## FT1: the lamp's key, in a run whose crew carries lamps, in place of the wheel's second row (client/main.gd).
+const LAMP_ROW: Array = ["L", "LAMP"]
+const WHEEL_ROW: Array = ["TAP R", "CLOSE THE WHEEL"]
+var lamp_row := false
 var f8_row := ""
 ## The menu's setting row: the announcer's hints (H; client/hints.gd, kept per player).
 var hints_on := true
@@ -538,16 +542,28 @@ func eyes_y(px: float) -> float:
 			y = floorf(top - h * 0.5 - 4.0 * px)
 	return y
 
+## What the eye marks show of `e` (see `eyes`): as many as the host asks for, never fewer, or two of three would read
+## as held while it walks. {need, lit, all, last: one short of held}.
+static func eye_marks(e: Dictionary) -> Dictionary:
+	var need := clampi(int(e.get("need", 1)), 1, 7)
+	var lit := clampi(int(e.get("lit", 0)), 0, need)
+	return {"need": need, "lit": lit, "all": lit >= need, "last": need > 1 and lit == need - 1}
+
+## How wide `need` eye marks are together (window pixels).
+func eyes_width(need: int, px: float) -> float:
+	return need * 13.0 * px + (need - 1) * 7.0 * px
+
 ## The eye marks, bottom middle (see `eyes`): a pale outline each, amber with a pupil when lit, joined by a
-## bar when every one is; a lone lit one of two makes the other pulse.
+## bar when every one is; with only one missing, that one pulses.
 func _draw_eyes(px: float, now: int) -> void:
-	var need := clampi(int(eyes.get("need", 1)), 1, 2)
-	var lit := clampi(int(eyes.get("lit", 0)), 0, need)
-	var all := lit >= need
+	var m := eye_marks(eyes)
+	var need: int = m["need"]
+	var lit: int = m["lit"]
+	var all: bool = m["all"]
 	var w := 13.0 * px
 	var h := 7.0 * px
 	var gap := 7.0 * px
-	var total := need * w + (need - 1) * gap
+	var total := eyes_width(need, px)
 	var y := eyes_y(px)
 	var x0 := floorf((size.x - total) * 0.5)
 	var amber := Color("#ffd27a")
@@ -561,7 +577,7 @@ func _draw_eyes(px: float, now: int) -> void:
 		var c := Vector2(x0 + i * (w + gap) + w * 0.5, y)
 		var on := i < lit
 		var col := amber if on else pale
-		if not on and need == 2 and lit == 1:
+		if not on and bool(m["last"]):
 			col = Color(amber, 0.3 + 0.6 * (0.5 + 0.5 * sin(float(now) * 0.012)))
 		_draw_eye(c, w, h, col, on, px)
 
@@ -928,6 +944,8 @@ func _draw_wheel(px: float) -> void:
 ## The menu's rows: the controls, then the settings.
 func menu_rows() -> Array[Array]:
 	var rows: Array[Array] = MENU_ROWS.duplicate()
+	if lamp_row:
+		rows[rows.find(WHEEL_ROW)] = LAMP_ROW
 	var at := rows.size() - 1   # before ESC
 	if hop_row:
 		rows.insert(3, HOP_ROW)   # after CREEP

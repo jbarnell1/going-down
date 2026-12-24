@@ -13,6 +13,7 @@ extends RefCounted
 const T = preload("res://tests/t.gd")
 const Main = preload("res://client/main.gd")
 const StartScreenScript = preload("res://client/start_screen.gd")
+const HudScript = preload("res://client/hud.gd")
 const LocalRoom = preload("res://net/local_room.gd")
 
 func test_the_run_shows_only_after_your_own_ready(t: T) -> void:
@@ -35,16 +36,19 @@ func test_the_controls_card(t: T) -> void:
 	]
 	# Q and G (DRINK) do nothing in the game yet (no key handler sends a mark or a drink): their rows wait.
 	var want: Array = design.filter(func(r: Array) -> bool: return r[0] != "Q" and r[0] != "G")
-	# The four-slot inventory (S1, skill-tree.md; its brief): what you hold, and G drops it, after F.
+	# The four-slot inventory (S1, skill-tree.md): what you hold, after F.
 	# MOVE3: Space hops, and a hop is loud: after CREEP.
 	want.insert(want.find(["CTRL OR C", "CREEP. QUIET"]) + 1, ["SPACE", "HOP. LOUD"])
 	var f_at := want.find(["F", "USE: CALL THE LIFT, SEARCH, HIDE, PICK UP"]) + 1
 	want.insert(f_at, ["LEFT MOUSE", "USE WHAT YOU HOLD"])
-	want.insert(f_at, ["G", "DROP WHAT YOU HOLD"])
 	want.insert(f_at, ["1 2 3 4, WHEEL", "PICK WHAT YOU HOLD"])
-	# TEXT2: what the lift deal is and how the crew answers it, moved here from the card itself, before ESC.
-	want.insert(want.size() - 1, ["LIFT DEAL", "A BET ON THE NEXT FLOOR. MAJORITY DECIDES. NO ANSWER IS A PASS"])
-	t.eq(StartScreenScript.CARD_ROWS.size(), want.size(), "the card has the design's rows but Q and DRINK, the inventory's two and the shop's use")
+	# FT1: four rows a first floor does not need are on the Esc list only.
+	want = want.filter(func(r: Array) -> bool: return r[0] != "RIGHT MOUSE" and r[0] != "HOLD R")
+	for key: String in ["RIGHT MOUSE", "G", "HOLD R", "Y / N"]:
+		t.check(HudScript.MENU_ROWS.any(func(r: Array) -> bool: return str(r[0]) == key), "%s is on the Esc list" % key)
+		t.check(not StartScreenScript.CARD_ROWS.any(func(r: Array) -> bool: return str(r[0]) == key), "%s is not on the Ready-up card" % key)
+	t.check(not str(StartScreenScript.CARD_ROWS).contains("DEAL"), "nor is the lift's deal")
+	t.eq(StartScreenScript.CARD_ROWS.size(), want.size(), "the card has the design's rows but Q and DRINK, the inventory's one and the shop's use")
 	for i in mini(want.size(), StartScreenScript.CARD_ROWS.size()):
 		t.eq(StartScreenScript.CARD_ROWS[i], want[i], "card row %d" % i)
 	t.eq(StartScreenScript.CARD_LINES, ["RECORD WHAT LIVES ON EACH FLOOR.", "MEET THE QUOTA. CALL THE LIFT.", "STAND ON BANK TO GO HOME, DOWN TO GO DEEPER."] as Array[String], "the three lines under it")

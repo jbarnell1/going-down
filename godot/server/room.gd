@@ -106,11 +106,17 @@ const LocalRoom = preload("res://net/local_room.gd")
 const END_LINGER := 10.0
 const LOBBY_EVERY := 2.0
 ## The run messages (net/protocol.gd types) a client may send; anything else closes the connection.
-const ACCEPTED: Array[String] = ["input", "join", "leave", "ping", "emote", "setFace"]
+## A new kind of message in net/client.gd belongs here too (tests/prop_drop_net.gd sends every one of them).
+const ACCEPTED: Array[String] = ["input", "join", "leave", "ping", "emote", "setFace", "struggle"]
 ## Ready-up (see the header): the count once everyone is ready, and how long after readying the host may
 ## start without the others (seconds).
 const COUNT := 5.0
 const WITHOUT_AFTER := 30.0
+## Coming back with a save somebody in the room is playing with (_claim_save): that seat is given up once nothing has
+## arrived from it for SEAT_SILENT seconds; it is somebody alive if anything arrives later than CLAIM_GRACE seconds
+## after the newcomer's save (what was still on its way does not count).
+const SEAT_SILENT := 2.0
+const CLAIM_GRACE := 0.25
 
 ## What NetHost talks through: the room pushes what arrives, sends go out framed with the run's epoch.
 class RoomTransport extends Transport.Transport:
@@ -248,6 +254,10 @@ var _day_logged := 1
 var desk: TuningDesk
 var _tune_host := ""
 var profiles: Profiles
+## Newcomers whose save is in use by a seat not yet known to be alive or dead: id -> {"line", "at"} (_claim_save).
+var claims := {}
+## Players whose newest save line could not be handed to their connection: {id: true} (_checkpoint_profiles).
+var unsent := {}
 ## K3: the lift contracts' record (sim/contract.gd record_key -> [made, judged]), only with the terminal on. Kept by
 ## this room in memory, like the players' profiles: the server writes no file (net/save_slip.gd: the players keep
 ## their own stamped saves), so a server restart starts the record again from nothing.
@@ -358,7 +368,7 @@ func _player_trade(id: String) -> String:
 func _start_roster() -> Array[String]:
 	var roster: Array[String] = []
 	for id: String in people:
-		if ready.has(id):
+		if ready.has(id) and not claims.has(id):
 			roster.append(id)
 	return roster
 
@@ -381,7 +391,8 @@ func _ready_up(now: float) -> void:
 		# Late joiners: only the ready ones are admitted at the next stop (net/host.gd _admit).
 		var ok := {}
 		for id: String in ready:
-			ok[id] = true
+			if not claims.has(id):
+				ok[id] = true
 		host.admit_only = ok
 		return
 	var all_ready := not people.is_empty()
@@ -413,6 +424,7 @@ func _begin(now: float) -> void:
 ## Handles the door's events and runs the host. `now`: seconds.
 func update(now: float) -> void:
 	updates += 1
+	_settle_claims(now)
 	for e in _ws.events:
 		match String(e["kind"]):
 			"joined":
@@ -426,21 +438,17 @@ func update(now: float) -> void:
 				_tune_joined(e["id"])
 				_dirty = true
 			"left":
-				if profiles != null:
-					profiles.leave(e["id"])
-				people.erase(e["id"])
-				ready.erase(e["id"])
-				watching.erase(e["id"])
-				faces.erase(e["id"])
-				if _transport != null:
-					_transport.push_peer({"kind": "left", "peer": e["id"]})
-				_dirty = true
+				_left(e["id"])
 			"message":
 				_on_message(e["id"], e["data"], now)
 	_ws.events.clear()
 	_pick_host()
 	_ready_up(now)
 	_tune_update(now)
+	# Nobody in the room is in the run any more: it is over now, before the next tick finds the crew lost and
+	# somebody who is only waiting in the room has a day go by.
+	if host != null and not people.keys().any(in_run):
+		_end_run()
 	if host != null:
 		var tick0 := host.tick
 		var t0 := Time.get_ticks_usec()
@@ -466,6 +474,65 @@ func update(now: float) -> void:
 		var text := _lobby_text(now)
 		for id: String in people:
 			_ws.send(id, text)
+
+## A player's connection is gone (twice for one player does nothing more).
+func _left(id: String) -> void:
+	claims.erase(id)
+	unsent.erase(id)
+	if profiles != null:
+		profiles.leave(id)
+	people.erase(id)
+	ready.erase(id)
+	watching.erase(id)
+	faces.erase(id)
+	if _transport != null:
+		_transport.push_peer({"kind": "left", "peer": id})
+	_dirty = true
+
+## Player `id` sent their save. Theirs at once, unless somebody in the room is playing with that very save. That is
+## either their own old seat, whose network died without a goodbye and which the door still holds, or the same file in
+## a second window. The old seat's silence tells the two apart: a silent one is closed and the save is the newcomer's;
+## one that is alive keeps it, and the newcomer is a guest (net/profiles.gd guests). Until that is known, a second or
+## two, the newcomer waits: they are let into no run (_ready_up, _start_roster).
+func _claim_save(id: String, line: String, now: float) -> void:
+	if profiles.active.has(id) or claims.has(id):
+		return
+	claims[id] = {"line": line, "at": now}
+	_settle_claim(id, now)
+
+func _settle_claims(now: float) -> void:
+	for id: String in claims.keys():
+		_settle_claim(id, now)
+
+func _settle_claim(id: String, now: float) -> void:
+	if not claims.has(id):
+		return
+	var line: String = claims[id]["line"]
+	var old := profiles.holder(line)
+	if old != "":
+		var heard := _ws.last_heard(old)
+		if heard > float(claims[id]["at"]) + CLAIM_GRACE:
+			_ws.send(id, "m|" + JSON.stringify({"t": "guest"}))
+			_log.call("%s has the save %s is playing with: a guest" % [id, old])
+		elif now - heard >= SEAT_SILENT:
+			_log.call("%s is back: the silent seat %s is closed" % [id, old])
+			_ws.kick(old, WsServer.CLOSE_IDLE, "your game joined again")
+			_left(old)
+		else:
+			return
+	claims.erase(id)
+	profiles.join(id, str(people[id]), line)
+	_send_owed(id)
+	_dirty = true
+
+## What the save of a player waiting in the room got while they were away (net/profiles.gd owed).
+func _send_owed(id: String) -> void:
+	var line := profiles.owed_line(id)
+	if line.is_empty():
+		return
+	_ws.send(id, "m|" + JSON.stringify({"t": "profile", "line": line}))
+	if not _ws.last_sent:
+		profiles.not_sent(id)
 
 func _end_run() -> void:
 	_log.call("run %d over, back to the lobby" % epoch)
@@ -556,7 +623,9 @@ func _start(now: float) -> void:
 		# RC1: purchases into the buyer's cabinet (shop_cabinet=0 switches it off).
 		not (ward_review or reactor_review or orientation_review) and HostRules.shop_cabinet_by_arg(),
 		# SK1: a second Clinic skeleton (off unless started with skeletons=1).
-		not (ward_review or reactor_review or orientation_review) and HostRules.skeletons_by_arg())
+		not (ward_review or reactor_review or orientation_review) and HostRules.skeletons_by_arg(),
+		# NF1: who has left the game is not counted (gone_mark=0 switches it off).
+		not (ward_review or reactor_review or orientation_review) and HostRules.gone_mark_by_arg())
 	# RX4: the Reactor's stopped engine is solid when started with engine_solid=1 (the home server is).
 	if not (ward_review or reactor_review or orientation_review) and HostRules.engine_solid_by_arg():
 		rules.add_engine_solid()
@@ -623,7 +692,7 @@ func _on_message(id: String, data: String, now: float) -> void:
 			"profile":
 				var line: Variant = p.get("line")
 				if profiles != null and people.has(id) and line is String:
-					profiles.join(id, str(people[id]), line)
+					_claim_save(id, line, now)
 			"start":
 				_start_without(id, now)
 			"ready":
@@ -737,13 +806,21 @@ func _checkpoint_profiles(events: Array) -> void:
 		if not in_run(id):
 			continue
 		host.state = profiles.apply_for(host.state, id, str(people[id]))
-		if not changed.all and not changed.ids.has(id):
+		if not changed.all and not changed.ids.has(id) and not unsent.has(id):
 			continue
 		var line := profiles.checkpoint(host.state, id, str(people[id]), changed.served)
 		if not line.is_empty():
 			_ws.send(id, "m|" + JSON.stringify({"t": "profile", "line": line}))
+		# A stalled connection may refuse it: then it is tried again every tick until it is out.
+		unsent.erase(id)
+		if not line.is_empty() and not _ws.last_sent:
+			unsent[id] = true
+			profiles.not_sent(id)
 	# G1: a Recreation Room play of a player who has left, settled after the leave, still reaches their save.
 	profiles.settle_gone(host.state, events)
+	if not profiles.owed.is_empty():
+		for id: String in people:
+			_send_owed(id)
 
 func _tune_refuse(id: String, setting: String, why: String) -> void:
 	_ws.send(id, "m|" + JSON.stringify({"t": "tuneNo", "id": setting, "why": why}))

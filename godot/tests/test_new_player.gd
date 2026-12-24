@@ -7,7 +7,7 @@
 #      Every line names a key and an action only, and fits at 640 x 360 clear of the nerve block and the slot row.
 #   3. The practice floor's goal is a corner line that stays; a run's first floor keeps its recorded line up until the
 #      first credit, then it fades as before.
-#   5. A join that began with the tape does not show the solo F6/F8 line on arrival; the caption keeps above the slot row.
+#   5. Alone, no F6/F8 line on arrival (FT1: never, not only after the tape); the caption keeps above the slot row.
 #   6. The cabinet card holds its two lines, and its keys name the squares it shows.
 #   7. The shop's item words are at full size, one line for the picked item, inside the card.
 #   8. Esc CONTROLS at 640 x 360 is on the screen, title included; the notes line is on the top page only.
@@ -116,6 +116,12 @@ func test_ready_up_to_the_car_faces_the_doors(t: T) -> void:
 		game.free()
 		return
 	t.eq(str(game.link.plan.place), "orientation", "the practice floor")
+	t.check(game.announcer.bank_open and not game.announcer.friend_up, "FT1: the voice is told what this screen's world says")
+	game._process(0.016)
+	t.check(game.hud.menu_rows().has(["L", "LAMP"]) and not game.hud.menu_rows().has(["TAP R", "CLOSE THE WHEEL"]), "with lamps, the Esc list has the lamp's key")
+	game.snap.erase("lamps")
+	game._host_tools_hud()
+	t.check(not game.hud.menu_rows().has(["L", "LAMP"]) and game.hud.menu_rows().has(["TAP R", "CLOSE THE WHEEL"]), "without, the list as it was")
 	var l := Run.car_local(game.link.car, game.link.body.x, game.link.body.z)
 	t.check(absf(l[1]) >= 0.9, "standing to the side of the doorway's middle (%.2f m)" % l[1])
 	var cross := _door_cross(game.link.car, game.link.body, game.yaw)
@@ -216,20 +222,17 @@ func test_caption_keeps_above_the_slot_row(t: T) -> void:
 			t.check(absf(sr.end.y - sz.y * 0.91) < 0.01, "%s: where it was before at this size (%.2f)" % [sz, sr.end.y])
 		hud.free()
 
-func test_tape_join_hides_the_solo_keys_line(t: T) -> void:
-	t.eq(Game.host_keys_shown(Game.HOST_KEYS_ALONE, true), "", "a join that began with the tape: no F6/F8 line")
-	t.eq(Game.host_keys_shown(Game.HOST_KEYS_ALONE, false), Game.HOST_KEYS_ALONE, "a later join: the line as before")
-	t.eq(Game.host_keys_shown(Game.HOST_KEYS_ROOM, true), Game.HOST_KEYS_ROOM, "a shared room's host line is not this one")
+func test_alone_no_line_about_the_hosts_keys(t: T) -> void:
 	var game := GameScene.instantiate() as Game
 	game.automated = true
 	(Engine.get_main_loop() as SceneTree).root.add_child(game)
 	game.start.playtest_available = true
 	game._play_alone()
-	t.eq(game.hud.note, Game.HOST_KEYS_ALONE, "automated (no tape): the keys line shows")
-	game.hud.note = ""
-	game._tape_join = true
+	t.eq(game.hud.note, "", "alone on this PC: no F6/F8 line")
+	game.start.playtest_available = false
 	game._host_keys_notice()
-	t.eq(game.hud.note, "", "the same arrival after the tape: nothing")
+	t.eq(game.hud.note, "", "nor the shared room's line where there is no floor picker")
+	game.start.playtest_available = true
 	game._process(0.016)
 	t.check(game.hud.menu_rows().any(func(r: Array) -> bool: return str(r[0]) == "F6"), "the controls card still lists F6")
 	# 11: the tape look before anything set it.
@@ -321,6 +324,22 @@ func test_eyes_clear_of_prompt_and_caption(t: T) -> void:
 		t.check(not band.intersects(pr), "%s: the eyes %s are clear of the prompt %s" % [sz, band, pr])
 		t.check(not band.intersects(hud.subtitle_rect()), "%s: and of the caption %s" % [sz, hud.subtitle_rect()])
 		t.check(band.position.y >= 0.0, "%s: on the screen" % sz)
+		hud.free()
+
+## The marks draw what the host asks for, however many (from floor 8 a crew of four needs three, a crew of eight more):
+## "held" is shown only when it is held, and one eye short it is the last mark that pulses.
+func test_eyes_show_as_many_as_are_needed(t: T) -> void:
+	for need in range(1, 8):
+		for lit in range(0, need + 2):
+			var m: Dictionary = HudScript.eye_marks({"on": true, "need": need, "lit": lit, "all": lit >= need})
+			t.eq(int(m["need"]), need, "%d needed: as many marks" % need)
+			t.eq(int(m["lit"]), mini(lit, need), "%d of %d lit" % [lit, need])
+			t.eq(bool(m["all"]), lit >= need, "%d of %d: held or not" % [lit, need])
+			t.eq(bool(m["last"]), need > 1 and lit == need - 1, "%d of %d: one short or not" % [lit, need])
+	for sz in SIZES:
+		var hud: Hud = HudScript.new()
+		hud.size = sz
+		t.check(hud.eyes_width(7, hud._scale()) + 8.0 * hud._scale() <= sz.x, "%s: seven marks are on the screen" % sz)
 		hud.free()
 
 func test_tab_says_what_low_nerve_costs(t: T) -> void:

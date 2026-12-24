@@ -10,9 +10,28 @@ extends Node3D
 
 const Recreation = preload("res://sim/recreation.gd")
 
+const ModelBatch = preload("res://client/model_batch.gd")
+## MD8: the hand-made pieces of the payroll, the card table and the wheel (assets_src/blender/recreation/
+## build_recreation.py). Their fronts look along -Z once they are turned half round, as `stand` turns them.
+const PIECES := "res://assets/props/recreation/%s.glb"
+const HALF_TURN := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))
+
 ## The bay's number (0..2; 3 the east wall's) and machine name, set by the base before build().
 var bay := -1
 var machine_name: StringName = &""
+
+## Stands the hand-made piece `piece` with its origin at `at` in `parent` (this view for none), its front towards -Z.
+func stand(piece: String, at: Vector3, parent: Node3D = null, name_ := "") -> MeshInstance3D:
+	var made := ModelBatch.model(PIECES % piece)
+	var mi := MeshInstance3D.new()
+	mi.mesh = made[0]
+	mi.material_override = Level.prop_material(Color.WHITE, made[1])
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.transform = Transform3D(HALF_TURN, at)
+	if name_ != "":
+		mi.name = name_
+	(parent if parent != null else self).add_child(mi)
+	return mi
 
 ## Once, when the bay first has this machine. `ctx`: {"plate": Dictionary, "lines": Array[String], "cfg": Dictionary}.
 func build(_bay_rec: Array, _ctx: Dictionary) -> void:

@@ -143,13 +143,23 @@ func test_a_caption_said_by_the_card_or_ring_is_not_drawn(t: T) -> void:
 	t.check(not v.card_up(), "on the floor the card is down, so the caption draws again")
 	v.free()
 
+## FT1: on the Esc list only: the card before a first run keeps to what the first floor needs.
 func test_the_controls_card_explains_the_lift_deal(t: T) -> void:
-	for rows: Array in [HudView.MENU_ROWS, StartScreen.CARD_ROWS]:
+	for rows: Array in [HudView.MENU_ROWS]:
 		var all := ""
 		for row: Array in rows:
 			all += " %s %s" % [row[0], row[1]]
 		t.check(all.contains("LIFT DEAL") and all.contains("MAJORITY DECIDES") and all.contains("NO ANSWER IS A PASS"), "the controls card says what the lift deal is and how the crew decides: %s" % all)
-	t.check(str(StartScreen.CARD_ROWS).contains("A BET ON THE NEXT FLOOR"), "the start screen's card says it is a bet")
+	t.check(not str(StartScreen.CARD_ROWS).contains("DEAL"), "the start screen's card leaves it to the Esc list")
+
+## FT1: one word for money: CREDITS, with no other name for the purse beside it.
+func test_money_has_one_name(t: T) -> void:
+	for f: String in ["main", "hud", "shop_view", "start_screen"]:
+		for line in FileAccess.get_file_as_string("res://client/%s.gd" % f).split("\n"):
+			if line.strip_edges().begins_with("#") or not line.contains("\""):
+				continue
+			for other: String in ["PRACTICE CREDITS", "SPENDABLE", "WALLET", "SAVINGS"]:
+				t.check(not line.contains(other), "client/%s.gd: %s" % [f, line.strip_edges().left(90)])
 
 func test_no_hide_line_names_the_ticking_distance(t: T) -> void:
 	t.eq(HideView.ticking_note(true, true, false, false), "", "far from it: nothing")

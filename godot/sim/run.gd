@@ -969,6 +969,10 @@ class RunPlayer:
 	var aboard: bool = false
 	## Their vote: the half of the car they stand on (null when not aboard or not active).
 	var side: Variant = null
+	## They have left the game (with_gone; only in a run with gone_mark). Their row stays: a returner gets a new one.
+	var gone := false
+	## Gone, and back in the run as somebody else's row (with_returned): this row counts for nothing any more.
+	var returned := false
 
 	func copy() -> RunPlayer:
 		var p := RunPlayer.new()
@@ -977,6 +981,8 @@ class RunPlayer:
 		p.status = status
 		p.aboard = aboard
 		p.side = side
+		p.gone = gone
+		p.returned = returned
 		return p
 
 class CallState:
@@ -1438,6 +1444,8 @@ class RunState:
 	## PY1, the owner's pay and stakes fixes of 20-21 Nov (with_economy_fix; see "PY1" in the header). Off: nothing
 	## below reads it.
 	var economy_fix := false
+	## NF1, players who have left the game are marked (with_gone_mark; net/host_rules.gd gone_mark). Off: nobody ever is.
+	var gone_mark := false
 	## VC1, the microphone (with_voice; see "VC1" in the header). Off: no voice level is read.
 	var voice := false
 	## WH1, the Ward's real homes (with_ward_homes; net/host_rules.gd ward_homes). Off: today's houses.
@@ -1476,6 +1484,7 @@ class RunState:
 		s.orderly_fix = orderly_fix
 		s.deal = deal
 		s.economy_fix = economy_fix
+		s.gone_mark = gone_mark
 		s.voice = voice
 		s.ward_homes = ward_homes
 		s.reactor_seek = reactor_seek
@@ -1768,7 +1777,7 @@ static func floor_quota(depth: int, crew: int, tuning: Settings.Values = null, m
 static func quota_crew(players: Array[RunPlayer]) -> int:
 	var n := 0
 	for p in players:
-		if p.status != &"leftBehind":
+		if p.status != &"leftBehind" and not p.gone:
 			n += 1
 	return n
 
@@ -1808,6 +1817,19 @@ static func _new_quota_floor(s: RunState, players: Array[RunPlayer]) -> void:
 	s.floor_needed = floor_quota(0 if at_home(s) else s.depth, quota_crew(players), s.tuning, pressure_quota_mult(s, s.tuning), s.economy_fix)
 	s.quota_tuning = s.tuning
 	s.quota_met = false
+
+## The floor quota for the crew as it is, every tick: set while the car arrives (so a player admitted at the stop counts),
+## then it can only shrink (a player who leaves the game), never grow.
+static func _step_quota(s: RunState, players: Array[RunPlayer]) -> void:
+	if s.quota and not s.orientation and not at_home(s):
+		# Live settings: the host's quota.step as it was in force when the quota was set (quota_tuning), so a change
+		# never moves a quota already on screen; the next floor's takes the new one.
+		var setting := s.phase == &"arriving" or s.floor_needed <= 0
+		if setting:
+			s.quota_tuning = s.tuning
+		# The Reactor (RN1): nothing here gives a reading, so it asks no quota; its lift waits for the power instead.
+		var want := 0 if s.station != null else floor_quota(s.depth, quota_crew(players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix)
+		s.floor_needed = want if setting else mini(s.floor_needed, want)
 
 ## A new run: the crew in the car at floor 1's landing, doors about to open. `deck`: the places its
 ## floors are drawn from (places.gd); empty means Clinic only. `days`: the day loop; `quota`: the floor
@@ -1974,11 +1996,12 @@ static func day_quota_now(s: RunState) -> int:
 static func day_locked(s: RunState) -> bool:
 	return s.day_lock and s.days and Day.is_locked(floori(s.day_earned), day_quota_now(s))
 
-## The crew BANK pays today: everyone in the run but those the car left out (the car waits).
+## The crew BANK pays today: everyone in the run but those the car left out (the car waits). Somebody who left the game
+## has their share still; somebody who left and is back has one, not two.
 static func day_crew(s: RunState) -> Array[String]:
 	var crew: Array[String] = []
 	for p in s.players:
-		if not (s.car_waits and s.left_out.has(p.id)):
+		if not (s.car_waits and s.left_out.has(p.id)) and not p.returned:
 			crew.append(p.id)
 	return crew
 
@@ -2037,6 +2060,47 @@ static func with_down_ring(s0: RunState) -> RunState:
 	return s
 
 ## Turns PN2 and PN3 on (see pn_fixes): a carried tape can be put down, and the Annex's hides work under Lonely.
+## NF1: from now on a player who leaves the game is marked `gone` (with_gone, net/host.gd _leave), and the day quota, the
+## floor quota, the lift's contract and the Ward count only who is there.
+static func with_gone_mark(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.gone_mark = true
+	return s
+
+## Player `id` has left the game.
+static func with_gone(s0: RunState, id: String) -> RunState:
+	return _marked(s0, id, false)
+
+## Player `id`, who left the game, is in the run again under another id (net/profiles.gd apply_for): the old row shares
+## no pay, and its wallet, which is in the new one, stakes nothing on a missed day.
+static func with_returned(s0: RunState, id: String) -> RunState:
+	return _marked(s0, id, true)
+
+static func _marked(s0: RunState, id: String, back: bool) -> RunState:
+	if not s0.gone_mark:
+		return s0
+	var s := s0.copy()
+	s.players = []
+	for p in s0.players:
+		var np := p
+		if p.id == id:
+			np = p.copy()
+			np.gone = true
+			np.returned = back
+			if back:
+				s.wallets = s0.wallets.duplicate()
+				s.wallets.erase(id)
+		s.players.append(np)
+	return s
+
+## The players who have not left the game.
+static func crew_there(players: Array[RunPlayer]) -> int:
+	var n := 0
+	for p in players:
+		if not p.gone:
+			n += 1
+	return n
+
 ## Turns PY1 on (see "PY1" in the header). A floor quota already set is set again by the new rule.
 static func with_economy_fix(s0: RunState) -> RunState:
 	var s := s0.copy()
@@ -2374,7 +2438,7 @@ static func _step_terminal(prev: RunState, s: RunState, input_of: Dictionary, t:
 	# The floor's crew who dropped off (on their feet or down, sending no input): they leave the crew.
 	var dropped: Array = []
 	for p in s.players:
-		if l.crew.has(p.id) and (p.status == &"ok" or p.status == &"down") and not input_of.has(p.id):
+		if l.crew.has(p.id) and (p.status == &"ok" or p.status == &"down" or p.gone) and not input_of.has(p.id):
 			dropped.append(p.id)
 	var rows: Array = []
 	for p in s.players:
@@ -2789,11 +2853,11 @@ static func _take_in_doorway(car: CarGeometry, players: Array[RunPlayer], input_
 
 ## DOOR1: whether everyone still in the run on this floor is aboard: on their feet, with an input, in the car. Anyone
 ## on their feet outside, down, held (caught) or without a connection keeps it false; only those already out for the
-## day ("out", "leftBehind") do not count. False with nobody aboard.
+## day ("out", "leftBehind") and those who have left the game do not count. False with nobody aboard.
 static func everyone_aboard(players: Array[RunPlayer], input_of: Dictionary) -> bool:
 	var any := false
 	for p in players:
-		if p.status == &"out" or p.status == &"leftBehind":
+		if p.status == &"out" or p.status == &"leftBehind" or p.gone:
 			continue
 		if not (_is_active(p, input_of) and p.aboard):
 			return false
@@ -3207,20 +3271,15 @@ static func _summarize(s: RunState, tapes: Array[TapeLib.Tape], wiped: bool) -> 
 	var r := RunSummary.new()
 	r.depth = s.depth
 	r.total = 0.0 if wiped else TapeLib.tape_value(tapes)
-	var share := r.total / s.players.size()
-	if s.car_waits and not s.left_out.is_empty():
-		# The car waits: whoever it left out today has no share (see the header).
-		var kept := 0
-		for p in s.players:
-			if not s.left_out.has(p.id):
-				kept += 1
-		share = r.total / maxi(1, kept)
+	# Whoever the car left out today has no share (the car waits, see the header), nor has a row whose player is back.
+	var crew := day_crew(s)
+	var share := r.total / maxi(1, crew.size())
 	var n := 0
 	for tp in tapes:
 		n += tp.readings.size()
 	r.readings = 0 if wiped else n
 	for p in s.players:
-		r.shares[p.id] = 0.0 if (s.car_waits and s.left_out.has(p.id)) else share
+		r.shares[p.id] = share if crew.has(p.id) else 0.0
 	if not wiped:
 		for tp in tapes:
 			r.tapes.append(tp.id)
@@ -5245,17 +5304,7 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 	_sync_station(s)
 	# Who called the car on the Playroom this tick (it starts the last count).
 	var seek_call_by := ""
-	# The floor quota for the crew as it is: set while the car arrives (so a player admitted at the stop
-	# counts), then it can only shrink (a player who leaves the game), never grow.
-	if s.quota and not s.orientation and not at_home(s):
-		# Live settings: the host's quota.step as it was in force when the quota was set (quota_tuning), so a change
-		# never moves a quota already on screen; the next floor's takes the new one.
-		var setting := s.phase == &"arriving" or s.floor_needed <= 0
-		if setting:
-			s.quota_tuning = s.tuning
-		# The Reactor (RN1): nothing here gives a reading, so it asks no quota; its lift waits for the power instead.
-		var want := 0 if s.station != null else floor_quota(s.depth, quota_crew(players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix)
-		s.floor_needed = want if setting else mini(s.floor_needed, want)
+	_step_quota(s, players)
 
 	# ---- 1. Run rules (the lift: _step_lift).
 	var lift := _step_lift(s, players, input_of, car, t, dt, events)
@@ -5478,7 +5527,7 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 			# K1: a contract taken on the ride is live on this floor (void if the car stopped elsewhere).
 			var here: Array[String] = []
 			for p in players:
-				if p.status == &"ok":
+				if p.status == &"ok" and not p.gone:
 					here.append(p.id)
 			s.terminal = Contract.arrive(s.terminal, depth, s.day_index, here, t, events)
 
@@ -5887,6 +5936,9 @@ static func step_ward(prev: RunState, inputs: Array[PlayerInput], crew_rows: Dic
 		for id in _step_downs(s, players, by_id, s.t, dt, out.events):
 			heard_catches.append({"type": "caught", "t": s.t, "playerId": id})
 	s.players = players
+	# NF1: as on every other floor (before, the Ward's quota stayed what it was on arrival whoever left).
+	if s.gone_mark:
+		_step_quota(s, players)
 	var entities: Array[Instr.EntityTick] = []
 	if not web:
 		heard_catches.append_array(caught_events)
@@ -6355,6 +6407,8 @@ static func _step_bed(s: RunState, players: Array[RunPlayer], input_of: Dictiona
 ## The next morning: a new day, started as day 1 was (create_run), on the next day's seed.
 static func _morning(s: RunState, players: Array[RunPlayer], t: float, events: Array[Dictionary]) -> void:
 	var crew_size := s.bed.crew.size() if s.bed != null else players.size()
+	if s.gone_mark:
+		crew_size = crew_there(players)
 	# Cycles (see the header): a game over takes the campaign back to floor 1 with the day number.
 	var game_over := s.day_result is Dictionary and str((s.day_result as Dictionary).get("kind", "")) == "game_over"
 	if cycles_on(s) and game_over:

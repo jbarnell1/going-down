@@ -61,7 +61,7 @@ func test_alone_f6_and_f8(t: T) -> void:
 		game._play_alone()
 		var lr := game.link.rc as LocalRoom
 		t.check(game.mode == "game" and game.link.local and lr.run_on and not game._playtest_active, "%s: in the run, not the sandbox" % tag)
-		t.eq(game.hud.note, Game.HOST_KEYS_ALONE, "%s: the host is told both keys as the game starts" % tag)
+		t.eq(game.hud.note, "", "%s: no line about the host's keys as the game starts (FT1)" % tag)
 		game._process(0.016)
 		t.eq(_f_rows(game.hud), [["F6", "JUMP TO A FLOOR"], ["F8", "HOST SETTINGS"]], "%s: the controls card lists F6 and F8" % tag)
 		# F8: the live panel; one step right on the Orderly's speed with the keys.
@@ -95,7 +95,7 @@ func test_alone_f6_and_f8(t: T) -> void:
 		t.check(sb != lr and game._playtest_active and game.start.screen == "", "%s: a choice starts the sandbox" % tag)
 		t.check(sb.host.state.depth == int(dest["depth"]) and sb.host.state.plan.place == StringName(dest["place"]), "%s: on the chosen floor %d (%s)" % [tag, int(dest["depth"]), dest["place"]])
 		t.eq(Settings.f(sb.host.state.tuning, ID, -1.0), want, "%s: the changed value went with the jump" % tag)
-		t.eq(game.hud.note, Game.HOST_KEYS_ALONE, "%s: the sandbox says the keys too" % tag)
+		t.check(not game.hud.note.contains("F6") and not game.hud.note.contains("F8"), "%s: nor in the sandbox (%s)" % [tag, game.hud.note])
 		_key(game, KEY_F6)
 		t.check(game.start.playtest_choices.any(func(c: Dictionary) -> bool: return c["id"] == "restart"), "%s: in the sandbox, RESTART is offered" % tag)
 		game.start.press("title")

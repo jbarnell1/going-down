@@ -24,7 +24,6 @@ extends "res://client/recreation/machine_view.gd"
 
 const Hoist = preload("res://sim/recreation/hoist.gd")
 const PixelFont = preload("res://client/pixel_font.gd")
-const ModelBatch = preload("res://client/model_batch.gd")
 
 const DIR := "res://assets/props/hoist/"
 

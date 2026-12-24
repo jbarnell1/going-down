@@ -5,6 +5,8 @@ const LIFT_PHASES := ["unloading", "away", "boarding", "departed"]
 const RIGGER_PHASES := ["idle", "warning", "climbing", "searching", "lingering", "returning", "chasing", "rearing"]
 ## RR1: what the crawling Rigger is on (sim/ward/rigger_graph.gd KIND_NAMES).
 const ON := ["lair", "line", "wall", "roof", "under", "deck", "reach"]
+## The most rows of a list with one for each player of the run, those who have left included (net/protocol.gd MAX_ROWS).
+const MAX_ROWS := 64
 
 static func encode(s: Dictionary) -> Array:
 	var out := [s.collectionAt, s.departAt, s.bridgeLowered, LIFT_PHASES.find(s.phase),
@@ -122,7 +124,7 @@ static func _extras_ok(e: Variant) -> bool:
 			if not _integer(mask, 0, 65535):
 				return false
 	if e.has("hidden"):
-		if not e["hidden"] is Dictionary or e["hidden"].size() > 8:
+		if not e["hidden"] is Dictionary or e["hidden"].size() > MAX_ROWS:
 			return false
 		for id: Variant in e["hidden"]:
 			var row: Variant = e["hidden"][id]
@@ -143,7 +145,7 @@ static func _extras_ok(e: Variant) -> bool:
 	for key: String in ["web", "cuts"]:
 		if not e.has(key):
 			continue
-		if not e[key] is Dictionary or e[key].size() > 8:
+		if not e[key] is Dictionary or e[key].size() > MAX_ROWS:
 			return false
 		for id: Variant in e[key]:
 			var row: Variant = e[key][id]
@@ -158,7 +160,7 @@ static func _extras_ok(e: Variant) -> bool:
 				return false
 	# MOVE2: a lone faller's struggle in the web (sim/ward/state.gd step_struggles): [from, until, fill, need].
 	if e.has("struggles"):
-		if not e["struggles"] is Dictionary or e["struggles"].size() > 8:
+		if not e["struggles"] is Dictionary or e["struggles"].size() > MAX_ROWS:
 			return false
 		for id: Variant in e["struggles"]:
 			var row: Variant = e["struggles"][id]
@@ -202,7 +204,7 @@ static func _integer(value: Variant, low: int, high: int) -> bool:
 	return _numeric(value) and float(value) == floorf(float(value)) and float(value) >= low and float(value) <= high
 
 static func _ids(value: Variant) -> bool:
-	if not value is Array or value.size() > 8:
+	if not value is Array or value.size() > MAX_ROWS:
 		return false
 	for id: Variant in value:
 		if not id is String or id.length() > 64:

@@ -70,6 +70,10 @@ var _secret: String
 var _name: String
 var profile_directory := ProfileStore.DEFAULT_DIR
 var _profile_path := ""
+## The room said this player's save is open in another window that is alive: they play as a guest, and nothing this
+## room sends is written over the file (server/room.gd _claim_save).
+var guest := false
+const GUEST_LINE := "YOUR SAVE IS OPEN IN ANOTHER GAME. HERE YOU PLAY AS A GUEST: NOTHING IS KEPT."
 ## The player's drawn face (FaceCodec text) sent in every run's join, or "". It goes only to the host,
 ## which passes it to the other players in the run.
 var _face := ""
@@ -79,6 +83,9 @@ var _pipe: Transport.Pipe = null
 var _out: Array = []  # [due, text]
 var _in: Array = []  # [due, text]
 var _last_ping := 0.0
+## Seconds between a client's signs of life while it is in no run: well within the silence after which the room gives
+## a seat to someone who comes back with the same save (server/room.gd SEAT_SILENT).
+const LOBBY_PING := 0.75
 var _now := 0.0
 
 ## Connects to `url` (ws://host:port or wss://...). Call poll() every frame from then on. `face`: the
@@ -264,7 +271,7 @@ func poll(now: float) -> void:
 		_on_text(_in.pop_front()[1], now)
 	if client != null:
 		client.receive(now)
-	if now - _last_ping >= 2.0 and client == null:
+	if now - _last_ping >= LOBBY_PING and client == null:
 		_last_ping = now
 		_queue("m|" + JSON.stringify({"t": "ping"}))
 	_flush(now)
@@ -279,13 +286,19 @@ func _on_text(text: String, now: float) -> void:
 				my_id = String(p["id"])
 				status = "lobby"
 				if p.get("profile") == true:
-					var line := ProfileStore.read(_profile_path)
+					# A file that does not read (nor its kept copy) is sent as none: the server could not take it.
+					var line := ProfileStore.read(_profile_path, true)
+					if not ProfileStore.readable(line, true):
+						line = ""
 					_queue("m|" + JSON.stringify({"t": "profile", "line": line}))
 				_send_lobby_face()
 			"profile":
 				var line: Variant = p.get("line")
-				if line is String and line.begins_with("GDS1|"):
+				if line is String and line.begins_with("GDS1|") and not guest:
 					ProfileStore.store(_profile_path, line)
+			"guest":
+				guest = true
+				tune_lines.append(GUEST_LINE)
 			"tune":
 				_take_tune(p)
 			"tuneNo":

@@ -21,10 +21,7 @@ const TELLER_DING := "res://assets/sfx/prison/teller_ding.ogg"
 ## The cabinet's middle (x) and width: from just inside the plate's keep-clear line (x -0.4) towards the bay's left.
 const CAB_X := 0.42
 const CAB_W := 1.5
-## The paint line: grey-green below, cream above.
-const PAINT_Y := 0.45
 const CAB_H := 2.3
-const CAB_BACK_Z := -0.7
 const CAB_FRONT_Z := -1.4
 ## The drums: radius, width, height of their axle, their x, and how far behind the front their axle sits.
 const DRUM_R := 0.18
@@ -83,12 +80,8 @@ const BLEND := 0.4
 # The prison's colours (client/prison_view.gd): cream above the paint line, grey-green below, steel, worn brass.
 const CREAM := Color(0.83, 0.79, 0.64)
 const GREEN := Color(0.33, 0.42, 0.37)
-const STEEL := Color(0.44, 0.48, 0.49)
 const STEEL_DARK := Color(0.22, 0.25, 0.26)
 const BRASS := Color(0.72, 0.56, 0.28)
-const BRASS_EDGE := Color(0.42, 0.3, 0.13)
-const GLASS_INK := Color(0.1, 0.13, 0.11)
-const PRINT := Color(0.9, 0.87, 0.74)
 const FACE := Color(0.88, 0.85, 0.74)
 const INK := Color(0.14, 0.15, 0.13)
 const STAMP_INK := Color(0.55, 0.12, 0.08)
@@ -209,13 +202,13 @@ func _box(mat: Material, centre: Vector3, size: Vector3, name_ := "") -> MeshIns
 	return mi
 
 ## A flat picture facing the player (-Z), its texture drawn nearest (the game's pixel look).
-func _picture(img: Image, centre: Vector3, size: Vector2, emit: float, parent: Node3D = null) -> MeshInstance3D:
+func _picture(img: Image, centre: Vector3, size: Vector2, emit: float, parent: Node3D = null, scissor := 0.0) -> MeshInstance3D:
 	var q := QuadMesh.new()
 	q.size = size
 	var mi := MeshInstance3D.new()
 	mi.mesh = q
 	img.generate_mipmaps()
-	mi.material_override = Level.prop_material(Color.WHITE, ImageTexture.create_from_image(img), false, 0.0, emit)
+	mi.material_override = Level.prop_material(Color.WHITE, ImageTexture.create_from_image(img), false, scissor, emit)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = centre
 	mi.rotation = Vector3(0, PI, 0)
@@ -223,44 +216,10 @@ func _picture(img: Image, centre: Vector3, size: Vector2, emit: float, parent: N
 	return mi
 
 func _build_cabinet() -> void:
-	var cream := Level.prop_material(CREAM)
-	var green := Level.prop_material(GREEN)
-	var steel := Level.prop_material(STEEL)
-	var dark := Level.prop_material(STEEL_DARK)
-	var mid_z := (CAB_BACK_Z + CAB_FRONT_Z) * 0.5
-	var depth := CAB_BACK_Z - CAB_FRONT_Z
-	# A plinth, the grey-green lower body to the paint line, the cream upper body, a steel cap.
-	_box(dark, Vector3(CAB_X, 0.05, mid_z), Vector3(CAB_W + 0.04, 0.1, depth + 0.04), "Plinth")
-	_box(green, Vector3(CAB_X, (0.1 + PAINT_Y) * 0.5, mid_z), Vector3(CAB_W, PAINT_Y - 0.1, depth), "Body")
-	# The cream head: solid behind the drums, and in front of them a shell round the window, so the drums are seen.
-	var shell_z := DRUM_Z + DRUM_R + 0.02
-	_box(cream, Vector3(CAB_X, (PAINT_Y + CAB_H) * 0.5, (CAB_BACK_Z + shell_z) * 0.5), Vector3(CAB_W, CAB_H - PAINT_Y, CAB_BACK_Z - shell_z), "Head")
-	var sd := shell_z - CAB_FRONT_Z
-	var sz := (shell_z + CAB_FRONT_Z) * 0.5
-	var w_lo := DRUM_Y - WIN_H * 0.5
-	var w_hi := DRUM_Y + WIN_H * 0.5
-	var side_w := (CAB_W - WIN_W) * 0.5
-	_box(cream, Vector3(CAB_X, (PAINT_Y + w_lo) * 0.5, sz), Vector3(CAB_W, w_lo - PAINT_Y, sd), "HeadBelow")
-	_box(cream, Vector3(CAB_X, (w_hi + CAB_H) * 0.5, sz), Vector3(CAB_W, CAB_H - w_hi, sd), "HeadAbove")
-	for sx: float in [-1.0, 1.0]:
-		_box(cream, Vector3(CAB_X + sx * (WIN_W + side_w) * 0.5, DRUM_Y, sz), Vector3(side_w, WIN_H, sd), "HeadSide")
-	# The window's floor and ceiling inside, dark steel: the drums are what is lit in there.
-	for y: float in [w_lo + 0.006, w_hi - 0.006]:
-		_box(dark, Vector3(CAB_X, y, sz), Vector3(WIN_W, 0.012, sd), "WindowLining")
-	_box(dark, Vector3(CAB_X, PAINT_Y, CAB_FRONT_Z - 0.006), Vector3(CAB_W + 0.01, 0.04, 0.02))
-	_box(steel, Vector3(CAB_X, CAB_H + 0.02, mid_z), Vector3(CAB_W + 0.04, 0.04, depth + 0.04), "Cap")
-	# The drum window: a dark recess behind a steel frame, a glass pane, and the pay line's two pointers.
+	# MD8: the case is one hand-made piece (assets_src/blender/recreation/build_recreation.py payroll_case): the paint, the
+	# window's surround and the dark box behind it, the card's holder, the tray, the chute, the lever's plate, the lamp's cage.
+	stand("payroll_case", Vector3(CAB_X, 0, CAB_FRONT_Z), null, "Case")
 	var fz := CAB_FRONT_Z - 0.012
-	_box(Level.prop_material(Color(0.06, 0.07, 0.07)), Vector3(CAB_X, DRUM_Y, DRUM_Z + DRUM_R + 0.01), Vector3(WIN_W, WIN_H, 0.02))
-	for e: Array in [[0.0, DRUM_Y + WIN_H * 0.5 + 0.03, WIN_W + 0.12, 0.06], [0.0, DRUM_Y - WIN_H * 0.5 - 0.03, WIN_W + 0.12, 0.06],
-			[-WIN_W * 0.5 - 0.03, DRUM_Y, 0.06, WIN_H], [WIN_W * 0.5 + 0.03, DRUM_Y, 0.06, WIN_H]]:
-		_box(steel, Vector3(CAB_X + float(e[0]), float(e[1]), fz), Vector3(float(e[2]), float(e[3]), 0.024))
-	# The window's sides run back to the drums, so the recess reads as a box in the cabinet and not a hole.
-	for sx: float in [-1.0, 1.0]:
-		_box(dark, Vector3(CAB_X + sx * WIN_W * 0.5, DRUM_Y, (CAB_FRONT_Z + DRUM_Z) * 0.5), Vector3(0.02, WIN_H, DRUM_Z - CAB_FRONT_Z))
-	for i in 2:
-		var x := (DRUM_X[i] + DRUM_X[i + 1]) * 0.5
-		_box(dark, Vector3(x, DRUM_Y, DRUM_Z - DRUM_R + 0.02), Vector3(0.03, WIN_H, DRUM_R * 1.6))
 	# G2F (the UX judge): which row counts is plain: the rows above and below the pay line are shaded, a thin red rule
 	# runs across the glass on the line, and a red pointer 4 cm tall stands at each end of it.
 	var ptr := Level.prop_material(STAMP_INK)
@@ -316,17 +275,22 @@ func _build_cabinet() -> void:
 	reel_light.shadow_enabled = false
 	reel_light.position = Vector3(CAB_X, DRUM_Y + 0.15, DRUM_Z - DRUM_R - 0.05)
 	add_child(reel_light)
-	# Screw heads on the case: a fitted steel case, not a casino front.
-	for sx: float in [-0.66, 0.66]:
-		for sy: float in [0.2, 0.62, 2.2]:
-			_box(dark, Vector3(CAB_X + sx, sy, CAB_FRONT_Z - 0.004), Vector3(0.025, 0.025, 0.008))
-	# The duty lamp on the cap: a caged steel lamp, warm and steady while a pull is in the air.
+	# The duty lamp on the cap: a bulb lying in the case's cage, warm and steady while a pull is in the air.
 	_lamp_off = Level.prop_material(Color(0.32, 0.26, 0.16))
 	_lamp_on = Level.prop_material(Color(1.0, 0.72, 0.32), null, false, 0.0, 1.4)
-	_box(dark, Vector3(CAB_X, CAB_H + 0.06, CAB_FRONT_Z + 0.2), Vector3(0.18, 0.04, 0.14))
-	duty_lamp = _box(_lamp_off, Vector3(CAB_X, CAB_H + 0.12, CAB_FRONT_Z + 0.2), Vector3(0.12, 0.08, 0.08), "DutyLamp")
-	for k: float in [-0.04, 0.0, 0.04]:
-		_box(dark, Vector3(CAB_X + k, CAB_H + 0.12, CAB_FRONT_Z + 0.155), Vector3(0.008, 0.1, 0.008))
+	duty_lamp = MeshInstance3D.new()
+	var bulb := CapsuleMesh.new()
+	bulb.radius = 0.036
+	bulb.height = 0.15
+	bulb.radial_segments = 12
+	bulb.rings = 4
+	duty_lamp.mesh = bulb
+	duty_lamp.material_override = _lamp_off
+	duty_lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	duty_lamp.rotation = Vector3(0, 0, PI * 0.5)
+	duty_lamp.position = Vector3(CAB_X, CAB_H + 0.12, CAB_FRONT_Z + 0.2)
+	duty_lamp.name = "DutyLamp"
+	add_child(duty_lamp)
 
 func _icon_image(sym: String) -> Image:
 	var img := Image.create(32, 18, false, Image.FORMAT_RGBA8)
@@ -393,43 +357,15 @@ func _build_drums() -> void:
 			drum.add_child(cheek)
 
 func _build_lever() -> void:
-	var dark := Level.prop_material(STEEL_DARK)
-	var brass := Level.prop_material(BRASS)
-	# The quadrant plate on the cabinet's side, the pivot boss, the arm, the worn brass knob. G2F (the style judge): the
-	# pivot sits just behind the front and the arm rests tilted towards the player, so it is seen from the staking spot.
-	_box(dark, Vector3(CAB_X + CAB_W * 0.5 + 0.01, LEVER_Y, LEVER_Z + 0.08), Vector3(0.02, 0.32, 0.26))
+	# G2F (the style judge): the pivot sits just behind the front and the arm rests tilted towards the player, so it is
+	# seen from the staking spot. MD8: the arm and its brass ball are one piece turning about its origin; the plate it
+	# works against is the case's.
 	lever = Node3D.new()
 	lever.name = "Lever"
 	lever.position = Vector3(LEVER_X, LEVER_Y, LEVER_Z)
 	lever.rotation = Vector3(-LEVER_TILT, 0, 0)
 	add_child(lever)
-	var boss := MeshInstance3D.new()
-	var bm := CylinderMesh.new()
-	bm.top_radius = 0.045
-	bm.bottom_radius = 0.045
-	bm.height = 0.06
-	boss.mesh = bm
-	boss.material_override = dark
-	boss.rotation = Vector3(0, 0, PI * 0.5)
-	lever.add_child(boss)
-	var arm := MeshInstance3D.new()
-	var am := CylinderMesh.new()
-	am.top_radius = 0.014
-	am.bottom_radius = 0.018
-	am.height = LEVER_LEN - 0.02
-	arm.mesh = am
-	arm.material_override = Level.prop_material(STEEL)
-	arm.position = Vector3(0.0, (LEVER_LEN - 0.02) * 0.5, 0)
-	lever.add_child(arm)
-	var knob := MeshInstance3D.new()
-	var km := SphereMesh.new()
-	km.radius = 0.045
-	km.height = 0.09
-	knob.mesh = km
-	knob.material_override = brass
-	knob.position = Vector3(0.0, LEVER_LEN, 0)
-	knob.name = "Knob"
-	lever.add_child(knob)
+	stand("payroll_lever", Vector3.ZERO, lever, "Arm")
 
 func _build_buttons() -> void:
 	var y := 0.56
@@ -451,14 +387,7 @@ func _build_buttons() -> void:
 	_picture(img2, Vector3(CAB_X, y + 0.1, CAB_FRONT_Z - 0.004), Vector2(0.2, 0.2 * 9.0 / float(img2.get_width())), 0.0).name = "StakeStencil"
 
 func _build_tray() -> void:
-	var dark := Level.prop_material(STEEL_DARK)
-	var steel := Level.prop_material(STEEL)
 	var tz := CAB_FRONT_Z - 0.09
-	_box(steel, Vector3(CAB_X, 0.2, tz), Vector3(0.5, 0.02, 0.2), "Tray")
-	_box(steel, Vector3(CAB_X, 0.25, tz - 0.1), Vector3(0.5, 0.1, 0.015))
-	for sx: float in [-1.0, 1.0]:
-		_box(steel, Vector3(CAB_X + sx * 0.25, 0.25, tz), Vector3(0.015, 0.1, 0.2))
-	_box(dark, Vector3(CAB_X, 0.36, CAB_FRONT_Z - 0.006), Vector3(0.3, 0.06, 0.012))
 	var coin_mat := Level.prop_material(BRASS.lightened(0.1))
 	for c in 24:
 		var mi := MeshInstance3D.new()
@@ -483,7 +412,6 @@ func _build_card() -> void:
 	var h := 2 * 10 + 6
 	var size := Vector2(CARD_W, CARD_W * float(h) / float(w))
 	card_glyph_m = 7.0 * CARD_W / float(w)
-	_box(Level.prop_material(STEEL_DARK), Vector3(CAB_X, CARD_Y, CAB_FRONT_Z - 0.008), Vector3(size.x + 0.05, size.y + 0.05, 0.016))
 	var blank := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	blank.fill(FACE)
 	card = _picture(blank, Vector3(CAB_X, CARD_Y, CAB_FRONT_Z - 0.018), size, 0.35)
@@ -514,19 +442,22 @@ func _set_card(rows: Array, emit := CARD_EMIT) -> void:
 ## and its width (m). G2L (the lead's look): over the card they sat in the HUD's top rows (the bed count and the
 ## allowance line) from the staking spot, and anywhere under the drums the low prompt row falls on them for some look.
 ## The one band no HUD line reaches whether the player looks at the card, the name or the drums is the strip between
-## the card's frame (1.495 m) and the window's frame (1.35 m): both rows sit there (tests/test_rec_payroll.gd).
+## the card's frame (1.464 m) and the window's frame (1.35 m): both rows sit there (tests/test_rec_payroll.gd).
 ## TEXT2: the name alone (the house line was a fourth block of words on the machine's face).
-const STENCIL: Array = [["THE PAYROLL", 1.455, 0.5]]
+## Where the letters are cut out of their picture: low, or they break into specks a few steps back.
+const STENCIL_CUT := 0.2
+const STENCIL: Array = [["THE PAYROLL", 1.412, 0.5]]
 
 func _build_stencil() -> void:
 	for row: Array in STENCIL:
 		var text := str(row[0])
 		var img := Image.create(PixelFont.width(text) + 4, 11, false, Image.FORMAT_RGBA8)
-		img.fill(CREAM)
+		# MD8: only the letters, so the case's own paint shows between them.
+		img.fill(Color(GREEN.darkened(0.35), 0.0))
 		PixelFont.blit(img, text, Vector2i(2, 2), GREEN.darkened(0.35))
 		var wm := float(row[2])
 		# The two quads' blank margins meet; the second sits half a millimetre further out so they never fight.
-		var st := _picture(img, Vector3(CAB_X, float(row[1]), CAB_FRONT_Z - 0.004 - 0.0005 * STENCIL.find(row)), Vector2(wm, wm * 11.0 / float(img.get_width())), 0.0)
+		var st := _picture(img, Vector3(CAB_X, float(row[1]), CAB_FRONT_Z - 0.004 - 0.0005 * STENCIL.find(row)), Vector2(wm, wm * 11.0 / float(img.get_width())), 0.0, null, STENCIL_CUT)
 		st.name = "Stencil%d" % STENCIL.find(row)
 
 # --- Every frame --------------------------------------------------------------------------------

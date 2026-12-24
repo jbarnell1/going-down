@@ -74,10 +74,8 @@ const LAMP_ON := Color(1.0, 0.55, 0.2)
 const CREAM := Color(0.83, 0.79, 0.64)
 const GREEN := Color(0.33, 0.42, 0.37)
 const WARDEN_RED := Color(0.45, 0.1, 0.07)
-const STEEL := Color(0.44, 0.48, 0.49)
 const STEEL_DARK := Color(0.22, 0.25, 0.26)
 const BRASS := Color(0.72, 0.56, 0.28)
-const LEATHER := Color(0.25, 0.16, 0.1)
 const INK := Color(0.14, 0.15, 0.13)
 const POINTER := Color(0.55, 0.12, 0.08)
 
@@ -185,17 +183,12 @@ func _disc(mat: Material, centre: Vector3, r: float, h: float, parent: Node3D = 
 
 func _build_mount() -> void:
 	var dark := Level.prop_material(STEEL_DARK)
-	var steel := Level.prop_material(STEEL)
-	# A green-painted backboard on the wall, a steel cross bracket and the axle out to the wheel.
+	# MD8: one hand-made piece (assets_src/blender/recreation/build_recreation.py wheel_mount): the green board, the
+	# bearing and its axle, the clacker's block on its bracket, the lamps' sockets, the hinge.
+	# (Half a centimetre out: turned towards the door, its hinged edge would stand in the wall.)
+	stand("wheel_mount", Vector3(WHEEL_X, WHEEL_Y, -0.006), face, "Backboard")
 	var side := 2.0 * R_OUT + 0.2
-	_box(Level.prop_material(GREEN.darkened(0.25)), Vector3(WHEEL_X, WHEEL_Y, -0.03), Vector3(side, side, 0.04), face, "Backboard")
-	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(2.0 * R_OUT, 0.08, 0.05), face)
-	_box(dark, Vector3(WHEEL_X, WHEEL_Y, -0.07), Vector3(0.08, 2.0 * R_OUT, 0.05), face)
-	_disc(steel, Vector3(WHEEL_X, WHEEL_Y, (WHEEL_Z - 0.1) * 0.5), 0.05, absf(WHEEL_Z) - 0.08, face)
 	var bolt := side * 0.5 - 0.06
-	for sx: float in [-bolt, bolt]:
-		for sy: float in [-bolt, bolt]:
-			_box(dark, Vector3(WHEEL_X + sx, WHEEL_Y + sy, -0.055), Vector3(0.03, 0.03, 0.01), face)
 	# ROUGH1: two struts from the wall to the backboard's free (+X) edge, near its top and bottom.
 	var free_edge := face.transform * Vector3(WHEEL_X + side * 0.5 - 0.03, 0, -0.01)
 	for sy: float in [-bolt, bolt]:
@@ -244,14 +237,9 @@ func _build_wheel() -> void:
 	wheel.position = Vector3(WHEEL_X, WHEEL_Y, WHEEL_Z)
 	face.add_child(wheel)
 	var lay := Wheel.layout(cfg)
-	# The wheel's body: a dark steel disc behind the paint, a brass rim band, a brass hub.
-	_disc(Level.prop_material(STEEL_DARK), Vector3(0, 0, 0.035), R_OUT + 0.035, 0.06, wheel, 48)
-	var rim := MeshInstance3D.new()
-	rim.mesh = _sector(R_OUT, R_OUT + 0.03, PI, 96)
-	rim.material_override = Level.prop_material(BRASS.darkened(0.2))
-	rim.position = Vector3(0, 0, -0.004)
-	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	wheel.add_child(rim)
+	# The wheel's body (MD8, one piece): a dished steel disc behind the paint, a rolled brass rim, the brass hub.
+	stand("wheel_body", Vector3.ZERO, wheel, "Body")
+	var pegs: Array = []
 	var stamp := _stamp_image()
 	for i in segs:
 		var s: Array = lay[i]
@@ -290,11 +278,10 @@ func _build_wheel() -> void:
 		_labels.append(lab)
 		_label_mat.append(lab_mat)
 		_label_dim.append(lab_dim)
-		# The peg on this segment's clockwise edge.
-		_disc(Level.prop_material(STEEL), Vector3(-sin(step * 0.5) * R_PEG, cos(step * 0.5) * R_PEG, -0.035), 0.012, 0.07, pivot, 8)
-	# The hub: a brass boss over the middle, a dark ring round it.
-	_disc(Level.prop_material(STEEL_DARK), Vector3(0, 0, -0.008), R_IN + 0.01, 0.012, wheel, 24)
-	_disc(Level.prop_material(BRASS), Vector3(0, 0, -0.03), R_IN * 0.62, 0.05, wheel, 24)
+		# The peg on this segment's clockwise edge, and the brass strip down to the hub.
+		pegs.append(Transform3D(Basis(Vector3(0, 0, 1), (float(i) + 0.5) * step) * HALF_TURN, Vector3.ZERO))
+	var peg := PIECES % "wheel_peg"
+	ModelBatch.draw(wheel, "Pegs", peg, pegs, Level.prop_material(Color.WHITE, ModelBatch.model(peg)[1]))
 
 ## The warden's stamp (the payroll's own pictogram) in cream on his segment.
 func _stamp_image() -> Image:
@@ -309,12 +296,8 @@ func _stamp_image() -> Image:
 	return img
 
 func _build_clacker() -> void:
-	var dark := Level.prop_material(STEEL_DARK)
 	var top := WHEEL_Y + R_OUT
-	# The clacker's block on a stalk from the backboard, the leather flap hanging into the pegs, the red pointer.
-	# G4B: 4 cm lower than G4's, so the bigger wheel and all of this stay under the bay's top.
-	_box(dark, Vector3(WHEEL_X, top + 0.09, (WHEEL_Z - 0.06) * 0.5 - 0.02), Vector3(0.05, 0.05, absf(WHEEL_Z) + 0.02), face)
-	_box(dark, Vector3(WHEEL_X, top + 0.08, WHEEL_Z - 0.06), Vector3(0.12, 0.08, 0.06), face, "ClackerBlock")
+	# The clacker's block is the mount's; here are the leather flap hanging into the pegs and the red pointer.
 	# G4B: the call lamps, two amber bulbs in the backboard's top corners, blinking with the clacker's tick while the
 	# call runs.
 	_lamp_off = Level.prop_material(LAMP_OFF)
@@ -327,7 +310,7 @@ func _build_clacker() -> void:
 	clacker.name = "Clacker"
 	clacker.position = Vector3(WHEEL_X, top + 0.04, WHEEL_Z - 0.06)
 	face.add_child(clacker)
-	_box(Level.prop_material(LEATHER), Vector3(0, -0.06, 0), Vector3(0.035, 0.13, 0.008), clacker)
+	stand("wheel_flap", Vector3.ZERO, clacker, "Flap")
 	var tri := MeshInstance3D.new()
 	var pm := PrismMesh.new()
 	pm.size = Vector3(0.09, 0.08, 0.02)
@@ -340,32 +323,14 @@ func _build_clacker() -> void:
 	face.add_child(tri)
 
 func _build_rail() -> void:
-	var dark := Level.prop_material(STEEL_DARK)
-	var steel := Level.prop_material(STEEL)
-	var x0 := BOARD_X - BOARD_W * 0.5
-	var x1 := BOARD_X + BOARD_W * 0.5
-	# Two posts and a steel tube rail at the front of the bay.
-	for x: float in [x0 + 0.04, x1 - 0.04]:
-		_box(dark, Vector3(x, RAIL_Y * 0.5, RAIL_Z), Vector3(0.05, RAIL_Y, 0.05))
-	var tube := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.025
-	cm.bottom_radius = 0.025
-	cm.height = BOARD_W
-	tube.mesh = cm
-	tube.material_override = steel
-	tube.rotation = Vector3(0, 0, PI * 0.5)
-	# Along the board's near edge, so it never hides the near row of numbers.
-	tube.position = Vector3(BOARD_X, RAIL_Y - BOARD_D * 0.5 * sin(BOARD_TILT) - 0.01, RAIL_Z - BOARD_D * 0.5 * cos(BOARD_TILT) - 0.03)
-	tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(tube)
+	# MD8: the desk is one hand-made piece: two bolted feet, the folded body, the tray round the board, the rail to lean on.
+	stand("wheel_desk", Vector3(BOARD_X, 0, RAIL_Z), null, "Desk")
 	# The sloped board, its far edge higher, painted like the wheel.
 	var holder := Node3D.new()
 	holder.name = "Board"
 	holder.position = Vector3(BOARD_X, RAIL_Y, RAIL_Z)
 	holder.rotation = Vector3(-BOARD_TILT, 0, 0)
 	add_child(holder)
-	_box(dark, Vector3(0, -0.015, 0), Vector3(BOARD_W + 0.04, 0.025, BOARD_D + 0.04), holder)
 	board = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(BOARD_W, BOARD_D)

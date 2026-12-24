@@ -380,7 +380,7 @@ func _init(transport: Transport.Transport, host_id_: String, name_: String, now:
 
 func _send_join(now: float) -> void:
 	_last_join = now
-	var m := {"type": "join", "name": name, "ct": now}
+	var m := {"type": "join", "name": name.left(Protocol.MAX_NAME), "ct": now}
 	if face != "":
 		m["face"] = face
 	_transport.send(host_id, Protocol.encode(m))

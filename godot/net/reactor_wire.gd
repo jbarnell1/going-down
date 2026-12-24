@@ -85,11 +85,12 @@ static func decode(raw: Variant) -> Variant:
 		out["seats"] = seats
 	if raw.size()>=15:
 		var a: Variant = raw[14]
-		if not a is Array or a.size()!=5 or not a[0] is String or a[0].length()>64 or not a[1] is bool or not a[2] is bool or not a[3] is bool or not a[4] is Dictionary or a[4].size()>8:
+		if not a is Array or a.size()!=5 or not a[0] is String or a[0].length()>64 or not a[1] is bool or not a[2] is bool or not a[3] is bool or not a[4] is Dictionary or a[4].size()>64:
 			return null
 		if a[3] and not a[2]: return null
 		for id: Variant in a[4]:
-			if not id is String or not players.has(id) or not integer(a[4][id],1,2147483647): return null
+			# RN1's block goes home as the crew who rode up, and the deck there is anybody's: who watches need not be in it.
+			if not id is String or id.is_empty() or id.length()>64 or not (players.has(id) or out.has("native")) or not integer(a[4][id],1,2147483647): return null
 		out["cassetteHolder"] = a[0]
 		out["extracted"] = a[1]
 		out["archive"] = {"recovered":a[2],"discovered":a[3],"playing":a[4]}

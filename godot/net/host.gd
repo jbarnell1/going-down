@@ -747,10 +747,14 @@ func _leave(peer: String) -> void:
 	p.left = true
 	p.connected = false
 	p.input = null
+	if p.in_run:
+		state = Run.with_gone(state, p.id)
 	if _pending_catch != null and _pending_catch["victim"] == p.id:
 		_pending_catch = null
 	if _pending_catch2 != null and _pending_catch2["victim"] == p.id:
 		_pending_catch2 = null
+	if _station_archive != null:
+		_station_archive.tickets.erase(p.id)
 
 func _on_input(p: HostPlayer, m: Dictionary, ht: float) -> void:
 	p.ack_event = maxi(p.ack_event, mini(int(m["ackEvent"]), event_log.size()))
@@ -1095,7 +1099,7 @@ func _step_ward_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> Run.R
 		_ward_use[i.id] = i.use
 	var next_time := s.t + TICK
 	_ward_review.tuning = s.tuning
-	_ward_review.crew_size = s.players.size()
+	_ward_review.crew_size = Run.crew_there(s.players)
 	var any_out := false
 	var any_in := false
 	for row: Dictionary in crew.values():

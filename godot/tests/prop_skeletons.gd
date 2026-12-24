@@ -88,9 +88,9 @@ func test_the_flag(t: T) -> void:
 		if m["name"] == "_init":
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
-	t.eq(names[-1], "with_skeletons_", "the last parameter of HostRules._init")
+	t.eq(names[-2], "with_skeletons_", "the last parameter of HostRules._init but NF1's gone_mark_")
 	var args: Array = [true, 1, Places.FULL]
-	while args.size() < names.size() - 1:
+	while args.size() < names.find("with_skeletons_"):
 		args.append(plain_default(names[args.size()]))
 	args.append(true)
 	var on: HostRules = Callable(HostRules, "new").callv(args)
@@ -99,8 +99,8 @@ func test_the_flag(t: T) -> void:
 	HostRules.test_on = ["skeletons"] as Array[String]
 	t.check(HostRules.skeletons_by_arg(), "skeletons=1: they do")
 	HostRules.test_on = [] as Array[String]
-	t.check(FileAccess.get_file_as_string("res://server/room.gd").contains("HostRules.skeletons_by_arg())"), "the server passes it last")
-	t.check(FileAccess.get_file_as_string("res://net/local_room.gd").contains("HostRules.skeletons_alone_by_arg())"), "and so does the room for playing alone")
+	t.check(FileAccess.get_file_as_string("res://server/room.gd").contains("HostRules.skeletons_by_arg(),"), "the server passes it")
+	t.check(FileAccess.get_file_as_string("res://net/local_room.gd").contains("HostRules.skeletons_alone_by_arg(),"), "and so does the room for playing alone")
 	t.check(FileAccess.get_file_as_string("res://server/room.gd").contains("lobby[\"skeletons\"] = true"), "the server tells every screen")
 
 ## On for who plays alone and on the home server, and out again by one word.

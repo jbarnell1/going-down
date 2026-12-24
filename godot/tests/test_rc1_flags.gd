@@ -30,7 +30,7 @@ static func ids(n: int) -> Array[String]:
 
 func test_the_tail(t: T) -> void:
 	var names := init_names()
-	t.eq(names.slice(names.size() - 5), ["clinic_once_", "rec_pct_", "resume_floors_", "shop_cabinet_", "with_skeletons_"] as Array[String], "RC1's three come after OC1's clinic_once_, then only SK1's with_skeletons_")
+	t.eq(names.slice(names.size() - 6), ["clinic_once_", "rec_pct_", "resume_floors_", "shop_cabinet_", "with_skeletons_", "gone_mark_"] as Array[String], "RC1's three come after OC1's clinic_once_, then only SK1's with_skeletons_ and NF1's gone_mark_")
 
 func test_off_by_default_and_gated(t: T) -> void:
 	var plain := HostRules.new(true, 1, Places.FULL, true)
@@ -67,5 +67,6 @@ func test_the_rooms_ask_for_them(t: T) -> void:
 		var b := src.find("HostRules.rec_pct_by_arg()")
 		var c := src.find("HostRules.resume_floors_by_arg()")
 		var d := src.find("HostRules.shop_cabinet_by_arg()")
-		var e := src.find("HostRules.skeletons_%sby_arg())" % ("alone_" if f.ends_with("local_room.gd") else ""))
-		t.check(a > 0 and a < b and b < c and c < d and d < e, "%s passes the three after clinic_once, in order, then SK1's skeletons closing the call" % f)
+		var e := src.find("HostRules.skeletons_%sby_arg()," % ("alone_" if f.ends_with("local_room.gd") else ""))
+		var g := src.find("HostRules.gone_mark_by_arg())")
+		t.check(a > 0 and a < b and b < c and c < d and d < e and e < g, "%s passes the three after clinic_once, in order, then SK1's skeletons, then NF1's gone_mark closing the call" % f)

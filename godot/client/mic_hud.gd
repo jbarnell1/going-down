@@ -6,8 +6,8 @@
 #     off adds a dim M: MIC ON); MIC and an orange NO SIGNAL only for a microphone that was allowed, switched on and
 #     calibrated and then stopped giving signal.
 #   - The first time the game starts on a machine that can listen, the consent card (the plan's words): Y uses the
-#     microphone, N is not now, H switches headphones and speakers. Kept in the player's settings file; changed later on
-#     the settings page (F8, S: YOUR SOUND) or with M.
+#     microphone (so does a click on it; Enter does not), N is not now, H switches headphones and speakers. Kept in the
+#     player's settings file; changed later on the settings page (F8, S: YOUR SOUND) or with M.
 #   - Right after a yes, the calibration card (required; the brightness card is its model): 2 s "stay quiet" (the room),
 #     then "say this at your normal talking voice" with one printed company line for 3 s, a live bar moving as they
 #     speak. Then DONE (Enter carries on, R does it again) or, for a reading that cannot set the marks, the reason in
@@ -127,7 +127,7 @@ func key(k: InputEventKey) -> bool:
 		return false
 	if k.pressed and not k.echo:
 		match k.physical_keycode:
-			KEY_Y, KEY_ENTER, KEY_KP_ENTER:
+			KEY_Y:   # FT1: never Enter: it is what somebody presses to get on, and this turns a microphone on
 				mic.call(&"answer", true)
 			KEY_N, KEY_ESCAPE:
 				mic.call(&"answer", false)

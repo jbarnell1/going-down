@@ -115,7 +115,7 @@ func test_the_card_and_the_note_keep_clear_of_the_opening_caption(t: T) -> void:
 		hud.hop_row = true
 		hud.menu_on = true
 		hud.menu_foot = "ESC: BACK"
-		hud.note = "F6 JUMP TO A FLOOR   F8 SETTINGS" if host else "YOU ARE THE HOST. F6 MOVES THE CREW, F8 CHANGES SETTINGS"
+		hud.note = "YOU ARE THE HOST. F6 MOVES THE CREW, F8 CHANGES SETTINGS"
 		for s: Vector2 in sizes:
 			hud.size = s
 			hud.subtitle = opening

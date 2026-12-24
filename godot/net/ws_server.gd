@@ -19,10 +19,12 @@
 #      handshake (a health check) is dropped after AUTH_TIMEOUT without counting as a failure.
 #      Then the build (net/build_info.gd): a client whose build id is not this server's (or that sent
 #      none) is closed with 4007 and BuildInfo.OUT_OF_DATE, unless this server's own id is DEV.
-#   3. Accepted: given an id ("c1", "c2", ...) unless MAX_PLAYERS are already in (4002, full).
+#   3. Accepted: given an id ("c1", "c2", ...) unless MAX_PLAYERS are already in (4002, full; a seat silent for FULL_SILENT makes room).
 #      From then on every message must be text, at most MAX_MESSAGE bytes (4003), at most MAX_RATE
-#      per second over a one-second window (4004), and something must arrive at least every
-#      IDLE_TIMEOUT seconds (4006). What a message may say is the room's business (server/room.gd),
+#      per second on the whole (4004), and something must arrive at least every IDLE_TIMEOUT seconds
+#      (4006). A network that stalled and comes back delivers at once all that was said meanwhile, up to
+#      IDLE_TIMEOUT seconds of it, so MAX_BURST messages are let through together: the allowance fills
+#      again at MAX_RATE a second. What a message may say is the room's business (server/room.gd),
 #      which closes the connection (4005) for anything outside the protocol.
 # The passphrase is never stored beyond its hash, never logged, never sent anywhere. Addresses are
 # logged only as a short salted hash (addr_tag): enough to tell connections apart within one night.
@@ -31,11 +33,20 @@ extends RefCounted
 const BuildInfo = preload("res://net/build_info.gd")
 
 const MAX_PLAYERS := 8
-const MAX_PENDING := 4
+## Connections that have not said hello yet: twice a full room, whose players may all press JOIN in one moment.
+const MAX_PENDING := 16
 const MAX_MESSAGE := 4096
 const MAX_RATE := 120
+## More than a client says in IDLE_TIMEOUT seconds (net/session.gd INPUT_INTERVAL: 20 inputs a second).
+const MAX_BURST := 500
 const AUTH_TIMEOUT := 5.0
 const IDLE_TIMEOUT := 20.0
+## With the room full, a seat nothing has come from for this long goes to a newcomer with the passphrase: it is nearly
+## always their own, from the connection they lost.
+const FULL_SILENT := 5.0
+## Meanwhile the newcomer waits at the door, if after WAIT_FIRST seconds some seat is as silent as that (a client says
+## something at least every net/room_client.gd LOBBY_PING seconds); with everybody alive they are told the room is full.
+const WAIT_FIRST := 1.0
 const BACKOFF_FREE := 2
 ## Behind a proxy (Tailscale Funnel, a container's port mapping) every friend may share one address, so
 ## the back-off is kept short: it slows guessing without locking the room for long.
@@ -57,8 +68,12 @@ class Conn:
 	var id := ""
 	var opened_at := 0.0
 	var last_at := 0.0
-	var window_start := 0.0
-	var window_count := 0
+	## A hello with the passphrase, waiting for a silent seat in a full room ("" for none), and since when.
+	var hello := ""
+	var hello_at := 0.0
+	## Messages this connection may still send at once, as of `allowed_at`.
+	var allowance := float(MAX_BURST)
+	var allowed_at := 0.0
 	var closing_since := -1.0
 
 ## Events since the last poll: {kind: "joined", id, name} | {kind: "message", id, data} | {kind: "left", id}.
@@ -67,6 +82,8 @@ var events: Array[Dictionary] = []
 var refused := {"backoff": 0, "pending": 0, "auth": 0, "full": 0, "too_big": 0, "flood": 0, "idle": 0, "protocol": 0, "version": 0}
 ## This server's build (BuildInfo.id(); tests and the server's `build=` argument may set it).
 var build := BuildInfo.id()
+## Whether the newest send() went out: false when the connection could not take the message (stalled, its queue full).
+var last_sent := true
 ## Why each accepted connection closed, for the night's log: id -> [code, reason]. Its reader erases them.
 var closed := {}
 var _tcp := TCPServer.new()
@@ -112,13 +129,22 @@ func _secret_ok(given: String) -> bool:
 func players() -> int:
 	return _by_id.size()
 
+## Connections that have yet to say hello (not those already being closed).
 func pending() -> int:
-	return _conns.size() - _by_id.size()
+	var n := 0
+	for c in _conns:
+		if c.id.is_empty() and c.closing_since < 0.0:
+			n += 1
+	return n
 
 func send(id: String, text: String) -> void:
 	var c: Conn = _by_id.get(id)
-	if c != null and c.ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		c.ws.send_text(text)
+	last_sent = c != null and c.ws.get_ready_state() == WebSocketPeer.STATE_OPEN and c.ws.send_text(text) == OK
+
+## When something last arrived from an accepted player (poll's clock), -INF for nobody of that id.
+func last_heard(id: String) -> float:
+	var c: Conn = _by_id.get(id)
+	return c.last_at if c != null else -INF
 
 func kick(id: String, code: int, reason: String) -> void:
 	var c: Conn = _by_id.get(id)
@@ -160,7 +186,7 @@ func poll(now: float) -> void:
 			refused["backoff"] += 1
 			tcp.disconnect_from_host()
 			continue
-		if pending() >= MAX_PENDING:
+		if pending() >= MAX_PENDING or _conns.size() >= 4 * MAX_PENDING:
 			refused["pending"] += 1
 			tcp.disconnect_from_host()
 			continue
@@ -178,7 +204,7 @@ func poll(now: float) -> void:
 		c.addr = addr
 		c.opened_at = now
 		c.last_at = now
-		c.window_start = now
+		c.allowed_at = now
 		_conns.append(c)
 	var keep: Array[Conn] = []
 	for c in _conns:
@@ -194,6 +220,10 @@ func poll(now: float) -> void:
 			# Give the close a second to be said, then drop the socket.
 			if Time.get_ticks_msec() / 1000.0 - c.closing_since < 1.0:
 				keep.append(c)
+			continue
+		if c.id.is_empty() and st == WebSocketPeer.STATE_OPEN and c.hello != "":
+			_hello(c, c.hello, now)
+			keep.append(c)
 			continue
 		if c.id.is_empty() and now - c.opened_at > AUTH_TIMEOUT:
 			# A WebSocket that never said hello counts as a failure; a bare TCP connection that never
@@ -221,11 +251,9 @@ func _read(c: Conn, now: float) -> void:
 		var pkt := c.ws.get_packet()
 		var text_frame := c.ws.was_string_packet()
 		c.last_at = now
-		if now - c.window_start >= 1.0:
-			c.window_start = now
-			c.window_count = 0
-		c.window_count += 1
-		if c.window_count > MAX_RATE:
+		c.allowance = minf(MAX_BURST, c.allowance + (now - c.allowed_at) * MAX_RATE) - 1.0
+		c.allowed_at = now
+		if c.allowance < 0.0:
 			refused["flood"] += 1
 			_close(c, CLOSE_FLOOD, "too many messages")
 			return
@@ -245,6 +273,8 @@ func _read(c: Conn, now: float) -> void:
 		var text := pkt.get_string_from_utf8()
 		if c.id.is_empty():
 			_hello(c, text, now)
+			if c.hello != "":
+				return
 		else:
 			events.append({"kind": "message", "id": c.id, "data": text})
 
@@ -265,6 +295,10 @@ func _hello(c: Conn, text: String, now: float) -> void:
 		_log.call("refused a connection from address %s: build %s, this server is %s" % [addr_tag(c.addr), their_build if their_build != "" else "(none)", build])
 		return
 	if _by_id.size() >= MAX_PLAYERS:
+		_free_silent_seat(now)
+	if _by_id.size() >= MAX_PLAYERS and _wait_for_seat(c, text, now):
+		return
+	if _by_id.size() >= MAX_PLAYERS:
 		refused["full"] += 1
 		_close(c, CLOSE_FULL, "the room is full")
 		_log.call("refused a connection from address %s: the room is full" % addr_tag(c.addr))
@@ -275,6 +309,26 @@ func _hello(c: Conn, text: String, now: float) -> void:
 	_by_id[c.id] = c
 	events.append({"kind": "joined", "id": c.id, "name": _clean_name(p[3]), "build": their_build, "addr": addr_tag(c.addr)})
 	_log.call("%s joined from address %s" % [c.id, addr_tag(c.addr)])
+
+## The room is full and somebody wants in: the seat silent the longest is closed, if it is silent for FULL_SILENT.
+func _free_silent_seat(now: float) -> void:
+	var quiet: Conn = null
+	for c: Conn in _by_id.values():
+		if now - c.last_at >= FULL_SILENT and (quiet == null or c.last_at < quiet.last_at):
+			quiet = c
+	if quiet != null:
+		refused["idle"] += 1
+		_log.call("%s has been silent for %.0f s and the room is full: closed" % [quiet.id, now - quiet.last_at])
+		_close(quiet, CLOSE_IDLE, "idle")
+
+## Whether the newcomer `c`, whose hello is good, is to wait: the room is full, but a seat may be a dead connection's.
+func _wait_for_seat(c: Conn, text: String, now: float) -> bool:
+	if c.hello == "":
+		c.hello = text
+		c.hello_at = now
+	if now - c.hello_at < WAIT_FIRST:
+		return true
+	return _by_id.values().any(func(q: Conn) -> bool: return now - q.last_at >= WAIT_FIRST)
 
 ## A name for the lobby: printable ASCII only, at most 16 characters.
 static func _clean_name(s: String) -> String:

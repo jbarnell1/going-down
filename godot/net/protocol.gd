@@ -363,6 +363,9 @@ const SPLIT_KINDS: Array[String] = ["phantom", "exit", "face"]
 ## (tests/prop_party_table.gd test_table_prompt_follows_the_host checks they are equal).
 const PARTY_HOLD_DEFAULT := 3.0
 const MAX_COUNT := 2147483647
+## The most rows a list with one row for each player of the run may have. Not the eight of a full room: whoever leaves
+## keeps their row for the rest of the run, and comes back as a new one, and one list too long would lose the message.
+const MAX_ROWS := 64
 ## The host takes at most one face change ("C") per player every FACE_GAP seconds (net/host.gd); the
 ## client holds back a newer face until the gap (and FACE_SEND_SLACK more, for the link) has passed.
 const FACE_GAP := 5.0
@@ -430,7 +433,7 @@ static func dec_rec(c: _V, v: Variant) -> Dictionary:
 		plays.append([_i(c, r[0], 0, MAX_COUNT), _s(c, r[1]), _i(c, r[2], 0, 7), _s(c, r[3]), _i(c, r[4], 0, 1000000), _s(c, r[5]),
 			_f(c, r[6], -1.0, MAX_CLOCK), nums.call(r[7]), _s(c, r[8]), _i(c, r[9], 0, 100000000), _f(c, r[10], -1.0, MAX_CLOCK)])
 	var allow: Array = []
-	for e: Variant in _a(c, a[2], 0, 16):
+	for e: Variant in _a(c, a[2], 0, MAX_ROWS):
 		var r := _a(c, e, 3, 3)
 		if c.bad:
 			return {}
@@ -442,7 +445,7 @@ static func dec_rec(c: _V, v: Variant) -> Dictionary:
 			return {}
 		ledger.append([_i(c, r[0], 0, MAX_COUNT), _s(c, r[1]), _s(c, r[2]), _i(c, r[3], 0, 1000000), _i(c, r[4], 0, 100000000), _s(c, r[5]), _s(c, r[6])])
 	var given: Array = []
-	for e: Variant in _a(c, a[4], 0, 16):
+	for e: Variant in _a(c, a[4], 0, MAX_ROWS):
 		var r := _a(c, e, 2, 2)
 		if c.bad:
 			return {}
@@ -1007,7 +1010,8 @@ static func dec_watch(c: _V, w: Variant) -> Dictionary:
 	var ids: Array = []
 	for id: Variant in _a(c, a[1], 0, 64):
 		ids.append(_s(c, id))
-	return {"need": _i(c, a[0], 1, 2), "watchers": ids}
+	# The most the host may ask for: 7 from floor 8 (sim/settings.gd pressure.watchers).
+	return {"need": _i(c, a[0], 1, 7), "watchers": ids}
 
 ## The downs block (see the header) from its readable form {down: [{id, at, until, by, healer, healFrom}],
 ## spots: [{playerId, x, z, level, y, t}]}. Opt-in Annex drag appends [rear yaw or null, Stillness hold].
@@ -1554,7 +1558,7 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 			if c.bad:
 				return {}
 			var free: Array = []
-			for fid: Variant in _a(c, pr[2], 0, 8):
+			for fid: Variant in _a(c, pr[2], 0, MAX_ROWS):
 				free.append(_s(c, fid))
 			out["pressure"] = {"light": _f(c, pr[0], -1.0, 10.0), "heals": _i(c, pr[1], -1, 100), "free": free}
 			if c.bad:
@@ -1606,7 +1610,7 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 		if extensions.has("lamps"):
 			var lamps: Array[Dictionary] = []
 			var ids := {}
-			for entry: Variant in _a(c, extensions["lamps"], 0, 8):
+			for entry: Variant in _a(c, extensions["lamps"], 0, MAX_ROWS):
 				var l := _a(c, entry, 9, 9)
 				if c.bad:
 					return {}
@@ -1652,7 +1656,7 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 		for key: String in ["skills", "wind", "shoes", "porter", "longBurn", "medic", "steady", "listener"]:
 			if not extensions.has(key):
 				continue
-			var skills := _a(c, extensions[key], 0, 8)
+			var skills := _a(c, extensions[key], 0, MAX_ROWS)
 			var rows := {}
 			for entry: Variant in skills:
 				var row := _a(c, entry, 2, 2)

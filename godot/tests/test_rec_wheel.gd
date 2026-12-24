@@ -706,12 +706,16 @@ func test_the_wheel_keeps_clear_of_the_plate_and_inside_its_bay(t: T) -> void:
 	var out_names: Array[String] = []
 	var on_plate := 0
 	for mi in _meshes(v, [] as Array[MeshInstance3D]):
-		var aabb := _in_frame(mi, v) * mi.get_aabb()
-		var lo := aabb.position
-		var hi := aabb.end
+		# By its corners, not by the box round its turned box: the face stands at an angle in the bay.
+		var xf := _in_frame(mi, v)
+		var lo := Vector3.INF
+		var hi := -Vector3.INF
+		for p: Vector3 in mi.mesh.get_faces():
+			lo = lo.min(xf * p)
+			hi = hi.max(xf * p)
 		if lo.x < -Prison.REC_BAY_W_M * 0.5 - 1e-3 or hi.x > Prison.REC_BAY_W_M * 0.5 + 1e-3 or hi.z > 1e-3 or lo.z < -Prison.REC_BAY_D_M - 1e-3 or hi.y > 2.6 or lo.y < -1e-3:
 			outside += 1
-			out_names.append("%s %s" % [mi.name, str(aabb)])
+			out_names.append("%s %s to %s" % [mi.name, str(lo), str(hi)])
 		if hi.x > CLEAR_X.x and lo.x < CLEAR_X.y and hi.z > CLEAR_Z.x and lo.z < CLEAR_Z.y and hi.y > CLEAR_Y:
 			on_plate += 1
 	t.eq(outside, 0, "every part inside the bay's box (%s)" % str(out_names))

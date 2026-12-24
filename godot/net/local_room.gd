@@ -415,7 +415,9 @@ func start_run() -> void:
 		# RC1: purchases into the buyer's cabinet, the full deck (shop_cabinet=0 switches it off).
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.shop_cabinet_by_arg(),
 		# SK1: a second Clinic skeleton, the full deck (skeletons=0 switches it off).
-		Session.deck == Places.FULL and not _orientation_playtest and HostRules.skeletons_alone_by_arg())
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.skeletons_alone_by_arg(),
+		# NF1: who has left the game is not counted, the full deck (gone_mark=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.gone_mark_by_arg())
 	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
 	if HostRules.hoist_alone_by_arg():
 		rules.add_hoist()

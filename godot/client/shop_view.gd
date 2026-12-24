@@ -278,7 +278,7 @@ func _process(_d: float) -> void:
 	queue_redraw()
 
 func balance_label() -> String:
-	return "SPENDABLE CREDITS %d" % credits
+	return "CREDITS %d" % credits
 
 func after_buy_label(price: int) -> String:
 	if shut or price > credits:
