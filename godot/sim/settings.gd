@@ -111,6 +111,7 @@ const SECTIONS: Array = [
 	[&"danger_gusts", &"dangers", "GUSTS (THE WARD)"],
 	[&"danger_lens_lock", &"dangers", "THE TWO-VIEW LOCK (THE CLINIC)"],
 	[&"danger_breakers", &"dangers", "THE BREAKERS (THE ANNEX)"],
+	[&"danger_standpipes", &"dangers", "THE STANDPIPES (THE ARBORETUM)"],
 	[&"danger_roost", &"dangers", "ROOSTS (THE ARBORETUM)"],
 	[&"danger_snare", &"dangers", "SNARES (THE ARBORETUM)"],
 	[&"danger_steam", &"dangers", "STEAM (THE REACTOR)"],
@@ -559,6 +560,14 @@ const ROWS: Array = [
 	[&"danger.breakers.from", &"danger_breakers", "NONE NEARER THE LIFT", "neither the panel nor the cabinet within this walk of the lift", "cells", 5.0, 0.0, 20.0, 1.0, &"floor", &"DG", W],
 	[&"danger.breakers.walk", &"danger_breakers", "THE PANEL TO THE CABINET", "at most this long on foot, walking", "s", 18.0, 6.0, 40.0, 1.0, &"floor", &"DG", F],
 	# END breakers rows
+	# DANGER standpipes rows (PZ3, an extra: not one of the floor's dangers)
+	[&"danger.standpipes.whistle_loud", &"danger_standpipes", "A VALVE'S WHISTLE CARRIES", "how far the Groundskeeper hears a valve open, or the three shriek at a wrong one (90 is the whole garden)", "m", 90.0, 0.0, 120.0, 1.0, &"now", &"DG", F],
+	[&"danger.standpipes.tap_loud", &"danger_standpipes", "A TAP'S TEST CARRIES", "how far the Groundskeeper hears a tap tried (a step on moss is 3)", "m", 3.0, 0.0, 10.0, 0.5, &"now", &"DG", F],
+	[&"danger.standpipes.pay", &"danger_standpipes", "THE ENVELOPE PAYS", "in drawers: what one drawer with credits holds on that floor, this many times over", "drawers", 3.0, 0.5, 10.0, 0.5, &"now", &"DG", F],
+	[&"danger.standpipes.from", &"danger_standpipes", "NONE NEARER THE LIFT", "neither a pipe nor the chest within this walk of the lift", "cells", 5.0, 0.0, 20.0, 1.0, &"floor", &"DG", W],
+	[&"danger.standpipes.walk", &"danger_standpipes", "ALONE, THE WORST WALK", "from the lift to every pipe, back to each in order and to the chest, by the shortest open way, walking", "s", 90.0, 40.0, 240.0, 5.0, &"floor", &"DG", F],
+	[&"danger.standpipes.jam", &"danger_standpipes", "A WRONG VALVE JAMS THEM ALL", "no valve turns for this long after the three shriek; the taps can still be tested", "s", 15.0, 2.0, 60.0, 1.0, &"now", &"DG", F],
+	# END standpipes rows
 	# DANGER roost rows
 	[&"danger.roost.count", &"danger_roost", "ROOSTS A FLOOR", "trees with a roost of birds on an Arboretum floor (fewer when fewer fit)", "", 4.0, 0.0, 8.0, 1.0, &"floor", &"DG", W],
 	[&"danger.roost.trigger", &"danger_roost", "SETS IT OFF WITHIN", "walking or sprinting this near the tree sends the roost up (the pale ground under it)", "m", 2.5, 1.5, 4.0, 0.1, &"floor", &"DG", F],
@@ -785,6 +794,9 @@ const WIRED_IDS: Array[StringName] = [
 	# DANGER breakers wired
 	&"danger.breakers.dark", &"danger.breakers.pay", &"danger.breakers.clack_loud", &"danger.breakers.from", &"danger.breakers.walk",
 	# END breakers wired
+	# DANGER standpipes wired
+	&"danger.standpipes.whistle_loud", &"danger.standpipes.tap_loud", &"danger.standpipes.pay", &"danger.standpipes.from", &"danger.standpipes.walk", &"danger.standpipes.jam",
+	# END standpipes wired
 	# DANGER roost wired
 	&"danger.roost.count", &"danger.roost.trigger", &"danger.roost.stir", &"danger.roost.walk_floor", &"danger.roost.loud", &"danger.roost.cone", &"danger.roost.burst", &"danger.roost.away", &"danger.roost.settle", &"danger.roost.calm", &"danger.roost.lift_clear", &"danger.roost.spacing",
 	# END roost wired

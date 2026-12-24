@@ -29,6 +29,9 @@ var flares := {}
 ## PZ1: the thing F would work this frame: its prompt ("" for none) and its number (-1), from a kind's press_of.
 var press_prompt := ""
 var press := -1
+## PZ3: whether F is down (set by client/main.gd each frame), and how full that prompt's bar is (-1: it has none).
+var holding := false
+var press_fill := -1.0
 ## PZ2: whether the lights where the camera is are cut (client/dangers/breakers_view.gd), so the tubes' hum is gone there.
 var hush := false
 ## PZ2: how much of the near light a cut block asks for where the camera is (0 to 1), in place of near_dark's own reach
@@ -136,12 +139,14 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 				(_views[id] as Node).call("wall_check", Time.get_ticks_msec() / 1000.0)
 	press_prompt = ""
 	press = -1
+	press_fill = -1.0
 	for id: int in _views:
 		if seen.has(id):
 			var pr: Array = (_views[id] as Node).call("press_of", _recs[id], look)
 			if press < 0 and pr.size() == 2:
 				press_prompt = str(pr[0])
 				press = int(pr[1])
+				press_fill = float((_views[id] as Node).call("press_fill_of", _recs[id], holding))
 	prompt = ""
 	if my_feet is Vector3:
 		for p: Array in block.get("prompts", []):

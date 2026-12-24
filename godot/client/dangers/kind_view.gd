@@ -45,6 +45,10 @@ func lurch(_e: Dictionary) -> Vector2:
 func press_of(_rec: Dictionary, _look: Dictionary) -> Array:
 	return []
 
+## PZ3, optional: how full the prompt's bar is at what press_of gave (-1: no bar); `holding`: F is down.
+func press_fill_of(_rec: Dictionary, _holding: bool) -> float:
+	return -1.0
+
 # --- helpers --------------------------------------------------------------------------------------
 
 ## The game's mix (assets/sfx/MIX.md, client/sfx.gd): every sound plays at the voice's own level (Sfx.BASE_DB), its

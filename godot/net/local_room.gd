@@ -420,6 +420,9 @@ func start_run() -> void:
 	# PZ2: the Annex's breakers, with the full deck (breakers=0 takes them out).
 	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.breakers_alone_by_arg():
 		rules.add_breakers()
+	# PZ3: the Arboretum's standpipes, with the full deck (standpipes=0 takes them out).
+	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.standpipes_alone_by_arg():
+		rules.add_standpipes()
 	if _orientation_playtest:
 		rules.enable_orientation()
 	elif orientation_campaign and _playtest_depth < 0:

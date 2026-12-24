@@ -157,7 +157,7 @@
 #    the layout's options ("stairs": 1), so the block carries it and every screen walks by the same rule.
 #  - DG0, `dangers`, the last parameter, after `ward_stairs`: the enabled danger kinds (sim/dangers.gd), empty by
 #    default, and then nothing changes anywhere. The game's rooms pass data/dangers.json's "enabled" (shipped empty)
-#    or the start argument dangers=<kind,kind|all|0> (dangers_by_arg; lens_lock=1 adds PZ1's lock, breakers=1 PZ2's breakers). prepare() gives the run its DangerFloor; step()
+#    or the start argument dangers=<kind,kind|all|0> (dangers_by_arg; lens_lock=1 adds PZ1's lock, breakers=1 PZ2's breakers, standpipes=1 PZ3's standpipes). prepare() gives the run its DangerFloor; step()
 #    steps the base after the run's tick, before split reality; on the Hanging Ward net/host.gd calls step_dangers.
 #  - RX3, `reactor_seek`, the last parameter, after `dangers`: off unless asked, and only with `reactor_place`. The
 #    Reactor's four go only where they can walk (a noise or a lost player inside the crawl draws them to its mouth)
@@ -943,11 +943,23 @@ static func dangers_by_arg() -> Array[StringName]:
 	# PZ2: `breakers=1` adds the Annex's breaker panel the same way (the home server is: server/run-on-host.sh).
 	if _arg_on("breakers"):
 		asked = str(asked) + ",breakers"
+	# PZ3: `standpipes=1` adds the Arboretum's standpipes the same way (the home server is: server/run-on-host.sh).
+	if _arg_on("standpipes"):
+		asked = str(asked) + ",standpipes"
 	return Dangers.resolve(str(asked).split(",", false))
 
 ## PZ2: the room for playing alone (net/local_room.gd) has the breakers unless started with `breakers=0` (or `?breakers=0`).
 static func breakers_alone_by_arg() -> bool:
 	return not _arg_off("breakers")
+
+## PZ3: and the standpipes unless started with `standpipes=0`.
+static func standpipes_alone_by_arg() -> bool:
+	return not _arg_off("standpipes")
+
+func add_standpipes() -> void:
+	if not dangers.has(&"standpipes"):
+		dangers.append(&"standpipes")
+		Dangers.sort_names(dangers)
 
 ## Adds the breakers to whatever dangers are on. Before the first prepare(); nothing twice.
 func add_breakers() -> void:

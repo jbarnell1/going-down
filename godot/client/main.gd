@@ -3314,6 +3314,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 			prompt = dangers_view.prompt
 		elif dangers_view != null and dangers_view.press >= 0:
 			prompt = dangers_view.press_prompt   # PZ1: the drum, the handle or the find you look at
+			hud.prompt_fill = dangers_view.press_fill
 		elif cab_view.is_open() or shop_view.is_open() or skills_view.is_open():
 			prompt = ""
 		elif at_cab:
@@ -4009,6 +4010,7 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 		and not (hud.menu_on or wheel_open or note_reader.is_open() or kiosk.is_open() or settings_panel.is_open())
 	dangers_view.look = {"at": PlayLink.camera_point(me), "yaw": yaw, "pitch": pitch, "level": int(me["level"])} if can_work else {}
 	dangers_view.lamps = lamp_view.beams
+	dangers_view.holding = t_use if t_use != null else (mode == "game" and Input.is_action_pressed("use"))
 	dangers_view.flares = flare_view.lights
 	dangers_view.update(dg, float(s.get("hostNow", 0.0)), feet, dt)
 
@@ -5122,7 +5124,7 @@ func _command(c: String) -> String:
 						cut_now = lk.get("cut").dark.map(func(b: Vector2) -> Array: return [b.x, b.y])
 					if lk.get("glows") != null and not (lk.get("quads") as Array).is_empty():
 						shown = Array(lk.get("glows"))
-				return JSON.stringify({"prompt": was, "press": dangers_view.press if dangers_view != null else -1, "paint": shown,
+				return JSON.stringify({"prompt": was, "press": dangers_view.press if dangers_view != null else -1, "fill": hud.prompt_fill, "paint": shown,
 					"dark": cut_now, "hush": dangers_view != null and dangers_view.hush})
 			return JSON.stringify({"ok": press_lock(), "prompt": was, "press": dangers_view.press if dangers_view != null else -1})
 		"mark":

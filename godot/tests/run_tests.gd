@@ -180,6 +180,9 @@ const FILES: Array[String] = [
 	# PZ2 breakers
 	"prop_breakers", "test_danger_breakers", "test_breakers_view",
 	# END breakers
+	# PZ3 standpipes
+	"prop_standpipes", "test_danger_standpipes", "test_standpipes_view",
+	# END standpipes
 	# DANGER roost
 	"test_danger_roost",
 	# END roost

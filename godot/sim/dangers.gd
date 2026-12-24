@@ -29,13 +29,13 @@
 #  - end_dark / flare (PZ2): a record's own dark ends now; a flare into the asking player's bag, as a find goes in.
 #    danger.dark_max is for the dangers: a kind that is not one keeps the time it asks for.
 #
-# PZ1, a kind that is not a danger (data/dangers.json "extra": true; today lens_lock, the two-view lock, and breakers): it rides on this
+# PZ1, a kind that is not a danger (data/dangers.json "extra": true; today lens_lock, the two-view lock, breakers and standpipes): it rides on this
 # base for its place, its records, its wire and its noises, but it is never one of the floor's dangers. It is not drawn
 # with them, does not count to danger.per_floor, is not in `all`, and is placed after them, so with it on every danger
 # is the danger it was, id for id. A run gets it once ("once" in sim/dangers/effects.gd): on the first floor of its
 # places where place() finds a spot; a game over begins a new run for this ("needs_lamp": only in a run with carried
 # lamps, lamp=1). Off (the shipped list has none) unless
-# asked by name: dangers=lens_lock, or lens_lock=1 (PZ2: breakers=1) beside whatever dangers are on.
+# asked by name: dangers=lens_lock, or lens_lock=1 (PZ2: breakers=1; PZ3: standpipes=1) beside whatever dangers are on.
 extends RefCounted
 
 const Run = preload("res://sim/run.gd")
@@ -61,6 +61,7 @@ const KINDS := {
 	&"lens_lock": "res://sim/dangers/lens_lock.gd",
 	&"roost": "res://sim/dangers/roost.gd",
 	&"snare": "res://sim/dangers/snare.gd",
+	&"standpipes": "res://sim/dangers/standpipes.gd",
 	&"steam": "res://sim/dangers/steam.gd",
 	&"test_tile": "res://sim/dangers/test_tile.gd",
 	&"trapdoor": "res://sim/dangers/trapdoor.gd",

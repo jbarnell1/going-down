@@ -77,6 +77,12 @@ const FLOOR_FILES: Array[String] = [
 	"assets/ward/surfaces/brick.webp", "assets/ward/surfaces/plaster.webp", "assets/ward/surfaces/planks.webp",
 	"assets/ward/surfaces/floorboards.webp", "assets/ward/surfaces/slates.webp", "assets/ward/surfaces/rock.webp",
 	"assets/ward/surfaces/iron.webp", "assets/ward/surfaces/doorwood.webp", "assets/ward/surfaces/paper.webp",
+	# PZ3: the standpipes' sounds (client/dangers/standpipes_view.gd loads them by name).
+	"assets/sfx/dangers/standpipes/standpipe_low.ogg", "assets/sfx/dangers/standpipes/standpipe_middle.ogg", "assets/sfx/dangers/standpipes/standpipe_high.ogg",
+	"assets/sfx/dangers/standpipes/standpipe_whistle_low.ogg", "assets/sfx/dangers/standpipes/standpipe_whistle_middle.ogg",
+	"assets/sfx/dangers/standpipes/standpipe_whistle_high.ogg", "assets/sfx/dangers/standpipes/standpipe_shriek_0.ogg",
+	"assets/sfx/dangers/standpipes/standpipe_shriek_1.ogg", "assets/sfx/dangers/standpipes/standpipe_shriek_2.ogg",
+	"assets/sfx/dangers/standpipes/standpipe_knock.ogg", "assets/sfx/dangers/standpipes/standpipe_run.ogg",
 	# PR1: the Playroom's two Meshy pieces (client/playroom_view.gd loads them by name) and their colour maps.
 	"assets/playroom/slide.glb", "assets/playroom/slide_Image_0.webp", "assets/playroom/frame.glb", "assets/playroom/frame_Image_0.webp",
 ]
