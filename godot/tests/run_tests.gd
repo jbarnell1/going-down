@@ -19,7 +19,7 @@ const Golden = preload("res://tests/golden.gd")
 
 const FILES: Array[String] = [
 	"test_scripts_load", "test_export_data", "test_jsmath", "ref_rng", "ref_floors", "ref_move", "ref_sight", "ref_entity", "ref_instrument", "ref_run", "ref_bots", "ref_bridge", "ref_net",
-	"prop_stamina", "prop_clinic", "prop_entity", "prop_instrument", "prop_run", "prop_blackout", "prop_net",
+	"prop_stamina", "prop_clinic", "prop_skeletons", "prop_entity", "prop_instrument", "prop_run", "prop_blackout", "prop_net",
 	"prop_lift", "prop_annex", "prop_prison", "prop_notes", "prop_marks", "test_marks_view", "test_annex_notes_view", "prop_upgrades", "prop_report", "prop_day", "prop_save", "prop_profiles", "prop_face_net",
 	"prop_playroom", "prop_seek", "prop_places", "prop_temp", "prop_day_net", "prop_count_run", "prop_door_shadow", "prop_count_net", "prop_quota_net", "prop_marks_net",
 	"prop_downs", "prop_down_view", "prop_watchers", "prop_relocate", "prop_hides", "prop_owner_0833", "prop_lonely", "prop_annex_drag", "prop_playroom_tuned", "prop_minder_hunt", "prop_minder_hunt_view", "test_minder_v2","prop_party_table",

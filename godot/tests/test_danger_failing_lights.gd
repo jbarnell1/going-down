@@ -15,6 +15,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Run = preload("res://sim/run.gd")
 const Move = preload("res://sim/move.gd")
 const Floor = preload("res://sim/floor.gd")
@@ -957,3 +958,9 @@ func test_setting_failing_lights_from(t: T) -> void:
 			low = mini(low, st)
 			ok = ok and st >= ceili(0.85 * far)
 	t.check(ok, "from 85: every cell at least 85 in 100 of the walk to the far end (nearest %d of %d)" % [low, far])
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_fair_on_every_floor_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_fair_on_every_floor)

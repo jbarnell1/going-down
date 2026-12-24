@@ -210,6 +210,12 @@
 #  - RC1, `shop_cabinet`, the last parameter, after `resume_floors_`: off unless asked, and only with the shop. A
 #    purchase goes into the buyer's cabinet when it has room, else into their hands (sim/run.gd "buy"). The game's
 #    rooms ask for it with the shop unless started with `shop_cabinet=0` (shop_cabinet_by_arg). Off: nothing changes.
+#  - SK1, `with_skeletons`, the last parameter, after `shop_cabinet_`: off unless asked. The deck carries
+#    Places.SKELETONS, so each Clinic floor's seed draws which skeleton it is laid on (sim/clinic.gd skeleton_for, the
+#    weights in data/clinic.json), the same on the host and every screen (server/room.gd's lobby says so). The server
+#    asks for it when started with `skeletons=1` (skeletons_by_arg; the home server is: server/run-on-host.sh), the
+#    room for playing alone with the full deck unless started with `skeletons=0` (skeletons_alone_by_arg). Off: every
+#    floor is the floor it was.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -377,6 +383,8 @@ var clinic_once: bool
 var rec_pct: bool
 var resume_floors: bool
 var shop_cabinet: bool
+## SK1: the Clinic's second skeleton (the deck carries Places.SKELETONS).
+var with_skeletons: bool
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -414,7 +422,8 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		ward_lift_clear_: bool = false, ward_homes_: bool = false, ward_stairs_: bool = false, dangers_: Variant = [],
 		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false,
 		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false, door_time_: bool = false,
-		clinic_once_: bool = false, rec_pct_: bool = false, resume_floors_: bool = false, shop_cabinet_: bool = false) -> void:
+		clinic_once_: bool = false, rec_pct_: bool = false, resume_floors_: bool = false, shop_cabinet_: bool = false,
+		with_skeletons_: bool = false) -> void:
 	# OC1: one Clinic floor per descent.
 	clinic_once = clinic_once_
 	# RC1: each only with what it changes.
@@ -497,6 +506,10 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 	deck = Places.with_cycles(Run.deck_of(deck_)) if cycles else Run.deck_of(deck_)
 	if reactor_place:
 		deck = Places.with_reactor(deck)
+	# SK1: the deck carries the marker, so the host and every screen lay the same floor.
+	with_skeletons = with_skeletons_
+	if with_skeletons:
+		deck = Places.with_skeletons(deck)
 	# G1: only with the day loop (the prison is where the room is).
 	recreation = recreation_ and days_
 	if recreation:
@@ -912,6 +925,14 @@ static func resume_floors_by_arg() -> bool:
 
 static func shop_cabinet_by_arg() -> bool:
 	return not _arg_off("shop_cabinet")
+
+## SK1: a second Clinic skeleton, only when started with `skeletons=1` (or `?skeletons=1` on the web page).
+static func skeletons_by_arg() -> bool:
+	return test_on.has("skeletons") or _arg_on("skeletons")
+
+## SK1: the room for playing alone (net/local_room.gd) has it unless started with `skeletons=0` (or `?skeletons=0`).
+static func skeletons_alone_by_arg() -> bool:
+	return not _arg_off("skeletons")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

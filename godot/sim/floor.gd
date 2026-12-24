@@ -134,6 +134,10 @@ class FloorPlan:
 	## The Reactor only (sim/station.gd): the generating station's anchors (world metres; the shapes are listed at
 	## the top of sim/station.gd). Empty on every other place.
 	var station: Dictionary = {}
+	## The Clinic only (SK1, sim/clinic.gd): "" for the layout every stored result has, else the skeleton's name.
+	var skeleton: StringName = &""
+	## With a skeleton only: the cells (y * width + x, lower storey) of its back passage, a service way and not a street.
+	var passage := PackedInt32Array()
 
 	# Caches (TypeScript keeps these in WeakMaps keyed by the plan object).
 	var _index: PlanIndex = null
@@ -162,6 +166,8 @@ class FloorPlan:
 		p.sightlines = sightlines.duplicate()
 		p.ground = ground
 		p.station = station
+		p.skeleton = skeleton
+		p.passage = passage.duplicate()
 		return p
 
 class PlanIndex:
@@ -623,11 +629,15 @@ static func plan_to_plain(plan: FloorPlan) -> Dictionary:
 		for k: StringName in plan.cells[level]:
 			row.append(String(k))
 		cells.append(row)
-	return {
+	var out := {
 		"place": String(plan.place), "seed": plan.seed, "depth": plan.depth, "width": plan.width, "height": plan.height,
 		"cellSize": plan.cell_size, "cells": cells, "rooms": rooms, "doors": doors, "stairs": stairs,
 		"landing": pos_plain(plan.landing), "entityStart": pos_plain(plan.entity_start), "sightlines": sl,
 	}
+	if plan.skeleton != &"":
+		out["skeleton"] = String(plan.skeleton)
+		out["passage"] = Array(plan.passage)
+	return out
 
 static func pos_plain(p: Pos) -> Dictionary:
 	return {"level": p.level, "x": p.x, "y": p.y}

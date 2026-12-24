@@ -6,6 +6,7 @@ extends RefCounted
 ## come from the lights the level built and the shader's terms (tests/clinic_light.gd).
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const L = preload("res://tests/clinic_light.gd")
 const Run = preload("res://sim/run.gd")
 const Clinic = preload("res://sim/clinic.gd")
@@ -48,7 +49,8 @@ func test_walls_near_the_lift_are_bright_to_the_ceiling(t: T) -> void:
 		var tag := "%s/%d" % sd
 		var ws := L.walls(level, true)
 		var side := L.summary(level, ws, "side")
-		t.check(side.n > 0, "%s: there are corridor walls near the lift (%d)" % [tag, side.n])
+		# On the second skeleton the street by the lift is two cells wide on half the floors: its walls are "end" ones.
+		t.check(side.n > 0 or (Plans.spine() and L.summary(level, ws, "end").n > 20), "%s: there are corridor walls near the lift (%d)" % [tag, side.n])
 		for what: String in ["side", "end", "lift"]:
 			var r := L.summary(level, ws, what)
 			if r.n == 0:
@@ -136,3 +138,12 @@ static func _wall_params(level: Level) -> Array:
 	if level.mat_wall == null:
 		return []
 	return [level.mat_wall.get_shader_parameter("self_light"), level.mat_wall.get_shader_parameter("self_dirt")]
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_walls_near_the_lift_are_bright_to_the_ceiling_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_walls_near_the_lift_are_bright_to_the_ceiling)
+
+func test_walls_far_from_the_lift_stay_dim_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_walls_far_from_the_lift_stay_dim)

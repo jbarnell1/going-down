@@ -48,7 +48,8 @@ func test_every_walkable_cell_reachable(t: T) -> void:
 	t.eq(missing, 0, "walkable cells not reachable from the landing")
 	t.eq(unreachable_rooms, 0, "rooms not reachable")
 	var got := {"floors": Plans.property_plans(t.quick).size(), "walkable": walkable, "missing": missing, "unreachableRooms": unreachable_rooms}
-	t.expect("properties.json", gkey, got, "the counts")
+	if not Plans.spine():
+		t.expect("properties.json", gkey, got, "the counts")
 	t.note("%d floors, %d walkable cells, %d unreachable%s" % [got["floors"], walkable, missing,
 		"" if want.is_empty() else " (golden: %d cells, %d unreachable)" % [want["walkable"], want["missing"]]])
 
@@ -153,3 +154,15 @@ func test_side_branches_are_dead_ends(t: T) -> void:
 		for g: int in exits:
 			t.check(int(exits[g]) == 1, "%s d%d: side group %d has %d doors out" % [p.seed, p.depth, g, exits[g]])
 	t.note("%d floors, %d side branches, each with exactly one door out" % [plans.size(), groups_total])
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_every_walkable_cell_reachable_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_every_walkable_cell_reachable)
+
+func test_walls_steps_sightlines_and_the_entity_start_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_walls_steps_sightlines_and_the_entity_start)
+
+func test_side_branches_are_dead_ends_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_side_branches_are_dead_ends)

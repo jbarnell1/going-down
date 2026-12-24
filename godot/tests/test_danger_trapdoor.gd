@@ -7,6 +7,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Run = preload("res://sim/run.gd")
 const Move = preload("res://sim/move.gd")
 const Floor = preload("res://sim/floor.gd")
@@ -287,7 +288,7 @@ func test_heard_a_second_before_the_first_step(t: T) -> void:
 
 func test_placement_keeps_every_way(t: T) -> void:
 	var n := _floors(t, 100)
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		var placed := 0
 		var bad := 0
 		var tried := 0
@@ -1273,3 +1274,9 @@ func test_the_annex_corner_is_the_floors_own_carpet(t: T) -> void:
 			found += 1
 	t.eq(found, 1, "the folded top is drawn with the floor's carpet")
 	level.queue_free()
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_placement_keeps_every_way_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_placement_keeps_every_way)

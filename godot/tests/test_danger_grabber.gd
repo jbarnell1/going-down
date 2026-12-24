@@ -8,6 +8,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Run = preload("res://sim/run.gd")
 const Move = preload("res://sim/move.gd")
 const Floor = preload("res://sim/floor.gd")
@@ -237,7 +238,7 @@ static func _floors(t: T, place: StringName, n: int) -> Array:
 
 func test_heard_first_and_far_from_the_lift(t: T) -> void:
 	var n := 30 if t.quick else 120
-	for place in PLACES:
+	for place in Plans.places(PLACES):
 		var floors := _floors(t, place, n)
 		t.note("%s: %d of %d floors have a lamp" % [place, floors.size(), n])
 		t.check(floors.size() * 4 >= n, "%s: at least a quarter of floors get a lamp (%d of %d)" % [place, floors.size(), n])
@@ -287,7 +288,7 @@ static func _hum_lead(plan: Floor.FloorPlan, l: Dictionary, speed: float, hum :=
 
 func test_a_way_round_always(t: T) -> void:
 	var n := 30 if t.quick else 120
-	for place in PLACES:
+	for place in Plans.places(PLACES):
 		for f: Array in _floors(t, place, n):
 			var plan: Floor.FloorPlan = f[0]
 			var l: Dictionary = f[1]
@@ -1587,3 +1588,12 @@ func test_hung_and_cut_down_over_the_network(t: T) -> void:
 	_net_hang(t, 0.0)
 	_net_hang(t, 0.2)
 	Session.deck = original
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_heard_first_and_far_from_the_lift_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_heard_first_and_far_from_the_lift)
+
+func test_a_way_round_always_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_a_way_round_always)

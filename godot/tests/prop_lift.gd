@@ -13,6 +13,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Run = preload("res://sim/run.gd")
 const Clinic = preload("res://sim/clinic.gd")
 const Annex = preload("res://sim/annex.gd")
@@ -243,3 +244,9 @@ func test_the_drawn_lift_is_the_rules_car(t: T) -> void:
 	var hb: Vector2 = LiftScript.HOLD_BUTTON
 	t.check(hb.x > DOOR / 2.0 and hb.x < WIDTH / 2.0, "the hold button (v %.2f) is not on the front wall beside the doorway" % hb.x)
 	t.eq(PlayLink.HOLD_BUTTON_V, hb.x, "the hold button the client offers is where it is drawn")
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_the_car_space_is_clear_on_every_plan_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_the_car_space_is_clear_on_every_plan)

@@ -328,6 +328,9 @@ func _lobby_text(now: float) -> String:
 	# G1: the run's deck lays the prison with the Recreation Room; the client draws its floors with the same deck.
 	if host != null and rules != null and rules.recreation:
 		lobby["recreation"] = true
+	# SK1: the run's deck draws the Clinic's skeletons; the client draws its floors with the same deck.
+	if host != null and rules != null and rules.with_skeletons:
+		lobby["skeletons"] = true
 	if orientation_review:
 		lobby["orientation"] = true
 	if host != null and host.state.orientation_resume != null:
@@ -551,7 +554,9 @@ func _start(now: float) -> void:
 		# RC1: each morning at the floor after the deepest finished (resume_floors=0 switches it off).
 		not (ward_review or reactor_review or orientation_review) and HostRules.resume_floors_by_arg(),
 		# RC1: purchases into the buyer's cabinet (shop_cabinet=0 switches it off).
-		not (ward_review or reactor_review or orientation_review) and HostRules.shop_cabinet_by_arg())
+		not (ward_review or reactor_review or orientation_review) and HostRules.shop_cabinet_by_arg(),
+		# SK1: a second Clinic skeleton (off unless started with skeletons=1).
+		not (ward_review or reactor_review or orientation_review) and HostRules.skeletons_by_arg())
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:

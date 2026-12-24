@@ -7,6 +7,7 @@ extends RefCounted
 ## and nothing on any other place, changes.
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Run = preload("res://sim/run.gd")
 const Clinic = preload("res://sim/clinic.gd")
 const Floor = preload("res://sim/floor.gd")
@@ -691,3 +692,18 @@ func test_the_big_halls_walls_carry_a_clock_vents_and_boards(t: T) -> void:
 	t.note("in the halls: %s" % n)
 	t.check(int(n.vent) > 0 and int(n.cork) > 0 and int(n.clock) > 0, "the halls' walls carry a clock, vents and boards: %s" % n)
 	_free(floors)
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_every_piece_is_flat_on_the_floor_or_flush_in_the_ceiling_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_every_piece_is_flat_on_the_floor_or_flush_in_the_ceiling)
+
+func test_nothing_lies_on_furniture_a_hide_a_findable_a_doorway_or_a_stair_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_nothing_lies_on_furniture_a_hide_a_findable_a_doorway_or_a_stair)
+
+func test_no_line_the_plan_sees_and_no_view_out_of_a_hide_passes_through_a_piece_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_no_line_the_plan_sees_and_no_view_out_of_a_hide_passes_through_a_piece)
+
+func test_nothing_lies_on_or_over_a_danger_or_its_marks_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_nothing_lies_on_or_over_a_danger_or_its_marks)

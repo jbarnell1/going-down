@@ -5,6 +5,7 @@ extends RefCounted
 ## changes as lights change (a carried lamp moving each frame). That was the Clinic's dark circles.
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Clinic = preload("res://sim/clinic.gd")
 const AnnexPlan = preload("res://sim/annex.gd")
 const Playroom = preload("res://sim/playroom.gd")
@@ -170,3 +171,15 @@ static func _collect(n: Node, xf: Transform3D, lights: Array[Light3D], lboxes: A
 				geoms.append(c)
 				boxes.append(cx * aabb)
 		_collect(c, cx, lights, lboxes, boxes, geoms)
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_clinic_meshes_meet_few_enough_lamps_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_clinic_meshes_meet_few_enough_lamps)
+
+func test_upper_lamps_leave_the_storey_below_alone_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_upper_lamps_leave_the_storey_below_alone)
+
+func test_clinic_lamps_hold_steady_on_a_walk_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_clinic_lamps_hold_steady_on_a_walk)

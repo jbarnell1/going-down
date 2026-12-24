@@ -6,6 +6,7 @@ extends RefCounted
 ## dressing; and far from the lift the pieces are worn where near it they are clean and straight.
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Run = preload("res://sim/run.gd")
 const Clinic = preload("res://sim/clinic.gd")
 const Floor = preload("res://sim/floor.gd")
@@ -365,6 +366,9 @@ func test_nothing_added_hides_what_the_plan_sees(t: T) -> void:
 
 ## A random spread of pairs of spots (standing and creeping eyes, every point of a figure) the plan's sight check lets
 ## see each other: no piece of the dressing between them.
+## The share of the lines seen that may be left out because a drawn wall stops them: more would be a fault hiding there.
+const SKIP_MOST := 0.01
+
 func test_a_spread_of_lines_the_plan_sees_is_never_cut(t: T) -> void:
 	var floors := _floors(t.quick)
 	for f: Array in floors:
@@ -377,6 +381,8 @@ func test_a_spread_of_lines_the_plan_sees_is_never_cut(t: T) -> void:
 			for q: Vector2 in sp[level]:
 				all.append(Vector3(q.x, level * LH, q.y))
 		var ps := pieces(lv)
+		var walls := wall_boxes(lv)
+		var walled := 0
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash("spread:" + fp.seed)
 		var seen := 0
@@ -392,9 +398,18 @@ func test_a_spread_of_lines_the_plan_sees_is_never_cut(t: T) -> void:
 				continue
 			seen += 1
 			for p: Dictionary in ps:
-				if seg_hits(eye, fig, p.aabb):
+				if not seg_hits(eye, fig, p.aabb):
+					continue
+				# The plan's check is generous by a few centimetres at the slab between the storeys: a line it lets through
+				# that a drawn wall already stops is not cut by the dressing (as in sight_faults).
+				if walls.any(func(w: AABB) -> bool: return seg_hits(eye, fig, w)):
+					walled += 1
+				else:
 					cut.append("%s %s -> %s" % [(p.kinds as Dictionary).keys(), eye, fig])
 		t.check(seen > 300, "%s: lines the plan sees (%d)" % [f[0], seen])
+		if walled > 0:
+			t.note("%s: %d met a piece behind a drawn wall" % [f[0], walled])
+		t.check(walled <= seen * SKIP_MOST, "%s: %d of %d lines left out as walled off, at most 1 in 100" % [f[0], walled, seen])
 		t.check(cut.is_empty(), "%s: %d of them cut by the dressing: %s" % [f[0], cut.size(), "; ".join(cut.slice(0, 4))])
 	_free(floors)
 
@@ -652,3 +667,18 @@ func test_the_signs_say_nothing_about_the_rules(t: T) -> void:
 			if not PixelFont.known(s[i]):
 				bad.append("%s (%s)" % [s, s[i]])
 	t.check(bad.is_empty(), "signs: %s" % ", ".join(bad))
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_nothing_added_hides_what_the_plan_sees_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_nothing_added_hides_what_the_plan_sees)
+
+func test_a_spread_of_lines_the_plan_sees_is_never_cut_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_a_spread_of_lines_the_plan_sees_is_never_cut)
+
+func test_nothing_stands_in_the_walkable_space_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_nothing_stands_in_the_walkable_space)
+
+func test_nothing_crowds_a_hide_a_findable_or_a_doorway_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_nothing_crowds_a_hide_a_findable_or_a_doorway)

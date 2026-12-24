@@ -274,7 +274,8 @@ static func _ride_one(r: Ride) -> bool:
 static func _stop(r: Ride) -> Dictionary:
 	var host_plan := r.room.host.state.plan
 	var c := r.room.client
-	var client_plan := Session.plan_for(str(c.seed), c.local_depth)
+	# As the game draws it (client/main.gd): from the deck this client holds, not the one the game was set to.
+	var client_plan := Session.plan_for(str(c.seed), c.local_depth, c.placed_deck(), bool(c.garden_dense))
 	return {"depth": r.room.host.state.depth, "clientDepth": c.local_depth, "hostPlace": String(host_plan.place), "clientPlace": String(client_plan.place),
 		"host": Floor.hash_plan(host_plan), "client": Floor.hash_plan(client_plan), "entity": r.room.host.state.entity_id}
 

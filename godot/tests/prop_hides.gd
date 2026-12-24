@@ -27,6 +27,7 @@ extends RefCounted
 @warning_ignore_start("integer_division")
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Hides = preload("res://sim/hides.gd")
 const Hiding = preload("res://sim/hiding.gd")
 const Playroom = preload("res://sim/playroom.gd")
@@ -72,7 +73,7 @@ class Fl:
 	var hides: Array[Playroom.Hide]
 
 static func floor_of(place: StringName, floor_seed: String, depth: int) -> Fl:
-	var key := "%s:%s/%d" % [place, floor_seed, depth]
+	var key := "%s:%s/%d%s" % [place, floor_seed, depth, Clinic.test_skeleton]
 	if not _cache.has(key) or not Hides.test_break.is_empty():
 		var f := Fl.new()
 		f.place = place
@@ -140,7 +141,7 @@ static func _door_cells(p: Floor.FloorPlan) -> Dictionary:
 func test_reach_capacity_and_spots(t: T) -> void:
 	_apply_break()
 	var notes: Array[String] = []
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		var fs := floors(t.quick, place)
 		var farthest := 0
 		var least_cap := 1 << 30
@@ -242,7 +243,7 @@ func test_same_list_for_everyone(t: T) -> void:
 	var got := {}
 	var differ := 0
 	var mismatched := 0
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		for f in floors(t.quick, place):
 			var h := Hides.hash_of(f.hides)
 			var again_plan := Clinic.generate_clinic(f.plan.seed, f.plan.depth) if place == &"clinic" else Annex.generate_annex(f.plan.seed, f.plan.depth)
@@ -252,7 +253,7 @@ func test_same_list_for_everyone(t: T) -> void:
 				if differ <= 3:
 					t.check(false, "%s: generated twice, hashes %s and %s" % [_key(f), h, again])
 			got[_key(f)] = h
-			if not t.recording and str(stored.get(_key(f), "(none)")) != h:
+			if not t.recording and not Plans.spine() and str(stored.get(_key(f), "(none)")) != h:
 				mismatched += 1
 				if mismatched <= 3:
 					t.check(false, "%s: hides hash %s, stored %s" % [_key(f), h, str(stored.get(_key(f), "(none)"))])
@@ -529,7 +530,7 @@ static func _pick_hide(plan: Floor.FloorPlan, hides: Array[Playroom.Hide], b: Mo
 func test_no_catch_from_a_hide_without_a_reason(t: T) -> void:
 	_apply_break()
 	var runs := 6 if t.quick else 24
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		var counts := {}
 		for i in runs:
 			bot_run(t, place, "hide-bots-%d" % i, 1 + i % 3, 60.0, counts)
@@ -621,7 +622,7 @@ func test_seen_getting_in_is_caught(t: T) -> void:
 	var peek_held := 0
 	var sat_not_held := 0
 	var n := 4 if t.quick else 16
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		for i in n:
 			var ids: Array[String] = ["a"]
 			var sc := scene(place, "hide-scene-%d" % i, ids)
@@ -790,3 +791,18 @@ func test_annex_top_up_arrival_layouts_match_the_previous_resolver(t: T) -> void
 	for seed: String in baseline:
 		var plan := Annex.generate_annex(seed, 3)
 		t.eq(Hides.hash_of(Hides.hides_for(plan)), baseline[seed], "%s keeps every hide and its ID, including top-ups" % seed)
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_reach_capacity_and_spots_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_reach_capacity_and_spots)
+
+func test_same_list_for_everyone_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_same_list_for_everyone)
+
+func test_no_catch_from_a_hide_without_a_reason_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_no_catch_from_a_hide_without_a_reason)
+
+func test_seen_getting_in_is_caught_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_seen_getting_in_is_caught)

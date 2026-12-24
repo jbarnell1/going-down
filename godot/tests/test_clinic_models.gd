@@ -4,6 +4,7 @@ extends RefCounted
 # its drawer, things stand on its top, and from inside a hide you see out where the rules say you do.
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const ANNEX_VIEW = preload("res://client/annex_view.gd")
 const Clinic = preload("res://sim/clinic.gd")
 const Furniture = preload("res://sim/furniture.gd")
@@ -157,3 +158,9 @@ func test_you_see_out_of_every_hide(t: T) -> void:
 				t.check(_hit(f, xf * Vector3(0.2, 0.3, 0), out) < 0.35, "%s: its doors are solid at the knees" % tag)
 		t.check(seen[&"bed"] > 0 and seen[&"cabinet"] > 0, "md1-%d has beds and cabinets (%s)" % [i, str(seen)])
 		lv.free()
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_you_see_out_of_every_hide_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_you_see_out_of_every_hide)

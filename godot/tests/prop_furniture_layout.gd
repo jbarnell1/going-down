@@ -4,6 +4,7 @@ extends RefCounted
 @warning_ignore_start("integer_division")
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Floor = preload("res://sim/floor.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const Hides = preload("res://sim/hides.gd")
@@ -278,3 +279,9 @@ static func _check_shared_geometry(t: T, state: Run.RunState, link: PlayLink, pl
 		t.check(moved < 0.3 if enabled else moved > 0.5, "the restored chair affects travel only when switched on")
 		return
 	t.check(false, "sample contains a lobby chair to walk into")
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_restored_layout_keeps_the_floor_reachable_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_restored_layout_keeps_the_floor_reachable)

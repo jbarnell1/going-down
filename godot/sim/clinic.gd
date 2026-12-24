@@ -15,6 +15,13 @@
 #
 # Each stage draws from its own fork of the seed, so adding a draw in one stage does not reshuffle
 # the others.
+#
+# SK1, a second skeleton. A skeleton is only the way a floor's halls, loops and branches are laid out; rooms,
+# doors, stairs, the lift, the hides and everything placed later follow the same rules on both. RING is the layout
+# above. SPINE (_lay_out_spine) is two hospital streets that overlap at the atrium in the middle, a short hall
+# between them, and wards in pairs with a back door from one to the next, so the way round is through the rooms and
+# not along a hall. skeleton_for draws a floor's skeleton from the seed by the weights in data/clinic.json; only a
+# deck with the marker Places.SKELETONS ever asks (sim/places.gd), and without it every floor is the RING it was.
 extends RefCounted
 
 const Rng = preload("res://sim/rng.gd")
@@ -34,6 +41,19 @@ const CAR_ZONE_D := 2
 const BASE_SIZE := 36
 ## TypeScript starts the room budget at Infinity; any number larger than a floor can hold will do.
 const UNLIMITED := 1 << 40
+
+const RING := &"ring"
+const SPINE := &"spine"
+const SKELETONS: Array[StringName] = [RING, SPINE]
+const DATA_FILE := "res://data/clinic.json"
+## Cells of each far hall on the SPINE that have no door on their sides.
+const QUIET := 5
+## The farthest place on a floor on the SPINE is at least this many cells from the lift, by up to REDRAWS new drawings.
+const FAR_LEAST := 62
+const REDRAWS := 6
+
+## Tests only: the skeleton of every Clinic made while it is set (the property tests run once on each).
+static var test_skeleton: StringName = &""
 
 ## Default grid size grows with depth, so deeper floors are larger. Returns Vector2i(width, height).
 static func clinic_size(depth: int) -> Vector2i:
@@ -333,6 +353,8 @@ static func _carve_ring(b: Builder, level: int, r: Ring) -> void:
 class Canonical:
 	var b: Builder
 	var landing: Floor.Pos
+	## The SPINE only: the cells of its back passage.
+	var passage: Array[Vector2i] = []
 
 static func _lay_out(seed: String, depth: int, W: int, H: int) -> Canonical:
 	var root := Rng.make_rng("clinic:%s:%d" % [seed, depth])
@@ -496,6 +518,291 @@ static func _lay_out(seed: String, depth: int, W: int, H: int) -> Canonical:
 	return out
 
 # ---------------------------------------------------------------------------------------------
+# The second skeleton (SK1, see the header).
+
+static var _data := {}
+
+static func data() -> Dictionary:
+	if _data.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA_FILE))
+		if parsed is Dictionary:
+			_data = parsed
+	return _data
+
+## The skeleton of floor `depth`, from the seed alone: a draw by the weights in data/clinic.json.
+static func skeleton_for(seed: String, depth: int) -> StringName:
+	var weights: Dictionary = data().get("skeletons", {})
+	var total := 0
+	for k in SKELETONS:
+		total += maxi(0, int(weights.get(String(k), 0)))
+	if total <= 0:
+		return RING
+	var n := Rng.make_rng("skeleton:%s:%d" % [seed, depth]).int_in(0, total - 1)
+	for k in SKELETONS:
+		n -= maxi(0, int(weights.get(String(k), 0)))
+		if n < 0:
+			return k
+	return RING
+
+## Two wards side by side along a run, `span` cells from `from`: each has its own door on the hall, near the pair's
+## outer ends, and a back door joins them at the far end, so the pair is a way through and never a dead end. A store
+## behind each where there is room (a dead end off the ward). Returns the two rooms.
+static func _ward_pair(b: Builder, rng: Rng, level: int, run: Run, from: int, span: int, depth: int, store_depth: int) -> Array[Floor.Room]:
+	var first := span / 2 + rng.int_in(0, span % 2)
+	var out: Array[Floor.Room] = []
+	var at := from
+	for i in 2:
+		var w := first if i == 0 else span - first
+		var r := _run_rect(run, at, w, 0, depth)
+		var kind := &"ward" if mini(w, depth) >= 4 and w * depth >= 24 else &"exam"
+		out.append(_add_room(b, level, kind, r.position.x, r.position.y, r.size.x, r.size.y))
+		var along := at + rng.int_in(0, 1) if i == 0 else at + w - 1 - rng.int_in(0, 1)
+		var inner := _run_cell(run, along, 1)
+		var outer := _run_cell(run, along, 0)
+		_add_door(b, level, outer.x, outer.y, inner.x, inner.y)
+		at += w
+	var back := depth - rng.int_in(0, 1)
+	var p := _run_cell(run, from + first - 1, back)
+	var q := _run_cell(run, from + first, back)
+	_add_door(b, level, p.x, p.y, q.x, q.y)
+	if store_depth >= 2:
+		at = from
+		for i in 2:
+			var w := first if i == 0 else span - first
+			var sw := rng.int_in(3, mini(5, w))
+			var off := at + rng.int_in(0, w - sw)
+			_store_behind(b, rng, level, run, off, sw, depth, store_depth)
+			at += w
+	return out
+
+## A store behind a ward: `w` cells along the run from `along`, up to `depth` deep beyond layer `layer0`.
+static func _store_behind(b: Builder, rng: Rng, level: int, run: Run, along: int, w: int, layer0: int, depth: int) -> void:
+	var d := 0
+	while d < depth and _layer_free(b, level, run, along, w, layer0 + d + 1):
+		d += 1
+	if d < 2 or b.budget < 1:
+		return
+	d = mini(d, rng.int_in(2, 4))
+	var r := _run_rect(run, along, w, layer0, d)
+	_add_room(b, level, _not_ward(_room_kind_for(w, d)), r.position.x, r.position.y, r.size.x, r.size.y)
+	var o := along + rng.int_in(0, w - 1)
+	var front := _run_cell(run, o, layer0)
+	var back := _run_cell(run, o, layer0 + 1)
+	_add_door(b, level, front.x, front.y, back.x, back.y)
+
+## A store with its door on a run, somewhere between `from` and `to` along it: 3 to 5 cells along, 3 or 4 deep.
+static func _store_off(b: Builder, rng: Rng, level: int, run: Run, from: int, to: int) -> void:
+	var w := rng.int_in(3, mini(5, to - from + 1))
+	var along := rng.int_in(from, to - w + 1)
+	var want := rng.int_in(3, 4)
+	var d := 0
+	while d < want and _layer_free(b, level, run, along, w, d + 1):
+		d += 1
+	if d < 2:
+		return
+	var r := _run_rect(run, along, w, 0, d)
+	_add_room(b, level, _not_ward(_room_kind_for(w, d)), r.position.x, r.position.y, r.size.x, r.size.y)
+	var o := along + rng.int_in(0, w - 1)
+	var inner := _run_cell(run, o, 1)
+	var outer := _run_cell(run, o, 0)
+	_add_door(b, level, outer.x, outer.y, inner.x, inner.y)
+
+## The streets, canonical (rows run west to east, the lift off the north side of the first street's west end):
+##
+##   level 0                                   level 1
+##        lift   stair                              +-hall-+-------+
+##   ======A===============+                        |      |       |
+##   | ward | ward | atrium  C station, ward        +------+gallery+
+##   |  (back door) |        C ward (back doors)           | o o o |
+##   +---passage----+        C                      +------+gallery+
+##     stores     +====B===+=============           |      |-------+--hall-- to the stair
+##                  ward | ward   suites  stair
+##
+## Street A, the short hall C down the atrium's far side, and street B, which starts under the atrium's near corner
+## and runs on to the far end. A back passage from A's near end runs behind the first wards to the atrium, so the lift is
+## never at the end of one hall. Every hall ends at a door, a stair or another hall. Upstairs the gallery runs right
+## round the atrium's opening, a hall north of it to one stair and a hall south of it to the other.
+static func _lay_out_spine(seed: String, depth: int, W: int, H: int, draw: int) -> Canonical:
+	var root := Rng.make_rng("clinic-spine:%s:%d" % [seed, depth] + (":%d" % draw if draw > 0 else ""))
+	var shape := root.fork("shape")
+	var b := _new_builder(W, H)
+
+	# --- Where the streets run.
+	var spare := W - 32  # cells to share out between the three parts of the width
+	var wC := 2 if shape.chance(0.4) else 1
+	var x0 := MARGIN
+	var x1 := W - 1 - MARGIN
+	var west := 10 + shape.int_in(0, mini(4, spare / 2))
+	var aw := 8 + shape.int_in(0, mini(4, maxi(0, (W - 2 * MARGIN) - west - 8 - wC - 10)))
+	var ax0 := x0 + west
+	var c0 := ax0 + aw
+	var c1 := c0 + wC - 1
+	var wA := 2 if shape.chance(0.5) else 1
+	var wB := 2 if shape.chance(0.5) else 1
+	var a_in := shape.int_in(0, 2)
+	var a0 := MARGIN + NORTH_BAND + a_in
+	var a1 := a0 + wA - 1
+	# (One of the two is moved in, so no hall upstairs is longer than the RING's longest.)
+	var b1 := H - 1 - MARGIN - NORTH_BAND - shape.int_in(1 if a_in == 0 else 0, 2)
+	var b0 := b1 - wB + 1
+	_carve(b, 0, x0, a0, c1 - x0 + 1, wA, Floor.CORRIDOR)
+	_carve(b, 0, c0, a0, wC, b1 - a0 + 1, Floor.CORRIDOR)
+	_carve(b, 0, ax0, b0, x1 - ax0 + 1, wB, Floor.CORRIDOR)
+	# Upstairs: the gallery round the atrium's opening.
+	_carve(b, 1, ax0 - 1, a0, c1 - ax0 + 2, wA, Floor.CORRIDOR)
+	_carve(b, 1, ax0 - 1, b0, c1 - ax0 + 2, wB, Floor.CORRIDOR)
+	_carve(b, 1, ax0 - 1, a0, 1, b1 - a0 + 1, Floor.CORRIDOR)
+	_carve(b, 1, c0, a0, wC, b1 - a0 + 1, Floor.CORRIDOR)
+
+	# --- The atrium: a hall two storeys tall, between the streets.
+	var atrium := _add_room(b, 0, &"atrium", ax0, a1 + 1, aw, b0 - a1 - 1)
+	_carve(b, 1, atrium.x, atrium.y, atrium.w, atrium.h, Floor.ATRIUM_OPEN)
+	var nx := ax0 + shape.int_in(1, aw - 2)
+	_add_door(b, 0, nx, a1, nx, a1 + 1)
+	var sx := ax0 + shape.int_in(0, 1)  # at the end of street B, so that end is a way through
+	_add_door(b, 0, sx, b0, sx, b0 - 1)
+	var ey := atrium.y + shape.int_in(atrium.h / 3, 2 * atrium.h / 3)
+	_add_door(b, 0, c0, ey, c0 - 1, ey)
+
+	# --- The lift's lobby off street A, at its near end. Two doors, so it is not a dead end.
+	var lw := 5
+	var ld := 4
+	var lx := x0 + shape.int_in(0, 1)
+	_add_room(b, 0, &"lobby", lx, a0 - ld, lw, ld)
+	_add_door(b, 0, lx, a0, lx, a0 - 1)
+	_add_door(b, 0, lx + lw - 1, a0, lx + lw - 1, a0 - 1)
+	var landing := Floor.Pos.make(0, lx + lw / 2, a0 - ld)
+	_set_cell(b, 0, landing.x, landing.y, Floor.LANDING)
+	b.reserved[1][landing.y * W + landing.x] = 1  # elevator shaft
+	for level in 2:
+		for dy in range(1, CAR_ZONE_D + 1):
+			for dx in range(-(CAR_ZONE_W / 2), CAR_ZONE_W / 2 + 1):
+				b.reserved[level][(landing.y - dy) * W + landing.x + dx] = 1
+
+	# --- Two stairs, one off each street (north from A; south from B at its far end), or on about half the floors one alone:
+	# then it is on B just past hall C, so the upper storey is the far side of the floor. (These streets are a shorter
+	# walk than the RING's square; the floors with one stair bring the average walk back to the RING's.)
+	var stair_rng := root.fork("stairs")
+	var two_stairs := stair_rng.chance(0.5)
+	var s1 := stair_rng.int_in(lx + lw + 1, ax0 - 2) if stair_rng.chance(0.5) else stair_rng.int_in(ax0 + 1, c0 - 3)
+	var s2 := x1 - stair_rng.int_in(0, 2) if two_stairs else c1 + 1 + stair_rng.int_in(1, 2)
+	if two_stairs:
+		b.stairs.append(Floor.Stair.make(s1, a0 - 1, &"n", STAIR_LENGTH))
+	b.stairs.append(Floor.Stair.make(s2, b1 + 1, &"s", STAIR_LENGTH))
+	for stair in b.stairs:
+		for c in Floor.stair_cells(stair):
+			_set_cell(b, 0, c.x, c.y, Floor.STAIR)
+			_set_cell(b, 1, c.x, c.y, Floor.STAIR)
+	var hn := a0 - STAIR_LENGTH - 1
+	var hs := b1 + STAIR_LENGTH + 1
+	var hw := mini(s1, ax0 - 1) if two_stairs else ax0 - 1
+	_carve(b, 1, hw, hn, c1 - hw + 1, 1, Floor.CORRIDOR)
+	_carve(b, 1, ax0 - 1, hn, 1, a0 - hn, Floor.CORRIDOR)
+	_carve(b, 1, c1, hn, 1, a0 - hn, Floor.CORRIDOR)
+	_carve(b, 1, ax0 - 1, hs, s2 - ax0 + 2, 1, Floor.CORRIDOR)
+	_carve(b, 1, ax0 - 1, b1, 1, hs - b1, Floor.CORRIDOR)
+	_carve(b, 1, c1, b1, 1, hs - b1, Floor.CORRIDOR)
+
+	# --- Rooms downstairs: the ward pairs first, then what fits along the streets.
+	var deeper := maxi(0, depth - 1)
+	var gap := 0.3 + 0.03 * deeper
+	var max_rooms := mini(40, 32 + 3 * depth)
+	var r0 := root.fork("rooms0")
+	b.budget = int(floor(max_rooms * 0.62)) - b.rooms.size()
+	# Beside the atrium, off street A: the second ward also opens into the atrium.
+	var a_south := Run.make(&"h", a1, x0, ax0 - 1, 1)
+	var pd := r0.int_in(5, 7)
+	# A back passage round them, from street A's near end to a door of the atrium: from the lift's doors there are two
+	# ways to run by the halls alone, east along the street and down the passage (tests/prop_skeletons.gd).
+	var back := a1 + pd + 1
+	_carve(b, 0, x0, a1 + 1, 1, pd + 1, Floor.CORRIDOR)
+	_carve(b, 0, x0, back, west, 1, Floor.CORRIDOR)
+	_add_door(b, 0, ax0 - 1, back, ax0, back)
+	var pair := _ward_pair(b, r0, 0, a_south, x0 + 1, west - 1, pd, 0)
+	var wy := pair[1].y + r0.int_in(1, pair[1].h - 2)
+	_add_door(b, 0, ax0 - 1, wy, ax0, wy)
+	# In the elbow: the nurses' station at the head of hall C, then two wards down to street B, a back door between each.
+	var ew := x1 - c1
+	var sh := r0.int_in(3, 4)
+	var station := _add_room(b, 0, &"station", c1 + 1, a0, mini(ew, r0.int_in(4, 6)), sh)
+	var sy := a0 + r0.int_in(0, sh - 1)
+	_add_door(b, 0, c1, sy, c1 + 1, sy)
+	var rows := b0 - (a0 + sh)
+	var h1 := rows / 2
+	var c_east := Run.make(&"v", c1, a0 + sh, b0 - 1, 1)
+	var ww := mini(ew, r0.int_in(6, 8))
+	for i in 2:
+		var h := h1 if i == 0 else rows - h1
+		var y := a0 + sh if i == 0 else a0 + sh + h1
+		_add_room(b, 0, &"ward" if h >= 4 and ww * h >= 24 else &"exam", c1 + 1, y, ww, h)
+		if i == 0:
+			var dx := c1 + 1 + r0.int_in(0, station.w - 1)
+			_add_door(b, 0, dx, y - 1, dx, y)
+			var dy := y + r0.int_in(0, h - 1)
+			_add_door(b, 0, c1, dy, c1 + 1, dy)
+		else:
+			var dx := c1 + 1 + r0.int_in(ww / 2, ww - 1)
+			_add_door(b, 0, dx, y - 1, dx, y)
+			var ox := c1 + 1 + r0.int_in(ww / 2, ww - 1)
+			_add_door(b, 0, ox, b0, ox, b0 - 1)
+		if ew - ww >= 2 and h >= 3:
+			_store_behind(b, r0, 0, c_east, y + r0.int_in(0, h - mini(h, 4)), mini(h, 4), ww, ew - ww)
+	# Off street B's far side: a pair under the atrium, or at the street's end when no stair is there. The rest of the
+	# street and the north of A fill up below.
+	var b_south := Run.make(&"h", b1, ax0, x1, 1)
+	var bd := r0.int_in(5, 7)
+	var ps := r0.int_in(10, mini(13, s2 - ax0 - 6)) if two_stairs else mini(x1 - s2, 13)
+	_ward_pair(b, r0, 0, b_south, ax0 if two_stairs else x1 - ps + 1, ps, bd, H - 1 - MARGIN - b1 - bd)
+	# Two stores on the passage's outer side, one to each half of its long leg, before the rest is left to chance: whoever
+	# goes that way finds a door on every floor. (The first always; the second out of the same budget as every room.)
+	var stores := root.fork("passage")
+	var south := Run.make(&"h", back, x0, ax0 - 1, 1)
+	_store_off(b, stores, 0, south, x0, x0 + west / 2 - 1)
+	if west >= 10 and b.budget >= 1:
+		_store_off(b, stores, 0, south, x0 + west / 2, ax0 - 1)
+	_fill_along(b, r0, 0, Run.make(&"h", a0, x0, c1, -1), FillOptions.make(gap, NORTH_BAND, 0.3 + 0.1 * deeper, 2))
+	_fill_along(b, r0, 0, south, FillOptions.make(gap, NORTH_BAND, 0.3 + 0.1 * deeper))
+	_fill_along(b, r0, 0, b_south, FillOptions.make(gap, NORTH_BAND, 0.3 + 0.1 * deeper, 1))
+	_fill_along(b, r0, 0, Run.make(&"h", b0, c1 + 1, x1, -1), FillOptions.make(gap, NORTH_BAND, 0.2))
+
+	# --- Rooms upstairs.
+	var r1 := root.fork("rooms1")
+	b.budget = max_rooms - b.rooms.size()
+	# A pair of wards off the gallery, over the wards of street A or of the elbow.
+	var uw := r1.chance(0.5)
+	var up_side := Run.make(&"v", ax0 - 1 if uw else c1, a0, b1, -1 if uw else 1)
+	var ud := r1.int_in(5, 7)
+	var us := r1.int_in(10, mini(13, b1 - a0 + 1))
+	_ward_pair(b, r1, 1, up_side, a0 + r1.int_in(0, b1 - a0 + 1 - us), us, ud, (west - 1 if uw else ew) - ud)
+	# A stretch of five cells in the middle of each far hall has no door on either side: a plain length of hall, where
+	# lamps can fail (sim/dangers/failing_lights.gd) on every floor as on the RING.
+	var qn := ax0 + r1.int_in(0, aw - QUIET)
+	var qs := ax0 + r1.int_in(0, aw - QUIET)
+	var upper: Array = [
+		[Run.make(&"v", ax0 - 1, a0, hs, -1), FillOptions.make(gap, NORTH_BAND, 0.25)],
+		[Run.make(&"v", c1, hn, hs, 1), FillOptions.make(gap, NORTH_BAND, 0.25)],
+		[Run.make(&"h", hn, hw, qn - 1, -1), FillOptions.make(gap, NORTH_BAND)],
+		[Run.make(&"h", hn, qn + QUIET, c1, -1), FillOptions.make(gap, NORTH_BAND)],
+		[Run.make(&"h", hs, ax0 - 1, qs - 1, 1), FillOptions.make(gap, NORTH_BAND)],
+		[Run.make(&"h", hs, qs + QUIET, s2, 1), FillOptions.make(gap, NORTH_BAND)],
+		[Run.make(&"h", hn, hw, qn - 1, 1), FillOptions.make(gap, STAIR_LENGTH)],
+		[Run.make(&"h", hn, qn + QUIET, c1, 1), FillOptions.make(gap, STAIR_LENGTH)],
+		[Run.make(&"h", hs, ax0 - 1, qs - 1, -1), FillOptions.make(gap, STAIR_LENGTH)],
+		[Run.make(&"h", hs, qs + QUIET, s2, -1), FillOptions.make(gap, STAIR_LENGTH)],
+	]
+	for item: Array in _shuffled(r1, upper):
+		_fill_along(b, r1, 1, item[0], item[1])
+
+	var out := Canonical.new()
+	out.b = b
+	out.landing = landing
+	for y in range(a1 + 1, back):
+		out.passage.append(Vector2i(x0, y))
+	for x in range(x0, ax0):
+		out.passage.append(Vector2i(x, back))
+	return out
+
+# ---------------------------------------------------------------------------------------------
 # Orientation: one of the grid's symmetries, applied to everything.
 
 ## Symmetry number k of a W x H grid (TypeScript: symmetries(W, H)[k]).
@@ -553,8 +860,9 @@ static func _transform(b: Builder, landing: Floor.Pos, k: int) -> Canonical:
 
 # ---------------------------------------------------------------------------------------------
 
-## generateClinic(seed, depth, { width, height }); width/height 0 mean the default for the depth.
-static func generate_clinic(seed: String, depth: int, width: int = 0, height: int = 0) -> Floor.FloorPlan:
+## generateClinic(seed, depth, { width, height }); width/height 0 mean the default for the depth. `skeleton`: see the
+## header; RING is the plan every stored result was recorded with.
+static func generate_clinic(seed: String, depth: int, width: int = 0, height: int = 0, skeleton: StringName = RING) -> Floor.FloorPlan:
 	var size := clinic_size(depth)
 	var W := width if width != 0 else size.x
 	var H := height if height != 0 else size.y
@@ -562,13 +870,38 @@ static func generate_clinic(seed: String, depth: int, width: int = 0, height: in
 		push_error("clinic needs at least 32x32 cells, got %dx%d" % [W, H])
 		return null
 
-	var canon := _lay_out(seed, depth, W, H)
+	if test_skeleton != &"":
+		skeleton = test_skeleton
+	if skeleton != SPINE:
+		return _plan_of(seed, depth, W, H, RING, 0)
+	# A floor on the SPINE that is all close to the lift is drawn again, a few times at most; the longest of them stands.
+	var best: Floor.FloorPlan = null
+	var most := -1
+	for draw in REDRAWS + 1:
+		var p := _plan_of(seed, depth, W, H, SPINE, draw)
+		var far := 0
+		for d in Floor.distances_from(p, p.landing):
+			far = maxi(far, d)
+		if far > most:
+			best = p
+			most = far
+		if far >= FAR_LEAST:
+			break
+	return best
+
+## One floor on a skeleton. `draw`: which drawing of it (the SPINE only; 0 the first).
+static func _plan_of(seed: String, depth: int, W: int, H: int, skeleton: StringName, draw: int) -> Floor.FloorPlan:
+	var canon := _lay_out_spine(seed, depth, W, H, draw) if skeleton == SPINE else _lay_out(seed, depth, W, H)
 	var pick := Rng.make_rng("clinic:%s:%d" % [seed, depth]).fork("orient").int_in(0, _symmetry_count(W, H) - 1)
 	var t := _transform(canon.b, canon.landing, pick)
 	var b := t.b
 
 	var plan := Floor.FloorPlan.new()
 	plan.place = &"clinic"
+	plan.skeleton = SPINE if skeleton == SPINE else &""
+	for c in canon.passage:
+		var at := _xf(pick, W, H, c.x, c.y)
+		plan.passage.append(at.y * W + at.x)
 	plan.seed = seed
 	plan.depth = depth
 	plan.width = W

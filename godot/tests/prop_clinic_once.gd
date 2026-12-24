@@ -114,7 +114,7 @@ func test_off_by_default_and_on_in_the_rooms(t: T) -> void:
 	# RC1 added three parameters after clinic_once_ (rec_pct_, resume_floors_, shop_cabinet_), in that agreed order.
 	var at_oc := names.find("clinic_once_")
 	t.check(at_oc > 0, "clinic_once_ is a HostRules._init parameter")
-	t.eq(str(names.slice(at_oc + 1)), str(["rec_pct_", "resume_floors_", "shop_cabinet_"]), "only RC1's three follow clinic_once_")
+	t.eq(str(names.slice(at_oc + 1)), str(["rec_pct_", "resume_floors_", "shop_cabinet_", "with_skeletons_"]), "only RC1's three and SK1's with_skeletons_ follow clinic_once_")
 	t.eq(names[at_oc - 1], "door_time_", "right after T6C's door_time_")
 	var r := rules(1, {"clinic_once_": true})
 	var s := r.prepare(Run.create_run("oc1", ids(2), Places.FULL))

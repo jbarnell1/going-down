@@ -23,6 +23,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Run = preload("res://sim/run.gd")
 const Floor = preload("res://sim/floor.gd")
 const Move = preload("res://sim/move.gd")
@@ -808,3 +809,9 @@ func test_on_the_new_figure_the_second_is_darker_in_its_own_materials(t: T) -> v
 		t.check(c2.get_luminance() < c1.get_luminance() * 0.9, "the second's surface %d is darker: %s vs %s" % [i, c2, c1])
 	first.queue_free()
 	second.queue_free()
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_the_second_starts_far_and_out_of_sight_of_the_landing_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_the_second_starts_far_and_out_of_sight_of_the_landing)

@@ -9,6 +9,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Run = preload("res://sim/run.gd")
 const Move = preload("res://sim/move.gd")
 const Floor = preload("res://sim/floor.gd")
@@ -254,7 +255,8 @@ func test_where_it_is(t: T) -> void:
 			t.eq(var_to_str(_records(_floor_of(seed, ["all", "lens_lock"]))), var_to_str(recs), "%s: the same again" % seed)
 	t.check(got * 100 >= seeds * 80, "at least 80 in 100 first floors have one (%d of %d)" % [got, seeds])
 	t.check(near * 100 >= got * 80, "and most are within a talking voice's reach of each other (%d of %d)" % [near, got])
-	t.eq(digest.md5_text(), "cd6cb4fa6a9dc0e092f65841f8c2e653", "the same locks as on every other start of the engine and every machine")
+	if not Plans.spine():
+		t.eq(digest.md5_text(), "cd6cb4fa6a9dc0e092f65841f8c2e653", "the same locks as on every other start of the engine and every machine")
 	t.note("%d of %d floors, %d within talking reach" % [got, seeds, near])
 
 static func _room_of(plan: Floor.FloorPlan, r: Dictionary) -> Floor.Room:
@@ -610,3 +612,12 @@ static func _walk(s: Run.RunState, from: Move.Body, to: Move.Body) -> Array:
 			if tries > 200:
 				return [null, 0.0]
 	return [b, secs]
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_where_it_is_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_where_it_is)
+
+func test_it_keeps_off_a_danger_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_it_keeps_off_a_danger)

@@ -103,6 +103,20 @@ static func with_recreation(deck: Array) -> Array[StringName]:
 		out.append(RECREATION)
 	return out
 
+## SK1, more than one Clinic skeleton (net/host_rules.gd with_skeletons): a deck marker only, never a place. A deck
+## that carries it draws each Clinic floor's skeleton from the seed (sim/clinic.gd skeleton_for) on the host and every
+## screen; every other floor, and every function here for a deck without it, is exactly what it was.
+const SKELETONS := &"skeletons"
+
+## The deck with the skeletons marker (once, at the end; the places keep their order).
+static func with_skeletons(deck: Array) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for p: Variant in deck:
+		out.append(StringName(p))
+	if not out.has(SKELETONS):
+		out.append(SKELETONS)
+	return out
+
 ## Whether the deck repeats its floors in cycles.
 static func cycles_in(deck: Array) -> bool:
 	return deck.has(CYCLES)
@@ -194,7 +208,7 @@ static func _deck_or_clinic(deck: Array) -> Array[StringName]:
 	var out: Array[StringName] = []
 	for p: Variant in deck:
 		var sp := StringName(p)
-		if sp != PRISON and sp != CYCLES and sp != REACTOR and sp != RECREATION and not out.has(sp):
+		if sp != PRISON and sp != CYCLES and sp != REACTOR and sp != RECREATION and sp != SKELETONS and not out.has(sp):
 			out.append(sp)
 	if out.is_empty():
 		out.append(CLINIC)
@@ -244,7 +258,7 @@ static func generate(seed: String, depth: int, deck: Array = FULL, garden_dense:
 			return Station.generate_station(seed, depth)
 		Orientation.PLACE:
 			return Orientation.generate(seed, depth)
-	return Clinic.generate_clinic(seed, depth)
+	return Clinic.generate_clinic(seed, depth, 0, 0, Clinic.skeleton_for(seed, depth) if deck.has(SKELETONS) else Clinic.RING)
 
 ## The resident a floor starts with, at plan.entity_start in its own body. THE one place a floor's
 ## resident is made (run.gd, net/host_rules.gd).

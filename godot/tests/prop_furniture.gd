@@ -24,6 +24,7 @@ extends RefCounted
 @warning_ignore_start("integer_division")
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const Hides = preload("res://sim/hides.gd")
 const Playroom = preload("res://sim/playroom.gd")
@@ -60,7 +61,7 @@ class Fl:
 	var solids: Move.Solids
 
 static func floor_of(place: StringName, floor_seed: String, depth: int) -> Fl:
-	var key := "%s:%s/%d" % [place, floor_seed, depth]
+	var key := "%s:%s/%d%s" % [place, floor_seed, depth, Clinic.test_skeleton]
 	if not _cache.has(key) or not Furniture.test_break.is_empty():
 		var f := Fl.new()
 		f.place = place
@@ -261,7 +262,7 @@ static func walks_to_reached(g: Grid, on: Run.RunState, seen: PackedByteArray, b
 
 func test_nobody_sealed_in_or_stuck(t: T) -> void:
 	_apply_break()
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		var lost_cells := 0
 		var fronts := 0
 		var bad_fronts := 0
@@ -375,7 +376,7 @@ func test_nobody_sealed_in_or_stuck(t: T) -> void:
 
 func test_where_pieces_stand(t: T) -> void:
 	_apply_break()
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		var bad := 0
 		var kinds := {}
 		var total := 0
@@ -449,7 +450,7 @@ func test_same_list_for_everyone(t: T) -> void:
 	var got := {}
 	var differ := 0
 	var mismatched := 0
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		for f in floors(t.quick, place):
 			var h := Furniture.hash_of(f.pieces)
 			var again_plan := Clinic.generate_clinic(f.plan.seed, f.plan.depth) if place == &"clinic" else Annex.generate_annex(f.plan.seed, f.plan.depth)
@@ -459,7 +460,7 @@ func test_same_list_for_everyone(t: T) -> void:
 				if differ <= 3:
 					t.check(false, "%s: generated twice, hashes %s and %s" % [_key(f), h, again])
 			got[_key(f)] = h
-			if not t.recording and str(stored.get(_key(f), "(none)")) != h:
+			if not t.recording and not Plans.spine() and str(stored.get(_key(f), "(none)")) != h:
 				mismatched += 1
 				if mismatched <= 3:
 					t.check(false, "%s: furniture hash %s, stored %s" % [_key(f), h, str(stored.get(_key(f), "(none)"))])
@@ -477,6 +478,8 @@ func test_same_list_for_everyone(t: T) -> void:
 		fa.store_string("{\n" + ",\n".join(lines) + "\n}\n")
 		fa.close()
 		t.note("wrote %d hashes to %s" % [keys.size(), HASHES_PATH])
+	if Plans.spine():
+		return
 	# Same-shaped Annex rooms: identical pieces in their canonical frames.
 	var groups_total := 0
 	var compared := 0
@@ -617,7 +620,7 @@ func test_off_unless_asked_and_the_resident_unchanged(t: T) -> void:
 	# from the landing (the same bodies either way), facing a wall, for two minutes.
 	var moved := 0
 	var unlike := 0
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		for i in (2 if t.quick else 6):
 			var s0 := HostRules.new(true, 1 + i % 3, [place]).prepare(Run.create_run("res-%d" % i, ids))
 			var s1 := Run.with_furniture(s0)
@@ -650,7 +653,7 @@ func test_off_unless_asked_and_the_resident_unchanged(t: T) -> void:
 
 func test_walks_arrive(t: T) -> void:
 	_apply_break()
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		var walks := 0
 		var arrived := 0
 		var fl := floors(t.quick, place)
@@ -687,3 +690,21 @@ func test_walks_arrive(t: T) -> void:
 					t.check(false, "%s: a walk from the landing to L%d %d,%d stopped at %.2f,%.2f L%d" % [_key(f), goal.level, goal.x, goal.y, b.x, b.z, b.level])
 		t.eq(arrived, walks, "%s: walks that arrived" % place)
 		t.note("%s: %d walks round the furniture from the landing to room cells and hide fronts, all arrived" % [place, walks])
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_nobody_sealed_in_or_stuck_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_nobody_sealed_in_or_stuck)
+
+func test_where_pieces_stand_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_where_pieces_stand)
+
+func test_same_list_for_everyone_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_same_list_for_everyone)
+
+func test_drawn_is_solid_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_drawn_is_solid)
+
+func test_walks_arrive_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_walks_arrive)

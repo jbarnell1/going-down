@@ -35,6 +35,14 @@ const BUMPER_COLOURS: Array[Color] = [
 	Color(0.23, 0.35, 0.33), Color(0.28, 0.43, 0.40), Color(0.34, 0.50, 0.46),
 	Color(0.39, 0.55, 0.50), Color(0.43, 0.57, 0.53),
 ]
+## The same rail in the back passage of the Clinic's second skeleton (the plan's "passage"): a worn cream and not the
+## streets' teal, so one knows which of the two one is in. Paler than the teal as well, clean or grimed, for the dark.
+const SERVICE_COLOURS: Array[Color] = [
+	Color(0.50, 0.42, 0.27), Color(0.60, 0.51, 0.33), Color(0.70, 0.60, 0.40),
+	Color(0.74, 0.64, 0.44), Color(0.77, 0.67, 0.47),
+]
+const BUMPER_GRIME := Color(0.23, 0.25, 0.17)
+const SERVICE_GRIME := Color(0.40, 0.33, 0.20)
 ## How many lights nearest the camera cast shadows at the "full" quality level.
 const SHADOW_LIGHTS := 4
 ## The render layer of the lower storey's chunk meshes, and the cull mask of a lamp under the upper
@@ -76,6 +84,8 @@ var mat_wall: ShaderMaterial
 var mat_floor: ShaderMaterial
 var mat_ceiling: ShaderMaterial
 var mat_rail: ShaderMaterial
+## The cells of the lower storey that are the plan's back passage (y * W + x), if it has one.
+var _passage := {}
 var mat_glow: ShaderMaterial
 var _chunks := {}
 var main_lights: Array[Light3D] = []
@@ -284,6 +294,9 @@ func cell_center(level: int, x: int, y: int) -> Vector3:
 	return Vector3((x + 0.5) * S, level * LH, (y + 0.5) * S)
 
 func _index_rooms() -> void:
+	_passage.clear()
+	for i: Variant in plan.get("passage", []):
+		_passage[int(i)] = true
 	for l in 2:
 		var a := PackedInt32Array()
 		a.resize(W * H)
@@ -460,11 +473,15 @@ func _wall_edge(level: int, x0: float, z0: float, x1: float, z1: float, cellA: V
 					_glow_piece(level, a, b, side[1], STRIP_Y0, STRIP_Y1, STRIP_COLOR)
 				if clinic_wall and walkable(level, cell.x, cell.y):
 					var dirt := smoothstep(0.22, 0.95, corruption(level, cell.x, cell.y))
-					_clinic_bumper(level, a, b, side[1], f > 0.001 or ext0, t < S - 0.001 or ext1, dirt)
+					_clinic_bumper(level, a, b, side[1], f > 0.001 or ext0, t < S - 0.001 or ext1, dirt, level == 0 and _passage.has(cell.y * W + cell.x))
+
+## The rail's colour on band j of its profile.
+static func bumper_colour(j: int, dirt: float, service: bool) -> Color:
+	return SERVICE_COLOURS[j].lerp(SERVICE_GRIME, dirt * 0.72) if service else BUMPER_COLOURS[j].lerp(BUMPER_GRIME, dirt * 0.72)
 
 ## A wipe-clean bed bumper on a solid wall part. Its profile returns to the wall at a doorway or
 ## a corner. At a straight cell boundary the profiles join without an end.
-func _clinic_bumper(level: int, a: Vector3, b: Vector3, n: Vector3, cap_a: bool, cap_b: bool, dirt: float) -> void:
+func _clinic_bumper(level: int, a: Vector3, b: Vector3, n: Vector3, cap_a: bool, cap_b: bool, dirt: float, service := false) -> void:
 	var along := (b - a).normalized()
 	var turn := minf(0.056, a.distance_to(b) * 0.35)
 	var face := n * (WALL_T * 0.5) + Vector3.UP * (level * LH)
@@ -493,7 +510,7 @@ func _clinic_bumper(level: int, a: Vector3, b: Vector3, n: Vector3, cap_a: bool,
 			var normal := (v - u).cross(x - u).normalized()
 			if normal.dot(n) < 0.0:
 				normal = -normal
-			var color := BUMPER_COLOURS[j - 1].lerp(Color(0.23, 0.25, 0.17), dirt * 0.72)
+			var color := bumper_colour(j - 1, dirt, service)
 			ANNEX_VIEW.quad(st, u, v, w, x, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, normal, color)
 
 # The horizontal face of a wall slab at height y (the underside of a lintel, the top of a rail).
@@ -900,7 +917,7 @@ func _build_signs_and_decals() -> void:
 ## Clinic's white and steel (client/annex_view.gd hide_boxes), the plain pieces as their glb models, each centred
 ## on its footprint and turned to its facing. Nothing floor-standing is placed here by itself any more.
 func _build_furniture() -> void:
-	var fp := ClinicPlan.generate_clinic(str(plan.seed), int(plan.depth))
+	var fp := ClinicPlan.generate_clinic(str(plan.seed), int(plan.depth), 0, 0, StringName(plan.get("skeleton", ClinicPlan.RING)))
 	if fp.width != W or fp.height != H:
 		push_error("level: the Clinic plan for %s/%d does not match the one being drawn" % [plan.seed, plan.depth])
 		return

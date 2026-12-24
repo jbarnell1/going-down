@@ -1,6 +1,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Entity = preload("res://sim/entity.gd")
 const Floor = preload("res://sim/floor.gd")
 const Follow = preload("res://sim/follow.gd")
@@ -304,3 +305,9 @@ func test_normal_room_entry_points_enable_routing_and_empty_playroom_is_unchange
 		moved = moved or a.orderly.moving
 		t.check(a.orderly.body.same(b.orderly.body) and a.orderly.anim == b.orderly.anim, "Minder keeps the same positions and animation without shared solids")
 	t.check(moved, "the Playroom fixture actually moved the Minder")
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_routes_reach_the_landing_across_long_generated_floors_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_routes_reach_the_landing_across_long_generated_floors)

@@ -1,5 +1,5 @@
 # RC1's three run flags (net/host_rules.gd rec_pct_, resume_floors_, shop_cabinet_; sim/run.gd "RC1"). Checked:
-#   1. they are HostRules._init's last three parameters, in the agreed order after OC1's clinic_once_;
+#   1. they are HostRules._init's three parameters after OC1's clinic_once_, in the agreed order (SK1's with_skeletons_ follows);
 #   2. each is off by default and off in a run made as before; each is on only with what it changes (rec_pct with the
 #      Recreation Room and the day loop, resume_floors with the day loop, shop_cabinet with the shop); copy() keeps it;
 #   3. the game's rooms pass all three, after clinic_once, and `rec_pct=0`, `resume_floors=0`, `shop_cabinet=0`
@@ -30,7 +30,7 @@ static func ids(n: int) -> Array[String]:
 
 func test_the_tail(t: T) -> void:
 	var names := init_names()
-	t.eq(names.slice(names.size() - 4), ["clinic_once_", "rec_pct_", "resume_floors_", "shop_cabinet_"] as Array[String], "RC1's three come last, after OC1's clinic_once_")
+	t.eq(names.slice(names.size() - 5), ["clinic_once_", "rec_pct_", "resume_floors_", "shop_cabinet_", "with_skeletons_"] as Array[String], "RC1's three come after OC1's clinic_once_, then only SK1's with_skeletons_")
 
 func test_off_by_default_and_gated(t: T) -> void:
 	var plain := HostRules.new(true, 1, Places.FULL, true)
@@ -66,5 +66,6 @@ func test_the_rooms_ask_for_them(t: T) -> void:
 		var a := src.find("HostRules.clinic_once_by_arg()")
 		var b := src.find("HostRules.rec_pct_by_arg()")
 		var c := src.find("HostRules.resume_floors_by_arg()")
-		var d := src.find("HostRules.shop_cabinet_by_arg())")
-		t.check(a > 0 and a < b and b < c and c < d, "%s passes the three after clinic_once, in order, the last closing the call" % f)
+		var d := src.find("HostRules.shop_cabinet_by_arg()")
+		var e := src.find("HostRules.skeletons_%sby_arg())" % ("alone_" if f.ends_with("local_room.gd") else ""))
+		t.check(a > 0 and a < b and b < c and c < d and d < e, "%s passes the three after clinic_once, in order, then SK1's skeletons closing the call" % f)

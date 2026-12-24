@@ -26,6 +26,7 @@ extends RefCounted
 @warning_ignore_start("integer_division")
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Findables = preload("res://sim/findables.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const Hides = preload("res://sim/hides.gd")
@@ -65,7 +66,7 @@ class Fl:
 	var base := 0
 
 static func floor_of(place: StringName, floor_seed: String, depth: int) -> Fl:
-	var key := "%s:%s/%d" % [place, floor_seed, depth]
+	var key := "%s:%s/%d%s" % [place, floor_seed, depth, Clinic.test_skeleton]
 	if not _cache.has(key):
 		var f := Fl.new()
 		f.place = place
@@ -96,7 +97,7 @@ static func _steps(plan: Floor.FloorPlan, dist: PackedInt32Array, p: Furniture.P
 # 1. Where the pieces are.
 
 func test_where_the_searchable_pieces_are(t: T) -> void:
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		var bad := 0
 		var lo := 1 << 30
 		var hi := 0
@@ -159,7 +160,7 @@ static func _sheet_numbers(text: String) -> Array[int]:
 	return out
 
 func test_what_is_inside(t: T) -> void:
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		var bad := 0
 		var credits := 0
 		var share := 0.0
@@ -278,7 +279,7 @@ func test_same_fill_for_everyone(t: T) -> void:
 	var got := {}
 	var differ := 0
 	var mismatched := 0
-	for place: StringName in [&"clinic", &"annex"]:
+	for place: StringName in Plans.places([&"clinic", &"annex"]):
 		for f in floors(t.quick, place):
 			var h := Playroom.hash_plain(_fill_plain(f))
 			var plan2 := Clinic.generate_clinic(f.plan.seed, f.plan.depth) if place == &"clinic" else Annex.generate_annex(f.plan.seed, f.plan.depth)
@@ -290,7 +291,7 @@ func test_same_fill_for_everyone(t: T) -> void:
 				if differ <= 3:
 					t.check(false, "%s: dealt twice, two fills" % _key(f))
 			got[_key(f)] = h
-			if not t.recording and str(stored.get(_key(f), "(none)")) != h:
+			if not t.recording and not Plans.spine() and str(stored.get(_key(f), "(none)")) != h:
 				mismatched += 1
 				if mismatched <= 3:
 					t.check(false, "%s: fill hash %s, stored %s" % [_key(f), h, str(stored.get(_key(f), "(none)"))])
@@ -308,6 +309,8 @@ func test_same_fill_for_everyone(t: T) -> void:
 		fa.store_string("{\n" + ",\n".join(lines) + "\n}\n")
 		fa.close()
 		t.note("wrote %d hashes to %s" % [keys.size(), HASHES_PATH])
+	if Plans.spine():
+		return
 	# Same-shaped Annex rooms: identical searchable pieces (in their canonical frames); contents differ somewhere.
 	var groups := 0
 	var unlike := 0
@@ -470,3 +473,15 @@ func test_every_pin_is_the_rule_today(t: T) -> void:
 			t.check(same, "%s pins %s at %s; the rule is %s today" % [p["id"], k, str(a), str(b)])
 	t.check(pins >= 6, "pins checked: %d" % pins)
 	Findables.test_break = ""
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_where_the_searchable_pieces_are_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_where_the_searchable_pieces_are)
+
+func test_what_is_inside_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_what_is_inside)
+
+func test_same_fill_for_everyone_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_same_fill_for_everyone)

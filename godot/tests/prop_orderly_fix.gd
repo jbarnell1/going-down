@@ -485,3 +485,21 @@ func test_off_changes_nothing(t: T) -> void:
 				break
 		t.check(same, "%s: off, every tick is as before the fix (first difference at tick %d)" % [seed, first])
 		t.check(on != before, "%s: on, the run differs (the check can fail)" % seed)
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_a_walker_is_caught_and_a_sprinter_and_a_watcher_are_not_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_a_walker_is_caught_and_a_sprinter_and_a_watcher_are_not)
+
+func test_a_still_player_with_their_back_to_it_is_caught_and_it_never_walks_into_them_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_a_still_player_with_their_back_to_it_is_caught_and_it_never_walks_into_them)
+
+func test_the_trolley_is_heard_through_the_air_not_through_walls_and_floors_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_the_trolley_is_heard_through_the_air_not_through_walls_and_floors)
+
+func test_two_orderlies_chase_different_players_by_their_own_ways_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_two_orderlies_chase_different_players_by_their_own_ways)
+
+func test_they_start_in_the_dirty_part_apart_and_by_the_seed_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_they_start_in_the_dirty_part_apart_and_by_the_seed)

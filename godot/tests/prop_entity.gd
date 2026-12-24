@@ -286,7 +286,8 @@ func test_stillness_by_the_oracle(t: T) -> void:
 		t.check(c["catchRuns"] > 10 * frac, "not vacuous: runs with a catch %d" % c["catchRuns"])
 		t.check(c["graceChecks"] > 1000 * frac, "not vacuous: grace checks %d" % c["graceChecks"])
 	var want := golden_counts(t, "entity")
-	t.expect("properties.json", "%s.entity" % t.size_key(), c, "the counts")
+	if not Plans.spine():
+		t.expect("properties.json", "%s.entity" % t.size_key(), c, "the counts")
 	t.note("%d runs x 75 s: oracle checks %d, seen-ticks %d, moved >5 m %d, seen %d, runs with a catch %d (%d catches), grace ticks %d; violations %d/%d/%d/%d" % [
 		n, c["oracleChecks"], c["oracleSeenTicks"], c["moving"], c["seenRuns"], c["catchRuns"], c["catches"], c["graceChecks"],
 		c["violations"], c["frameViolations"], c["catchesWhileWatched"], c["graceViolations"]])
@@ -334,7 +335,8 @@ func test_heard_before_seen(t: T) -> void:
 	t.eq(seen_ever, 0, "seen by a listener facing away")
 	t.eq(plain_sight, 0, "in plain sight of the landing at the start")
 	t.check(float(c["minSeeLead"]) >= 1.0 and float(c["minNearLead"]) >= 1.0, "heard too late: %s" % str(c))
-	t.expect("properties.json", "%s.hear" % t.size_key(), c, "the leads")
+	if not Plans.spine():
+		t.expect("properties.json", "%s.hear" % t.size_key(), c, "the leads")
 	t.note("%d seeds: hearing leads first possible sight by min %s s (median %s s), coming within 12 m by min %s s (median %s s)%s" % [
 		n, M.to_fixed(c["minSeeLead"], 2), M.to_fixed(c["medianSeeLead"], 2), M.to_fixed(c["minNearLead"], 2), M.to_fixed(c["medianNearLead"], 2),
 		"" if want.is_empty() else "; golden: min %s s / %s s" % [M.to_fixed(want["minSeeLead"], 2), M.to_fixed(want["minNearLead"], 2)]])
@@ -413,3 +415,15 @@ static func _median(xs: Array[float]) -> float:
 	var s := xs.duplicate()
 	s.sort()
 	return s[s.size() / 2]
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_stillness_by_the_oracle_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_stillness_by_the_oracle)
+
+func test_heard_before_seen_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_heard_before_seen)
+
+func test_two_needed_one_watcher_hears_it_two_hold_it_silent_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_two_needed_one_watcher_hears_it_two_hold_it_silent)

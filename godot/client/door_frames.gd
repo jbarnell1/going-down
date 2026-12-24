@@ -27,6 +27,8 @@ const ANNEX := Color(0.84, 0.77, 0.58)
 const STEEL := Color(0.46, 0.48, 0.49)
 ## The frames are merged into one mesh per GROUP cells square per storey.
 const GROUP := 8
+## The Clinic's second skeleton has its rooms, and so its lamps, closer together: smaller patches meet fewer of them.
+const GROUP_SPINE := 4
 const STEEL_TEX := preload("res://assets/reactor/steel_plate.webp")
 
 ## Frames every plain doorway of `lv` (built up to its walls), in `tint`; `grime` (if not transparent) is mixed in by
@@ -82,7 +84,8 @@ static func _doorway(lv: Level, level: int, a: Vector2i, b: Vector2i, mid: Vecto
 		if grime.a > 0.0:
 			col = tint.lerp(grime, smoothstep(0.25, 0.9, lv.corruption(level, c.x, c.y)) * 0.8)
 		var centre := mid + n * 0.5
-		var key := "%d_%d_%d_dframe" % [level, int(floor(centre.x / (Level.S * GROUP))), int(floor(centre.z / (Level.S * GROUP)))]
+		var group := GROUP if str(lv.plan.get("skeleton", "")) == "" else GROUP_SPINE
+		var key := "%d_%d_%d_dframe" % [level, int(floor(centre.x / (Level.S * group))), int(floor(centre.z / (Level.S * group)))]
 		if not sts.has(key):
 			var st := SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)

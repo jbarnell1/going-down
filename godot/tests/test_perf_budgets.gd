@@ -41,6 +41,9 @@ const WARD_SEED := 270732579
 const BUDGET := {
 	"prison": [125, 101, 23, 0],
 	"clinic": [1485, 1025, 252, 0],
+	# SK1, the second skeleton: measured 1553/1095/208/0 on this seed, then the same 20 %. Over ten seeds it draws fewer
+	# than the first (1546/1029 against 1651/1062 on floor 1): "perf1" is a small floor on the first, a full one on it.
+	"clinic spine": [1865, 1315, 250, 0],
 	"annex": [1270, 1125, 167, 0],
 	"playroom": [2340, 2220, 119, 0],
 	"arboretum": [600, 573, 12, 0],
@@ -81,6 +84,8 @@ static func counts(place: String) -> Array:
 			return _level_counts(PrisonView.plain_plan(), "prison", null)
 		"clinic":
 			return _plan_counts(Clinic.generate_clinic(SEED, 1))
+		"clinic spine":
+			return _plan_counts(Clinic.generate_clinic(SEED, 1, 0, 0, Clinic.SPINE))
 		"annex":
 			return _plan_counts(Annex.generate_annex(SEED, 3))
 		"playroom":

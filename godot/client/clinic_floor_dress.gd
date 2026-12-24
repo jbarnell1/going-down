@@ -85,6 +85,8 @@ const KEEP_GRABBER_MIN := 1.6
 const KEEP_OTHER := 2.0
 ## Merged per GROUP cells square per storey (client/clinic_dress.gd's own size: few enough lamps meet each mesh).
 const GROUP := 6
+## On the second skeleton, whose wide halls run beside the open atrium, a size smaller (tests/test_light_pairs.gd).
+const GROUP_SPINE := 4
 
 ## Tests only: leaves the Clinic's floor and ceiling undressed.
 static var off := false
@@ -600,7 +602,8 @@ func _hole_and_tile(level: int, x: int, y: int, c: Vector3, t: float, key: Strin
 # --- geometry ---------------------------------------------------------------------------------------
 
 func _st(level: int, p: Vector3) -> SurfaceTool:
-	var key := "%d_%d_%d_%slflush" % [level, floori(p.x / (Level.S * GROUP)), floori(p.z / (Level.S * GROUP)), "far_" if _far else ""]
+	var group := GROUP if str(lv.plan.get("skeleton", "")) == "" else GROUP_SPINE
+	var key := "%d_%d_%d_%slflush" % [level, floori(p.x / (Level.S * group)), floori(p.z / (Level.S * group)), "far_" if _far else ""]
 	if not _sts.has(key):
 		var st0 := SurfaceTool.new()
 		st0.begin(Mesh.PRIMITIVE_TRIANGLES)

@@ -4,6 +4,7 @@ extends RefCounted
 ## drawing only (no solids); the same plan draws the same frames.
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Run = preload("res://sim/run.gd")
 const Clinic = preload("res://sim/clinic.gd")
 const AnnexPlan = preload("res://sim/annex.gd")
@@ -220,3 +221,15 @@ func test_frames_keep_off_the_furniture(t: T) -> void:
 						clash.append("%s at %s" % [d.kind, p])
 		t.check(clash.is_empty(), "%s: frame corners inside furniture: %s" % [f[0], ", ".join(clash.slice(0, 4))])
 	_free(floors)
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+func test_every_plain_doorway_has_a_frame_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_every_plain_doorway_has_a_frame)
+
+func test_frames_leave_the_opening_clear_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_frames_leave_the_opening_clear)
+
+func test_frames_keep_off_the_furniture_on_the_spine(t: T) -> void:
+	Plans.on_spine(t, test_frames_keep_off_the_furniture)

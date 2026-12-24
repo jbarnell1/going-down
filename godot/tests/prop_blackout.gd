@@ -5,10 +5,12 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Plans = preload("res://tests/plans.gd")
 const Snap = preload("res://tests/snap.gd")
 const Waits = preload("res://tests/waits.gd")
 const Run = preload("res://sim/run.gd")
 const M = preload("res://sim/jsmath.gd")
+const Clinic = preload("res://sim/clinic.gd")
 
 func test_dark_schedule(t: T) -> void:
 	var problems := PackedStringArray()
@@ -88,9 +90,42 @@ func test_fairness(t: T) -> void:
 				t.check(float(tb.boarded) / waits >= 0.8, "depth %d: a crew that flees boarded only %d of %d" % [depth, tb.boarded, waits])
 				t.check(tb.median_farthest > 20.0 and float(tb.chased) / waits > 0.1, "depth %d: a chase, not a walk: %s" % [depth, Waits.table_line(tb)])
 	var g: Variant = t.golden("properties.json", "%s.blackout" % t.size_key())
-	t.expect("properties.json", "%s.blackout" % t.size_key(), {"waits": waits, "tables": tables, "lines": Array(lines)}, "the tables")
+	if not Plans.spine():
+		t.expect("properties.json", "%s.blackout" % t.size_key(), {"waits": waits, "tables": tables, "lines": Array(lines)}, "the tables")
 	var wl: Array = g["lines"] if g is Dictionary else []
 	for i in lines.size():
 		t.note("now:    " + lines[i])
 		if i < wl.size() and wl[i] != lines[i]:
 			t.note("golden: " + String(wl[i]))
+
+# ---------------------------------------------------------------------------------------------
+# The same on the second skeleton (SK1; tests/plans.gd on_spine).
+
+## Fleeing from the lift in the dark by the halls alone (these bots never go into a room) loses somebody no more often on
+## the second skeleton: in about one wait in twenty at most, and no more than on the first, each with two standard
+## deviations for chance.
+func test_fleeing_the_lift_is_as_safe_on_the_spine(t: T) -> void:
+	if t.quick:
+		t.note("too few waits to tell in a quick run (tests/prop_skeletons.gd two_ways_to_run_from_the_lift is the quick half)")
+		return
+	var each := 80 if t.full else 40
+	var lost := {}
+	for kind: StringName in [&"ring", &"spine"]:
+		Clinic.test_skeleton = kind
+		lost[kind] = 0
+		for depth: int in [1, 2, 3]:
+			lost[kind] += Waits.wait_table(&"flee", depth, each).lost
+	Clinic.test_skeleton = &""
+	var n := each * 3
+	var ring := int(lost[&"ring"])
+	var spine := int(lost[&"spine"])
+	t.note("%d waits each, lost someone: ring %d, spine %d" % [n, ring, spine])
+	var most := 0.05 * n + 2.0 * sqrt(n * 0.05 * 0.95)
+	t.check(spine <= most, "on the spine %d of %d waits lost someone (at most %.1f)" % [spine, n, most])
+	t.check(spine <= ring + 2.0 * sqrt(ring + spine), "no more than on the ring: %d, there %d" % [spine, ring])
+
+func test_fairness_on_the_spine(t: T) -> void:
+	if t.quick:
+		t.note("two waits a cell say nothing without the recorded table: the default and full runs")
+		return
+	Plans.on_spine(t, test_fairness)

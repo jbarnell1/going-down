@@ -1301,7 +1301,7 @@ func test_the_words_never_name_a_rule(t: T) -> void:
 
 func test_the_tail_and_the_rooms(t: T) -> void:
 	var names := init_names()
-	t.eq(names.slice(names.size() - 10), ["minder_instr_", "recreation_", "terminal_", "all_aboard_", "leaps_", "door_time_", "clinic_once_", "rec_pct_", "resume_floors_", "shop_cabinet_"] as Array[String], "the agreed tail: ..., minder_instr_, recreation_, terminal_, then DOOR1's all_aboard_, MOVE1's leaps_, T6C's door_time_, OC1's clinic_once_ and RC1's rec_pct_, resume_floors_ and shop_cabinet_")
+	t.eq(names.slice(names.size() - 11), ["minder_instr_", "recreation_", "terminal_", "all_aboard_", "leaps_", "door_time_", "clinic_once_", "rec_pct_", "resume_floors_", "shop_cabinet_", "with_skeletons_"] as Array[String], "the agreed tail: ..., minder_instr_, recreation_, terminal_, then DOOR1's all_aboard_, MOVE1's leaps_, T6C's door_time_, OC1's clinic_once_ and RC1's rec_pct_, resume_floors_ and shop_cabinet_, SK1's with_skeletons_")
 	# SHIP-ON (owner, 30 Nov): the rooms now switch it on; terminal=0 switches it off (no such argument here).
 	t.check(HostRules.terminal_by_arg(), "the rooms switch it on unless started with terminal=0")
 	var hr := FileAccess.get_file_as_string("res://net/host_rules.gd")
