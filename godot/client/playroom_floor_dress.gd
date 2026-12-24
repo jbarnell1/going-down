@@ -134,6 +134,7 @@ static func keep_clear(level: Variant, block: Variant) -> void:
 			lvl.remove_child(c)
 			c.free()
 	build(lvl.get_meta(&"playroom", null) as Node3D, zones)
+	Level.LAMP_CUT.fit(lvl, "_pdr4")
 	lvl.set_meta(&"playroom_dr4_zones", sig)
 
 # --- where things may go --------------------------------------------------------------------------------------------

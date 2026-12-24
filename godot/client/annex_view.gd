@@ -1432,9 +1432,13 @@ func _commit_models() -> void:
 		# As Level.split_storeys does for the chunks: the upper lamps leave the lower storey alone.
 		if int(b.level) == 0:
 			node.layers = Level.LOWER_LAYER
+		# Where the copies stand: without a window the engine does not keep it (client/model_batch.gd).
+		var places: Array = []
 		for i in mm.instance_count:
-			mm.set_instance_transform(i, _instance_xf(b.xfs[i]))
+			places.append(_instance_xf(b.xfs[i]))
+			mm.set_instance_transform(i, places[i])
 			models_drawn[int(b.ids[i])] = {"name": b.name, "xf": b.xfs[i], "level": b.level, "mirror": b.mirror, "node": node, "index": i, "open": null}
+		node.set_meta(&"places", places)
 		lv.add_child(node)
 		n += 1
 	_batches.clear()

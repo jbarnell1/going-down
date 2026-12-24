@@ -61,6 +61,7 @@ const ANNEX_VIEW := preload("res://client/annex_view.gd")
 const DOOR_FRAMES := preload("res://client/door_frames.gd")
 const CLINIC_DRESS := preload("res://client/clinic_dress.gd")
 const CLINIC_FLOOR_DRESS := preload("res://client/clinic_floor_dress.gd")
+const LAMP_CUT := preload("res://client/lamp_cut.gd")
 const Hides = preload("res://sim/hides.gd")
 const ClinicPlan = preload("res://sim/clinic.gd")
 const PlayroomLib = preload("res://sim/playroom.gd")
@@ -171,6 +172,8 @@ static func _shader(path: String) -> Shader:
 func build(p: Dictionary, seed_text: String, source_plan: FloorLib.FloorPlan = null, source_hides: Array[PlayroomLib.Hide] = []) -> void:
 	_build_place(p, seed_text, source_plan, source_hides)
 	split_storeys()
+	# CL9: last, on the finished floor: a patch that meets more lamps than the renderer lights a mesh with is cut.
+	LAMP_CUT.fit(self)
 
 ## LT1: keeps the upper storey's lamps off the lower storey's meshes. A lamp under the upper ceiling
 ## points down through the slab it hangs over; without this every one of them also paired with the

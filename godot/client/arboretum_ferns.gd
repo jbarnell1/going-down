@@ -22,6 +22,7 @@ static func dress(parent: Node3D, plan: Floor.FloorPlan, garden: Arboretum.Garde
 		batch.set_instance_transform(i, sites[i])
 	var view := MultiMeshInstance3D.new()
 	view.name = "FernClumps"
+	view.set_meta(&"places", sites)  # as client/model_batch.gd
 	view.multimesh = batch
 	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(view)

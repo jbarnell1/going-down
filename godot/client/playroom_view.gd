@@ -990,6 +990,7 @@ func _draw_chairs(level: int, xfs: Array, cols: Array) -> void:
 		var c: Color = (cols[i] as Color).srgb_to_linear()
 		mm.set_instance_custom_data(i, Color(c.r, c.g, c.b, 1.0))
 		models_drawn.append({"name": "kid_chair", "hide": -1, "level": level, "xf": xfs[i], "col": cols[i], "col2": Color.WHITE, "node": node})
+	node.set_meta(&"places", xfs)  # as client/model_batch.gd
 	lv.add_child(node)
 
 # --- the hiding places ---------------------------------------------------------------------------
@@ -1080,10 +1081,12 @@ func _pit(h: Playroom.Hide, xf: Transform3D) -> Array:
 	var corr := lv.corruption_at(xf.origin)
 	var fade := smoothstep(0.2, 0.95, corr)
 	var i := 0
+	var places: Array = []
 	for a in n:
 		for b in n:
 			var p := Vector3(-inner + (a + 0.5) * step + rng.randf_range(-0.04, 0.04), y + 0.03 + rng.randf_range(0.0, 0.07), -inner + (b + 0.5) * step + rng.randf_range(-0.04, 0.04))
-			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, xf * p))
+			places.append(Transform3D(Basis.IDENTITY, xf * p))
+			mm.set_instance_transform(i, places[i])
 			var c := PAL[rng.randi_range(0, 3)]
 			if rng.randf() < 0.12:
 				c = WHITE
@@ -1094,6 +1097,7 @@ func _pit(h: Playroom.Hide, xf: Transform3D) -> Array:
 			i += 1
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "BallPit_%d" % h.id
+	mmi.set_meta(&"places", places)  # as client/model_batch.gd
 	mmi.multimesh = mm
 	mmi.material_override = mat_balls
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

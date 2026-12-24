@@ -295,6 +295,7 @@ static func keep_clear(level: Variant, block: Variant) -> void:
 	for c in lv0.get_children():
 		if c is MeshInstance3D and String(c.name).ends_with("_ldress") and String(c.name).begins_with("0_"):
 			(c as MeshInstance3D).layers = Level.LOWER_LAYER
+	Level.LAMP_CUT.fit(lv0, "_ldress")
 
 func _index_furniture() -> void:
 	var by_id := {}

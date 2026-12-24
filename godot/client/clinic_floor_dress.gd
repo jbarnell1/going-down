@@ -168,6 +168,7 @@ static func keep_clear(level: Variant, block: Variant) -> void:
 			lv.remove_child(c)
 			c.free()
 	build(lv, zones)
+	Level.LAMP_CUT.fit(lv, "_lflush")
 	lv.set_meta(&"floor_dressing_zones", sig)
 
 ## What nothing may lie on, per storey (floor rectangles): every piece of furniture, each hide's and findable's front
