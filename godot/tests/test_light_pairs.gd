@@ -24,10 +24,10 @@ const WardLayout = preload("res://sim/ward/layout.gd")
 
 ## Slots kept free on every mesh for the crew's carried lamps (spots) and the Flare/glow sticks (omnis).
 const HEADROOM := 4
-## Floors where a patch met too many before it was cut (tools/lamp_survey.gd cut=0): a Playroom of floor 4, and
-## [seed, floor] of the second skeleton whose wall dressing does.
+## Floors where a patch met too many before it was cut (tools/lamp_survey.gd cut=0): a Playroom of floor 4, and a
+## Clinic of floor 1 whose wall dressing does.
 const PLAYROOM_OVER := 14
-const SPINE_OVER := [0, 1]
+const DRESS_OVER := 30
 
 func _cap() -> int:
 	return int(ProjectSettings.get_setting("rendering/limits/opengl/max_lights_per_object"))
@@ -390,7 +390,7 @@ func test_a_dressing_laid_again_is_cut_again(t: T) -> void:
 	var room := _cap() - HEADROOM
 	var danger := {"r": [{"kind": "trapdoor", "x": 1.0, "z": 1.0, "level": 0}]}
 	var toys := {"r": [{"kind": "waking_toys", "x": 1.0, "z": 1.0, "level": 0}]}
-	for f: Array in [["ring", "seed-4", 1, "_lflush"], ["spine", "seed-%d" % SPINE_OVER[0], SPINE_OVER[1], "_ldress"], ["playroom", "seed-%d" % PLAYROOM_OVER, 4, "_pdr4"]]:
+	for f: Array in [["ring", "seed-4", 1, "_lflush"], ["ring", "seed-%d" % DRESS_OVER, 1, "_ldress"], ["playroom", "seed-%d" % PLAYROOM_OVER, 4, "_pdr4"]]:
 		var level := built(f[0], f[1], f[2]) as Level
 		var suffix: String = f[3]
 		var what := "%s %s/%d %s" % f

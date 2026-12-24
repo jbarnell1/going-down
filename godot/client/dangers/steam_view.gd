@@ -3,9 +3,9 @@
 #
 # The hall's jet: a steel line crossing the hall under the ceiling at the steam main's height, a split seam along
 # its underside, a valve with a handwheel and two round pressure lamps (one facing each way down the hall), a
-# stencilled plate under it, a scald-dark stain and drip marks on the floor beneath. The crawl's jet: a short bare
-# section of line along the crawl's wall under the soffit, split along its side, a small lamp on the soffit, and a
-# stencil on the crawl's hatch.
+# scald-dark stain and drip marks on the floor beneath. The crawl's jet: a short bare section of line along the
+# crawl's wall under the soffit, split along its side, and a small lamp on the soffit. No words on either: the lamps,
+# the stain, the drips and the knocking line are the warning.
 # The beat: at rest the lamps are dark glass; in the build the line knocks two or three times, the hiss rises and the
 # lamps blink amber; in the jet the lamps burn red and steam bursts from the seam: a bright narrow root opening
 # downward from the split (above head height) into two curtains over the whole depth that scalds, down to chest height
@@ -127,7 +127,7 @@ func build(rec: Dictionary, ctx: Dictionary) -> void:
 	if which == Steam.WHICH_HALL:
 		_hall_line(ctx)
 	else:
-		_crawl_line(ctx)
+		_crawl_line()
 	_steam()
 	hiss_at = Vector3(0, PIPE_Y if which == Steam.WHICH_HALL else CRAWL_PIPE_Y, 0)
 	for x: float in ([-width * 0.25, width * 0.25] if which == Steam.WHICH_HALL else [0.0]):
@@ -283,17 +283,11 @@ func _hall_line(ctx: Dictionary) -> void:
 		var box_at := Vector3(0.0, y + 0.02, sz * (PIPE_R + 0.09))
 		_mesh(_box(Vector3(0.4, 0.4, 0.08)), Transform3D(Basis(), box_at), steel, Color(0.35, 0.36, 0.34))
 		_lamp(box_at + Vector3(0, 0, sz * 0.045), Vector3(0, 0, sz), LAMP_R)
-		# The stencilled plate hanging under the line beside the valve, facing down the hall.
-		var plate_at := Vector3(sz * -1.15, y - PIPE_R - 0.17, sz * 0.02)
-		_mesh(_box(Vector3(1.5, 0.22, 0.012)), Transform3D(Basis(), plate_at), _paint(), Color(0.86, 0.78, 0.36))
-		for hx: float in [-0.6, 0.6]:
-			_mesh(_box(Vector3(0.012, 0.1, 0.012)), Transform3D(Basis(), plate_at + Vector3(hx, 0.15, 0)), steel, Color(0.4, 0.4, 0.4))
-		_stencil("SCALDING IS NOT COVERED\nBY YOUR CONTRACT.", plate_at + Vector3(0, 0, sz * 0.008), Vector3(0, 0, sz), 0.0017, Color(0.1, 0.09, 0.07))
 	# On the floor: the scald stain and the drip marks.
 	_stain(Vector3(0, 0.012, 0), Vector2(width - 0.4, stain_depth()), 7)
 	_drips(width)
 
-func _crawl_line(ctx: Dictionary) -> void:
+func _crawl_line() -> void:
 	var steel := _steel()
 	var x := CRAWL_PIPE_X
 	var y := CRAWL_PIPE_Y
@@ -308,34 +302,6 @@ func _crawl_line(ctx: Dictionary) -> void:
 	_lamp(Vector3(x - 0.1, CRAWL_TOP - 0.03, 0.065), Vector3(0, 0, 1), 0.03)
 	_lamp(Vector3(x - 0.1, CRAWL_TOP - 0.03, -0.065), Vector3(0, 0, -1), 0.03)
 	_stain(Vector3(0.0, 0.012, 0), Vector2(1.8, stain_depth()), 11)
-	# The stencil on the crawl's hatch (the gallery side), from the station's anchors.
-	var anchors := _anchors(ctx)
-	if anchors.has("crawl_mouths") and not (anchors["crawl_mouths"] as Array).is_empty():
-		var m: Array = (anchors["crawl_mouths"] as Array)[0]
-		var outside := Vector3((float(m[0]) + 0.5) * 2.0, 0, (float(m[1]) + 0.5) * 2.0)
-		var inside := Vector3((float(m[2]) + 0.5) * 2.0, 0, (float(m[3]) + 0.5) * 2.0)
-		var face := (outside - inside).normalized()
-		var at := (outside + inside) * 0.5 + face * 0.08 + Vector3(0, 1.42, 0)
-		_stencil("MIND THE LINES.", to_local_flat(at), face, 0.0024, Color(0.93, 0.76, 0.18))
-
-## A world point to this node's frame (the view sits at the record, yaw 0).
-func to_local_flat(world: Vector3) -> Vector3:
-	var g := global_position if is_inside_tree() else position
-	return world - Vector3(g.x, 0.0, g.z)
-
-func _stencil(text: String, at: Vector3, facing: Vector3, px: float, col: Color) -> void:
-	var label := Label3D.new()
-	label.text = text
-	label.font_size = 64
-	label.pixel_size = px
-	label.modulate = col
-	label.outline_size = 0
-	label.shaded = true
-	label.double_sided = false
-	label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
-	var nv := facing.normalized()
-	label.transform = Transform3D(Basis(Vector3.UP.cross(nv).normalized(), Vector3.UP, nv), at)
-	add_child(label)
 
 const STAIN_SHADER := """
 shader_type spatial;

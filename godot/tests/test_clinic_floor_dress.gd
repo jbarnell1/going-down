@@ -45,6 +45,20 @@ static func _floors(quick: bool) -> Array:
 	out.append(["the Clinic t14/2", wide, _built(wide)])
 	return out
 
+## The floors drawn once for all of this file's tests, which only read them; freed with the suite.
+var _drawn := {}
+
+func _kept(quick: bool) -> Array:
+	var key := "%s %s" % [quick, Clinic.test_skeleton]
+	if not _drawn.has(key):
+		_drawn[key] = _floors(quick)
+	return _drawn[key]
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for key: String in _drawn:
+			_free(_drawn[key])
+
 static func _free(floors: Array) -> void:
 	for f: Array in floors:
 		(f[2] as Node).free()
@@ -81,7 +95,7 @@ func test_the_same_floor_seed_draws_the_same_floor_dressing(t: T) -> void:
 ## Every vertex of every piece lies within FLOOR_TOP over its storey's floor (under the crew's marks at 2.5 cm) or within
 ## CEIL_DROP under its ceiling, or (the hall's dado) on a wall's face under the bumper rail; so does every record.
 func test_every_piece_is_flat_on_the_floor_or_flush_in_the_ceiling(t: T) -> void:
-	var floors := _floors(t.quick)
+	var floors := _kept(t.quick)
 	for f: Array in floors:
 		var lv: Level = f[2]
 		var bad := PackedStringArray()
@@ -106,7 +120,6 @@ func test_every_piece_is_flat_on_the_floor_or_flush_in_the_ceiling(t: T) -> void
 				bad.append("%s at %.3f..%.3f m" % [r.kind, h0, h1])
 		t.check(verts > 500, "%s: vertices checked (%d)" % [f[0], verts])
 		t.check(bad.is_empty(), "%s: %d pieces stand off the floor or hang under the ceiling: %s" % [f[0], bad.size(), "; ".join(bad.slice(0, 4))])
-	_free(floors)
 
 ## Whether point p lies on a wall's face (the wall line's 7 cm half thickness out, and at most 1 cm more), on x or z.
 static func _on_wall_face(p: Vector3) -> bool:
@@ -119,7 +132,7 @@ static func _on_wall_face(p: Vector3) -> bool:
 ## No piece lies on the rules' furniture, a hide's or a findable's front, a doorway's opening (a step either side),
 ## a stair, or outside the walkable floor.
 func test_nothing_lies_on_furniture_a_hide_a_findable_a_doorway_or_a_stair(t: T) -> void:
-	var floors := _floors(t.quick)
+	var floors := _kept(t.quick)
 	for f: Array in floors:
 		var lv: Level = f[2]
 		var keep: Array = [[], []]
@@ -182,12 +195,19 @@ func test_nothing_lies_on_furniture_a_hide_a_findable_a_doorway_or_a_stair(t: T)
 					bad.append("%s meets %s" % [r.kind, named[level][i]])
 		t.check(tested > 2000, "%s: pieces tried against furniture, hides, findables and doorways (%d)" % [f[0], tested])
 		t.check(bad.is_empty(), "%s: %d: %s" % [f[0], bad.size(), "; ".join(bad.slice(0, 5))])
-	_free(floors)
+
+## The boxes a millimetre larger, for the engine's own quick look (AABB.intersects_segment) before CD.seg_hits: a line
+## that misses the larger box cannot pass through the box, and most lines miss most boxes.
+static func _roomy(boxes: Array[AABB]) -> Array[AABB]:
+	var out: Array[AABB] = []
+	for b in boxes:
+		out.append(b.grow(0.001))
+	return out
 
 ## A spread of lines the plan's sight check lets through (standing and creeping eyes to every point of a figure, on a
 ## storey and between them), and the view out of every hide to the spots round it: no piece in the way.
 func test_no_line_the_plan_sees_and_no_view_out_of_a_hide_passes_through_a_piece(t: T) -> void:
-	var floors := _floors(t.quick)
+	var floors := _kept(t.quick)
 	for f: Array in floors:
 		var lv: Level = f[2]
 		var fp: Floor.FloorPlan = f[1]
@@ -202,6 +222,7 @@ func test_no_line_the_plan_sees_and_no_view_out_of_a_hide_passes_through_a_piece
 		for r: Dictionary in records(lv):
 			boxes.append((r.aabb as AABB).grow(0.002))
 			kinds.append(str(r.kind))
+		var near := _roomy(boxes)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash("t14-spread:" + fp.seed)
 		var seen := 0
@@ -217,7 +238,7 @@ func test_no_line_the_plan_sees_and_no_view_out_of_a_hide_passes_through_a_piece
 				continue
 			seen += 1
 			for k in boxes.size():
-				if CD.seg_hits(eye, fig, boxes[k]):
+				if near[k].intersects_segment(eye, fig) != null and CD.seg_hits(eye, fig, boxes[k]):
 					cut.append("%s %s -> %s" % [kinds[k], eye, fig])
 		var hide_lines := 0
 		for h in lv.hides:
@@ -233,16 +254,15 @@ func test_no_line_the_plan_sees_and_no_view_out_of_a_hide_passes_through_a_piece
 						continue
 					hide_lines += 1
 					for k in boxes.size():
-						if CD.seg_hits(e, fig, boxes[k]):
+						if near[k].intersects_segment(e, fig) != null and CD.seg_hits(e, fig, boxes[k]):
 							cut.append("%s cuts the view out of hide %d: %s -> %s" % [kinds[k], h.id, e, fig])
 		t.check(seen > 300 and hide_lines > 300, "%s: lines the plan sees (%d) and out of hides (%d)" % [f[0], seen, hide_lines])
 		t.check(cut.is_empty(), "%s: %d lines pass through a piece: %s" % [f[0], cut.size(), "; ".join(cut.slice(0, 4))])
-	_free(floors)
 
 ## Near the lift the line is whole and clean and nothing has fallen; far from it the paint is yellowed and worn away in
 ## places, ceiling tiles are missing and their shards lie on the floor, and no drag marks are drawn.
 func test_far_from_the_lift_the_floor_differs_from_near_it(t: T) -> void:
-	var floors := _floors(t.quick)
+	var floors := _kept(t.quick)
 	var far_holes := 0
 	var far_tiles := 0
 	var smears := 0
@@ -316,7 +336,6 @@ func test_far_from_the_lift_the_floor_differs_from_near_it(t: T) -> void:
 	t.check(total_wide > 5, "wide corridors on the floors checked (%d joins)" % total_wide)
 	t.eq(smears, 0, "no drag marks on the floor (a dark smear in the dark reads as a hole)")
 	t.check(inlays >= floors.size() / 2, "an inlay in the atrium on most floors (%d of %d)" % [inlays, floors.size()])
-	_free(floors)
 
 ## How many corridor or landing cells joined by open sides run through c along v (both ways, c counted), up to 9.
 static func _run(lv: Level, level: int, c: Vector2i, v: Vector2i) -> int:
@@ -519,7 +538,7 @@ func test_nothing_lies_on_or_over_a_danger_or_its_marks(t: T) -> void:
 ## Nothing on the floor can pass for a danger's patch: no drag marks, no dark piece, nothing broad both ways but the
 ## atrium's inlay (blue and white, never on a danger's room), and a fallen tile only as small shards, never a square.
 func test_nothing_on_the_floor_looks_like_a_dangers_patch(t: T) -> void:
-	var floors := _floors(t.quick)
+	var floors := _kept(t.quick)
 	var shards := 0
 	for f: Array in floors:
 		var lv: Level = f[2]
@@ -550,7 +569,6 @@ func test_nothing_on_the_floor_looks_like_a_dangers_patch(t: T) -> void:
 					bad.append("a shard %.2f m across" % maxf(box.size.x, box.size.z))
 		t.check(bad.is_empty(), "%s: %s" % [f[0], "; ".join(bad.slice(0, 4))])
 	t.check(shards > 0, "fallen tiles' shards drawn (%d)" % shards)
-	_free(floors)
 
 ## The screen's dangers view keeps the dressing clear by itself: the first time a record shows in the "dangers" block it
 ## asks for the dressing again, and the pieces where that record stands are gone (here a record of a kind with no view,
@@ -588,7 +606,7 @@ func test_the_dangers_view_clears_the_dressing_when_a_record_first_shows(t: T) -
 ## T14B: the big hall (the atrium) is dressed: a border band painted round its floor, waiting bays on it, and a dado on
 ## the walls that run whole; nothing of it on a floor without an atrium; all from the floor's seed.
 func test_the_big_hall_is_painted(t: T) -> void:
-	var floors := _floors(t.quick)
+	var floors := _kept(t.quick)
 	var halls := 0
 	var dados := 0
 	for f: Array in floors:
@@ -609,7 +627,6 @@ func test_the_big_hall_is_painted(t: T) -> void:
 		t.note("%s: %d band pieces, %d bays, %d dado runs" % [f[0], n.band, n.bay, n.dado])
 	t.check(halls >= floors.size() / 2, "halls checked: %d" % halls)
 	t.check(dados > 0, "a dado on some hall's whole walls (%d)" % dados)
-	_free(floors)
 
 ## T14B: far from the lift the pieces glow faintly of their own (a material setting, no light, at most 15 % of their own
 ## colour, under any lamp or sign); near the lift nothing glows.
@@ -636,7 +653,7 @@ func test_the_far_side_glows_faintly(t: T) -> void:
 ## T14B: in a corridor two cells wide the line runs once, down its middle (the seam between the two lanes): every piece of
 ## line in such a corridor's cells that runs along it lies on the seam. Elsewhere a line lies on its cell's middle.
 func test_in_a_two_wide_corridor_the_line_runs_down_the_middle(t: T) -> void:
-	var floors := _floors(t.quick)
+	var floors := _kept(t.quick)
 	var wide_pieces := 0
 	for f: Array in floors:
 		var lv: Level = f[2]
@@ -667,7 +684,6 @@ func test_in_a_two_wide_corridor_the_line_runs_down_the_middle(t: T) -> void:
 						bad.append("cell %s: %.2f, the seam %.2f" % [c, at, seam])
 		t.check(bad.is_empty(), "%s: lines off the middle of a two-wide corridor: %s" % [f[0], "; ".join(bad.slice(0, 4))])
 	t.check(wide_pieces > 5, "pieces of line in two-wide corridors checked (%d)" % wide_pieces)
-	_free(floors)
 
 static func _lane_ok(lv: Level, level: int, c: Vector2i, lane: Vector2i) -> bool:
 	var n := c + lane
@@ -677,7 +693,7 @@ static func _lane_ok(lv: Level, level: int, c: Vector2i, lane: Vector2i) -> bool
 ## T14B: the big hall's walls (client/clinic_dress.gd) carry a large clock, air vents and notice boards with nothing
 ## written on them where its wall slots allow; across the floors checked some are drawn.
 func test_the_big_halls_walls_carry_a_clock_vents_and_boards(t: T) -> void:
-	var floors := _floors(t.quick)
+	var floors := _kept(t.quick)
 	var n := {"clock": 0, "vent": 0, "cork": 0}
 	for f: Array in floors:
 		var lv: Level = f[2]
@@ -691,7 +707,6 @@ func test_the_big_halls_walls_carry_a_clock_vents_and_boards(t: T) -> void:
 				n[k] += 1
 	t.note("in the halls: %s" % n)
 	t.check(int(n.vent) > 0 and int(n.cork) > 0 and int(n.clock) > 0, "the halls' walls carry a clock, vents and boards: %s" % n)
-	_free(floors)
 
 # ---------------------------------------------------------------------------------------------
 # The same on the second skeleton (SK1; tests/plans.gd on_spine).

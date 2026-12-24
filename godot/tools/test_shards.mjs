@@ -6,13 +6,21 @@
 //   node godot/tools/godot.mjs test --quick --shards=auto      the default for this machine (GD_TEST_SHARDS wins)
 //   ... --port-base=4920        the first port of this run's ports (else a free block is picked and printed)
 //   ... --record-timings        afterwards, write each file's seconds to godot/tests/timings.json
+//                               (tools/test_timings.mjs does the same from the logs of runs already made)
 //
 // A sharded run has three phases. FIRST (the files that say whether anything loads at all) runs alone; then
-// the rest of the files, less the LOAD_SENSITIVE ones, are packed into N groups by their recorded seconds
-// and run in N engines at once; then the LOAD_SENSITIVE files run alone in one engine, with the machine
-// quieter. Every engine's lines are printed as they come, prefixed with its name ([first], [s1].., [last]).
+// the rest of the files, less the LOAD_SENSITIVE ones, are cut into batches by their recorded seconds and run
+// N engines at once: an engine that ends its batch makes room for a fresh one with the next batch, the dearest
+// batches first and small ones last, so all N end together however wrong the recorded seconds are; then the
+// LOAD_SENSITIVE files run alone in one engine, with the machine quieter. Why batches and not one long engine
+// each: what the tests leave behind piles up in an engine (2 GB after 40 minutes), and a fresh one starts small.
+// Every engine's lines are printed as they come, prefixed with its name ([first], [s1].., [last]).
 // The last line is the totals in the single engine's own words: "X passed, Y failed in T s". An engine that
 // exits with an error, dies, times out, or does not print its own totals counts as one more failure.
+//
+// How many engines: a number given (--shards=N or GD_TEST_SHARDS=N) is that many, always. "auto" goes by the
+// machine's free memory, looked at before every engine that is started: at most half the processors and
+// MAX_AUTO_SHARDS, and only while KEEP_FREE stays free, so a run beside other programs shrinks by itself.
 //
 // Ports: each engine gets its own block of PORT_BLOCK ports (tests/test_ports.gd reads --port-base=). A run
 // reserves its blocks with lock files in the system temp folder (going-down-test-ports/), so two runs in
@@ -22,7 +30,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
-import { availableParallelism, tmpdir } from 'node:os';
+import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -39,8 +47,21 @@ export const FIRST = ['test_scripts_load', 'test_export_data'];
 export const LOAD_SENSITIVE = [];
 /** The most engines the automatic choice starts. */
 export const MAX_AUTO_SHARDS = 6;
-/** Seconds for a file with no recorded time. */
-const UNKNOWN_SECONDS = 5;
+/**
+ * What one engine comes to hold over a batch (bytes; measured 0.3 to 0.8 GB over eleven batches), and what the
+ * automatic choice leaves free for the rest of the machine.
+ */
+export const ENGINE_MEMORY = 1.0e9;
+export const KEEP_FREE = 5.0e9;
+/** How long a new engine takes to grow to what it will hold: until then its share is counted as taken. */
+const GROW_SECONDS = 60;
+/** How often a waiting batch looks at the memory again. */
+const LOOK_AGAIN_MS = 5000;
+/** The longest and the shortest batch, in recorded seconds. */
+const LONGEST_BATCH = 300;
+const SHORTEST_BATCH = 40;
+/** Seconds for a file with no recorded time: a new file is taken for a dear one, so it is started early. */
+const UNKNOWN_SECONDS = 30;
 
 /** The test files in their order, read from run_tests.gd (FILES). */
 export function testFiles(project) {
@@ -50,12 +71,17 @@ export function testFiles(project) {
   return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
 }
 
-/** The automatic shard count: half the processors (the engines share the machine), at most MAX_AUTO_SHARDS. */
+/** The most the automatic choice starts: half the processors (the engines share the machine), at most MAX_AUTO_SHARDS. */
 export function autoShards() {
   return Math.max(1, Math.min(MAX_AUTO_SHARDS, Math.floor(availableParallelism() / 2)));
 }
 
-/** How many engines: --shards=N, --shards=auto (GD_TEST_SHARDS, else autoShards), or GD_TEST_SHARDS, or 1. */
+/** Whether nobody named a number of engines: --shards=auto, and GD_TEST_SHARDS empty or auto. */
+export function choosesItself(opt, env = process.env.GD_TEST_SHARDS) {
+  return opt === 'auto' ? !env || env === 'auto' : opt === undefined && env === 'auto';
+}
+
+/** The most engines at once: --shards=N, --shards=auto (GD_TEST_SHARDS, else autoShards), or GD_TEST_SHARDS, or 1. */
 export function shardCount(opt, env = process.env.GD_TEST_SHARDS) {
   const num = (v, what) => {
     if (v === 'auto') return autoShards();
@@ -69,18 +95,38 @@ export function shardCount(opt, env = process.env.GD_TEST_SHARDS) {
 }
 
 /**
- * Packs files into n groups by seconds: the longest first, each to the group with the least so far.
- * Returns the groups (each in the order the files are listed) and their expected seconds.
+ * Cuts files into batches for n engines, in the order they are to be started: the dearest files first, each batch
+ * as long as a fair share of half of what is left (never over LONGEST_BATCH, unless one file is, nor under
+ * SHORTEST_BATCH), so the last batches are small and the engines end together.
+ * Returns the batches (each in the order the files are listed) and their expected seconds.
  */
-export function pack(files, seconds, n) {
-  const groups = Array.from({ length: n }, () => ({ files: [], secs: 0 }));
-  const order = files.map((f, i) => ({ f, i, s: seconds[f] ?? UNKNOWN_SECONDS })).sort((a, b) => b.s - a.s || a.i - b.i);
-  for (const x of order) {
-    const g = groups.reduce((best, g) => (g.secs < best.secs ? g : best), groups[0]);
-    g.files.push(x);
-    g.secs += x.s;
+export function batches(files, seconds, n) {
+  let left = files.map((f, i) => ({ f, i, s: seconds[f] ?? UNKNOWN_SECONDS })).sort((a, b) => b.s - a.s || a.i - b.i);
+  let secs = left.reduce((a, x) => a + x.s, 0);
+  const out = [];
+  while (left.length > 0) {
+    const want = Math.max(SHORTEST_BATCH, Math.min(LONGEST_BATCH, secs / (2 * n)));
+    const g = { files: [], secs: 0 };
+    left = left.filter((x) => {
+      if (g.files.length > 0 && g.secs + x.s > want) return true;
+      g.files.push(x);
+      g.secs += x.s;
+      return false;
+    });
+    secs -= g.secs;
+    out.push({ files: g.files.sort((a, b) => a.i - b.i).map((x) => x.f), secs: g.secs });
   }
-  return groups.filter((g) => g.files.length > 0).map((g) => ({ files: g.files.sort((a, b) => a.i - b.i).map((x) => x.f), secs: g.secs }));
+  return out;
+}
+
+/**
+ * Whether the automatic choice may start one more engine: always the first; then only if KEEP_FREE is still free
+ * with it grown, and with those started lately (`ages`, seconds since each running engine began) grown too.
+ */
+export function roomForOne(free, ages) {
+  if (ages.length === 0) return true;
+  const growing = ages.reduce((a, s) => a + Math.max(0, 1 - s / GROW_SECONDS) * ENGINE_MEMORY, 0);
+  return free - growing - ENGINE_MEMORY >= KEEP_FREE;
 }
 
 // --- ports ---------------------------------------------------------------------------------------------
@@ -314,6 +360,38 @@ function writeTimings(project, key, results) {
   console.log(`timings: ${Object.keys(per).length} file(s) written to godot/tests/timings.json (key "${key}")`);
 }
 
+/**
+ * Runs every batch, at most `n` engines at once, each in the lowest free slot (the slot is its block of ports).
+ * `byMemory`: starts one more only while roomForOne(free(), ...) says so. Resolves to the engines' reports.
+ */
+async function runBatches(list, n, byMemory, free, start) {
+  const waiting = list.map((g, i) => ({ g, i }));
+  const running = new Map();
+  const runs = [];
+  let most = 0;
+  while (waiting.length > 0 || running.size > 0) {
+    while (waiting.length > 0 && running.size < n) {
+      if (byMemory && !roomForOne(free(), [...running.values()].map((x) => (Date.now() - x.at) / 1000))) break;
+      let slot = 0;
+      while (running.has(slot)) slot++;
+      const { g, i } = waiting.shift();
+      running.set(slot, { at: Date.now(), done: start(g, i, slot).then((r) => {
+        runs[i] = r;
+        running.delete(slot);
+      }) });
+      most = Math.max(most, running.size);
+    }
+    const next = [...running.values()].map((x) => x.done);
+    let timer;
+    if (waiting.length > 0 && running.size < n) next.push(new Promise((res) => {
+      timer = setTimeout(res, LOOK_AGAIN_MS);
+    }));
+    await Promise.race(next);
+    clearTimeout(timer);
+  }
+  return { runs, most };
+}
+
 let cleanupSet = false;
 
 function option(rest, name) {
@@ -324,9 +402,10 @@ function option(rest, name) {
 
 /**
  * `node godot/tools/godot.mjs test [args]`. Resolves to the exit code. `prefix` goes before the engine's
- * arguments (tools/test_shards.test.mjs runs a stand-in engine as `node fake_engine.mjs ...`).
+ * arguments (tools/test_shards.test.mjs runs a stand-in engine as `node fake_engine.mjs ...`), `free` is how
+ * much memory is free now.
  */
-export async function testCommand({ root, project, engine, rest, prefix = [] }) {
+export async function testCommand({ root, project, engine, rest, prefix = [], free = freemem }) {
   const ours = ['--shards', '--port-base', '--record-timings'];
   const own = (a) => ours.some((o) => a === o || a.startsWith(`${o}=`));
   const engineArgs = rest.filter((a) => !own(a));
@@ -341,10 +420,12 @@ export async function testCommand({ root, project, engine, rest, prefix = [] }) 
     seconds: Number(process.env.GODOT_TIMEOUT || (full ? 21600 : 3600)),
   };
   let shards;
+  let byMemory = false;
   let base;
   let range = PORT_RANGE;
   try {
     shards = shardCount(option(rest, 'shards'));
+    byMemory = choosesItself(option(rest, 'shards'));
     const pb = option(rest, 'port-base');
     if (pb !== undefined) {
       base = Number(pb);
@@ -365,7 +446,10 @@ export async function testCommand({ root, project, engine, rest, prefix = [] }) 
   const all = testFiles(project);
   const named = engineArgs.filter((a) => !a.startsWith('--'));
   // A name that is not a test file: one engine says so in its own words, as before.
-  if (named.some((n) => !all.includes(n))) shards = 1;
+  if (named.some((n) => !all.includes(n))) {
+    shards = 1;
+    byMemory = false;
+  }
   const files = named.length > 0 ? all.filter((f) => named.includes(f)) : all;
 
   if (!cleanupSet) {
@@ -384,7 +468,7 @@ export async function testCommand({ root, project, engine, rest, prefix = [] }) 
   }
 
   const t0 = Date.now();
-  if (shards <= 1) {
+  if (shards <= 1 && !byMemory) {
     // One engine, every file in order, its output exactly as it prints it.
     try {
       base = await takePorts(1, base, range);
@@ -407,9 +491,10 @@ export async function testCommand({ root, project, engine, rest, prefix = [] }) 
   const first = files.filter((f) => FIRST.includes(f));
   const last = files.filter((f) => LOAD_SENSITIVE.includes(f) && !FIRST.includes(f));
   const middle = files.filter((f) => !FIRST.includes(f) && !LOAD_SENSITIVE.includes(f));
-  const groups = pack(middle, readTimings(project, key), shards);
+  const groups = batches(middle, readTimings(project, key), shards);
+  const slots = Math.max(1, Math.min(shards, groups.length));
   try {
-    base = await takePorts(Math.max(1, groups.length), base, range);
+    base = await takePorts(slots, base, range);
   } catch (e) {
     console.error(e.message);
     return 2;
@@ -420,14 +505,15 @@ export async function testCommand({ root, project, engine, rest, prefix = [] }) 
     mkdirSync(dir, { recursive: true });
     return { ...process.env, APPDATA: dir, XDG_DATA_HOME: dir };
   };
-  console.log(`sharded test run: ${files.length} file(s); first ${first.length} alone, then ${groups.length} engines side by side, then ${last.length} alone`);
-  console.log(`test ports: ${base}-${base + Math.max(1, groups.length) * PORT_BLOCK - 1} (${PORT_BLOCK} per engine)`);
+  console.log(`sharded test run: ${files.length} file(s); first ${first.length} alone, then ${groups.length} batch(es), ${byMemory ? `up to ${slots} engines at once by the free memory (${(free() / 1e9).toFixed(1)} GB now)` : `${slots} engine(s) at once`}, then ${last.length} alone`);
+  console.log(`test ports: ${base}-${base + slots * PORT_BLOCK - 1} (${PORT_BLOCK} per engine)`);
   for (const [i, g] of groups.entries()) console.log(`  s${i + 1}: ${g.files.length} file(s), about ${g.secs.toFixed(0)} s recorded`);
 
   const runs = [];
   if (first.length > 0) runs.push(await runEngine(ctx, 'first', first, base, envFor('first')));
   const tMid = Date.now();
-  runs.push(...(await Promise.all(groups.map((g, i) => runEngine(ctx, `s${i + 1}`, g.files, base + i * PORT_BLOCK, envFor(`s${i + 1}`))))));
+  const side = await runBatches(groups, slots, byMemory, free, (g, i, slot) => runEngine(ctx, `s${i + 1}`, g.files, base + slot * PORT_BLOCK, envFor(`s${i + 1}`)));
+  runs.push(...side.runs);
   const midSecs = (Date.now() - tMid) / 1000;
   if (last.length > 0) runs.push(await runEngine(ctx, 'last', last, base, envFor('last')));
 
@@ -452,7 +538,7 @@ export async function testCommand({ root, project, engine, rest, prefix = [] }) 
   const reported = new Set(results.map((x) => x.name.split('.')[0]));
   const silent = [...expectedFiles].filter((f) => !reported.has(f));
   if (silent.length > 0) console.log(`files with no result line: ${silent.join(', ')}`);
-  console.log(`parallel phase: ${midSecs.toFixed(1)} s`);
+  console.log(`parallel phase: ${midSecs.toFixed(1)} s, at most ${side.most} engine(s) at once`);
   try {
     rmSync(dataRoot, { recursive: true, force: true });
   } catch { /* a file still open: left in the temp folder */ }

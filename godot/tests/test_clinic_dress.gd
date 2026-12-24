@@ -16,7 +16,7 @@ const PlanDump = preload("res://client/plan_dump.gd")
 const Dress = preload("res://client/clinic_dress.gd")
 const EyeHeight = preload("res://client/eye_height.gd")
 const ANNEX_VIEW = preload("res://client/annex_view.gd")
-const PixelFont = preload("res://client/pixel_font.gd")
+const WallWords = preload("res://tests/wall_words.gd")
 
 const S := 2.0
 const LH := 3.2
@@ -644,6 +644,34 @@ func test_far_from_the_lift_the_pieces_are_worn(t: T) -> void:
 	t.check(tilted > 0 and gone > 0, "far from the lift some hang crooked (%d) and some are gone (%d)" % [tilted, gone])
 	_free(floors)
 
+## The modelled pieces (assets_src/blender/clinic_walls): each is flat enough for a wall, its foot no lower than MODELS
+## says, painted in more colours than one, light to draw; and across a few floors every one of them hangs somewhere, with
+## its foot over the bumper rail.
+func test_the_modelled_pieces_hang_on_the_walls(t: T) -> void:
+	for name: String in Dress.MODELS:
+		var sh := Dress.shape(name)
+		var pts: PackedVector3Array = sh.pts
+		var box := AABB(pts[0], Vector3.ZERO)
+		var colours := {}
+		for i in pts.size():
+			box = box.expand(pts[i])
+			colours[sh.cols[i]] = true
+		t.check(box.position.z > -0.001 and box.end.z < Dress.PROUD_MAX - 0.002, "%s: from the wall to %.3f m off it (%.3f)" % [name, box.end.z, box.position.z])
+		t.check(absf(box.position.y + float(Dress.MODELS[name])) < 0.002, "%s: its foot %.3f under its middle, said %.3f" % [name, -box.position.y, Dress.MODELS[name]])
+		t.check(pts.size() == sh.ns.size() and pts.size() <= 1500 * 3, "%s: %d triangles" % [name, pts.size() / 3])
+		t.check(colours.size() >= 4, "%s: %d colours" % [name, colours.size()])
+	var seen := {}
+	for i in (3 if t.quick else 8):
+		var lv := _built(Clinic.generate_clinic("cw1-%d" % i, 1 + i % 2))
+		for r: Dictionary in records(lv):
+			if Dress.MODELS.has(r.kind):
+				seen[r.kind] = int(seen.get(r.kind, 0)) + 1
+				var foot := (r.aabb as AABB).position.y - int(r.level) * LH
+				t.check(foot >= Dress.EYE_LO, "%s: its foot at %.3f m" % [r.kind, foot])
+		lv.free()
+	t.note("on %d floors: %s" % [3 if t.quick else 8, seen])
+	t.eq(seen.size(), Dress.MODELS.size(), "every modelled piece hangs somewhere: %s" % [seen.keys()])
+
 ## The Clinic's wall paint mirrors its panels here and there and mixes in a second mark (surface.gdshader wall_vary);
 ## no other surface of it does, and the shader leaves every other material as it was.
 func test_the_clinic_wall_paint_varies(t: T) -> void:
@@ -655,18 +683,20 @@ func test_the_clinic_wall_paint_varies(t: T) -> void:
 	var code := (load("res://client/surface.gdshader") as Shader).code
 	t.check(code.contains("uniform float wall_vary = 0.0;"), "the shader's default leaves a material as it was")
 
-## The signs say nothing about looking or about what lives here, and every letter is one the font has.
-func test_the_signs_say_nothing_about_the_rules(t: T) -> void:
-	var words: Array[String] = ["LOOK", "WATCH", "SEE", "SEEN", "EYE", "EYES", "STARE", "BLINK", "TURN", "BEHIND", "MOVE", "MOVES", "STILL", "SIGHT", "GAZE", "BACK", "AWAY", "DARK"]
-	var bad := PackedStringArray()
-	for s: String in Dress.texts():
-		for w in s.replace(".", " ").split(" ", false):
-			if w in words:
-				bad.append(s)
-		for i in s.length():
-			if not PixelFont.known(s[i]):
-				bad.append("%s (%s)" % [s, s[i]])
-	t.check(bad.is_empty(), "signs: %s" % ", ".join(bad))
+## The dressing's one picture sheet has no words but the ward numbers (TX1): its notices, plates and banner are gone.
+func test_the_only_signs_are_the_ward_numbers(t: T) -> void:
+	var img := Dress.atlas().get_image()
+	var wards := 0
+	var regions: Dictionary = Dress._uv
+	for region: String in regions:
+		var part: Rect2 = regions[region]
+		var said := WallWords.read(img.get_region(Rect2i(Vector2i((part.position * Vector2(img.get_size())).round()), Vector2i((part.size * Vector2(img.get_size())).round()))))
+		if region.begins_with("ward"):
+			wards += 1
+			t.eq(said, Dress.ward_text(int(region.trim_prefix("ward"))), "%s reads its ward" % region)
+		else:
+			t.eq(said, "", "%s has no words" % region)
+	t.eq(wards, Dress.WARDS, "a plate for every ward")
 
 # ---------------------------------------------------------------------------------------------
 # The same on the second skeleton (SK1; tests/plans.gd on_spine).

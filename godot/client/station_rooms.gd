@@ -7,8 +7,7 @@
 # and everything above head height stayed. Each kind of room gets its own look:
 #   - stores:  a high rack on wall brackets loaded with crates, drums, cable reels and cartons; an overhead hoist rail
 #              with a chain block pulled up; rows of bare shelf uprights with the pale lines where the shelves were,
-#              stencilled bay letters, a stock board with tally hooks; worn yellow bay outlines and numbers on the
-#              floor, drag marks;
+#              a stock board with tally hooks; worn yellow bay outlines on the floor, drag marks;
 #   - lockers: a high shelf of helmets, kit bags and boots over a hook rail with helmets, satchels and towels; a row
 #              of pale plates where the lockers were unbolted; a notice board, a cracked mirror, a boot scraper bar;
 #              overhead pipes; a duckboard's outline and a floor drain;
@@ -20,7 +19,7 @@
 #              painted flow arrow, a grease gun on a bracket; plinth outlines with cut-off bolts and capped stubs, a
 #              drain grate, oil stains;
 #   - closet:  a high shelf with tins and a coiled hose, a switch box. The least.
-# Every room but a closet has its name stencilled over its door inside, and a switch box with its conduit.
+# Every room has a switch box with its conduit. No word anywhere (TX1): the plate beside the door outside names it.
 #
 # Where things may go (tests/test_station_rooms.gd holds each one):
 #   - wholly above HIGH_Y (higher than every point the plan's sight check looks at), anywhere in the room;
@@ -32,12 +31,11 @@
 #
 # Everything is laid out in the plan's canonical frame (before the seed's east-west mirror) from the floor seed with
 # this file's own generator, then mirrored with the plan, so a mirrored plan gets the mirrored dressing and the
-# station's own dressing draws exactly what it drew before. Lettering is mirrored in place, never reversed.
+# station's own dressing draws exactly what it drew before.
 extends Node3D
 
 const Point = preload("res://client/station_point.gd")
 const Dress = preload("res://client/station_dress.gd")
-const Glyphs = preload("res://client/pixel_font.gd")
 
 const S := 2.0
 const LH := 3.2
@@ -62,11 +60,6 @@ const GOODS_TOP := 3.13
 ## Mesh groups: the west wing in bands this many cells deep, the north-east store on its own.
 const BAND_CELLS := 8
 const KINDS: Array[String] = ["stores", "lockers", "office", "pumps", "closet"]
-const NAMES := {"stores": "STORES", "lockers": "LOCKERS", "office": "SHIFT OFFICE", "pumps": "PUMP ROOM"}
-const BAYS := "ABCDEF"
-## Every word this file writes on a wall or a floor (tests read it).
-const WORDS: Array[String] = ["STORES", "LOCKERS", "SHIFT OFFICE", "PUMP ROOM", "STOCK", "NOTICES", "ROTA", "FLOW", "KEYS",
-	"A", "B", "C", "D", "E", "F", "1", "2", "3", "4", "5", "6"]
 
 ## Colours (sRGB, multiplied by the shared materials' maps or drawn flat).
 const C_STEEL := Color(0.78, 0.79, 0.78)
@@ -79,7 +72,6 @@ const C_PAPER := Color(0.82, 0.8, 0.72)
 const C_INK := Color(0.16, 0.17, 0.2)
 const C_CORK := Color(0.55, 0.42, 0.28)
 const C_YELLOW := Color(0.72, 0.6, 0.2)
-const C_STENCIL := Color(0.12, 0.12, 0.11)
 const C_PALE_PAINT := Color(0.42, 0.58, 0.45)
 const C_PALE_CONC := Color(0.66, 0.65, 0.61)
 const C_CLEAN_FLOOR := Color(0.66, 0.64, 0.6)
@@ -95,21 +87,19 @@ static var off := false
 ## Tests only: one-line breaks the tests prove themselves with ("keep": no keep-outs; "door": no doorway clearance;
 ## "high": high pieces drawn 0.5 m lower; "proud": wall pieces 0.3 m farther out; "storey": every piece a storey up;
 ## "plain": every wall dressed; "seed": a fresh generator each build; "mirror": not mirrored with the plan; "glow":
-## the pieces drawn glowing; "word": a banned word on the stock board; "touch": the station's own generator used).
+## the pieces drawn glowing; "touch": the station's own generator used).
 static var test_break := ""
 
 var lv: Level
 var view: Node3D
 var dresser: Node3D
 var anchors := {}
-## Every piece drawn: {kind, room, rkind, zone ("high", "wall", "floor", "over_door"), which (canonical wall, -1 for
+## Every piece drawn: {kind, room, rkind, zone ("high", "wall", "floor"), which (canonical wall, -1 for
 ## none), n (the wall's normal into the room, world; ZERO for none), face (a point on the wall's face, world), aabb
 ## (world, from the triangles drawn), cell (Vector2i, world)}.
 var records: Array[Dictionary] = []
 ## The rooms dressed: {id, kind, rect (world Rect2), walls: {which: "identity" | "sign" | "plain"}}.
 var rooms_done: Array[Dictionary] = []
-## The words drawn.
-var words: PackedStringArray = PackedStringArray()
 var counts := {}
 
 var _mirror := false
@@ -138,12 +128,6 @@ static func dress(level: Level, station_view: Node3D, station_dress: Node3D, sta
 	station_dress.add_child(r)
 	r.call(&"build", level, station_view, station_dress, station_anchors)
 	return r
-
-static func texts() -> Array[String]:
-	var out: Array[String] = WORDS.duplicate()
-	if test_break == "word":
-		out.append("FUSE STOCK")
-	return out
 
 func build(level: Level, station_view: Node3D, station_dress: Node3D, station_anchors: Dictionary) -> void:
 	lv = level
@@ -457,7 +441,7 @@ func _begin(kind: String, room: Dictionary, zone: String, side: Dictionary = {})
 		n = _wn(side["n"])
 		face = _w(at_side(side, 0.0, 0.0, WALL_HALF))
 	_cur = {"kind": kind, "room": room["id"], "rkind": room["kind"], "zone": zone, "which": int(side.get("which", -1)), "n": n, "face": face,
-		"lo": Vector3.INF, "hi": -Vector3.INF, "tris": 0, "keeps": room["keeps"], "sizes": {}, "words": words.size(), "side": side}
+		"lo": Vector3.INF, "hi": -Vector3.INF, "tris": 0, "keeps": room["keeps"], "sizes": {}, "side": side}
 
 func _end() -> void:
 	if int(_cur.get("tris", 0)) == 0:
@@ -491,7 +475,6 @@ func _drop() -> void:
 		g.p.resize(at)
 		g.n.resize(at)
 		g.c.resize(at)
-	words.resize(int(_cur["words"]))
 	counts["dropped"] = int(counts.get("dropped", 0)) + 1
 	_cur = {}
 
@@ -629,50 +612,6 @@ func _ring(mat: String, c: Vector3, axis: Vector3, radius: float, r: float, col:
 		var p0 := c + (u * cos(TAU * j / segs) + v * sin(TAU * j / segs)) * radius
 		var p1 := c + (u * cos(TAU * (j + 1) / segs) + v * sin(TAU * (j + 1) / segs)) * radius
 		_cyl(mat, p0, p1, r, col, 4, false)
-
-## Stencilled words on a wall, centred at (s, y), standing `d` off the line, `px` metres a font pixel. Laid out in
-## the world so a mirrored plan never reverses them.
-func _text_wall(side: Dictionary, s: float, y: float, d: float, text: String, px: float, col: Color) -> void:
-	var at := _w(at_side(side, s, y, d))
-	var n := _wn(side["n"])
-	var right := (-n).cross(Vector3.UP).normalized()
-	_glyphs(at, right, Vector3.UP, n, text, px, col)
-	words.append(text)
-
-## Painted words on the floor in front of a wall, their tops toward it.
-func _text_floor(side: Dictionary, s: float, d: float, h: float, text: String, px: float, col: Color) -> void:
-	var at := _w(at_side(side, s, h, d))
-	var up := -_wn(side["n"])
-	var right := up.cross(Vector3.UP).normalized()
-	_glyphs(at, right, up, Vector3.UP, text, px, col)
-	words.append(text)
-
-func _glyphs(at: Vector3, right: Vector3, up: Vector3, n: Vector3, text: String, px: float, col: Color) -> void:
-	var x0 := -float(Glyphs.width(text)) * px * 0.5
-	var y0 := 3.5 * px
-	for i in text.length():
-		var rows: Array = Glyphs.rows(text[i])
-		for yy in rows.size():
-			var row: String = rows[yy]
-			var x := 0
-			while x < 5:
-				if row[x] != "1":
-					x += 1
-					continue
-				var x1 := x
-				while x1 + 1 < 5 and row[x1 + 1] == "1":
-					x1 += 1
-				var l := x0 + float(i * 6 + x) * px
-				var rr := x0 + float(i * 6 + x1 + 1) * px
-				var t := y0 - float(yy) * px
-				var b := t - px
-				var p0 := at + right * l + up * b
-				var p1 := at + right * rr + up * b
-				var p2 := at + right * rr + up * t
-				var p3 := at + right * l + up * t
-				_tri_world("flat", p0, p1, p2, n, col)
-				_tri_world("flat", p0, p2, p3, n, col)
-				x = x1 + 1
 
 # --- the high rack -------------------------------------------------------------------------------------------
 
@@ -883,10 +822,7 @@ func _shelf_marks(room: Dictionary, side: Dictionary) -> void:
 			var col := C_PALE_PAINT if y < 1.2 and green_low else C_PALE_CONC
 			_wpanel("flat", side, a, e, y - 0.02, y + 0.03, WALL_HALF + 0.0015, col)
 		_end()
-		_begin("bay_letter", room, "wall", side)
-		_text_wall(side, (a + e) * 0.5, 2.05, WALL_HALF + 0.002, BAYS[b], 0.03, C_STENCIL)
-		_end()
-		# The bay on the floor: a worn yellow outline, dashed where it is worn through, and its number.
+		# The bay on the floor: a worn yellow outline, dashed where it is worn through.
 		var d0 := 0.16
 		var d1 := 0.92
 		var cr := Rect2()
@@ -912,9 +848,6 @@ func _shelf_marks(room: Dictionary, side: Dictionary) -> void:
 					_fmark(side, lerpf(ea, eb, t0), lerpf(ea, eb, t1), edge[2], edge[3], 0.005, C_YELLOW.lerp(C_CLEAN_FLOOR, _rng.randf() * 0.35))
 				else:
 					_fmark(side, ea, eb, lerpf(float(edge[2]), float(edge[3]), t0), lerpf(float(edge[2]), float(edge[3]), t1), 0.005, C_YELLOW.lerp(C_CLEAN_FLOOR, _rng.randf() * 0.35))
-		_end()
-		_begin("bay_number", room, "floor")
-		_text_floor(side, (a + e) * 0.5, d1 + 0.16, 0.006, str(b + 1), 0.035, C_YELLOW.darkened(0.1))
 		_end()
 	# Drag marks from the bays out across the floor.
 	for i in _rng.randi_range(2, 3):
@@ -1134,7 +1067,7 @@ func _office_wall(room: Dictionary, side: Dictionary) -> void:
 				"chart":
 					_chart(room, side, s, w)
 				"rota":
-					_board(room, side, s, w, "ROTA", true)
+					_board(room, side, s, w, true)
 			s += w + 0.22
 			placed += 1
 	# The clock, high and central on the wall.
@@ -1209,13 +1142,12 @@ func _pigeonholes(room: Dictionary, side: Dictionary, s: float, w: float) -> voi
 	_end()
 
 ## A board with sheets pinned to it (a notice board, a rota board: the rota's sheets ruled in a grid).
-func _board(room: Dictionary, side: Dictionary, s: float, w: float, title: String, ruled: bool) -> void:
+func _board(room: Dictionary, side: Dictionary, s: float, w: float, ruled: bool) -> void:
 	_begin("rota_board" if ruled else "notice_board", room, "wall", side)
 	var y0 := 1.25
 	var h := 0.62
 	_wbox("flat", side, s + w * 0.5, y0 + h * 0.5, WALL_HALF, w, h, 0.018, C_CORK)
 	_wbox("flat", side, s + w * 0.5, y0 + h + 0.01, WALL_HALF, w + 0.03, 0.025, 0.024, C_WOOD_DARK)
-	_text_wall(side, s + w * 0.5, y0 + h + 0.09, WALL_HALF + 0.002, title, 0.018, C_STENCIL)
 	var sheets := _rng.randi_range(2, 3)
 	for k in sheets:
 		var sw := 0.2 + _rng.randf() * 0.04
@@ -1326,7 +1258,7 @@ func _pump_wall(room: Dictionary, side: Dictionary) -> void:
 			var dirn := (side["dir"] as Vector3) * cos(ang) + Vector3.UP * sin(ang)
 			_box("flat", Basis(dirn, dirn.cross(nv).normalized(), nv), c + nv * 0.067 + dirn * 0.025, Vector3(0.05, 0.006, 0.003), Color(0.5, 0.08, 0.06))
 			_end()
-	# The painted flow arrow along the pipes, and its word.
+	# The painted flow arrow along the pipes.
 	var ay := 0.72
 	_begin("flow_arrow", room, "wall", side)
 	var a0 := mid - 0.55
@@ -1335,7 +1267,6 @@ func _pump_wall(room: Dictionary, side: Dictionary) -> void:
 	var dirv: Vector3 = side["dir"]
 	var p := at_side(side, a1, ay, WALL_HALF + 0.002)
 	_tri("flat", p + Vector3.UP * 0.09, p - Vector3.UP * 0.09, p + dirv * 0.16, nv, C_YELLOW)
-	_text_wall(side, mid - 0.1, ay + 0.13, WALL_HALF + 0.002, "FLOW", 0.022, C_STENCIL)
 	_end()
 
 ## The pump room's floor: where the pumps stood, each a plinth's outline with its cut-off bolts and capped pipe stubs;
@@ -1455,22 +1386,6 @@ func _overhead_pipes(room: Dictionary, wall: int, pumps: bool) -> void:
 ## calendar and the tannoy horn (office), a grease gun (pumps).
 func _entrance(room: Dictionary, side: Dictionary, door_s: float, extras: Dictionary) -> void:
 	var kind: String = room["kind"]
-	var bands: Array[Vector2] = []
-	if kind != "closet":
-		bands = _run_bands(room, side)
-	if NAMES.has(kind):
-		var y := 2.36
-		if not _band_free(bands, y - 0.11, y + 0.11):
-			y = 2.63
-		# Over the doorway, kept on its own wall: smaller lettering when the wall is short.
-		var text: String = NAMES[kind]
-		var length: float = side["len"]
-		var px := minf(0.026, (length - 0.3) / float(Glyphs.width(text)))
-		var hw := float(Glyphs.width(text)) * px * 0.5
-		var cs := clampf(door_s, 0.15 + hw, length - 0.15 - hw)
-		_begin("room_name", room, "over_door", side)
-		_text_wall(side, cs, y, WALL_HALF + 0.002, text, px, C_STENCIL)
-		_end()
 	var under_rack := extras != side
 	if under_rack:
 		side = extras
@@ -1520,7 +1435,7 @@ func _entrance(room: Dictionary, side: Dictionary, door_s: float, extras: Dictio
 			"stock":
 				_stock_board(room, side, a, w)
 			"notices":
-				_board(room, side, a, w, "NOTICES", false)
+				_board(room, side, a, w, false)
 			"mirror":
 				_begin("mirror", room, "wall", side)
 				_wbox("flat", side, a + w * 0.5, 1.55, WALL_HALF, w, 0.5, 0.012, C_DARK)
@@ -1544,7 +1459,6 @@ func _entrance(room: Dictionary, side: Dictionary, door_s: float, extras: Dictio
 			"keys":
 				_begin("key_board", room, "wall", side)
 				_wbox("flat", side, a + w * 0.5, 1.6, WALL_HALF, w, 0.38, 0.015, C_WOOD)
-				_text_wall(side, a + w * 0.5, 1.84, WALL_HALF + 0.002, "KEYS", 0.014, C_STENCIL)
 				for j in 3:
 					for i in 3:
 						var ks := a + 0.07 + i * (w - 0.14) / 2.0
@@ -1593,12 +1507,10 @@ func _entrance(room: Dictionary, side: Dictionary, door_s: float, extras: Dictio
 		s += step * (w + 0.18)
 		room_left -= w + 0.18
 
-## The stores' stock board: a plywood board with its word, rows of tally hooks with a few tags left on them.
+## The stores' stock board: a plywood board, rows of tally hooks with a few tags left on them.
 func _stock_board(room: Dictionary, side: Dictionary, a: float, w: float) -> void:
 	_begin("stock_board", room, "wall", side)
 	_wbox("flat", side, a + w * 0.5, 1.6, WALL_HALF, w, 0.62, 0.018, C_WOOD.lightened(0.15))
-	var word: String = "FUSE STOCK" if test_break == "word" else "STOCK"
-	_text_wall(side, a + w * 0.5, 1.83, WALL_HALF + 0.02, word, 0.02, C_STENCIL)
 	for j in 3:
 		for i in 6:
 			var ks := a + 0.1 + i * (w - 0.2) / 5.0

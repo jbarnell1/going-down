@@ -759,7 +759,8 @@ func test_steam_cry_heard_as_a_flare(t: T) -> void:
 
 func test_steam_view_in_the_station(t: T) -> void:
 	# Built in a real drawn station (its anchors read, nothing of it changed) and played through a whole beat: no
-	# script error, the hall's line spans the hall wall to wall, the stencils are there, no light added.
+	# script error, the hall's line spans the hall wall to wall, no writing (TX1), its lamps and its stain there to
+	# warn before it blows, no light added.
 	var b := both("steam-view")
 	if not t.check(not b.is_empty(), "no floor with both jets"):
 		return
@@ -797,9 +798,9 @@ func test_steam_view_in_the_station(t: T) -> void:
 		t.eq(lights, 0, "the steam adds no light")
 		if int(rec["k"]["which"]) == Steam.WHICH_HALL:
 			t.check(lo <= hall.position.x + 0.2 and hi >= hall.end.x - 0.2, "the hall's line spans the hall (%.2f..%.2f, hall %.2f..%.2f)" % [lo, hi, hall.position.x, hall.end.x])
-			t.eq(labels, 2, "a stencil facing each way down the hall")
-		else:
-			t.eq(labels, 1, "the stencil on the crawl's hatch")
+		t.eq(labels, 0, "no words on it")
+		var lamps: Array = v.get("lamps")
+		t.check(lamps.size() == 2 and v.get("stain") != null, "a lamp facing each way (%d) and the scalded floor under it" % lamps.size())
 		# A whole beat by host time: rest, build, jet (purge and plain), rest again, in each power.
 		var ht := 0.0
 		var players := 0

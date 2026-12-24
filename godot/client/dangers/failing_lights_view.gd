@@ -63,9 +63,9 @@ const SHADE_STEP := 0.5
 ## How far behind the host clock the drawn snapshots are taken to be when the screen has no client to ask (s).
 const FALLBACK_BEHIND := 0.35
 const SND := "res://assets/sfx/dangers/failing_lights/"
-## The notice, in the Clinic's pixel lettering: a heading at 3 texels a font pixel, the rest at 2.
-const NOTICE_HEAD: Array[String] = ["LIGHTING", "FAULT"]
-const NOTICE_BODY: Array[String] = ["REPORTED.", "", "ENGINEER", "BOOKED.", "", "PLEASE DO", "NOT DWELL", "IN THIS", "CORRIDOR."]
+## The notice, in the Clinic's pixel lettering at 3 texels a font pixel, NOTICE_ROW texels from row to row.
+const NOTICE_LINES: Array[String] = ["DO NOT", "DWELL", "HERE."]
+const NOTICE_ROW := 30
 const NOTICE_SIZE := Vector2(0.4, 0.56)
 ## The notice's centre over the floor (m): its foot (1.39 m) clears the bumper rail, as the Clinic's eye-height pieces do.
 const NOTICE_Y := 1.67
@@ -308,29 +308,23 @@ func _walkable_at(lx: float, lz: float) -> bool:
 ## The notice's picture: the Clinic's pixel lettering on paper (as client/clinic_dress.gd draws its notices).
 static func notice_image() -> Image:
 	var w := 0
-	for s: String in NOTICE_HEAD:
+	for s: String in NOTICE_LINES:
 		w = maxi(w, PixelFont.width(s) * 3)
-	for s: String in NOTICE_BODY:
-		w = maxi(w, PixelFont.width(s) * 2)
-	var pad := 6
-	var h := NOTICE_HEAD.size() * 24 + 6 + NOTICE_BODY.size() * 17
-	var img := Image.create(w + pad * 2, h + pad * 2, false, Image.FORMAT_RGBA8)
+	w += 12
+	var h := roundi(w * NOTICE_SIZE.y / NOTICE_SIZE.x)
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	img.fill(PAPER)
-	var y := pad
-	for s: String in NOTICE_HEAD:
-		PixelFont.blit(img, s, Vector2i(pad + (w - PixelFont.width(s) * 3) / 2, y), INK, Vector2i(3, 3))
-		y += 24
-	y += 6
-	for s: String in NOTICE_BODY:
-		PixelFont.blit(img, s, Vector2i(pad, y), INK, Vector2i(2, 2))
-		y += 17
+	var y := (h - NOTICE_LINES.size() * NOTICE_ROW + NOTICE_ROW - 21) / 2
+	for s: String in NOTICE_LINES:
+		PixelFont.blit(img, s, Vector2i((w - PixelFont.width(s) * 3) / 2, y), INK, Vector2i(3, 3))
+		y += NOTICE_ROW
 	return img
 
 ## A laminated notice taped to the wall at each end of the stretch, at eye height, in the company's words.
 func _build_notices() -> void:
 	var img := notice_image()
 	var tex := ImageTexture.create_from_image(img)
-	# A sheet of the image's own shape, a large poster (about 0.39 x 0.56 m): a lettering row about 4.5 cm, the heading's 6.5 cm.
+	# A sheet of the image's own shape, a large poster (about 0.40 x 0.56 m), its letters about 7 cm tall.
 	var size := Vector2(NOTICE_SIZE.y * float(img.get_width()) / float(img.get_height()), NOTICE_SIZE.y)
 	# Fresh paper on a grimy wall, a little yellowed.
 	var paper := _mat(Color(1.0, 0.98, 0.9), 0.0, tex)

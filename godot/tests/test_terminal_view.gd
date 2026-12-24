@@ -44,6 +44,7 @@ const Contract = preload("res://sim/contract.gd")
 const Settings = preload("res://sim/settings.gd")
 const TerminalView = preload("res://client/terminal_view.gd")
 const TerminalKiosk = preload("res://client/terminal_kiosk.gd")
+const WallWords = preload("res://tests/wall_words.gd")
 const DealView = preload("res://client/deal_view.gd")
 const HudView = preload("res://client/hud.gd")
 const LiftLook = preload("res://tests/test_lift_look.gd")
@@ -1367,8 +1368,8 @@ func test_the_settle_names_and_glosses(t: T) -> void:
 		t.check(g.split(" ").size() <= 6 and not g.contains("SAD") and not g.contains("SORRY"), "%s is short and dry" % g)
 
 ## 23 (K2X). The kiosk is noticed and belongs: as tall as a crewmate, 0.6 m wide, the company's cream and green with
-## its wear painted, the plate under the screen at twice K2's letters, the stencil on the hood, and an amber pool while
-## the car is held (and none otherwise).
+## its wear painted, the stencil on the hood its only words (TX1: none on the screen until there is an offer), and an
+## amber pool while the car is held (and none otherwise).
 func test_the_kiosk_is_the_companys_and_is_noticed(t: T) -> void:
 	var ki := TerminalKiosk.new()
 	ki.build()
@@ -1402,12 +1403,12 @@ func test_the_kiosk_is_the_companys_and_is_noticed(t: T) -> void:
 		cream = cream or (absf(c.r - 0.83) < 0.03 and absf(c.g - 0.79) < 0.03 and absf(c.b - 0.64) < 0.03)
 		green = green or (absf(c.r - 0.33) < 0.03 and absf(c.g - 0.42) < 0.03 and absf(c.b - 0.37) < 0.03)
 	t.check(cream and green, "in the prison's cream and green (cream %s, green %s)" % [cream, green])
-	var plate := ki.get_node("TerminalPlate") as MeshInstance3D
 	var screen := ki.get_node("TerminalScreen") as MeshInstance3D
-	var letter := TerminalKiosk.PLATE_M.x / float(TerminalKiosk.PLATE_PX.x) * 7.0
-	t.check(letter >= 2.0 * 0.0168, "the plate's letters are %.1f cm tall (twice K2's 1.7 cm)" % (letter * 100.0))
-	t.check(plate.position.y < screen.position.y and plate.position.y > screen.position.y - 0.3, "the plate is just under the screen (%.2f under %.2f)" % [plate.position.y, screen.position.y])
-	t.eq(" ".join(TerminalKiosk.PLATE_TEXT), "YOUR CONFIDENCE IS AN ASSET.", "the plate's words")
+	var said := PackedStringArray()
+	for p in WallWords.pieces(ki):
+		said.append(str(p.text))
+	t.eq(Array(said), ["SELF ASSESSMENT"], "the stencil is its only writing")
+	t.eq(WallWords.read(ki._screen_img), "", "and with nothing to offer its glass says nothing")
 	var sten := ki.get_node_or_null("TerminalStencil") as MeshInstance3D
 	t.check(sten != null and sten.position.y > screen.position.y, "the SELF-ASSESSMENT stencil is on the hood above the screen")
 	# The pool: amber, bright and wide while held, out otherwise.

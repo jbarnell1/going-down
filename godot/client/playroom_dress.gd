@@ -2,12 +2,11 @@
 # Above the low padded band every plain wall gets a second, taller band of stitched vinyl panels in the faded
 # primaries, and above that simple painted pictures (clouds, a sun, hills, small plain animals, stars, flowers).
 # The walls of the upper storey's rooms and walkways get padded posts and grey netting in front of them, its rooms a
-# padded roof bar or two with bunting; cut-out clouds and stars hang from the ceilings; in the longer walkways the
-# company's PLAY NICELY in cut-out letters. The soft shapes the view already places (cubes, drums, steps) are drawn as
+# padded roof bar or two with bunting; cut-out clouds and stars hang from the ceilings. No words (TX1). The soft shapes the view already places (cubes, drums, steps) are drawn as
 # soft-play pieces with foam seams and piping inside their own boxes, and the playhouse's front gets a painted door.
 # Near the lift everything is clean and straight; with the walk from the lift (Level.corruption, the measure the
 # view's walls and mats already bleach by, carried to the shader in the vertex colour's red) the paint bleaches, a
-# panel here and there is gone and leaves a pale patch, and the cut-out letters hang crooked or are missing.
+# panel here and there is gone and leaves a pale patch, and the painted pictures sit crooked.
 #
 # Nothing here is a rule and nothing may change what a player can see (the rules decide sight from the plan alone,
 # sim/sight.gd), so, as the Clinic's dressing (client/clinic_dress.gd):
@@ -66,19 +65,9 @@ const POST_TOP := 3.12
 const BAR_LO := 2.92
 const BAR_H := 0.13
 const HANG_LO := 2.7
-## Cut-out letters in the walkways: pixel size and the top of the word over the floor.
-const LETTER_PX := 0.05
-const LETTER_TOP := 2.62
-const LETTER_D := 0.02
 ## The corruption (0 at the lift, 1 furthest) past which pieces wear, and past which they are most worn.
 const WEAR := 0.45
 const FAR := 0.72
-## The walkways' words, from the lift outwards: the right one, then letters gone or swapped. Never a word about
-## looking, hiding, counting or keeping quiet (the test reads them all).
-const WORDS: Array[String] = ["PLAY NICELY", "PLAY NICELY", "PLAY NIC LY", "PLAY NICLEY", "PL Y NICELY", "PLAY  ICELY"]
-const MAX_WORDS := 6
-## Where the word's own space is (every variant keeps it): any other space is a letter gone.
-const WORD_GAP := 4
 
 const RED := Color(0.82, 0.36, 0.32)
 const YELLOW := Color(0.92, 0.78, 0.36)
@@ -315,9 +304,8 @@ func _build() -> void:
 	var faces := wall_faces()
 	var runs := _runs(faces)
 	_run_gaps(runs)
-	var worded := _words(runs)
 	for f: Dictionary in faces:
-		_face(f, worded.has(_face_key(f)))
+		_face(f)
 	_jambs()
 	_roof_bars()
 	_hangers()
@@ -334,7 +322,7 @@ func _h01(text: String) -> float:
 
 ## The places nothing goes near: every hide's body (the slide's climb up its wall included) and the floor in front of
 ## it out past the Minder's front spot, the doorways, the landing and the lobby's lift wall, the zone and EXIT signs,
-## the murals, the cut-out words and the party signs, the lobby's notices and benches.
+## the murals, the lobby's slogan, its notices and benches.
 ##
 ## What stands or hangs in a room keeps the room's own walls clear, never the other side of them: those boxes are
 ## cut to the room (a walkway behind a mural's wall is dressed as any other).
@@ -369,7 +357,7 @@ func _keep_outs() -> void:
 	for w: Dictionary in view.get("words"):
 		var p: Vector3 = w.pos
 		var half := (str(w.text).length() * 6) * 0.07 * 0.5 + 0.3
-		_keep_in("cut-out word", AABB(p - Vector3(half, 0.6, half), Vector3(half * 2.0, 1.2, half * 2.0)), room_box[int(w.room)])
+		_keep_in("slogan", AABB(p - Vector3(half, 0.6, half), Vector3(half * 2.0, 1.2, half * 2.0)), room_box[int(w.room)])
 	for m: Dictionary in view.get("murals"):
 		var p: Vector3 = m.pos
 		_keep_in("mural", AABB(p - Vector3(2.0, 1.0, 2.0), Vector3(4.0, 2.0, 4.0)), room_box[int(m.room)])
@@ -384,11 +372,6 @@ func _keep_outs() -> void:
 		if kind == "cloak":
 			# The coat cubbies' shelves line the cloakrooms' walls.
 			_keep("cloakroom", AABB(Vector3(int(r.x) * S, level * LH, int(r.y) * S), Vector3(int(r.w) * S, LH, int(r.h) * S)))
-		if kind == "party":
-			# The PARTY ROOM sign and the bunting's ends on its plainest wall.
-			var w: Array = view.call("_plain_wall", r)
-			if int(w[2]) >= 2:
-				_keep_in("party sign", _wall_span(r, int(w[0]), float(w[1]) + float(w[2]) * 0.5, 1.2, 1.2, 2.2), room_box[int(r.id)])
 		if kind == "lobby":
 			# The lift's wall: the height chart, SOCKS MUST BE WORN, the benches, the call button.
 			var v := lv._dir_vec(lv.lift_dir)
@@ -682,7 +665,7 @@ func span_of(f: Dictionary, depth: float) -> Vector2:
 		return Vector2.ZERO
 	return Vector2(t0, S - t1)
 
-func _face(f: Dictionary, worded: bool) -> void:
+func _face(f: Dictionary) -> void:
 	var level := int(f.level)
 	var proud := BAND_D if test_break != "proud" else 0.4
 	var sp := span_of(f, proud)
@@ -732,8 +715,6 @@ func _face(f: Dictionary, worded: bool) -> void:
 		flats.append(Vector2(sp.y + 0.015, fsp.y))
 	for fl in flats:
 		_flat_band(f, fl, corr, key, [] as Array[String])
-	if worded:
-		return
 	# A painted picture over the band, one face in two or so.
 	var psp := span_of(f, PAINT_D)
 	t0 = psp.x
@@ -746,12 +727,13 @@ func _face(f: Dictionary, worded: bool) -> void:
 			var am := t0 + sz.x * 0.5 + slack * _h01(key + ":where")
 			var y := PAINT_Y + (_h01(key + ":up") - 0.5) * 0.2
 			var xf := _frame(f, am, y, PAINT_D)
-			if corr > WEAR:
-				xf.basis = xf.basis * Basis(Vector3.BACK, (_h01(key + ":tilt") - 0.5) * 0.12)
+			var tilt := (_h01(key + ":tilt") - 0.5) * 0.12 if corr > WEAR else 0.0
+			if tilt != 0.0:
+				xf.basis = xf.basis * Basis(Vector3.BACK, tilt)
 			var probe := face_box(xf, sz.x, sz.y, 0.05)
 			if not _kept_out(probe):
 				var box := flat(_st(level, stp), xf, sz.x, sz.y, uv(pic), corr)
-				_record("paint", f, box.grow(0.001), corr, {"pic": pic})
+				_record("paint", f, box.grow(0.001), corr, {"pic": pic, "tilt": tilt})
 	# The upper storey's play structure: padded posts at the face's ends and its middle, netting between.
 	if level == 1 and not bool(f.canyon) and _netted(f):
 		_posts_and_net(f, corr)
@@ -886,99 +868,6 @@ func _posts_and_net(f: Dictionary, corr: float) -> void:
 		AnnexView.quad(ns, p0, p1, p2, p3, Vector2(0, h / 0.1), Vector2(w / 0.1, h / 0.1), Vector2(w / 0.1, 0), Vector2.ZERO, nn * sd, col)
 		box = AABB(p0, Vector3.ZERO).expand(p1).expand(p2).expand(p3)
 	_record("net", f, box.grow(0.005), corr, {"see": true})
-
-# --- cut-out letters in the walkways ---------------------------------------------------------------------------------
-
-## The words go on runs of plain wall at least WORD_RUN faces long, in walkways and the upper storey's rooms, spread
-## out, at most MAX_WORDS a floor. Returns the face keys they cover (no picture goes there).
-func _words(runs: Array) -> Dictionary:
-	var covered := {}
-	var placed: Array[Vector3] = []
-	var cands: Array = []
-	for run: Array in runs:
-		if run.size() < 3:
-			continue
-		var f0: Dictionary = run[0]
-		var c: Vector2i = f0.cell
-		if bool(f0.canyon) or not (lv.kind(int(f0.level), c.x, c.y) == "corridor" or int(f0.level) == 1):
-			continue
-		cands.append(run)
-	var order := {}
-	for run: Array in cands:
-		order[run] = _h(_face_key(run[0]))
-	cands.sort_custom(func(a: Array, b: Array) -> bool: return int(order[a]) < int(order[b]))
-	for run: Array in cands:
-		if placed.size() >= MAX_WORDS:
-			break
-		var f0: Dictionary = run[0]
-		var fl: Dictionary = run[run.size() - 1]
-		var lt0 := trim(Vector2(f0.t0, f0.j0), LETTER_D)
-		var lt1 := trim(Vector2(fl.t1, fl.j1), LETTER_D)
-		if maxf(lt0, lt1) > TRIM_MAX:
-			continue
-		var len := run.size() * S - lt0 - lt1
-		var mid_m := lt0 + len * 0.5
-		var mid := (f0.a as Vector3) + (f0.along as Vector3) * mid_m + Vector3(0, int(f0.level) * LH, 0)
-		var far_enough := true
-		for p in placed:
-			if p.distance_to(mid) < 14.0:
-				far_enough = false
-		if not far_enough:
-			continue
-		var corr := _corr(mid + (f0.n as Vector3) * 0.5)
-		var text: String = WORDS[mini(int(corr * WORDS.size()), WORDS.size() - 1)]
-		var width := PixelFont.width(text) * LETTER_PX
-		if width > len - 0.6:
-			continue
-		var probe := AABB(mid - Vector3(width * 0.5, 0, width * 0.5) + Vector3(0, LETTER_TOP - 0.4, 0), Vector3(width, 0.45, width))
-		if _kept_out(probe):
-			continue
-		_word(f0, mid_m, text, corr)
-		placed.append(mid)
-		for f: Dictionary in run:
-			covered[_face_key(f)] = true
-	return covered
-
-func _word(f: Dictionary, mid_m: float, text: String, corr: float) -> void:
-	var st := _st(int(f.level), (f.a as Vector3) + (f.along as Vector3) * mid_m)
-	var width := PixelFont.width(text) * LETTER_PX
-	var key := _face_key(f)
-	# Reading left to right, whichever way the face's line runs.
-	var sgn := signf(((-(f.n as Vector3)).cross(Vector3.UP)).dot(f.along as Vector3))
-	for i in text.length():
-		if text[i] == " ":
-			continue
-		var pi_ := i % 4
-		var lx := -width * 0.5 + (i * 6 + 2.5) * LETTER_PX
-		# Further in, a letter or two hangs crooked from one pin.
-		var tilt := 0.0
-		if corr > WEAR and _h01(key + ":tilt:%d" % i) < 0.3:
-			tilt = (0.25 + 0.5 * _h01(key + ":ang:%d" % i)) * (1.0 if _h(key + ":sgn:%d" % i) % 2 == 0 else -1.0)
-		var cxf := _frame(f, mid_m + lx * sgn, LETTER_TOP - 3.5 * LETTER_PX, LETTER_D * 0.5)
-		cxf.basis = cxf.basis * Basis(Vector3.BACK, tilt)
-		var rows := PixelFont.rows(text[i])
-		var whole := AABB()
-		var first := true
-		for y in rows.size():
-			var row: String = rows[y] + "0"
-			var x0 := -1
-			for x in 6:
-				if row[x] == "1" and x0 < 0:
-					x0 = x
-				elif row[x] != "1" and x0 >= 0:
-					var b := cuboid(st, cxf, Vector3(LETTER_PX * (x - x0), LETTER_PX, LETTER_D), Vector3(((x0 + x - 1) * 0.5 - 2) * LETTER_PX, (3 - y) * LETTER_PX, 0),
-						Rect2(solid(pi_), Vector2.ZERO), solid(7 + pi_), corr)
-					whole = b if first else whole.merge(b)
-					first = false
-					x0 = -1
-		_record("letter", f, whole, corr, {"tilt": tilt, "text": text})
-	# Where a letter is gone, the pale mark it left.
-	for i in text.length():
-		if text[i] == " " and i != WORD_GAP:
-			var lx := -width * 0.5 + (i * 6 + 2.5) * LETTER_PX
-			var g := _frame(f, mid_m + lx * sgn, LETTER_TOP - 3.5 * LETTER_PX, PAINT_D * 0.5)
-			var box := flat(st, g, 5 * LETTER_PX, 7 * LETTER_PX, uv("ghost"), corr)
-			_record("ghost", f, box.grow(0.001), corr, {"ghost": true})
 
 # --- high: roof bars, bunting, hanging shapes ------------------------------------------------------------------------
 

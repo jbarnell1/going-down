@@ -97,28 +97,34 @@ remains the full check.
 
 ```sh
 npm run godot:test -- --quick --shards=auto   # what the commit hook and hotfix.mjs run: several engines at once
-npm run godot:test -- --quick --shards=4      # exactly four engines
+npm run godot:test -- --quick --shards=4      # four engines at once, whatever memory is free
 GD_TEST_SHARDS=1 npm run godot:test -- --quick --shards=auto   # one engine, as before (also: no --shards at all)
 npm run godot:test -- --quick --port-base=4920  # take this run's ports from 4920 on (else a free block is picked)
 npm run godot:test -- --quick --record-timings  # afterwards write each file's seconds to tests/timings.json
+node godot/tools/test_timings.mjs a.log b.log   # the same from the logs of sharded runs already made (the middle one of them)
 node godot/tools/test_compare.mjs a.log b.log   # the same tests with the same results in two logs? (exit 0 if so)
 ```
 
 `--shards=N` (`tools/test_shards.mjs`) runs `test_scripts_load` and `test_export_data` first and alone,
-then splits the other files into N groups of about equal recorded time (`tests/timings.json`) and runs
-them in N engines side by side, then runs the few load-sensitive files (`LOAD_SENSITIVE` in
+then cuts the other files into batches by their recorded time (`tests/timings.json`: the dearest files first, at
+most about 300 s a batch, the last ones small) and runs N engines side by side: an engine that ends its batch makes
+room for a fresh one with the next, so all end together even when the recorded times are wrong. (One long engine each,
+as it was, kept what every test left behind: about 2 GB after 40 minutes.) Then it runs the few load-sensitive files (`LOAD_SENSITIVE` in
 `test_shards.mjs`, each with its reason) alone at the end. Every line is printed as it comes with the
 engine's name in front (`[first]`, `[s1]`, `[last]`); the last line is the totals in the usual words,
 `N passed, M failed in S s`. An engine that crashes, is killed, times out or does not print its own
 totals counts as a failure (`FAIL  engine s3 ...`), so a dead engine never makes a run green.
-`--shards=auto` is half the processors, at most 6; `GD_TEST_SHARDS=N` overrides it.
+
+How many engines: `--shards=auto` starts at most half the processors and at most 6, and looks at the free memory before
+every engine: one more only while `KEEP_FREE` stays free with it grown (`tools/test_shards.mjs`), so a run beside other
+programs shrinks by itself and grows again. `GD_TEST_SHARDS=N` overrides it: N engines, whatever is free.
 
 Ports: a test that opens a socket takes its port from `tests/test_ports.gd` (`TestPorts.port(OFFSET)`),
-never a number of its own (`test_test_ports` checks). Each engine gets its own block of 12 ports from
+never a number of its own (`test_test_ports` checks). Each engine gets its own block of 14 ports from
 `--port-base=`; the runner reserves its blocks with lock files in the system temp folder
 (`going-down-test-ports/`) and prints them (`test ports: 5200-5271`), so two runs in two checkouts never
 collide. It searches 5200-5999 unless given `--port-base=` or `GD_TEST_PORT_RANGE=LO-HI`. The engine run
-by hand uses 4910-4921. In a sharded run each engine also has its own empty `user://` folder in the temp
+by hand uses 4910-4923. In a sharded run each engine also has its own empty `user://` folder in the temp
 folder, so no two engines write the same file.
 
 The green stamp: when the commit hook's quick tests pass, it writes the tree it tested (`git write-tree`)

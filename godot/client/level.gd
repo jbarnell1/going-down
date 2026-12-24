@@ -867,10 +867,9 @@ func update_lights(delta: float, _cam_pos: Vector3) -> void:
 # --- signs and stains -------------------------------------------------------------------------
 
 func _build_signs_and_decals() -> void:
-	var signs := ["sign_ward4", "sign_staff", "sign_quiet", "sign_wash"]
-	var sign_mats := []
-	for s: String in signs:
-		sign_mats.append(prop_material(Color.WHITE, _tex(s)))
+	# Beside every fourth corridor door a light switch: the picture signs that hung beside every second one are gone (TX1).
+	var switch_mesh := _switch_mesh()
+	var switch_mat := prop_material(Color.WHITE, null, true)
 	var hand := prop_material(Color.WHITE, _tex("decal_handprint"), false, 0.4)
 	var rust := prop_material(Color.WHITE, _tex("decal_rust_stain"), false, 0.3)
 	var i := 0
@@ -886,13 +885,13 @@ func _build_signs_and_decals() -> void:
 		var edge_mid := (cell_center(level, a.x, a.y) + cell_center(level, b.x, b.y)) * 0.5
 		var along := Vector3(-n.z, 0, n.x)
 		i += 1
-		if i % 2 == 0:
-			var q := QuadMesh.new()
-			q.size = Vector2(0.64, 0.36)
+		if i % 4 == 0:
 			var mi := MeshInstance3D.new()
-			mi.mesh = q
-			mi.material_override = sign_mats[i / 2 % sign_mats.size()]
-			mi.position = edge_mid + n * (WALL_T * 0.5 + 0.015) + along * 0.95 + Vector3(0, 1.6, 0)
+			mi.name = "LightSwitch"
+			mi.mesh = switch_mesh
+			mi.material_override = switch_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.position = edge_mid + n * (WALL_T * 0.5 + 0.012) + along * 0.95 + Vector3(0, 1.42, 0)
 			mi.basis = Basis.looking_at(n, Vector3.UP)
 			mi.rotate_object_local(Vector3.UP, PI)
 			add_child(mi)
@@ -912,6 +911,20 @@ func _build_signs_and_decals() -> void:
 			m2.rotate_object_local(Vector3.UP, PI)
 			m2.rotate_object_local(Vector3.FORWARD, _rng.randf_range(-0.5, 0.5) if is_hand else 0.0)
 			add_child(m2)
+
+## A light switch: a cream plate with a rocker on it, flat, facing +z.
+static func _switch_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r: Array in [[0.1, 0.13, 0.0, Color(0.62, 0.61, 0.55)], [0.092, 0.122, 0.002, Color(0.88, 0.87, 0.8)], [0.036, 0.062, 0.004, Color(0.55, 0.54, 0.49)], [0.03, 0.028, 0.006, Color(0.95, 0.94, 0.88)]]:
+		var x := float(r[0]) * 0.5
+		var y := float(r[1]) * 0.5
+		for p: Vector2 in [Vector2(-x, -y), Vector2(x, y), Vector2(x, -y), Vector2(-x, -y), Vector2(-x, y), Vector2(x, y)]:
+			st.set_normal(Vector3.BACK)
+			st.set_color(r[3])
+			st.set_uv(Vector2.ZERO)
+			st.add_vertex(Vector3(p.x, p.y, r[2]))
+	return st.commit()
 
 # --- furniture -------------------------------------------------------------------------------
 

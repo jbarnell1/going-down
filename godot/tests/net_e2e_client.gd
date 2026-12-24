@@ -331,7 +331,13 @@ func _probe(t: float) -> void:
 			if ws.get_ready_state() == WebSocketPeer.STATE_CLOSED:
 				finish({"kind": kind, "code": ws.get_close_code(), "sent": probe_stage == 1})
 		"ninth":
-			# One at a time (the server lets only a few wait for their hello at once).
+			# One at a time (the server lets only a few wait for their hello at once). Everybody seated speaks as often as
+			# the game does in the lobby: in a full room a silent seat is a lost connection's, and goes to the newcomer.
+			if t - float(res.get("pingAt", 0.0)) > RoomClient.LOBBY_PING:
+				res["pingAt"] = t
+				for p in probes:
+					if p.has_meta("you") and p.get_ready_state() == WebSocketPeer.STATE_OPEN:
+						p.send_text("m|{\"t\":\"ping\"}")
 			var ready := 0
 			for i in mini(8, probes.size()):
 				if probes[i].has_meta("you"):

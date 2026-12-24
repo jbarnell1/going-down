@@ -10,6 +10,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Pace = preload("res://tests/pace.gd")
 const Client = preload("res://net/client.gd")
 const Room = preload("res://server/room.gd")
 const RoomClient = preload("res://net/room_client.gd")
@@ -49,6 +50,7 @@ class Net:
 	func run(secs: float, until: Callable = Callable()) -> bool:
 		var end := now + secs
 		while now < end:
+			var began := Time.get_ticks_usec()
 			now += 0.02
 			ws.poll(now)
 			room.update(now)
@@ -61,7 +63,7 @@ class Net:
 					rc.frame(now, lf)
 			if until.is_valid() and until.call():
 				return true
-			OS.delay_msec(2)
+			Pace.rest(began, 2)
 		return false
 
 	func stop() -> void:

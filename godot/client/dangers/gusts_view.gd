@@ -68,7 +68,7 @@ const CHAIN_GLOW_TOP := 0.45
 ## The sign over the first walkway: the middle of its plate, metres above the deck (its foot about 2.1 m up).
 const SIGN_HEIGHT := 2.5
 const SIGN_SIZE := Vector2(1.3, 0.74)
-const SIGN_TEXT := "STAFF HOUSING.\nIN A DRAUGHT, THE VIEW IS BEST\nENJOYED STANDING STILL.\nSTAFF IN A HURRY ARE\nASKED TO STOOP."
+const SIGN_TEXT := "IN A DRAUGHT,\nSTAND STILL\nOR STOOP."
 ## The category of each sound in the mix (kind_view.gd CATS and BANDS). The wind is the warning everyone must notice,
 ## so it is an effect (MIX.md: "A warning you must notice"), not a bed.
 const WIND_CAT := &"effect"

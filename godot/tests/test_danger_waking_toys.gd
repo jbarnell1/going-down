@@ -885,9 +885,9 @@ func test_view_sounds_and_poses(t: T) -> void:
 	# The printed note: short lines in big letters, every line on the sheet; it never names a moon.
 	var font_w := 0
 	for line: String in View.NOTE_LINES:
-		font_w = maxi(font_w, PixelFont.width(line) * 2)
+		font_w = maxi(font_w, PixelFont.width(line) * View.NOTE_SCALE)
 		t.check(not line.contains("MOON"), "the note says nothing of moons: %s" % line)
-	t.check(font_w <= View.NOTE_PX.x - 8 and View.NOTE_LINES.size() <= 3, "the note's %d lines fit its sheet at twice the font's size (widest %d px of %d)" % [View.NOTE_LINES.size(), font_w, View.NOTE_PX.x])
+	t.check(font_w <= View.NOTE_PX.x - 8 and View.NOTE_LINES.size() <= 3, "the note's %d lines fit its sheet at its size (widest %d px of %d)" % [View.NOTE_LINES.size(), font_w, View.NOTE_PX.x])
 	t.check(View.stream("yawn").get_length() >= 1.0, "the yawn lasts at least a second")
 	t.check(absf(View.stream("song").get_length() - Kind.SONG) < 0.05, "the song is the rules' 4 s")
 	t.eq(View.sound_for(Kind.ASLEEP, 0.0), "", "asleep: silent")

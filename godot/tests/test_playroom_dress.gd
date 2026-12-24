@@ -17,7 +17,7 @@ const PlanDump = preload("res://client/plan_dump.gd")
 const Dress = preload("res://client/playroom_dress.gd")
 const View = preload("res://client/playroom_view.gd")
 const EyeHeight = preload("res://client/eye_height.gd")
-const PixelFont = preload("res://client/pixel_font.gd")
+const WallWords = preload("res://tests/wall_words.gd")
 
 const S := 2.0
 const LH := 3.2
@@ -700,7 +700,7 @@ func test_the_same_floor_dresses_the_same(t: T) -> void:
 	other.free()
 
 ## Near the lift every piece is whole and straight; far from it some panels are gone (a pale patch left) and some
-## letters hang crooked or are missing; the paint carries its walk from the lift to the shader, which bleaches by it.
+## painted pictures sit crooked; the paint carries its walk from the lift to the shader, which bleaches by it.
 func test_far_from_the_lift_the_pieces_bleach_and_wear(t: T) -> void:
 	var floors := _floors(t.quick)
 	var near := 0
@@ -718,8 +718,6 @@ func test_far_from_the_lift_the_pieces_bleach_and_wear(t: T) -> void:
 				near += 1
 				if bool(r.ghost) or float(r.tilt) != 0.0:
 					bad.append("%s near the lift (%.2f) is worn" % [r.kind, c])
-				if str(r.kind) == "letter" and str(r.text) != "PLAY NICELY":
-					bad.append("near the lift the letters say %s" % r.text)
 			elif c > Dress.FAR:
 				far += 1
 				if bool(r.ghost):
@@ -735,14 +733,14 @@ func test_far_from_the_lift_the_pieces_bleach_and_wear(t: T) -> void:
 						reds_far += 1
 	t.check(near > 30 and far > 30, "pieces near the lift (%d) and far from it (%d)" % [near, far])
 	t.check(bad.is_empty(), "%d: %s" % [bad.size(), "; ".join(bad.slice(0, 5))])
-	t.check(gone > 0 and tilted > 0, "far from the lift some panels or letters are gone (%d) and some hang crooked (%d)" % [gone, tilted])
+	t.check(gone > 0 and tilted > 0, "far from the lift some panels are gone (%d) and some hang crooked (%d)" % [gone, tilted])
 	t.check(reds_near > 100 and reds_far > 100, "the walk from the lift reaches the shader in the vertex colour (near %d, far %d vertices)" % [reds_near, reds_far])
 	var code := (load("res://client/playroom_shade.gdshader") as Shader).code
 	t.check(code.contains("if (mode < 0.5) {\n\t\tcorr = COLOR.r;"), "the shader bleaches mode 0 by the vertex colour's red")
 	_free(floors)
 
 ## Near the lift at least this share of the walkways' wall faces carries something (a panel, a painted band or picture,
-## letters, netting or a post, or the pale patch a gone panel leaves); far from it no more than this many bare faces
+## netting or a post, or the pale patch a gone panel leaves); far from it no more than this many bare faces
 ## run on along one wall.
 const WALK_NEAR_SHARE := 0.85
 const WALK_FAR_RUN := 2
@@ -771,8 +769,8 @@ static func walk_faces(lv: Level) -> Dictionary:
 					out["%d:%s:%d" % [level, Vector2i(x, y), side]] = [level, Vector2i(x, y), side, lv.corruption(level, x, y)]
 	return out
 
-## What can be seen on a wall: panels, the painted band, pictures, letters, posts. A net in front of a bare wall is not.
-const SEEN := ["band", "flatband", "paint", "letter", "post"]
+## What can be seen on a wall: panels, the painted band, pictures, posts. A net in front of a bare wall is not.
+const SEEN := ["band", "flatband", "paint", "post"]
 
 ## The faces that carry a piece of the dressing a player can see on the wall: the same keys. A pale patch where a panel
 ## is gone counts only beside a face along the same wall that has panels or the painted band.
@@ -868,31 +866,14 @@ func test_the_walkways_are_dressed(t: T) -> void:
 		t.note("%s: near %d/%d dressed, far %d/%d, longest bare run far %d; upper storey near %d/%d, far %d/%d" % [f[0], near_dressed, near, far_dressed, far, worst, up_dressed, up_near, up_far_dressed, up_far])
 	_free(floors)
 
-## The words in cut-out letters: every letter the font has, the word's own space kept, and from PLAY NICELY only letters
-## gone or swapped; never a word about looking, hiding, counting, hearing or keeping quiet.
-func test_the_words_say_nothing_about_the_rules(t: T) -> void:
-	var banned: Array[String] = ["LOOK", "SEE", "EYE", "WATCH", "HIDE", "SEEK", "FIND", "COUNT", "QUIET", "HUSH", "HEAR", "STILL", "DARK", "TURN", "BEHIND", "RUN", "NOISE", "SH"]
-	var bad := PackedStringArray()
-	var right := "PLAY NICELY"
-	for w: String in Dress.WORDS:
-		if w.length() != right.length() or w[Dress.WORD_GAP] != " ":
-			bad.append("%s: not the word's length or its space" % w)
-		for word in w.split(" ", false):
-			if word in banned:
-				bad.append(w)
-		for b in banned:
-			if w.replace(" ", "").contains(b) and b.length() > 2:
-				bad.append("%s holds %s" % [w, b])
-		var have := Array(w.replace(" ", "").split(""))
-		var want := Array(right.replace(" ", "").split(""))
-		for ch: String in have:
-			if not PixelFont.known(ch):
-				bad.append("%s (%s)" % [w, ch])
-			if not want.has(ch):
-				bad.append("%s has a letter PLAY NICELY has not (%s)" % [w, ch])
-			want.erase(ch)
-	t.check(bad.is_empty(), "the words: %s" % ", ".join(bad))
-	t.eq(Dress.WORDS[0], right, "near the lift the word is right")
+## The dressing has no words (TX1): the lobby's one slogan is the view's own (client/playroom_view.gd).
+func test_the_dressing_has_no_words(t: T) -> void:
+	t.eq(WallWords.read(Dress.atlas().get_image()), "", "nothing written on its picture sheet")
+	var floors := _floors(true)
+	for f: Array in floors:
+		for r: Dictionary in records(f[2]):
+			t.check(not r.has("text"), "%s is no letter" % r.kind)
+	_free(floors)
 
 ## The atlas and the pieces fit the browser build: one 512 px texture drawn by code, and few meshes and vertices.
 func test_the_dressing_fits_the_budget(t: T) -> void:

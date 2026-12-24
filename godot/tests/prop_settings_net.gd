@@ -20,6 +20,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Pace = preload("res://tests/pace.gd")
 const Settings = preload("res://sim/settings.gd")
 const TuningDesk = preload("res://net/tuning_desk.gd")
 const Run = preload("res://sim/run.gd")
@@ -261,6 +262,7 @@ class Net:
 	func run(secs: float, until: Callable = Callable()) -> bool:
 		var end := now + secs
 		while now < end:
+			var began := Time.get_ticks_usec()
 			now += 0.02
 			ws.poll(now)
 			room.update(now)
@@ -270,7 +272,7 @@ class Net:
 					rc.frame(now, _local(rc))
 			if until.is_valid() and until.call():
 				return true
-			OS.delay_msec(3)
+			Pace.rest(began, 3)
 		return false
 
 	## On the landing just out of the car (the first player on the left, the second on the right), looking into the

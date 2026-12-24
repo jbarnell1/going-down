@@ -47,7 +47,7 @@ const MESH_BUDGET := 2
 const TRI_BUDGET := 5000
 ## The view's own pieces kept clear of, by name.
 const NAMED: Array[String] = ["DayBoard", "ReportBoard", "RemissionNotice", "Kiosk", "WindowSign_", "WindowNumber_",
-	"WindowClosed_", "CellNumber_", "BankSign", "BankStrip", "RecSign", "RecHangingSign", "RecNotice_", "RecBayNumber_",
+	"WindowClosed_", "CellNumber_", "BankSign", "BankStrip", "RecHangingSign",
 	"RecPlate", "HallLamp_", "RecLamp_", "NightLamp_", "RecNightLamp", "RecClock", "RecInnerNotice"]
 
 static func _prison(rec: bool) -> Level:

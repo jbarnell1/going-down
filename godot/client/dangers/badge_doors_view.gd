@@ -170,13 +170,12 @@ const TAPE_W := 0.1
 const TAPE_RISE := 0.01
 const TAPE_EMIT := 0.35
 const LEAF_COL := Color(0.68, 0.69, 0.68)
-## The notice: its words in the Annex's sign lettering (client/pixel_font.gd), the heading on a slate band.
-const NOTICE_HEAD := "SECURE AREA"
-const NOTICE_LINES: Array[String] = ["ONE BADGE,", "ONE PERSON.", "DO NOT HOLD", "THIS DOOR."]
+## The notice: its words in the Annex's sign lettering (client/pixel_font.gd), under a slate band.
+const NOTICE_LINES: Array[String] = ["ONE AT", "A TIME."]
 const NOTICE_W := 0.6
 const NOTICE_H := 0.5
 const NOTICE_Y := 1.72
-## Slate pixels left clear each side of the heading.
+## Paper pixels left clear each side of the words.
 const NOTICE_MARGIN := 3
 
 static var _cache := {}
@@ -332,22 +331,19 @@ func _build_mat(face: float) -> void:
 			var z := WALL_HALF + (k + 0.5) * sg
 			_box(black if k % 2 == 0 else yellow, Vector3(tw, th, sg), Vector3(side * (along - tw * 0.5), th * 0.5, face * z))
 
-## The notice's picture: cream paper, a slate heading band, dark words, as the Annex's fire notice is drawn.
+## The notice's picture: cream paper, a plain slate band along its top, dark words.
 static func notice_tex() -> Texture2D:
 	if _cache.has("notice_tex"):
 		return _cache["notice_tex"]
-	# Wide enough that the heading keeps NOTICE_MARGIN pixels of slate each side (it smeared into the edge at 3 m).
-	var w := maxi(72, PixelFont.width(NOTICE_HEAD) + 2 * NOTICE_MARGIN + 2)
-	var img := Image.create(w, 60, false, Image.FORMAT_RGBA8)
-	var paper := Color(0.95, 0.92, 0.8)
-	var ink := Color(0.14, 0.13, 0.12)
+	var w := 96
+	var h := roundi(w * NOTICE_H / NOTICE_W)
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.55, 0.55, 0.52))
-	img.fill_rect(Rect2i(1, 1, w - 2, 58), paper)
+	img.fill_rect(Rect2i(1, 1, w - 2, h - 2), Color(0.95, 0.92, 0.8))
 	img.fill_rect(Rect2i(1, 1, w - 2, 11), Color(0.16, 0.2, 0.22))
-	PixelFont.blit(img, NOTICE_HEAD, Vector2i((w - PixelFont.width(NOTICE_HEAD)) / 2, 3), paper)
 	for i in NOTICE_LINES.size():
 		var line: String = NOTICE_LINES[i]
-		PixelFont.blit(img, line, Vector2i((w - PixelFont.width(line)) / 2, 16 + i * 10), ink)
+		PixelFont.blit(img, line, Vector2i((w - PixelFont.width(line) * 2) / 2, 25 + i * 24), Color(0.14, 0.13, 0.12), Vector2i(2, 2))
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cache["notice_tex"] = tex

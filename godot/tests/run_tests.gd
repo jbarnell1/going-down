@@ -220,6 +220,7 @@ const FILES: Array[String] = [
 	"test_annex_models",
 	"test_ward_names",
 	"test_station_signs",
+	"test_wall_words",
 	"test_stale_lines",
 	"test_caption_band",
 	"test_tag_clear",

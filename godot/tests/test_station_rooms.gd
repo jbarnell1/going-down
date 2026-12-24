@@ -13,7 +13,7 @@ extends RefCounted
 ##   - no light, nothing self-lit: the station's own materials, so the pieces go with its power;
 ##   - the same floor seed dresses the same, a mirrored plan gets the mirrored dressing, and the station's own dressing
 ##     is drawn exactly as before with this on or off;
-##   - no word on a wall or a floor names the rules or what happened.
+##   - no word on any wall or floor of them (TX1): the plate beside each door outside names the room.
 
 const T = preload("res://tests/t.gd")
 const Station = preload("res://sim/station.gd")
@@ -25,6 +25,7 @@ const Run = preload("res://sim/run.gd")
 const Rooms = preload("res://client/station_rooms.gd")
 const EyeHeight = preload("res://client/eye_height.gd")
 const CD = preload("res://tests/test_clinic_dress.gd")
+const WallWords = preload("res://tests/wall_words.gd")
 
 const S := 2.0
 const LH := 3.2
@@ -32,14 +33,6 @@ const FIGURE: Array[float] = [0.05, 0.52, 1.1, 1.7, 2.6]
 const FIGURE_QUICK: Array[float] = [0.05, 1.1, 2.6]
 const BEYOND_QUICK: Array[float] = [0.15, 0.8, 3.0, 12.0]
 const BEYOND: Array[float] = [0.15, 0.4, 0.8, 1.5, 3.0, 6.0, 12.0, 24.0]
-## Words no sign may carry: the rules, the residents, the power, the fuse, what happened.
-const BANNED: Array[String] = ["FUSE", "FUSES", "POWER", "MAINS", "CUT", "OUTAGE", "BODY", "BODIES", "DEAD", "CORPSE", "CRAWL", "CREEP",
-	"GROWTH", "GROWTHS", "ROT", "SPORE", "SPORES", "INFECTED", "INFECTION", "TAPE", "CASSETTE", "LIGHT", "LIGHTS", "DARK", "LAMP",
-	"EMERGENCY", "CABINET", "SOCKET", "HIDE", "RUN", "LOOK", "SEE", "SEEN", "WATCH", "BEHIND", "STILL", "MOVE", "WAKE", "HUNT", "NOISE",
-	"QUIET", "SOUND", "DANGER", "WARNING", "HELP", "ESCAPE"]
-## Pieces that are lettering (laid out unreversed in a mirrored plan, so their boxes match a mirror only roughly).
-const LETTERING: Array[String] = ["room_name", "bay_letter", "bay_number"]
-
 static func _level(fp: Floor.FloorPlan) -> Level:
 	var level := Level.new()
 	level.build(PlanDump.dump(fp, Run.car_geometry(fp)), fp.seed, fp)
@@ -319,15 +312,11 @@ func test_nothing_stands_in_the_walkable_space(t: T) -> void:
 				"floor":
 					if box.end.y > Rooms.FLOOR_MAX + 1e-4:
 						bad.append("floor %s stands %.3f m" % [r.kind, box.end.y])
-				"wall", "over_door":
+				"wall":
 					var walls := _walls(lv, int(r.room))
 					var wi := _wall_of(walls, r)
 					if wi < 0:
 						bad.append("%s is on none of its room's walls" % r.kind)
-						continue
-					if str(r.zone) == "over_door":
-						if box.position.y < Level.DOOR_H + 0.1:
-							bad.append("%s over the door comes down to %.2f m" % [r.kind, box.position.y])
 						continue
 					var w: Dictionary = walls[wi]
 					var along := Vector3(absf((w.n as Vector3).z), 0, absf((w.n as Vector3).x))
@@ -435,7 +424,7 @@ func test_every_side_room_is_dressed_and_the_kinds_differ(t: T) -> void:
 			if not by_room.has(int(r.room)):
 				by_room[int(r.room)] = {"high": 0, "wall": 0, "floor": 0, "kinds": {}}
 			var d: Dictionary = by_room[int(r.room)]
-			var z := "wall" if str(r.zone) == "over_door" else str(r.zone)
+			var z := str(r.zone)
 			d[z] = int(d[z]) + 1
 			(d.kinds as Dictionary)[str(r.kind)] = true
 		for room: Dictionary in lv.plan.rooms:
@@ -454,8 +443,8 @@ func test_every_side_room_is_dressed_and_the_kinds_differ(t: T) -> void:
 				sets[kind][k] = true
 	for kind: String in Rooms.KINDS:
 		t.check(int(kinds_seen.get(kind, 0)) > 0, "the floors checked have a %s room" % kind)
-	# The things that make each kind (all rooms share a switch box, a conduit, a name, a rack).
-	var shared := ["switch_box", "conduit", "room_name", "rack", "rack_plate"]
+	# The things that make each kind (all rooms share a switch box, a conduit, a rack).
+	var shared := ["switch_box", "conduit", "rack", "rack_plate"]
 	var ks := sets.keys()
 	for i in ks.size():
 		for j in range(i + 1, ks.size()):
@@ -650,7 +639,7 @@ func test_the_same_seed_dresses_the_same_and_a_mirror_mirrors(t: T) -> void:
 		for r: Dictionary in ra:
 			var box: AABB = r.aabb
 			var want := AABB(Vector3(wm - box.end.x, box.position.y, box.position.z), box.size)
-			var tol := 0.08 if str(r.kind) in LETTERING else 0.004
+			var tol := 0.004
 			var found := false
 			for k in rb.size():
 				if used.has(k):
@@ -724,23 +713,14 @@ func test_the_station_dressing_is_drawn_as_before_with_this_on_or_off(t: T) -> v
 
 # --- 7. words ---------------------------------------------------------------------------------------------------
 
-func test_no_word_names_the_rules_or_what_happened(t: T) -> void:
-	var bad := PackedStringArray()
-	for s: String in Rooms.texts():
-		for w in s.split(" ", false):
-			if w in BANNED:
-				bad.append(s)
-		for i in s.length():
-			if not PixelFont.known(s[i]):
-				bad.append("%s (%s)" % [s, s[i]])
-	t.check(bad.is_empty(), "the dressing's words: %s" % ", ".join(bad))
+func test_no_word_stands_in_a_side_room(t: T) -> void:
 	var floors := _floors(3, "la7-words")
-	var drawn := {}
 	for f: Array in floors:
-		for w: String in (_rooms(f[2]).get(&"words") as PackedStringArray):
-			drawn[w] = true
-			t.check(Rooms.texts().has(w), "%s: %s is one of the dressing's words" % [f[0], w])
-	t.check(drawn.has("STORES") and drawn.size() >= 5, "words are drawn (%s)" % ", ".join(PackedStringArray(drawn.keys())))
+		var rooms := _rooms(f[2])
+		var found := PackedStringArray()
+		for p: Dictionary in WallWords.pieces(rooms):
+			found.append("%s (%s)" % [p.text, p.where])
+		t.check(rooms != null and rooms.get_child_count() > 0 and found.is_empty(), "%s: the side rooms' dressing has no words: %s" % [f[0], ", ".join(found)])
 	_free(floors)
 
 # --- 8. size ------------------------------------------------------------------------------------------------------

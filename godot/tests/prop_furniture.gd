@@ -57,6 +57,9 @@ static func _apply_break() -> void:
 class Fl:
 	var place: StringName
 	var plan: Floor.FloorPlan
+	## The floor's hides, worked out once for its pieces and its tests (test_same_list_for_everyone makes the list again
+	## from nothing and compares).
+	var hides: Array[Playroom.Hide]
 	var pieces: Array
 	var solids: Move.Solids
 
@@ -66,7 +69,8 @@ static func floor_of(place: StringName, floor_seed: String, depth: int) -> Fl:
 		var f := Fl.new()
 		f.place = place
 		f.plan = Clinic.generate_clinic(floor_seed, depth) if place == &"clinic" else Annex.generate_annex(floor_seed, depth)
-		f.pieces = Furniture.pieces_for(f.plan, floor_seed, depth)
+		f.hides = Hides.hides_for(f.plan, floor_seed)
+		f.pieces = Furniture.pieces_for(f.plan, floor_seed, depth, false, f.hides)
 		f.solids = Furniture.solids_from(f.plan, f.pieces)
 		if not Furniture.test_break.is_empty():
 			return f
@@ -100,9 +104,10 @@ class Grid:
 	var gw := 0
 	var gh := 0
 	var per := 0
-	## Walls only: 0 not yet known, 1 clear, 2 not.
+	## Walls only: 0 not yet known, 1 clear, 2 not. Filled a cell at a time.
 	var walls := PackedByteArray()
-	var segs := {}
+	## The level a step out of a cell leads to (Move._level_after_step), by cell and STEPS' order: -2 not yet known.
+	var steps := PackedInt32Array()
 
 	func node(level: int, gx: int, gz: int) -> int:
 		return level * per + gz * gw + gx
@@ -114,86 +119,93 @@ static func _grid(plan: Floor.FloorPlan) -> Grid:
 	g.gh = plan.height * SUB
 	g.per = g.gw * g.gh
 	g.walls.resize(2 * g.per)
+	g.steps.resize(2 * plan.width * plan.height * 4)
+	g.steps.fill(-2)
 	return g
 
-## Clear of walls by R at a grid point (cached; the cell's segments read once).
-static func _walls_ok(g: Grid, n: int) -> bool:
-	var v := g.walls[n]
-	if v != 0:
-		return v == 1
-	var lv := n / g.per
-	var rest := n - lv * g.per
-	var gx := rest % g.gw
-	var gz := rest / g.gw
-	var cx := gx / SUB
-	var cy := gz / SUB
-	var ok := Floor.is_walkable(g.plan, lv, cx, cy)
-	if ok:
-		var key := lv * g.per + cy * g.gw + cx
-		if not g.segs.has(key):
-			g.segs[key] = Walls_near(g.plan, lv, cx, cy)
-		var segs: PackedFloat64Array = g.segs[key]
-		var x := gx * STEP
-		var z := gz * STEP
-		var i := 0
-		while i < segs.size() and ok:
-			var ax := segs[i]
-			var az := segs[i + 1]
-			var ex := segs[i + 2] - ax
-			var ez := segs[i + 3] - az
-			var len2 := ex * ex + ez * ez
-			var t := minf(1.0, maxf(0.0, ((x - ax) * ex + (z - az) * ez) / len2)) if len2 > 0.0 else 0.0
-			var qx := ax + ex * t
-			var qz := az + ez * t
-			if M.hypot2(x - qx, z - qz) < R - EPS:
-				ok = false
-			i += 4
-	g.walls[n] = 1 if ok else 2
-	return ok
+## Works out which of a cell's grid points are clear of walls by R (the cell's segments read once; a segment is only
+## measured against the points no further than R from the box round it).
+static func _fill_walls(g: Grid, lv: int, cx: int, cy: int) -> void:
+	var x0 := cx * SUB
+	var z0 := cy * SUB
+	var walkable := Floor.is_walkable(g.plan, lv, cx, cy)
+	for gz in range(z0, z0 + SUB):
+		for gx in range(x0, x0 + SUB):
+			g.walls[g.node(lv, gx, gz)] = 1 if walkable else 2
+	if not walkable:
+		return
+	var segs := Walls_near(g.plan, lv, cx, cy)
+	for i in range(0, segs.size(), 4):
+		var ax := segs[i]
+		var az := segs[i + 1]
+		var ex := segs[i + 2] - ax
+		var ez := segs[i + 3] - az
+		var len2 := ex * ex + ez * ez
+		for gz in range(maxi(z0, floori((minf(az, az + ez) - R) / STEP)), mini(z0 + SUB, ceili((maxf(az, az + ez) + R) / STEP) + 1)):
+			for gx in range(maxi(x0, floori((minf(ax, ax + ex) - R) / STEP)), mini(x0 + SUB, ceili((maxf(ax, ax + ex) + R) / STEP) + 1)):
+				var x := gx * STEP
+				var z := gz * STEP
+				var t := minf(1.0, maxf(0.0, ((x - ax) * ex + (z - az) * ez) / len2)) if len2 > 0.0 else 0.0
+				if M.hypot2(x - (ax + ex * t), z - (az + ez * t)) < R - EPS:
+					g.walls[g.node(lv, gx, gz)] = 2
 
 static func Walls_near(plan: Floor.FloorPlan, level: int, cx: int, cy: int) -> PackedFloat64Array:
 	return preload("res://sim/walls.gd").segments_near(plan, level, cx, cy)
 
-static func _ok(g: Grid, solids: Move.Solids, n: int) -> bool:
-	if not _walls_ok(g, n):
-		return false
-	if solids == null:
-		return true
-	var lv := n / g.per
-	var rest := n - lv * g.per
-	return Move.box_clearance(solids, lv, (rest % g.gw) * STEP, (rest / g.gw) * STEP) >= R - EPS
+static func _ok(g: Grid, solids: Move.Solids, lv: int, gx: int, gz: int) -> bool:
+	var n := g.node(lv, gx, gz)
+	if g.walls[n] == 0:
+		_fill_walls(g, lv, gx / SUB, gz / SUB)
+	return g.walls[n] == 1 and (solids == null or Move.box_clearance(solids, lv, gx * STEP, gz * STEP) >= R - EPS)
 
 ## Reached points (1) from the landing's centre, with `solids` (or walls only when null).
 static func reach(g: Grid, solids: Move.Solids) -> PackedByteArray:
 	var plan := g.plan
 	var seen := PackedByteArray()
 	seen.resize(2 * g.per)
-	var start := g.node(plan.landing.level, plan.landing.x * SUB + SUB / 2, plan.landing.y * SUB + SUB / 2)
-	if not _ok(g, solids, start):
+	var sx := plan.landing.x * SUB + SUB / 2
+	var sz := plan.landing.y * SUB + SUB / 2
+	var start := g.node(plan.landing.level, sx, sz)
+	if not _ok(g, solids, plan.landing.level, sx, sz):
 		return seen
+	var gw := g.gw
+	var gh := g.gh
+	var per := g.per
+	# The points found not clear: each is asked about once, not once from every side.
+	var shut := PackedByteArray()
+	shut.resize(2 * per)
 	var queue := PackedInt32Array([start])
 	seen[start] = 1
 	var head := 0
 	while head < queue.size():
 		var n := queue[head]
 		head += 1
-		var lv := n / g.per
-		var rest := n - lv * g.per
-		var gx := rest % g.gw
-		var gz := rest / g.gw
-		var here := Floor.Pos.make(lv, gx / SUB, gz / SUB)
-		for st in Floor.STEPS:
+		var lv := n / per
+		var rest := n - lv * per
+		var gx := rest % gw
+		var gz := rest / gw
+		var cx := gx / SUB
+		var cz := gz / SUB
+		for k in 4:
+			var st := Floor.STEPS[k]
 			var nx := gx + st.x
 			var nz := gz + st.y
-			if nx < 0 or nz < 0 or nx >= g.gw or nz >= g.gh:
+			if nx < 0 or nz < 0 or nx >= gw or nz >= gh:
 				continue
 			var nl := lv
-			if nx / SUB != here.x or nz / SUB != here.y:
-				nl = Move._level_after_step(plan, here, nx / SUB, nz / SUB)
+			if nx / SUB != cx or nz / SUB != cz:
+				var at := ((lv * plan.height + cz) * plan.width + cx) * 4 + k
+				nl = g.steps[at]
+				if nl == -2:
+					nl = Move._level_after_step(plan, Floor.Pos.make(lv, cx, cz), nx / SUB, nz / SUB)
+					g.steps[at] = nl
 				if nl < 0:
 					continue
-			var nn := g.node(nl, nx, nz)
-			if seen[nn] != 0 or not _ok(g, solids, nn):
+			var nn := nl * per + nz * gw + nx
+			if seen[nn] != 0 or shut[nn] != 0:
+				continue
+			if not _ok(g, solids, nl, nx, nz):
+				shut[nn] = 1
 				continue
 			seen[nn] = 1
 			queue.append(nn)
@@ -288,7 +300,7 @@ func test_nobody_sealed_in_or_stuck(t: T) -> void:
 			for pc: Furniture.Piece in f.pieces:
 				if pc.hide < 0:
 					continue
-			for h in Hides.hides_for(p, p.seed):
+			for h in f.hides:
 				fronts += 1
 				if not joined(g, f.solids, seen, h.level, h.front.x / 100.0, h.front.y / 100.0):
 					bad_fronts += 1
@@ -661,7 +673,7 @@ func test_walks_arrive(t: T) -> void:
 			var p := f.plan
 			var rng := Rng.make_rng("walks:%s" % _key(f))
 			var goals: Array[Floor.Pos] = []
-			for h in Hides.hides_for(p, p.seed):
+			for h in f.hides:
 				goals.append(Floor.Pos.make(h.level, h.front.x / 200, h.front.y / 200))
 			for room in p.rooms:
 				goals.append(Floor.Pos.make(room.level, room.x + rng.int_in(0, room.w - 1), room.y + rng.int_in(0, room.h - 1)))

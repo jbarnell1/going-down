@@ -1,8 +1,7 @@
 extends RefCounted
 ## G1: the Recreation Room on screen (client/prison_view.gd _rec_room, client/recreation/rec_view.gd), looks only. On
-## the plan with the room: the sign over its door on the hall side, the notice on the hall's end wall, three bays
-## against the south wall each with its plate holder and an OUT OF ORDER card until a machine is fitted, a lamp over
-## each; a machine view is hung at its bay's origin and its card goes; the HUD's allowance line only in the room; the
+## the plan with the room: the hanging sign before its door on the hall side, three bays against the south wall each
+## with its plate holder and a small red lamp in it until a machine is fitted, a caged lamp over each; a machine view is hung at its bay's origin and the red lamp goes; the HUD's allowance line only in the room; the
 ## report board's award. Without the room nothing of it is built.
 
 const T = preload("res://tests/t.gd")
@@ -13,6 +12,7 @@ const RecView = preload("res://client/recreation/rec_view.gd")
 const LocalRoom = preload("res://net/local_room.gd")
 const Run = preload("res://sim/run.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
+const WallWords = preload("res://tests/wall_words.gd")
 
 static func _prison(rec: bool) -> Level:
 	var level := Level.new()
@@ -28,21 +28,28 @@ static func _block(bays: Array, allow: Array = [], ledger: Array = [], given: Ar
 func test_the_room_is_built_only_with_the_plan(t: T) -> void:
 	var off := _prison(false)
 	var pv_off: PrisonView = off.get_meta(&"prison")
-	t.check(pv_off.rec_sign == null and pv_off.rec_bay_origins.is_empty() and off.find_child("RecSign", true, false) == null, "the recorded prison has no room, sign or bay")
+	t.check(pv_off.rec_bay_origins.is_empty() and off.find_child("RecHangingSign*", true, false) == null, "the recorded prison has no room, sign or bay")
 	off.free()
 	var lv := _prison(true)
 	var pv: PrisonView = lv.get_meta(&"prison")
-	t.check(pv.rec_sign != null and pv.rec_sign.get_parent() == lv, "the sign is up")
+	var hung := 0
+	for c in lv.get_children():
+		hung += int(String(c.name).begins_with("RecHangingSign"))
+	t.eq(hung, 2, "REC ROOM hangs in the hall, one face each way")
+	# TX1: the hanging sign is the room's only writing until a machine prints its odds.
+	for p in WallWords.pieces(lv):
+		t.check(not str(p.where).begins_with("Rec") or str(p.text) == "REC ROOM" or str(p.where).begins_with("RecInner"), "%s says %s" % [p.where, p.text])
 	var door_x := (Prison.REC_DOOR_X + 0.5) * 2.0
-	t.check(absf(pv.rec_sign.position.x - door_x) < 0.01 and pv.rec_sign.position.z < Prison.REC_ROOM.position.y * 2.0 and pv.rec_sign.position.y > Level.DOOR_H, "over the door, on the hall side, above the opening (%s)" % str(pv.rec_sign.position))
-	t.eq(pv.rec_notice.size(), 2, "the notice in two lines on the hall's end wall")
-	for n in pv.rec_notice:
-		t.check(n.position.x > (Prison.REC_DOOR_X + 1) * 2.0 - 0.2 and absf(n.position.z - (Prison.HALL_ROW + 0.5) * 2.0) < 0.01, "a notice line faces back down the hall (%s)" % str(n.position))
 	t.eq(pv.rec_bay_origins.size(), 3, "three bays")
 	for i in 3:
 		var o: Vector3 = pv.rec_bay_origins[i]
 		t.check(absf(o.x - Prison.REC_BAY_X_M[i]) < 1e-6 and absf(o.z - (Prison.REC_ROOM.end.y * 2.0 - 0.07)) < 1e-6 and o.y == 0.0, "bay %d's origin is on the floor at its back wall (%s)" % [i + 1, str(o)])
-		t.check(pv.rec_empty_cards[i] != null and pv.rec_empty_cards[i].visible and pv.rec_plate_rows[i].is_empty(), "bay %d's plate says OUT OF ORDER: no machine is fitted yet" % (i + 1))
+		t.check(pv.rec_empty_cards[i] != null and pv.rec_empty_cards[i].visible and pv.rec_plate_rows[i].is_empty(), "bay %d's plate is a red lamp: no machine is fitted yet" % (i + 1))
+		var lamp := (pv.rec_empty_cards[i].mesh as QuadMesh).size
+		t.check(lamp.x <= 0.3 and lamp.y <= 0.3, "bay %d's lamp is small (%s)" % [i + 1, str(lamp)])
+	var red := PrisonView.rec_empty_image()
+	var mid := red.get_pixel(red.get_width() / 2, red.get_height() / 2)
+	t.check(mid.r > 0.8 and mid.g < 0.4 and WallWords.read(red) == "", "a round red lens and no word (%s)" % str(mid))
 	# The style judge (F3): two fills, as bright as the hall; a lamp over each bay.
 	t.eq(pv.rec_lights.size(), 5, "a lamp over each bay and two fills")
 	var fills := 0
@@ -111,7 +118,7 @@ func test_a_machine_hangs_in_its_bay(t: T) -> void:
 	t.check(((rv.views[0] as Node3D).position - pv.rec_bay_origins[0]).length() < 1e-6, "at the bay's origin")
 	var lines := Recreation.plate_rows(Recreation.plate_of(&"coin"))
 	t.eq(pv.rec_plate_rows[0], PrisonView.rec_plate_wrap(lines, [""]), "bay 1's plate carries exactly the plate's rows (G2F: a table, a footer row kept)")
-	t.check(pv.rec_empty_cards[0] == null and pv.rec_empty_cards[1] != null and pv.rec_empty_cards[1].visible, "OUT OF ORDER is gone from bay 1; the empty bays keep it")
+	t.check(pv.rec_empty_cards[0] == null and pv.rec_empty_cards[1] != null and pv.rec_empty_cards[1].visible, "the red lamp is gone from bay 1; the empty bays keep theirs")
 	t.eq(rv.bay_here, 0, "the player stands at bay 1")
 	# The base's stake pattern (U6): the game's prompt style, E for the next printed stake.
 	t.eq(rv.prompt, "F  STAKE 5    E  CHANGE", "the base's stake prompt")

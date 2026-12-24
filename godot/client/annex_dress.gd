@@ -4,9 +4,8 @@
 #   - skirting board along the foot of every wall, power sockets, a light switch beside every room's doorways;
 #   - things on top of the furniture the rules already place (sim/furniture.gd): phones, in-trays, mugs, an unlit
 #     desk lamp, paper; nothing new stands on the floor (furniture is solid, and solids are the rules');
-#   - hanging department signs and cable trays in the rooms, 2.3 m up or more;
-#   - the atrium: a long company banner and wall planters high on its walls, hanging signs, and planters hung on
-#     the void side of its balcony rails.
+#   - cable trays in the rooms, 2.3 m up or more (no words: the department signs and the company banner are gone);
+#   - the atrium: wall planters high on its walls, and planters hung on the void side of its balcony rails.
 # The Annex's own law is sameness. Everything in a room is laid out in the room's canonical frame (annex_view.gd
 # Shape, room_xf), from its shape and kind alone, never its position or a random draw, so same-shaped rooms are
 # dressed identically down to the mug; it is recorded in the view's `records`, which same_shape_problems compares.
@@ -31,13 +30,11 @@ const SKIRT_T := 0.014
 const PROUD := 0.014
 const SOCKET_Y := 0.3
 const SWITCH_Y := 1.15
-const SIGN_Y := 2.55
 const TRAY_Y := 2.85
 const PLANTER_Y := 2.32
 
 const SKIRT := Color(0.4, 0.34, 0.25)
 const SKIRT_TOP := Color(0.46, 0.4, 0.3)
-const SLATE := Color(0.2, 0.23, 0.25)
 const ROD := Color(0.55, 0.57, 0.57)
 const TRAY := Color(0.5, 0.52, 0.52)
 const CABLE := Color(0.24, 0.25, 0.27)
@@ -52,11 +49,6 @@ const TIN := Color(0.3, 0.45, 0.55)
 const NEWS := Color(0.8, 0.8, 0.76)
 const GLASS := Color(0.72, 0.8, 0.82)
 
-## A hanging department sign's name by room kind (the atlas has one board each); the closet has none.
-const DEPARTMENTS := {
-	"lobby": "RECEPTION", "office": "ACCOUNTS", "cubicles": "RECORDS", "meeting": "MEETING", "copy": "REPRO",
-	"store": "STORES", "break": "STAFF ROOM", "atrium": "ENQUIRIES",
-}
 ## Room kinds with a cable tray along the ceiling.
 const TRAYS: Array[String] = ["office", "cubicles", "copy", "store"]
 
@@ -297,8 +289,8 @@ static func _corridors(v: AV) -> void:
 					var line := Vector3(cc.x, 0, cc.z) + out * (S * 0.5)
 					plate(v, level, -1, c, "socket", wall_xf(level, line, -out, SOCKET_Y))
 
-## One room, in its canonical frame: sockets on every other wall slot, a switch beside each doorway, a hanging
-## department sign, a cable tray, and the atrium's banner, planters and signs.
+## One room, in its canonical frame: sockets on every other wall slot, a switch beside each doorway, a
+## cable tray, and planters high on the atrium's walls.
 static func _room(v: AV, r: Dictionary) -> void:
 	var rid := int(r.id)
 	var sh: AV.Shape = v.shapes[rid]
@@ -340,20 +332,13 @@ static func _room(v: AV, r: Dictionary) -> void:
 			var along := Vector2(-n.y, n.x)
 			if i % 2 == 0:
 				_wall_piece(v, r, rxf, rid, level, "socket", m + along * 0.55, n, SOCKET_Y, [])
-			if kind == "atrium" and side > 0 and i % 2 == 1 and not _near(clocks, m, 0.01):
+			if kind == "atrium" and i % 2 == 1 and not _near(clocks, m, 0.01):
 				_wall_piece(v, r, rxf, rid, level, "wall_planter", m, n, PLANTER_Y, planter_boxes(1.3, 0.22))
 	for m: Vector2 in doors:
 		var n := _outward(cwm, chm, m)
 		var p := m + Vector2(-n.y, n.x) * 0.8
 		if not _near(cells, p, S * 0.5 + 0.01):
 			_wall_piece(v, r, rxf, rid, level, "switch", p, n, SWITCH_Y, [])
-	if kind == "atrium":
-		_atrium(v, r, rxf, rid, level, cwm, chm)
-		return
-	if DEPARTMENTS.has(kind) and not doors.is_empty():
-		var m := doors[0]
-		var n := _outward(cwm, chm, m)
-		_hanging_sign(v, rxf, rid, level, m - n * 1.4, n, SIGN_Y, LH - 0.02, kind)
 	if TRAYS.has(kind):
 		_tray(v, rxf, rid, level, cwm, 0.35)
 
@@ -394,20 +379,6 @@ static func planter_boxes(w: float, d: float) -> Array:
 		out.append(AV._b(0.03, 0.12, d, x, 0.0, d * 0.5, AV.METAL_DARK))
 	return out
 
-## A two-sided board hung on rods from the ceiling at `top`: at canonical point `p`, facing `n` (and its back).
-static func _hanging_sign(v: AV, rxf: Transform3D, rid: int, level: int, p: Vector2, n: Vector2, y: float, top: float, kind: String) -> void:
-	var at := rxf * Vector3(p.x, y, p.y)
-	var face := (rxf.basis * Vector3(n.x, 0, n.y)).normalized()
-	var xf := Transform3D(Basis(Vector3(face.z, 0, -face.x), Vector3.UP, face), at)
-	var rod := top - y - 0.13
-	var boxes: Array = [AV._b(0.94, 0.26, 0.03, 0, -0.13, 0, SLATE)]
-	for side: float in [-0.36, 0.36]:
-		boxes.append(AV._b(0.015, rod, 0.015, side, 0.13, 0, ROD))
-	put(v, level, rid, _cell_of(at), "hanging_sign", xf, boxes)
-	var rect: Rect2i = AV.ATLAS["dept_" + kind]
-	for s: float in [1.0, -1.0]:
-		pic(v, level, rid, _cell_of(at), "hanging_sign_face", at + face * (0.016 * s), face * s, 0.88, 0.22, rect)
-
 ## A cable tray across the room along its canonical x, `z` in from its first wall, hung on rods.
 static func _tray(v: AV, rxf: Transform3D, rid: int, level: int, cwm: float, z: float) -> void:
 	var len := cwm - 2.0 * FACE
@@ -418,18 +389,6 @@ static func _tray(v: AV, rxf: Transform3D, rid: int, level: int, cwm: float, z: 
 		boxes.append(AV._b(0.012, LH - 0.02 - TRAY_Y, 0.012, u - len * 0.5, 0.0, 0, ROD))
 	var xf := rxf * Transform3D(Basis.IDENTITY, c)
 	put(v, level, rid, _cell_of(xf.origin), "cable_tray", xf, boxes)
-
-## The atrium, in its canonical frame: the company's banner high on its first wall (above the clock's height) on a
-## rod, and two hanging signs at the balcony's height.
-static func _atrium(v: AV, r: Dictionary, rxf: Transform3D, rid: int, level: int, cwm: float, chm: float) -> void:
-	var w := minf(cwm - 1.6, 6.4)
-	var at := rxf * Vector3(cwm * 0.5, 2.84, FACE + 0.012)
-	var into := (rxf.basis * Vector3(0, 0, 1)).normalized()
-	pic(v, level, rid, _cell_of(at), "banner", at, into, w, w / 16.0, AV.ATLAS["banner"])
-	var rod_xf := Transform3D(Basis(Vector3(into.z, 0, -into.x), Vector3.UP, into), at)
-	put(v, level, rid, _cell_of(at), "banner_rod", rod_xf, [AV._b(w + 0.16, 0.025, 0.012, 0, w / 32.0 + 0.005, -0.006, AV.METAL_DARK)])
-	for u: float in [0.3, 0.7]:
-		_hanging_sign(v, rxf, rid, level, Vector2(cwm * u, chm * 0.5), Vector2(0, -1), LH + 0.6, 2.0 * LH - 0.02, "atrium")
 
 ## Planters hung on the void side of every balcony rail over an atrium (level 1, a corridor on the other side): the
 ## dressing of that corridor cell, the same at every rail.

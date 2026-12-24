@@ -5,8 +5,8 @@
 # does: K2X, the company's cream and green (the Recreation Room's), its wear painted in its textures. On its markers this
 # file draws: the screen (both offers' names, the pay, the stakes, the halt's countdown and one lamp pair per player: the
 # card's and the contract's), the lamp on top (lit amber while the car is held, blinking, and throwing an amber pool on
-# the corner; "HELD FOR SELF-ASSESSMENT" on the screen), the two big buttons' glow, the plate under the screen and the
-# SELF-ASSESSMENT stencil on the hood.
+# the corner; "HELD FOR SELF-ASSESSMENT" on the screen), the two big buttons' glow and the SELF-ASSESSMENT stencil on the
+# hood. TX1: with nothing to offer the screen shows a dim block and no words.
 # It decides nothing: client/terminal_view.gd screen() gives it the host's blocks as plain values.
 extends Node3D
 
@@ -19,11 +19,7 @@ const SCREEN_PX := Vector2i(86, 59)
 const SCREEN_M := Vector2(0.36, 0.36 * 59.0 / 86.0)
 const SCREEN_CHARS := 14
 const SCREEN_ROWS := 6
-## K2X: the plate under the screen, one sentence on two lines, each letter about 3.9 cm tall (twice K2's), and the
-## stencil on the hood's fascia.
-const PLATE_PX := Vector2i(93, 18)
-const PLATE_M := Vector2(0.50, 0.50 * 18.0 / 93.0)
-const PLATE_TEXT: Array[String] = ["YOUR CONFIDENCE", "IS AN ASSET."]
+## K2X: the stencil on the hood's fascia.
 const STENCIL_PX := Vector2i(93, 11)
 const STENCIL_M := Vector2(0.44, 0.44 * 11.0 / 93.0)
 const STENCIL_TEXT := "SELF-ASSESSMENT"
@@ -85,12 +81,6 @@ func build() -> void:
 	_screen_img.fill(BG)
 	_screen_tex = ImageTexture.create_from_image(_screen_img)
 	_quad(body, "Screen", SCREEN_M, Level.glow_material(Color.WHITE, 0.9, _screen_tex), "TerminalScreen")
-	var plate_img := Image.create(PLATE_PX.x, PLATE_PX.y, false, Image.FORMAT_RGBA8)
-	plate_img.fill(Color(0.74, 0.62, 0.36))
-	for i in PLATE_TEXT.size():
-		var t: String = PLATE_TEXT[i]
-		PixelFont.blit(plate_img, t, Vector2i((PLATE_PX.x - PixelFont.width(t)) / 2, 1 + i * 9), Color(0.12, 0.09, 0.04))
-	_quad(body, "Plate", PLATE_M, Level.prop_material(Color.WHITE, ImageTexture.create_from_image(plate_img)), "TerminalPlate")
 	var sten_img := Image.create(STENCIL_PX.x, STENCIL_PX.y, false, Image.FORMAT_RGBA8)
 	sten_img.fill(Color(0.33, 0.42, 0.37))
 	PixelFont.blit(sten_img, STENCIL_TEXT, Vector2i((STENCIL_PX.x - PixelFont.width(STENCIL_TEXT)) / 2, 2), Color(0.86, 0.84, 0.74))
@@ -234,11 +224,9 @@ func show_screen(s: Dictionary) -> void:
 			var pages := settle_pages(Array(s.get("settle", PackedStringArray())))
 			for w: String in pages[int(floorf(float(s.get("t", 0.0)) / PAGE_S)) % pages.size()]:
 				rows.append([w, GREEN if status == 1 else (RED if status == 2 else INK)])
-		"idle":
-			rows.append(["SELF-", DIM])
-			rows.append(["ASSESSMENT.", DIM])
-			rows.append(["READY.", DIM])
 	_screen_img.fill(BG)
+	if mode == "idle":
+		_screen_img.fill_rect(Rect2i(3, 4, 6, 8), DIM)
 	screen_rows.clear()
 	# An offer keeps the foot for the lamps.
 	for i in mini(rows.size(), SCREEN_ROWS - (1 if mode == "offer" else 0)):

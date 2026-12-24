@@ -208,11 +208,12 @@ func _note() -> void:
 	var mi := _part(self, q, m, Vector3(0.04, NOTE_Y, Toys.OFF_WALL - 0.07 - NOTE_PROUD), Vector3(0, PI, 0.035))
 	mi.name = "Note"
 
-## The note's words, in the company's voice: a hint, never an explanation. Short, in big letters (twice the font's
-## size, as the floor's own SOCKS MUST BE WORN sign), so it reads from across the room.
-const NOTE_LINES: Array[String] = ["NAP-TIME TOYS", "ARE SLEEPING.", "PLEASE TIPTOE."]
-const NOTE_PX := Vector2i(184, 76)
-const NOTE_SIZE := Vector2(1.16, 0.48)
+## The note's words, in the company's voice: a hint, never an explanation. Two words in big letters (NOTE_SCALE times
+## the font's size), so it reads from across the room.
+const NOTE_LINES: Array[String] = ["PLEASE", "TIPTOE."]
+const NOTE_SCALE := 3
+const NOTE_PX := Vector2i(140, 76)
+const NOTE_SIZE := Vector2(0.88, 0.48)
 const NOTE_Y := 1.45
 const NOTE_PROUD := 0.03
 static var _note_tex: ImageTexture
@@ -225,11 +226,11 @@ static func note_texture() -> ImageTexture:
 	var ink := Color(0.2, 0.18, 0.22)
 	# The company's banner: a red rule across the top.
 	img.fill_rect(Rect2i(4, 4, NOTE_PX.x - 8, 4), Color(0.74, 0.3, 0.28))
-	var y := 14
+	var y := 16
 	for line in NOTE_LINES:
-		var wpx := PixelFont.width(line) * 2
-		PixelFont.blit(img, line, Vector2i((NOTE_PX.x - wpx) / 2, y), ink, Vector2i(2, 2))
-		y += 20
+		var wpx := PixelFont.width(line) * NOTE_SCALE
+		PixelFont.blit(img, line, Vector2i((NOTE_PX.x - wpx) / 2, y), ink, Vector2i(NOTE_SCALE, NOTE_SCALE))
+		y += 28
 	_note_tex = ImageTexture.create_from_image(img)
 	return _note_tex
 

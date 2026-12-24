@@ -592,7 +592,7 @@ static func _splat(st: SurfaceTool, c: Vector3, y: float, size: float, scales: A
 			st.set_color(col)
 			st.add_vertex(q)
 
-## The company's notice beside the pavilion's doorway (first roost of a floor only).
+## The board beside the pavilion's doorway (first roost of a floor only): a picture of a bird asleep, no words.
 func _notice(plan: Variant) -> void:
 	var lx: int = plan.landing.x
 	var mid := (lx + 0.5) * 2.0
@@ -616,20 +616,58 @@ func _notice(plan: Variant) -> void:
 	board.material_override = mat
 	board.position = Vector3(0, 1.55, 0.012)
 	root.add_child(board)
-	var label := Label3D.new()
-	label.text = "QUIET HOURS ARE OBSERVED\nFOR THE COMFORT OF\nTHE COLLECTION."
-	label.font_size = 64
-	label.pixel_size = 0.0012
-	label.modulate = Color(0.85, 0.82, 0.7)
-	label.outline_size = 0
-	label.shaded = true
-	label.double_sided = false
-	label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.position = Vector3(0, 1.53, 0.027)
-	root.add_child(label)
-	drawn["notice"] = label.text
+	var pic := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1.16, 0.46)
+	pic.mesh = q
+	var pm := StandardMaterial3D.new()
+	pm.albedo_texture = ImageTexture.create_from_image(sleeping_bird())
+	pm.roughness = 0.8
+	pic.material_override = pm
+	pic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pic.position = Vector3(0, 1.55, 0.027)
+	root.add_child(pic)
+	drawn["notice"] = true
+
+## The board's picture, painted pale on its dark green: a round bird on a branch, its head sunk in its feathers, its
+## eye shut.
+static func sleeping_bird() -> Image:
+	var bg := Color(0.17, 0.2, 0.16)
+	var pale := Color(0.85, 0.82, 0.7)
+	var img := Image.create(232, 92, false, Image.FORMAT_RGBA8)
+	img.fill(bg)
+	# The branch and its leaves.
+	for x in range(20, 212):
+		var y := 74 + roundi(2.5 * sin(x * 0.045))
+		img.fill_rect(Rect2i(x, y, 1, 3), pale)
+	for leaf: Array in [[34, 66, 0.6], [58, 84, -0.5], [176, 64, -0.7], [198, 83, 0.5]]:
+		_oval(img, Vector2(leaf[0], leaf[1]), Vector2(10, 3.6), leaf[2], pale)
+	# The tail behind the branch, the body, the head sunk between the shoulders.
+	_oval(img, Vector2(150, 78), Vector2(22, 5), 0.55, pale)
+	_oval(img, Vector2(118, 50), Vector2(34, 25), 0.25, pale)
+	_oval(img, Vector2(93, 34), Vector2(17, 15), 0.0, pale)
+	# In the board's own green: the wing's edge, the beak laid on the breast, the shut eye.
+	for i in 60:
+		var a := lerpf(0.15, 2.5, i / 59.0)
+		_oval(img, Vector2(122, 46) + Vector2(cos(a) * 25, sin(a) * 15).rotated(0.3), Vector2(1.4, 1.4), 0.0, bg)
+	_oval(img, Vector2(83, 44), Vector2(7.5, 2.6), 0.9, bg)
+	for i in 24:
+		var a := lerpf(0.35, PI - 0.35, i / 23.0)
+		_oval(img, Vector2(91, 30) + Vector2(cos(a) * 6.5, sin(a) * 4.0), Vector2(1.2, 1.2), 0.0, bg)
+	# Its feet on the branch.
+	for x: int in [108, 122]:
+		img.fill_rect(Rect2i(x, 71, 2, 5), pale)
+	img.generate_mipmaps()
+	return img
+
+## An oval at `c`, `r` its half sizes, turned `turn`.
+static func _oval(img: Image, c: Vector2, r: Vector2, turn: float, col: Color) -> void:
+	var reach := ceili(maxf(r.x, r.y)) + 1
+	for y in range(maxi(0, int(c.y) - reach), mini(img.get_height(), int(c.y) + reach + 1)):
+		for x in range(maxi(0, int(c.x) - reach), mini(img.get_width(), int(c.x) + reach + 1)):
+			var p := (Vector2(x + 0.5, y + 0.5) - c).rotated(-turn)
+			if (p / r).length_squared() <= 1.0:
+				img.set_pixel(x, y, col)
 
 # --- sound ------------------------------------------------------------------------------------------------
 

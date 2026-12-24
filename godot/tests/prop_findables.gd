@@ -60,8 +60,13 @@ static func _apply_break() -> void:
 class Fl:
 	var place: StringName
 	var plan: Floor.FloorPlan
+	## The floor's hides, worked out once for its pieces and its tests (test_same_fill_for_everyone makes a floor again
+	## from nothing and compares).
+	var hides: Array[Playroom.Hide]
 	var pieces: Array[Furniture.Piece]
 	var spots: Array[Furniture.Piece]
+	## What Findables.spots_for says of the same floor (it makes the furniture itself), asked while it still keeps it.
+	var again: Array[Furniture.Piece]
 	var fill: Findables.Fill
 	var base := 0
 
@@ -71,12 +76,14 @@ static func floor_of(place: StringName, floor_seed: String, depth: int) -> Fl:
 		var f := Fl.new()
 		f.place = place
 		f.plan = Clinic.generate_clinic(floor_seed, depth) if place == &"clinic" else Annex.generate_annex(floor_seed, depth)
-		f.pieces = Furniture.pieces_for(f.plan, floor_seed, depth)
+		f.hides = Hides.hides_for(f.plan, floor_seed)
+		f.pieces = Furniture.pieces_for(f.plan, floor_seed, depth, false, f.hides)
 		for p in f.pieces:
 			if p.searchable:
 				f.spots.append(p)
 		f.base = Run.floor_quota(depth, 1 + depth % 4)
 		f.fill = Findables.fill_for(f.plan, floor_seed, depth, f.base, Findables.trait_for(place, true), 3, [])
+		f.again = Findables.spots_for(f.plan, floor_seed, depth)
 		_cache[key] = f
 	return _cache[key]
 
@@ -112,12 +119,12 @@ func test_where_the_searchable_pieces_are(t: T) -> void:
 				bad += 1
 				if bad <= 4:
 					t.check(false, "%s: %d searchable pieces (18 to 30)" % [_key(f), n])
-			var hides := Hides.hides_for(f.plan, f.plan.seed)
+			var hides := f.hides
 			var dist := Floor.distances_from(f.plan, f.plan.landing)
 			var rooms := {}
 			for r in f.plan.rooms:
 				rooms[r.id] = r
-			var again := Findables.spots_for(f.plan, f.plan.seed, f.plan.depth)
+			var again := f.again
 			if again.size() != n:
 				bad += 1
 				t.check(false, "%s: spots_for has %d, the furniture list %d" % [_key(f), again.size(), n])

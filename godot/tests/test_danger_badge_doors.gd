@@ -28,6 +28,7 @@ const Api = preload("res://sim/dangers/api.gd")
 const Settings = preload("res://sim/settings.gd")
 const Kind = preload("res://sim/dangers/badge_doors.gd")
 const View = preload("res://client/dangers/badge_doors_view.gd")
+const WallWords = preload("res://tests/wall_words.gd")
 const TempView = preload("res://client/temp_view.gd")
 
 const DT := 0.05
@@ -1718,7 +1719,7 @@ func test_push_sounds_honest(t: T) -> void:
 
 func test_mat_and_notice_read(t: T) -> void:
 	# The mat is worn rubber, lighter than the leaf's kick plate, never a black hole; the tape is wide, in long lengths,
-	# and stands over the mat; the notice's heading keeps a slate margin each side.
+	# and stands over the mat; the notice's words keep a paper margin each side.
 	var lum := func(c: Color) -> float: return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 	t.check(lum.call(View.MAT_COL) >= 0.25, "the mat is mid grey (%.2f), not black" % lum.call(View.MAT_COL))
 	t.check(View.TAPE_W >= 0.1 and View.TAPE_SEG >= 0.25 and View.TAPE_RISE >= 0.01, "tape %.2f m wide in %.2f m lengths, %.3f m over the mat" % [View.TAPE_W, View.TAPE_SEG, View.TAPE_RISE])
@@ -1736,8 +1737,11 @@ func test_mat_and_notice_read(t: T) -> void:
 		else:
 			tape_top = maxf(tape_top, top)
 	t.check(mat_y > 0.0 and tape_top >= mat_y + 0.0099, "the tape's top %.3f m stands a centimetre over the mat's %.3f m" % [tape_top, mat_y])
-	var head := PixelFont.width(View.NOTICE_HEAD)
+	var widest := 0
+	for line: String in View.NOTICE_LINES:
+		widest = maxi(widest, PixelFont.width(line) * 2)
 	var tex := View.notice_tex()
-	var margin := (tex.get_width() - 2 - head) / 2
-	t.check(margin >= 3, "the heading keeps %d px of slate each side (at least 3)" % margin)
+	var margin := (tex.get_width() - 2 - widest) / 2
+	t.check(margin >= View.NOTICE_MARGIN, "the words keep %d px of paper each side (at least %d)" % [margin, View.NOTICE_MARGIN])
+	t.eq(WallWords.read(tex.get_image()), "ONE AT A TIME", "the notice says so, large")
 	v.queue_free()

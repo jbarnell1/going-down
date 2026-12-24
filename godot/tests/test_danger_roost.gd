@@ -25,6 +25,7 @@ const Rng = preload("res://sim/rng.gd")
 const Run = preload("res://sim/run.gd")
 const Settings = preload("res://sim/settings.gd")
 const RoostView = preload("res://client/dangers/roost_view.gd")
+const WallWords = preload("res://tests/wall_words.gd")
 const KindView = preload("res://client/dangers/kind_view.gd")
 const PlanDump = preload("res://client/plan_dump.gd")
 const LevelScript = preload("res://client/level.gd")
@@ -1066,6 +1067,7 @@ func test_the_view_on_a_real_floor(t: T) -> void:
 			t.check(int(drawn.get("birds", 0)) >= RoostView.BIRDS_MIN, "roost-%d cell %d: %s birds" % [i, int(r["n"][0]), str(drawn.get("birds"))])
 			t.check(int(drawn.get("spatter", 0)) >= 150, "roost-%d cell %d: %s spatters on its ground" % [i, int(r["n"][0]), str(drawn.get("spatter"))])
 			t.eq(drawn.has("notice"), int(r["n"][1]) == 1, "roost-%d cell %d: the notice only on the first" % [i, int(r["n"][0])])
+			t.eq(WallWords.pieces(v).size(), 0, "roost-%d cell %d: the notice is a picture, no words" % [i, int(r["n"][0])])
 			# Every state, part way in, by host time.
 			var ht := 100.0
 			for st: StringName in Roost.new().states():

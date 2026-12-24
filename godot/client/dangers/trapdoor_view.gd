@@ -4,8 +4,7 @@
 # patch with a flap and loose ends hanging). It decides nothing and has no collision (the hole is solid in the rules).
 #   The Clinic: an old service hatch with lino laid over it long ago, a radiator's tide rings, the lino split along
 #     the hatch's square and a brass lifting ring showing; below, a brown water stain and a drip.
-#   The Annex: one carpet tile a shade darker, its corner lifted on a grey access panel with a cable showing and a
-#     note stuck on it; below, one ceiling tile sagging and darker.
+#   The Annex: one carpet tile a shade darker, its corner lifted on a grey access panel with a cable showing; below, one ceiling tile sagging and darker.
 #   The Playroom: a soft mat split with the netting showing, tied off with a cross of yellow glow tape (it glows in
 #     the count's dark like the mat lines); below, the deck's net bulging into the room with balls caught in it.
 # Sounds are made here from arithmetic, except the Clinic's own drip, the Playroom's own net flap and the crew's own
@@ -39,8 +38,6 @@ const CUE_TRIM := {"creak_soft": -4.0, "crack": 0.0, "give": 0.0, "sag": 0.0, "p
 const CUE_FAR := {"creak_soft": 6.0, "crack": 14.0, "give": 24.0, "sag": 18.0, "pull": 8.0, "fall": 20.0}
 ## How far inside the hole's edge a hanging figure's feet are (its chest against the lip).
 const HANG_IN := 0.16
-## The note on the Annex's panel: the company's words, never what it does.
-const NOTE := "PANEL\nREPORTED.\nTICKET\nOPEN."
 
 ## The patch over the floor: marks only (a see-through overlay), so the level's own floor (its texture, tiles, light
 ## and wear) shows through everywhere except where the patch is stained, split, sagging or cracked.
@@ -844,23 +841,6 @@ func _build_annex() -> void:
 	corner.add_child(_lifted_corner())
 	var cable := _cable(Vector3(-0.12, 0.0, -0.12), Vector3(-0.42, 0.02, -0.3), 0.012, black)
 	corner.add_child(cable)
-	# The note, stuck on the tile, read from above.
-	# A sheet taped flat on the tile, its letters big enough to read standing beside it.
-	var note := _box(Vector3(0.3, 0.002, 0.27), _mat(Color(0.93, 0.91, 0.84), 0.0, 1.0))
-	note.position = Vector3(-_side * 0.15, 0.012, -_side * 0.18)
-	note.rotation.y = 0.2
-	_before.add_child(note)
-	var words := Label3D.new()
-	words.text = NOTE
-	words.font_size = 48
-	words.pixel_size = 0.001
-	words.modulate = Color(0.12, 0.12, 0.2)
-	words.outline_size = 0
-	words.shaded = true
-	words.double_sided = false
-	words.rotation = Vector3(-PI * 0.5, 0.2, 0)
-	words.position = Vector3(-_side * 0.15, 0.0145, -_side * 0.18)
-	_before.add_child(words)
 	# Open: snapped panel edges and the cable dangling into the dark.
 	var board := _mat(Color(0.36, 0.34, 0.3), 0.0, 0.9)
 	_rim(_after, [steel, board, carpet], 0.03)

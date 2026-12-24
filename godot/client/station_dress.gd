@@ -66,7 +66,6 @@ const C_DARK := Color(0.2, 0.2, 0.2)
 const C_RUST := Color(0.85, 0.55, 0.38)
 const C_VALVE := Color(0.85, 0.22, 0.12)
 const C_SIGN := Color(0.88, 0.85, 0.74, 0.82)
-const C_WARN := Color(0.93, 0.76, 0.18, 0.88)
 ## A door plate's enamel (POL-B): dark under the cream words.
 const C_PLATE := Color(0.1, 0.12, 0.11)
 
@@ -1229,10 +1228,9 @@ func _stripe(a: Vector3, b: Vector3, w: float) -> void:
 	AnnexView.quad(_tool("stripe", (a + b) * 0.5), a - across + y, b - across + y, b + across + y, a + across + y,
 		Vector2(0, 0), Vector2(length / 0.4, 0), Vector2(length / 0.4, 1), Vector2(0, 1), Vector3.UP, Color.WHITE)
 
-## Stencilled signs in the company's dry tone: on the hall's long walls clear of openings and growths, and over
-## each door out of the hall, what is through it.
-const HALL_SIGNS := ["TURBINE HALL", "KEEP CLEAR OF THE ROTOR", "HEARING PROTECTION MUST BE WORN",
-	"WALK BETWEEN THE YELLOW LINES", "REPORT LEAKS TO THE SHIFT SUPERVISOR"]
+## The plates beside the doors out of the hall: what is through each. TX1: five stencilled signs stood on the hall's
+## long walls clear of openings and growths; HALL_PIECES small steel boxes stand at the first of those places now.
+const HALL_PIECES := 2
 const ROOM_SIGNS := {"gallery": "CONTROL GALLERY", "switch": "SWITCH ROOM", "stores": "STORES", "lockers": "LOCKERS",
 	"office": "SHIFT OFFICE", "pumps": "PUMP ROOM", "crawl": "CABLE CRAWL"}
 
@@ -1271,7 +1269,7 @@ func _signs() -> void:
 		order[j] = t
 	var placed := 0
 	for k: int in order:
-		if placed >= HALL_SIGNS.size():
+		if placed >= HALL_PIECES:
 			break
 		var si: int = spots[k][0]
 		var s: float = spots[k][1]
@@ -1283,9 +1281,18 @@ func _signs() -> void:
 			clear = clear and (int(d["side"]) != si or absf(float(d["s"]) - s) > 2.4)
 		if not clear:
 			continue
-		var text: String = HALL_SIGNS[placed]
-		_sign(sides[si], s, 1.85, text, C_WARN if text.begins_with("KEEP") or text.begins_with("HEARING") else C_SIGN, 0.003)
+		_junction_box(sides[si], s, 1.92)
 		placed += 1
+
+## A small steel box on a wall, its lid's rim proud of it, a conduit in at each end with a clip on it.
+func _junction_box(side: Dictionary, s: float, y: float) -> void:
+	var nv: Vector3 = side["n"]
+	var basis := Basis(Vector3.UP.cross(nv).normalized(), Vector3.UP, nv)
+	_box("steel", Transform3D(basis, at_side(side, s, y, WALL_HALF + 0.035)), Vector3(0.24, 0.22, 0.07), C_STEEL.darkened(0.3))
+	_box("steel", Transform3D(basis, at_side(side, s, y, WALL_HALF + 0.074)), Vector3(0.2, 0.18, 0.008), C_STEEL.darkened(0.12))
+	for e: float in [-1.0, 1.0]:
+		_box("steel", Transform3D(basis, at_side(side, s + e * 0.27, y, WALL_HALF + 0.02)), Vector3(0.3, 0.025, 0.025), C_DARK)
+		_box("steel", Transform3D(basis, at_side(side, s + e * 0.36, y, WALL_HALF + 0.018)), Vector3(0.03, 0.06, 0.036), C_STEEL.darkened(0.3))
 
 ## POL-B: the room's name over a door out of the hall stood at 2.68 m, between the steam main (2.36 m, proud of the
 ## wall) and the high run (2.97 m), so from the hall's floor it was hidden behind the pipe or lost in the dark under

@@ -1,7 +1,8 @@
 # LA3: the Clinic's wall, ceiling and furniture-top dressing (looks only). Bed-head service panels behind the beds the
 # rules place, the bed bays' curtains drawn back and bunched flat on the wall with their rails on the ceiling, ward
-# whiteboards, hand-wash notices, towel and glove dispensers, clocks, notice boards, fire points, plain signs in the
-# company's dry tone, the atrium's reception sign, directory, wall planters and banner, and a jug and a cup, a kidney
+# whiteboards, towel and glove dispensers, clocks, notice boards, air vents, fire points, the wards' hanging numbers (the
+# only words), the atrium's wall planters, the modelled pieces (MODELS: a gas rail, an X-ray viewer, a hose reel, a
+# telephone off its hook, a blood-pressure dial), and a jug and a cup, a kidney
 # dish or a box of supplies at the back of the lockers and cabinets the rules place. Near the lift every piece is clean
 # and straight; with the walk from the lift (Level.corruption, the measure the walls' and the ceiling's grime already
 # use) the same pieces yellow, hang crooked, tear, or are gone, leaving a pale patch where they hung.
@@ -65,36 +66,17 @@ const STAIN := Color(0.52, 0.44, 0.3)
 ## A pale patch on the wall where a piece hung and is gone.
 const GHOST := Color(0.86, 0.87, 0.83)
 
-## The sign texts: dry, plain, and never about looking or about what lives here.
-const WASH: Array[String] = ["WASH HANDS", "BEFORE.", "AND AFTER.", "AND BEFORE."]
-const STORES: Array[String] = ["STORES", "SIGN FOR", "WHAT YOU", "TAKE."]
-const WAIT: Array[String] = ["PLEASE WAIT", "TO BE", "CALLED."]
-const FIRE: Array[String] = ["FIRE", "POINT"]
-const DIRECTORY: Array[String] = ["DIRECTORY", "0 WARDS", "0 EXAMINATION", "0 NURSES", "1 WARDS", "1 STORES"]
-const RECEPTION: Array[String] = ["RECEPTION"]
-const BANNER: Array[String] = ["YOUR CARE IS", "OUR CONCERN"]
-const PLATES: Array[String] = ["KEEP CLEAR", "NO TROLLEYS", "QUIET PLEASE", "CORRIDOR"]
-const ROTA: Array[String] = ["ROTA", "MON  ----", "TUE  ----", "WED  -", "THU", "FRI"]
-const LABELS: Array[String] = ["GLOVES", "TOWELS"]
-const BED_MARKS: Array[String] = ["----", "--", "---", "-----", "-", "--"]
+## The only words: a ward's number, up to WARDS (a banner, notices, directories, a rota and door plates hung here until
+## TX1; a corridor's fire point is a drawn flame, and tests/test_wall_words.gd keeps words from coming back).
+const WARDS := 9
+## The flame on a fire point's red plate.
+const FLAME: Array[String] = [
+	"....#......", "....##.....", "...###.....", "...####.#..", "..#####.##.", ".##########", ".##########",
+	"###########", "####..#####", "###....####", "###....###.", ".##...###..", "..#..###...",
+]
 
-## Every text the dressing prints (the test reads them all).
-static func texts() -> Array[String]:
-	var out: Array[String] = []
-	for group: Array in [WASH, STORES, WAIT, FIRE, DIRECTORY, RECEPTION, BANNER, PLATES, ROTA, LABELS]:
-		for s: String in group:
-			out.append(s)
-	for i in range(1, 10):
-		out.append("WARD %d" % i)
-	for n in range(1, 7):
-		out.append_array(_board_rows(n))
-	return out
-
-static func _board_rows(n: int) -> Array[String]:
-	var rows: Array[String] = ["ON THE WARD"]
-	for b in range(1, n + 1):
-		rows.append("BED %d  %s" % [b, BED_MARKS[b - 1]])
-	return rows
+static func ward_text(n: int) -> String:
+	return "WARD %d" % n
 
 ## Tests only: leaves the Clinic undressed (to compare a floor with and without it).
 static var off := false
@@ -103,8 +85,8 @@ static var _uv := {}
 
 # --- the atlas -------------------------------------------------------------------------------------
 
-## The one texture every piece samples: the plain white block, the signs and notices (the notices also torn), the
-## clock faces, the cork board's papers, the chart and the whiteboards. Drawn once.
+## The one texture every piece samples: the plain white block, the fire point's flame (also torn), the wards' numbers,
+## the whiteboards, the clock faces, the pin boards and the chart. Drawn once.
 static func atlas() -> ImageTexture:
 	if _atlas_tex != null:
 		return _atlas_tex
@@ -112,27 +94,38 @@ static func atlas() -> ImageTexture:
 	img.fill(Color(0, 0, 0, 0))
 	var pk := {"x": 0, "y": 0, "row": 0}
 	img.fill_rect(_alloc(pk, "white", Vector2i(4, 4)), Color.WHITE)
-	var ink := Color(0.15, 0.15, 0.17)
-	var blue := Color(0.15, 0.25, 0.6)
-	_text(img, pk, "wash", WASH, PAPER, Color(0.1, 0.35, 0.55), true)
-	_text(img, pk, "stores", STORES, PAPER, ink, true)
-	_text(img, pk, "wait", WAIT, PAPER, ink, true)
-	_text(img, pk, "fire", FIRE, Color(0.78, 0.1, 0.08), Color.WHITE, true)
-	_text(img, pk, "directory", DIRECTORY, Color(0.1, 0.2, 0.33), Color(0.92, 0.93, 0.9), false)
-	_text(img, pk, "reception", RECEPTION, Color(0.08, 0.36, 0.38), Color(0.95, 0.96, 0.93), false)
-	_text(img, pk, "banner", BANNER, Color(0.1, 0.42, 0.44), Color(0.97, 0.97, 0.93), false)
-	_text(img, pk, "gloves", [LABELS[0]], Color(0.9, 0.92, 0.95), blue, false)
-	_text(img, pk, "towels", [LABELS[1]], Color(0.9, 0.92, 0.95), blue, false)
-	_text(img, pk, "rota", ROTA, Color(0.97, 0.97, 0.97), blue, false)
-	for i in PLATES.size():
-		_text(img, pk, "plate%d" % i, [PLATES[i]], Color(0.1, 0.36, 0.34), Color(0.95, 0.96, 0.92), true)
-	for i in range(1, 10):
-		_text(img, pk, "ward%d" % i, ["WARD %d" % i], Color(0.12, 0.3, 0.45), Color(0.96, 0.96, 0.92), false)
+	for copy in 2:
+		var f := _alloc(pk, "fire" if copy == 0 else "fire_torn", Vector2i(28, 34))
+		img.fill_rect(f, Color(0.78, 0.1, 0.08))
+		for y in FLAME.size():
+			for x in FLAME[y].length():
+				if FLAME[y][x] == "#":
+					img.fill_rect(Rect2i(f.position.x + 3 + x * 2, f.position.y + 4 + y * 2, 2, 2), Color.WHITE)
+		if copy == 1:
+			_tear(img, f)
+	for i in range(1, WARDS + 1):
+		var text := ward_text(i)
+		var r := _alloc(pk, "ward%d" % i, Vector2i(PixelFont.width(text) + 4, 12))
+		img.fill_rect(r, Color(0.12, 0.3, 0.45))
+		PixelFont.blit(img, text, r.position + Vector2i(2, 2), Color(0.96, 0.96, 0.92))
+	# The ward's whiteboard: a box and a felt-tip stroke for each bed.
 	for n in range(1, 7):
-		_text(img, pk, "board%d" % n, _board_rows(n), Color(0.97, 0.97, 0.97), blue, false)
+		var r := _alloc(pk, "board%d" % n, Vector2i(72, n * 9 + 5))
+		img.fill_rect(r, Color(0.97, 0.97, 0.97))
+		for b in n:
+			var at := r.position + Vector2i(5, 4 + b * 9)
+			img.fill_rect(Rect2i(at, Vector2i(6, 5)), Color(0.15, 0.25, 0.6))
+			img.fill_rect(Rect2i(at + Vector2i(1, 1), Vector2i(4, 3)), Color(0.97, 0.97, 0.97))
+			img.fill_rect(Rect2i(at + Vector2i(11, 2), Vector2i(12 + (b * 17) % 34, 1)), Color(0.15, 0.25, 0.6))
 	_draw_clock(img, _alloc(pk, "clock", Vector2i(25, 25)), 10, 8)
 	_draw_clock(img, _alloc(pk, "clock_stopped", Vector2i(25, 25)), 3, 47)
 	_draw_cork(img, _alloc(pk, "cork", Vector2i(40, 28)))
+	# A pin board with nothing on it but its pins and the paler cork where papers were.
+	var bare := _alloc(pk, "cork_bare", Vector2i(40, 28))
+	img.fill_rect(bare, Color(0.55, 0.4, 0.25))
+	for p: Rect2i in [Rect2i(4, 4, 11, 14), Rect2i(21, 6, 14, 10)]:
+		img.fill_rect(Rect2i(bare.position + p.position, p.size), Color(0.62, 0.47, 0.31))
+		img.fill_rect(Rect2i(bare.position + p.position + Vector2i(p.size.x / 2, 0), Vector2i(1, 1)), Color(0.8, 0.2, 0.15))
 	var r := _alloc(pk, "chart", Vector2i(16, 22))
 	img.fill_rect(r, PAPER)
 	for k in 6:
@@ -163,22 +156,12 @@ static func _alloc(pk: Dictionary, name: String, size: Vector2i) -> Rect2i:
 	pk.row = maxi(int(pk.row), size.y)
 	return r
 
-static func _text(img: Image, pk: Dictionary, name: String, rows: Array, bg: Color, ink: Color, torn: bool) -> void:
-	var w := 0
-	for s: String in rows:
-		w = maxi(w, PixelFont.width(s))
-	var size := Vector2i(w + 4, rows.size() * 9 + 3)
-	for copy in (2 if torn else 1):
-		var r := _alloc(pk, name if copy == 0 else name + "_torn", size)
-		img.fill_rect(r, bg)
-		for k in rows.size():
-			PixelFont.blit(img, rows[k], r.position + Vector2i(2, 2 + k * 9), ink)
-		if copy == 1:
-			# Its lower right corner torn away (cleared: the material cuts it out).
-			var cut := mini(r.size.x, r.size.y) * 2 / 3
-			for yy in cut:
-				for xx in yy + 1:
-					img.set_pixel(r.end.x - 1 - xx, r.end.y - cut + yy, Color(0, 0, 0, 0))
+## Tears a picture's lower right corner away (cleared: the material cuts it out).
+static func _tear(img: Image, r: Rect2i) -> void:
+	var cut := mini(r.size.x, r.size.y) * 2 / 3
+	for yy in cut:
+		for xx in yy + 1:
+			img.set_pixel(r.end.x - 1 - xx, r.end.y - cut + yy, Color(0, 0, 0, 0))
 
 static func _draw_clock(img: Image, r: Rect2i, hour: int, minute: int) -> void:
 	var c := Vector2(r.position) + Vector2(r.size) * 0.5
@@ -405,6 +388,32 @@ func closed_room(r: Dictionary) -> bool:
 	return true
 
 ## A slot: the middle of cell c's wall on side v, at its floor: {level, cell, v, at (on the wall face), along, n, key}.
+## The modelled pieces (assets_src/blender/clinic_walls): each file's triangles with its materials' colours, read once.
+## Each has its back on the wall and its middle at the origin; here how far its lowest point is under that.
+const MODELS := {"gas_rail": 0.396, "xray_viewer": 0.28, "hose_reel": 0.337, "telephone": 0.496, "pressure_dial": 0.3}
+static var _shapes := {}
+
+static func shape(name: String) -> Dictionary:
+	if _shapes.has(name):
+		return _shapes[name]
+	var pts := PackedVector3Array()
+	var ns := PackedVector3Array()
+	var cols := PackedColorArray()
+	var root := (load("res://assets/props/clinic_walls/%s.glb" % name) as PackedScene).instantiate()
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		for k in mi.mesh.get_surface_count():
+			var a := mi.mesh.surface_get_arrays(k)
+			var col := (mi.mesh.surface_get_material(k) as BaseMaterial3D).albedo_color
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+			for i: int in a[Mesh.ARRAY_INDEX]:
+				pts.append(v[i])
+				ns.append(n[i])
+				cols.append(col)
+	root.free()
+	_shapes[name] = {"pts": pts, "ns": ns, "cols": cols}
+	return _shapes[name]
+
 func _slot(level: int, c: Vector2i, v: Vector2i) -> Dictionary:
 	var centre := lv.cell_center(level, c.x, c.y)
 	var n := Vector3(-v.x, 0, -v.y)
@@ -488,43 +497,44 @@ func _room(r: Dictionary) -> void:
 		"ward":
 			_ward_no += 1
 			_board(_take(slots, false), "board%d" % clampi(beds, 1, 6), 1.0)
-			_wash(_take(slots, false), true)
+			_dispenser(_take(slots, false), 0.24, Color(0.88, 0.9, 0.92))
 			if high_ok:
 				_clock(_take(slots, true))
 				_ward_sign(r, cells)
+			_model(_take(slots, false), "xray_viewer" if _ward_no % 2 == 1 else "gas_rail")
 		"exam":
-			_wash(_take(slots, false), false)
+			_dispenser(_take(slots, false), 0.24, Color(0.88, 0.9, 0.92))
 			_chart(_take(slots, false))
 			if high_ok:
 				_clock(_take(slots, true))
+			_model(_take(slots, false), "pressure_dial")
+			_model(_take(slots, false), "gas_rail")
+			_model(_take(slots, false), "xray_viewer")
 		"station":
 			_cork(_take(slots, false))
-			_board(_take(slots, false), "rota", 0.62)
-			_flat(_take(slots, false), "fire", 0.0, EYE_LO + 0.2, 0.28, 0.012, true, "fire")
+			_model(_take(slots, false), "telephone")
+			_flat(_take(slots, false), "fire", 0.0, EYE_LO + 0.2, 0.28, 0.012, "fire")
 			if high_ok:
 				_clock(_take(slots, true))
-		"closet":
-			_flat(_take(slots, false), "stores", 0.0, EYE_LO + 0.15, 0.34, 0.004, true, "notice")
 		"lobby":
-			_board(_take(slots, false), "directory", 0.9)
-			_flat(_take(slots, false), "wait", 0.0, EYE_LO + 0.15, 0.42, 0.004, true, "notice")
+			_cork(_take(slots, false), "cork_bare")
+			_model(_take(slots, false), "telephone")
 			if high_ok:
 				_clock(_take(slots, true))
 		"atrium":
 			_atrium(r, slots, high_ok)
 
-## The atrium: the reception sign and a banner high on its walls, but only where the storey above has a floor over the
-## wall and no opening near (nothing looks down along that wall); the directory board and two wall planters at eye
-## height on closed runs.
+## The atrium: an air vent high on its walls, but only where the storey above has a floor over the wall and no opening
+## near (nothing looks down along that wall); an empty pin board and two wall planters at eye height on closed runs.
 func _atrium(r: Dictionary, slots: Array[Dictionary], high_ok: bool) -> void:
 	var level := int(r.level)
 	var high: Array[Dictionary] = []
 	for s in slots:
 		if high_ok or (level == 0 and _no_hole_near(s.cell, 2)):
 			high.append(s)
-	_flat(_take(high, true), "reception", 0.0, HIGH_Y + 0.03, 1.9, 0.02, false, "reception")
-	_flat(_take(high, true), "banner", 0.0, HIGH_Y + 0.02, 1.6, 0.012, false, "banner")
-	_board(_take(slots, false), "directory", 0.9)
+	_vent(_take(high, true))
+	_take(high, true)   # left bare
+	_cork(_take(slots, false), "cork_bare")
 	for i in 2:
 		_planter(_take(slots, false))
 	# T14B: the big hall's walls carry more: a large clock and two air vents high, and two notice boards with nothing
@@ -534,6 +544,7 @@ func _atrium(r: Dictionary, slots: Array[Dictionary], high_ok: bool) -> void:
 		_vent(_take(high, true))
 	for i in 2:
 		_cork(_take(slots, false))
+	_model(_take(slots, false), "hose_reel")
 
 ## Whether no cell of the upper storey within `reach` cells of c is an opening.
 func _no_hole_near(c: Vector2i, reach: int) -> bool:
@@ -544,7 +555,7 @@ func _no_hole_near(c: Vector2i, reach: int) -> bool:
 				return false
 	return true
 
-## The corridors: here and there a plain sign, a fire point or a clock high on the wall; a notice board or a glove
+## The corridors: here and there an air vent, a fire point or a clock high on the wall; a notice board or a glove
 ## dispenser at eye height where a corridor's wall runs whole from corner to corner.
 func _corridors() -> void:
 	for level in 2:
@@ -569,15 +580,17 @@ func _corridors() -> void:
 			var high_ok := level == 1 or _no_hole_near(c, 8)
 			if bool(s.closed) and float(s.top) == 0.0 and not bool(s.crowds):
 				_taken[s.key] = true
-				if i % 2 == 0:
-					_cork(s)
-				else:
-					_dispenser(s, 0.0, "gloves", Color(0.85, 0.88, 0.9))
+				match i % 4:
+					0: _cork(s)
+					1: _model(s, "hose_reel")
+					2: _dispenser(s, 0.0, Color(0.85, 0.88, 0.9))
+					3: _model(s, "telephone")
 			elif high_ok and float(s.top) <= HIGH_Y - 0.3:
 				_taken[s.key] = true
 				match i % 3:
-					0: _flat(s, "plate%d" % (int(_h(s.key + ":plate") * PLATES.size()) % PLATES.size()), 0.0, HIGH_Y + 0.03, 0.9, 0.02, true, "plate")
-					1: _flat(s, "fire", 0.0, HIGH_Y + 0.03, 0.3, 0.015, true, "fire")
+					# Every other one left bare: a plain sign hung at each of these.
+					0: _vent(s if i % 2 == 0 else {})
+					1: _flat(s, "fire", 0.0, HIGH_Y + 0.03, 0.3, 0.015, "fire")
 					2: _clock(s)
 			else:
 				continue
@@ -606,13 +619,13 @@ func _wear(key: String, t: float, can_go := true, can_tilt := true) -> Dictionar
 ## A flat plate on a wall slot: `region` on its face, `w` wide and as tall as the region's shape, centred `off` along
 ## the wall with its foot `y0` over the floor, `depth` thick. Far from the lift it may hang crooked, be torn (the
 ## region's torn copy) or be gone (a pale patch where it hung).
-func _flat(s: Dictionary, region: String, off: float, y0: float, w: float, depth: float, can_go: bool, kind: String) -> void:
+func _flat(s: Dictionary, region: String, off: float, y0: float, w: float, depth: float, kind: String) -> void:
 	_pid += 1
 	if s.is_empty():
 		return
 	var r := uv(region)
 	var hgt := w * (r.size.y * ATLAS_H) / (r.size.x * ATLAS_W)
-	var wear := _wear(s.key + ":" + region, float(s.corr), can_go, kind != "reception" and kind != "banner")
+	var wear := _wear(s.key + ":" + region, float(s.corr))
 	if bool(wear.gone):
 		_part(s, off, y0 + hgt * 0.5, Vector3(w, hgt, 0.002), uv("white"), GHOST, 0.0, kind, true)
 		return
@@ -626,7 +639,7 @@ func _flat(s: Dictionary, region: String, off: float, y0: float, w: float, depth
 	if float(s.corr) > 0.65 and _h(s.key + ":" + region + ":stain") < 0.5:
 		_stain(s, off + w * 0.5 + 0.06, y0, y0 + hgt)
 
-## A whiteboard (the ward's beds, the station's rota, the directory) in a thin frame, `w` wide.
+## A whiteboard (the ward's beds) in a thin frame, `w` wide.
 func _board(s: Dictionary, region: String, w: float) -> void:
 	_pid += 1
 	if s.is_empty():
@@ -642,14 +655,8 @@ func _board(s: Dictionary, region: String, w: float) -> void:
 	if float(s.corr) > 0.6:
 		_stain(s, w * 0.5 + 0.1, EYE_LO + 0.06, EYE_LO + 0.06 + hgt)
 
-func _wash(s: Dictionary, towels: bool) -> void:
-	if s.is_empty():
-		return
-	_flat(s, "wash", -0.28, EYE_LO + 0.14, 0.3, 0.004, true, "notice")
-	_dispenser(s, 0.24, "towels" if towels else "gloves", Color(0.88, 0.9, 0.92))
-
-## A wall dispenser (paper towels, gloves): a white box with a label.
-func _dispenser(s: Dictionary, off: float, label: String, col: Color) -> void:
+## A wall dispenser (paper towels, gloves): a white box with a dark slot.
+func _dispenser(s: Dictionary, off: float, col: Color) -> void:
 	_pid += 1
 	if s.is_empty():
 		return
@@ -660,8 +667,32 @@ func _dispenser(s: Dictionary, off: float, label: String, col: Color) -> void:
 		return
 	var tint: Color = wear.tint
 	_part(s, off, y, Vector3(0.28, 0.34, 0.11), uv("white"), col * tint, 0.0, "dispenser")
-	var r := uv(label)
-	_part(s, off, y + 0.07, Vector3(0.2, 0.2 * (r.size.y * ATLAS_H) / (r.size.x * ATLAS_W), 0.112), r, tint, 0.0, "dispenser")
+	_part(s, off, y - 0.09, Vector3(0.18, 0.035, 0.112), uv("white"), Color(0.2, 0.22, 0.23) * tint, 0.0, "dispenser")
+
+## One of MODELS at eye height, straight on the wall (they are screwed on; only grime comes with the walk). It goes into
+## the dressing's own meshes, so it is no draw more.
+func _model(s: Dictionary, name: String) -> void:
+	_pid += 1
+	if s.is_empty():
+		return
+	var level := int(s.level)
+	var tint: Color = _wear(s.key + ":" + name, float(s.corr), false, false).tint
+	var at: Vector3 = s.at
+	var n: Vector3 = s.n
+	var xf := Transform3D(Basis(s.along, Vector3.UP, n), Vector3(at.x, level * Level.LH + EYE_LO + float(MODELS[name]) + 0.02, at.z) + n * 0.001)
+	var st := _mesh_at(level, xf.origin)
+	var white := uv("white").get_center()
+	var sh := shape(name)
+	var pts: PackedVector3Array = sh.pts
+	var box := AABB(xf * pts[0], Vector3.ZERO)
+	for i in pts.size():
+		var q := xf * pts[i]
+		st.set_normal(xf.basis * sh.ns[i])
+		st.set_color(sh.cols[i] * tint)
+		st.set_uv(white)
+		st.add_vertex(q)
+		box = box.expand(q)
+	_record(name, level, s.cell, box, at, n, float(s.corr), 0.0, tint, false, -1)
 
 ## A clipboard on a hook (a chart).
 func _chart(s: Dictionary) -> void:
@@ -675,15 +706,15 @@ func _chart(s: Dictionary) -> void:
 	_part(s, 0.0, EYE_LO + 0.24, Vector3(0.24, 0.33, 0.012), uv("white"), Color(0.42, 0.3, 0.2) * (wear.tint as Color), tilt, "chart")
 	_part(s, 0.0, EYE_LO + 0.22, Vector3(0.2, 0.275, 0.016), uv("chart"), wear.tint, tilt, "chart")
 
-## A cork notice board with papers pinned on it.
-func _cork(s: Dictionary) -> void:
+## A cork notice board: `region` "cork" has papers pinned on it, "cork_bare" none.
+func _cork(s: Dictionary, region := "cork") -> void:
 	_pid += 1
 	if s.is_empty():
 		return
 	var wear := _wear(s.key + ":cork", float(s.corr), false)
 	var tilt := float(wear.tilt) * 0.2
 	_part(s, 0.0, EYE_LO + 0.4, Vector3(0.95, 0.67, 0.025), uv("white"), Color(0.4, 0.32, 0.24) * (wear.tint as Color), tilt, "cork")
-	_part(s, 0.0, EYE_LO + 0.4, Vector3(0.9, 0.62, 0.03), uv("cork"), wear.tint, tilt, "cork")
+	_part(s, 0.0, EYE_LO + 0.4, Vector3(0.9, 0.62, 0.03), uv(region), wear.tint, tilt, "cork")
 
 ## A wall clock high up (its face round: the atlas leaves the corners clear), `scale` times the usual size. Far from
 ## the lift it has stopped.
@@ -971,15 +1002,19 @@ func _part(s: Dictionary, off: float, y: float, size: Vector3, region: Rect2, co
 	var box := _box_at(level, Transform3D(b, origin), size, Vector3.ZERO, region, col)
 	_record(kind, level, s.cell, box, at, n, float(s.corr), tilt, col, false, on, ghost)
 
-## A box into the dressing's chunk meshes: `xf` its frame, `size` its edges, `c` its middle in that frame. The region
-## goes on its +z face; the other faces take the white block. Returns its bounding box in level space.
-func _box_at(level: int, xf: Transform3D, size: Vector3, c: Vector3, region: Rect2, col: Color) -> AABB:
-	var key := "%d_%d_%d_ldress" % [level, floori(xf.origin.x / (Level.S * GROUP)), floori(xf.origin.z / (Level.S * GROUP))]
+## The chunk mesh a piece at `at` goes into.
+func _mesh_at(level: int, at: Vector3) -> SurfaceTool:
+	var key := "%d_%d_%d_ldress" % [level, floori(at.x / (Level.S * GROUP)), floori(at.z / (Level.S * GROUP))]
 	if not _sts.has(key):
 		var st0 := SurfaceTool.new()
 		st0.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_sts[key] = st0
-	var st: SurfaceTool = _sts[key]
+	return _sts[key]
+
+## A box into the dressing's chunk meshes: `xf` its frame, `size` its edges, `c` its middle in that frame. The region
+## goes on its +z face; the other faces take the white block. Returns its bounding box in level space.
+func _box_at(level: int, xf: Transform3D, size: Vector3, c: Vector3, region: Rect2, col: Color) -> AABB:
+	var st := _mesh_at(level, xf.origin)
 	var h := size * 0.5
 	var white := uv("white").get_center()
 	var out := AABB(xf * c, Vector3.ZERO)

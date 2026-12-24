@@ -7,7 +7,7 @@ extends RefCounted
 const T = preload("res://tests/t.gd")
 const PrisonView = preload("res://client/prison_view.gd")
 const PrisonDress = preload("res://client/prison_dress.gd")
-const PixelFont = preload("res://client/pixel_font.gd")
+const WallWords = preload("res://tests/wall_words.gd")
 
 static func _prison() -> Level:
 	var level := Level.new()
@@ -78,7 +78,7 @@ func test_the_wall_pieces_stay_on_the_walls_and_clear(t: T) -> void:
 			if box.intersects(o):
 				bad.append("%s in cell %d meets a doorway" % [r.kind, r.cell])
 	t.check(bad.is_empty(), "%d: %s" % [bad.size(), "; ".join(bad.slice(0, 5))])
-	for k: String in ["shelf", "mug", "book", "mirror", "notice", "towel", "conduit", "tally"]:
+	for k: String in ["shelf", "mug", "book", "mirror", "vent", "towel", "conduit", "tally"]:
 		t.check(kinds.has(k), "the cells have a %s" % k)
 	lv.free()
 
@@ -119,18 +119,15 @@ func test_no_light_and_nothing_else_moves(t: T) -> void:
 	on.free()
 	bare.free()
 
-func test_the_same_prison_twice_and_a_plain_notice(t: T) -> void:
+func test_the_same_prison_twice_and_no_words_in_a_cell(t: T) -> void:
 	var a := _prison()
 	var b := _prison()
 	t.check(str(_dressing(a).get("records")) == str(_dressing(b).get("records")), "the cells are dressed the same every time")
+	var said := PackedStringArray()
+	for c in a.get_children():
+		if String(c.name).begins_with("Prison_cell_"):
+			for p in WallWords.pieces(c):
+				said.append(str(p.text))
+	t.check(said.is_empty(), "no words on a cell's walls: %s" % ", ".join(said))
 	a.free()
 	b.free()
-	var bad := PackedStringArray()
-	for s: String in PrisonDress.RULES:
-		for w in s.replace(".", " ").split(" ", false):
-			if w in ["LOOK", "WATCH", "SEE", "EYE", "EYES", "STARE", "BLINK", "MOVE", "STILL", "SIGHT", "TENANT"]:
-				bad.append(s)
-		for i in s.length():
-			if not PixelFont.known(s[i]):
-				bad.append(s)
-	t.check(bad.is_empty(), "the notice: %s" % ", ".join(bad))

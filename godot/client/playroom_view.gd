@@ -3,7 +3,7 @@
 # in it: padded walls and mats in faded red, yellow, blue and green, white strip lights a little too
 # white, a pale haze, grey netting round the upper deck. Too clean and too bright by the lift; further
 # in (the walking distance from the lift, as the Clinic's gradient) the colours bleach, the balls lose
-# their colour, and the cut-out letters on the walls start to say the wrong things (V5).
+# their colour (V5). One slogan, in the lobby (TX1).
 #
 # Everything the rules decide is drawn from the rules, never guessed here:
 # - every hiding place's furniture (ball pit, tube slide, crawl den, playhouse, party table, toy chest,
@@ -77,8 +77,8 @@ const STAR_LIT := Color(0.86, 0.9, 0.66)
 const STAR_DARK := Color(0.55, 1.0, 0.62)
 const LINE_LIT := Color(0.74, 0.94, 0.6)
 const LINE_DARK := Color(0.42, 1.0, 0.58)
-## The words on the walls, from the lift outwards (V5: further in they say the wrong things).
-const WORDS: Array[String] = ["PLAY NICELY", "PLAY QUIETLY", "STAY QUIET", "HIDE NICELY"]
+## The one slogan, in cut-out letters in the lobby (TX1: every room and walkway had one).
+const SLOGAN := "PLAY NICELY"
 const LETTER_PX := 0.07
 ## Tests only: the deliberate breaks the walk tool proves its checks with. "sign": a sign's number is
 ## guessed from its zone's kind instead of taken from the rules; "squeak": one squeaker tile is left out.
@@ -111,7 +111,7 @@ const PIECE_ROOMS := {"toddler": 3, "deck": 1, "nook": 1}
 const PIECE_KIND_CAP := {"toddler": 7, "deck": 3, "nook": 2}
 const MAX_PIECES := 12
 ## The wall murals (assets_src/playroom_murals.py): four pictures of 2 by 1 in a 2 by 2 sheet, painted above
-## the padding, one on every plain wall of a play room long enough for it but the cut-out words' wall.
+## the padding, one on every plain wall of a play room long enough for it but the longest.
 const MURALS := preload("res://assets/playroom/murals.png")
 const MURAL_ROOMS: Array[String] = ["lobby", "ballpit", "toddler", "party"]
 const MURAL_H := 1.7
@@ -167,7 +167,7 @@ var furniture: Array[Dictionary] = []
 var squeaker_tiles := PackedInt32Array()
 ## The zone signs: {zone, text, level, pos, facing}.
 var signs: Array[Dictionary] = []
-## The cut-out words: {room, text, level, pos}.
+## The words in cut-out letters (the lobby's slogan): {room, text, level, pos}.
 var words: Array[Dictionary] = []
 ## Junctions: {level, cell}.
 var junctions: Array[Dictionary] = []
@@ -387,14 +387,12 @@ static func balls_tex() -> Texture2D:
 	return _tex["balls"]
 
 ## The atlas of printed things (512 x 256): the zone signs (made as they are needed), the squeaker
-## note, SOCKS MUST BE WORN, the EXIT sign, TOYS, and the height chart.
+## note, SOCKS MUST BE WORN, the EXIT sign, and the height chart.
 const ATLAS_W := 512
 const ATLAS_H := 256
 const A_NOTE := Rect2i(0, 200, 48, 48)
 const A_SOCKS := Rect2i(56, 200, 120, 24)
 const A_EXIT := Rect2i(184, 200, 48, 20)
-const A_TOYS := Rect2i(240, 200, 40, 16)
-const A_PARTY := Rect2i(288, 200, 112, 20)
 const A_CHART := Rect2i(480, 0, 32, 256)
 const SIGN_SIZE := Vector2i(144, 26)
 ## A zone sign's width on the wall, metres.
@@ -421,10 +419,6 @@ static func _atlas() -> Image:
 	PixelFont.blit(img, "BE WORN", A_SOCKS.position + Vector2i(4, 13), RED * 0.7)
 	AnnexView._frame(img, A_EXIT, Color(0.95, 1.0, 0.95), Color(0.08, 0.6, 0.3), 2)
 	PixelFont.blit(img, "EXIT", A_EXIT.position + Vector2i(13, 7), Color(0.95, 1.0, 0.95))
-	AnnexView._frame(img, A_TOYS, YELLOW, RED, 2)
-	PixelFont.blit(img, "TOYS", A_TOYS.position + Vector2i(8, 5), YELLOW)
-	AnnexView._frame(img, A_PARTY, PAL[2], Color(0.98, 0.95, 0.85), 2)
-	PixelFont.blit(img, "PARTY ROOM", A_PARTY.position + Vector2i(26, 7), RED * 0.8)
 	# The height chart by the lift: a giraffe-yellow strip with a mark every 10 cm and the metres
 	# printed, from the floor to the ceiling and on past where any child stands.
 	img.fill_rect(A_CHART, YELLOW)
@@ -1241,7 +1235,7 @@ func _tablecloth_edge(level: int, xf: Transform3D, out: Vector3, across: float, 
 		prev_top = a
 		prev_hem = b
 
-## A toy chest: a painted box, its lid open a crack on the gap side, TOYS on the front.
+## A toy chest: a painted box, its lid open a crack on the gap side.
 func _chest(h: Playroom.Hide, xf: Transform3D, col: Color, col2: Color) -> Array:
 	var w := CHEST.x
 	var d := CHEST.z
@@ -1258,9 +1252,6 @@ func _chest(h: Playroom.Hide, xf: Transform3D, col: Color, col2: Color) -> Array
 		_b(sw, CHEST_SLOT.y - CHEST_SLOT.x, t, -w * 0.5 + sw * 0.5, CHEST_SLOT.x, fz, col), _b(sw, CHEST_SLOT.y - CHEST_SLOT.x, t, w * 0.5 - sw * 0.5, CHEST_SLOT.x, fz, col),
 		_b(t, ht, d - t * 2.0, -w * 0.5 + t * 0.5, 0, 0, col), _b(t, ht, d - t * 2.0, w * 0.5 - t * 0.5, 0, 0, col)]
 	_draw_model("chest", h.id, h.level, xf, col, col2)
-	var st := lv._st(h.level, xf.origin.x, xf.origin.z, "pdecal")
-	var front := xf * Vector3(0, CHEST_SLOT.x * 0.55, d * 0.5 + 0.003)   # under the slot
-	AnnexView.picture(st, front, (xf.basis * Vector3.BACK).normalized(), 0.4, 0.16, atlas_uv(A_TOYS), _tone(Color.WHITE, xf.origin))
 	return body
 
 ## A coat cubby. As a hide: 0.8 m deep from the wall, coats hanging inside (between the coats is the
@@ -1325,7 +1316,7 @@ func _exits() -> void:
 		var p := mid + Vector3(0, DOOR_H + 0.2, 0)
 		AnnexView.picture(lv._st(d.level, p.x, p.z, "pexit"), p, n, 0.5, 0.21, atlas_uv(A_EXIT))
 
-## Room by room: the cut-out words, the lobby's chart and benches, bunting, soft shapes.
+## Room by room: the lobby's slogan, its chart and benches, bunting, soft shapes.
 func _dress_rooms() -> void:
 	var rng := RandomNumberGenerator.new()
 	var avoid := {}
@@ -1343,10 +1334,8 @@ func _dress_rooms() -> void:
 		var level := int(r.level)
 		rng.seed = hash(str(lv.plan.seed) + ":room:" + str(r.id))
 		var c := Vector3((int(r.x) + int(r.w) * 0.5) * S, level * LH, (int(r.y) + int(r.h) * 0.5) * S)
-		if kind in ["lobby", "ballpit", "toddler", "party"] and level == 0:
-			var corr := lv.corruption(level, int(r.x) + int(r.w) / 2, int(r.y) + int(r.h) / 2)
-			var word := WORDS[mini(int(corr * 4.0), 3)] if kind != "lobby" else WORDS[0]
-			_word(r, word)
+		if kind == "lobby" and level == 0:
+			_word(r, SLOGAN)
 		if kind in MURAL_ROOMS:
 			_mural(r)
 		match kind:
@@ -1354,7 +1343,6 @@ func _dress_rooms() -> void:
 				_lobby(r)
 			"party":
 				_bunting(r)
-				_party_sign(r)
 			"toddler", "nook", "deck", "den", "store":
 				var tries := 3 if kind == "toddler" else (1 if kind == "den" or kind == "store" else 2)
 				for i in tries:
@@ -1559,7 +1547,8 @@ func _piece_cells(r: Dictionary, cell: Vector2i, side: int, length: float, depth
 			out.append(c)
 	return out
 
-## A faded mural on the room's longest plain wall but one (the longest has the cut-out words).
+## A faded mural on the room's longest plain wall but one (the lobby's longest has the slogan; elsewhere the longest
+## has the dressing's painted pictures, client/playroom_dress.gd).
 func _mural(r: Dictionary) -> void:
 	var word_side: int = _plain_wall(r)[0]
 	var level := int(r.level)
@@ -1698,27 +1687,6 @@ func _bunting(r: Dictionary) -> void:
 					st.set_color(col)
 					st.set_uv(Vector2.ZERO)
 					st.add_vertex(q)
-
-## PARTY ROOM over the inside of a party room's door.
-func _party_sign(r: Dictionary) -> void:
-	var w := _plain_wall(r)
-	if int(w[2]) < 2:
-		return
-	var level := int(r.level)
-	var side: int = w[0]
-	var d: Vector2i = AnnexView.DIRS[side]
-	var first: int = w[1]
-	var mid_i := first + int(w[2]) * 0.5
-	var base := Vector3(int(r.x) * S, level * LH, int(r.y) * S)
-	var p: Vector3
-	match side:
-		0: p = base + Vector3(mid_i * S, 0, 0)
-		1: p = base + Vector3(int(r.w) * S, 0, mid_i * S)
-		2: p = base + Vector3(mid_i * S, 0, int(r.h) * S)
-		_: p = base + Vector3(0, 0, mid_i * S)
-	var into := -Vector3(d.x, 0, d.y)
-	var at := p + into * (WALL_T * 0.5 + 0.015) + Vector3(0, 1.6, 0)
-	AnnexView.picture(lv._st(level, at.x, at.z, "pdecal"), at, into, 1.4, 0.25, atlas_uv(A_PARTY), _tone(Color.WHITE, at))
 
 ## A soft-play shape: a foam cube, a cylinder or a wedge, in the palette.
 ## The seed's draws are the same as before LA6, which draws the shape as a soft-play piece in the same box.

@@ -143,7 +143,7 @@ static func dress(level: Level, source_plan: FloorLib.FloorPlan = null, source_h
 	v._light_frames()
 	if level.props_on:
 		v._pictures()
-		# LA2: skirting, sockets, switches, hanging signs, cable trays and the atrium (client/annex_dress.gd).
+		# LA2: skirting, sockets, switches, cable trays and planters (client/annex_dress.gd).
 		if Dress.enabled:
 			Dress.dress(v)
 		# DR3: the fittings' grids (into the panels' chunks, so before they are committed), clocks and sprinklers.
@@ -215,18 +215,10 @@ const ATLAS := {
 	"exit_man": Rect2i(192, 32, 64, 32),
 	"poster": Rect2i(0, 96, 48, 64), "map": Rect2i(64, 96, 64, 64), "clock": Rect2i(128, 96, 32, 32),
 	"whiteboard": Rect2i(160, 96, 96, 48),
-	# LA2: the fire notice, the staff notice, the pin board, the company's banner and the department boards.
-	"fire": Rect2i(0, 160, 48, 64), "notice": Rect2i(48, 160, 48, 64), "pinboard": Rect2i(96, 160, 64, 48),
-	"banner": Rect2i(0, 240, 256, 16), "socket": Rect2i(192, 0, 28, 16), "switch": Rect2i(224, 0, 16, 16),
-	"dept_lobby": Rect2i(0, 80, 64, 16), "dept_office": Rect2i(64, 80, 64, 16), "dept_cubicles": Rect2i(128, 80, 64, 16),
-	"dept_meeting": Rect2i(192, 80, 64, 16), "dept_copy": Rect2i(160, 160, 64, 16), "dept_store": Rect2i(160, 176, 64, 16),
-	"dept_break": Rect2i(160, 192, 64, 16), "dept_atrium": Rect2i(160, 208, 64, 16),
+	# LA2: the pin board, sockets and switches. TX1: a steel cover and an empty pin board, where notices hung.
+	"panel": Rect2i(48, 160, 48, 64), "pinboard": Rect2i(96, 160, 64, 48), "corkboard": Rect2i(160, 160, 64, 48),
+	"socket": Rect2i(192, 0, 28, 16), "switch": Rect2i(224, 0, 16, 16),
 }
-
-## LA2: the notices' words, in the tone of the lift's (client/lift.gd). The fire notice's heading is blue.
-const FIRE_LINES: Array[String] = ["IF YOU", "DISCOVER", "A FIRE,", "DO NOT", "USE THE", "LIFT."]
-const NOTICE_LINES: Array[String] = ["STAFF", "WILL BE", "AT THEIR", "DESKS", "AT ALL", "TIMES."]
-const BANNER_TEXT := "THANK YOU FOR YOUR CONTINUED SERVICE"
 
 static func plaque_rect(i: int) -> Rect2i:
 	return Rect2i(32 * i, 64, 32, 16)
@@ -290,7 +282,6 @@ static func atlas_tex() -> Texture2D:
 		var half := (y - po.position.y - 14) * 2 / 3
 		img.fill_rect(Rect2i(po.position.x + 24 - half, y, half * 2 + 1, 1), Color(0.55, 0.6, 0.62))
 	img.fill_rect(Rect2i(po.position.x + 3, po.position.y + 46, 42, 15), Color(0.12, 0.12, 0.14))
-	PixelFont.blit(img, "TEAM", po.position + Vector2i(13, 50), cream)
 	# The one "you are here" map, its dot always in the same place.
 	var mp: Rect2i = ATLAS["map"]
 	_frame(img, mp, Color(0.25, 0.25, 0.25), cream, 2)
@@ -298,7 +289,6 @@ static func atlas_tex() -> Texture2D:
 		for i in 4:
 			img.fill_rect(Rect2i(mp.position.x + 6 + i * 13, mp.position.y + 6 + j * 11, 10, 8), Color(0.86, 0.74, 0.36))
 	img.fill_rect(Rect2i(mp.position.x + 24, mp.position.y + 30, 5, 5), Color(0.1, 0.25, 0.75))
-	PixelFont.blit(img, "HERE", mp.position + Vector2i(20, 53), Color(0.1, 0.25, 0.75))
 	# The clock: every clock shows ten to five.
 	var ck: Rect2i = ATLAS["clock"]
 	for y in 32:
@@ -315,27 +305,24 @@ static func atlas_tex() -> Texture2D:
 	for k in 5:
 		var y0 := wb.position.y + 8 + k * 7
 		img.fill_rect(Rect2i(wb.position.x + 8, y0, 30 + (k * 17) % 40, 2), Color(0.15, 0.25, 0.6) if k % 2 == 0 else Color(0.15, 0.15, 0.15))
-	_la2_atlas(img, slate, cream)
+	_la2_atlas(img)
 	img.generate_mipmaps()
 	_tex["atlas"] = ImageTexture.create_from_image(img)
 	return _tex["atlas"]
 
-## LA2's atlas pictures: notices, the pin board, the banner and the department boards (no real-world words).
-static func _la2_atlas(img: Image, slate: Color, cream: Color) -> void:
-	var ink := Color(0.16, 0.15, 0.13)
+## LA2's atlas pictures, no words on any: the steel cover, the pin boards, the socket and the switch.
+static func _la2_atlas(img: Image) -> void:
 	var paper := Color(0.94, 0.93, 0.86)
-	var fr: Rect2i = ATLAS["fire"]
-	_frame(img, fr, Color(0.55, 0.55, 0.52), paper)
-	img.fill_rect(Rect2i(fr.position.x + 1, fr.position.y + 1, fr.size.x - 2, 11), Color(0.12, 0.25, 0.62))
-	PixelFont.blit(img, "FIRE", fr.position + Vector2i(12, 3), paper)
-	for i in FIRE_LINES.size():
-		PixelFont.blit(img, FIRE_LINES[i], fr.position + Vector2i(1, 15 + i * 8), ink)
-	var nt: Rect2i = ATLAS["notice"]
-	_frame(img, nt, Color(0.55, 0.55, 0.52), paper)
-	img.fill_rect(Rect2i(nt.position.x + 1, nt.position.y + 1, nt.size.x - 2, 11), Color(0.3, 0.3, 0.3))
-	PixelFont.blit(img, "NOTICE", nt.position + Vector2i(6, 3), paper)
-	for i in NOTICE_LINES.size():
-		PixelFont.blit(img, NOTICE_LINES[i], nt.position + Vector2i(1, 15 + i * 8), ink)
+	# The cover over a pipe or a fuse box: painted steel, a seam round its door, a lock, slots at its foot, a screw at
+	# each corner.
+	var cv: Rect2i = ATLAS["panel"]
+	_frame(img, cv, Color(0.42, 0.43, 0.42), Color(0.7, 0.7, 0.66), 2)
+	_frame(img, Rect2i(cv.position + Vector2i(6, 7), Vector2i(36, 50)), Color(0.5, 0.5, 0.48), Color(0.74, 0.74, 0.7))
+	for k in 5:
+		img.fill_rect(Rect2i(cv.position.x + 13, cv.position.y + 38 + k * 3, 22, 1), Color(0.25, 0.25, 0.25))
+	img.fill_rect(Rect2i(cv.position.x + 35, cv.position.y + 26, 4, 6), Color(0.3, 0.3, 0.3))
+	for c: Vector2i in [Vector2i(3, 3), Vector2i(43, 3), Vector2i(3, 59), Vector2i(43, 59)]:
+		img.fill_rect(Rect2i(cv.position + c, Vector2i(2, 2)), Color(0.3, 0.3, 0.3))
 	# The pin board: cork in a wooden frame, a few pinned sheets with lines on them and coloured pins.
 	var pb: Rect2i = ATLAS["pinboard"]
 	_frame(img, pb, Color(0.42, 0.32, 0.2), Color(0.66, 0.5, 0.32), 3)
@@ -347,10 +334,12 @@ static func _la2_atlas(img: Image, slate: Color, cream: Color) -> void:
 		for k in range(3, sr.size.y - 2, 3):
 			img.fill_rect(Rect2i(sr.position.x + 2, sr.position.y + k, sr.size.x - 4 - (k % 4), 1), Color(0.5, 0.5, 0.5))
 		img.fill_rect(Rect2i(sr.position.x + sr.size.x / 2 - 1, sr.position.y, 2, 2), pins[i])
-	# The company's banner: cream cloth, dark green words.
-	var bn: Rect2i = ATLAS["banner"]
-	_frame(img, bn, Color(0.12, 0.3, 0.2), Color(0.9, 0.87, 0.72), 1)
-	PixelFont.blit(img, BANNER_TEXT, bn.position + Vector2i((bn.size.x - PixelFont.width(BANNER_TEXT)) / 2, 4), Color(0.12, 0.3, 0.2))
+	# An empty one: bare cork, paler where sheets were, their pins left in.
+	var cb: Rect2i = ATLAS["corkboard"]
+	_frame(img, cb, Color(0.42, 0.32, 0.2), Color(0.66, 0.5, 0.32), 3)
+	for i: int in [0, 2, 4]:
+		img.fill_rect(Rect2i(cb.position + sheets[i].position, sheets[i].size), Color(0.7, 0.55, 0.37))
+		img.fill_rect(Rect2i(cb.position + sheets[i].position + Vector2i(sheets[i].size.x / 2 - 1, 0), Vector2i(2, 2)), pins[i])
 	# A double socket (two three-pin outlets and their rocker switches) and a light switch: cream plates.
 	var plate := Color(0.9, 0.88, 0.8)
 	var hole := Color(0.22, 0.21, 0.2)
@@ -365,11 +354,6 @@ static func _la2_atlas(img: Image, slate: Color, cream: Color) -> void:
 	_frame(img, sw, Color(0.7, 0.68, 0.6), plate)
 	img.fill_rect(Rect2i(sw.position.x + 5, sw.position.y + 3, 6, 10), Color(0.8, 0.78, 0.7))
 	img.fill_rect(Rect2i(sw.position.x + 5, sw.position.y + 3, 6, 4), Color(0.7, 0.68, 0.6))
-	for kind: String in Dress.DEPARTMENTS:
-		var d: Rect2i = ATLAS["dept_" + kind]
-		var word: String = Dress.DEPARTMENTS[kind]
-		_frame(img, d, cream, slate, 1)
-		PixelFont.blit(img, word, d.position + Vector2i((d.size.x - PixelFont.width(word)) / 2, 4), cream)
 
 # --- materials --------------------------------------------------------------------------------
 
@@ -1049,8 +1033,11 @@ static func catalogue() -> Dictionary:
 ## Wall pictures: size and the height of their middle.
 const DECALS := {
 	"poster": [0.6, 0.8, 1.55], "clock": [0.34, 0.34, 2.3], "map": [0.8, 0.8, 1.5], "whiteboard": [1.8, 0.9, 1.4],
-	"fire": [0.3, 0.4, 1.5], "notice": [0.3, 0.4, 1.5], "pinboard": [0.9, 0.62, 1.45],
+	"panel": [0.3, 0.4, 1.5], "pinboard": [0.9, 0.62, 1.45], "corkboard": [0.9, 0.62, 1.45],
 }
+## A picture's place on a wall left bare: a fire notice hung there until TX1. It is still laid out, so the pictures
+## after it stay where they were.
+const BARE := "bare"
 
 ## One room being laid out, all in its canonical frame (metres).
 class Layout:
@@ -1256,21 +1243,20 @@ static func layout_for(sh: Shape, kind: String, rng_seed: int, pre: Array[Rect2]
 			_wall(l, "plant", 0.3)
 			_pic(l, "map")
 			_pic(l, "clock")
-	# LA2: the fire notice, the staff notice, the pin boards and more of the same poster, after the pictures above so
-	# those stay where they were (client/annex_dress.gd).
+	# LA2: the pin boards, the steel covers and more of the same poster, after the pictures above so those stay where
+	# they were (client/annex_dress.gd). TX1: where a staff notice hung there is a cover or an empty pin board.
 	if Dress.enabled:
 		l.la2_from = l.pics.size()
 		var more: Array = []
 		match kind:
-			"office": more = ["fire", "pinboard"]
-			"cubicles": more = ["fire", "pinboard", "poster", "notice"]
-			"meeting": more = ["fire"]
-			"copy": more = ["notice", "fire"]
-			"store": more = ["fire", "notice"]
-			"break": more = ["pinboard", "notice", "fire"]
-			"closet": more = ["notice"]
-			"atrium": more = ["poster", "fire", "notice", "poster"]
-			"lobby": more = ["fire", "notice", "poster"]
+			"office": more = [BARE, "pinboard"]
+			"cubicles": more = [BARE, "pinboard", "poster", "panel"]
+			"copy": more = ["panel"]
+			"store": more = [BARE, "panel"]
+			"break": more = ["pinboard", "panel"]
+			"closet": more = ["panel"]
+			"atrium": more = ["poster", BARE, "corkboard", "poster"]
+			"lobby": more = [BARE, "corkboard", "poster"]
 		for type: String in more:
 			_pic(l, type)
 	return l
@@ -1531,6 +1517,8 @@ func _pictures() -> void:
 		for pi in l.pics.size():
 			var p: Array = l.pics[pi]
 			var type: String = p[0]
+			if type == BARE:
+				continue
 			var m: Vector2 = p[1]
 			var n: Vector2 = p[2]
 			var dims: Array = DECALS[type]

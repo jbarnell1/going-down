@@ -22,6 +22,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const Pace = preload("res://tests/pace.gd")
 const Run = preload("res://sim/run.gd")
 const Places = preload("res://sim/places.gd")
 const Settings = preload("res://sim/settings.gd")
@@ -373,6 +374,7 @@ class Net:
 	func run(secs: float, until: Callable = Callable(), each: Callable = Callable()) -> bool:
 		var end := now + secs
 		while now < end:
+			var began := Time.get_ticks_usec()
 			now += 0.02
 			ws.poll(now)
 			room.update(now)
@@ -384,7 +386,7 @@ class Net:
 				each.call()
 			if until.is_valid() and until.call():
 				return true
-			OS.delay_msec(1)
+			Pace.rest(began, 1)
 		return false
 
 	## In the car, looking into it, so the Orderly is never seen and nobody is in its way.

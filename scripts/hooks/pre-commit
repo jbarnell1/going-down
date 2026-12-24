@@ -8,8 +8,9 @@ if echo "$staged" | grep -qE '^(src/|tests/|public/|hub/|scripts/|index\.html|pa
   npm run --silent check || { echo "Commit blocked: npm run check failed."; exit 1; }
 fi
 # The Godot game: the quick set (every test file, first seeds), split over several engines at once
-# (--shards=auto: half the processors, at most 6; GD_TEST_SHARDS=N overrides, GD_TEST_SHARDS=1 is one
-# engine as before). The full set is `npm run godot:test`, run by hand before a build is handed to anyone.
+# (--shards=auto: half the processors, at most 6, fewer while little memory is free; GD_TEST_SHARDS=N
+# overrides, GD_TEST_SHARDS=1 is one engine as before). The full set is `npm run godot:test`, run by hand
+# before a build is handed to anyone.
 if echo "$staged" | grep -q '^godot/'; then
   stamp="$(git rev-parse --git-dir)/going-down-quick-green"
   npm run --silent godot:test -- --quick --shards=auto || { echo "Commit blocked: the Godot quick tests failed."; exit 1; }
