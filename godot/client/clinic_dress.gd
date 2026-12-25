@@ -28,6 +28,7 @@
 extends RefCounted
 
 const FloorLib = preload("res://sim/floor.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const PlayroomLib = preload("res://sim/playroom.gd")
 const ANNEX_VIEW = preload("res://client/annex_view.gd")
 const PixelFont = preload("res://client/pixel_font.gd")
@@ -222,9 +223,11 @@ static func build(level: Level, zones: Array[Dictionary] = []) -> Array[Dictiona
 	k._seed = "%s:%s" % [str(level.plan.get("seed", "")), str(level.plan.get("depth", 0))]
 	k._index_furniture()
 	for r: Dictionary in level.plan.rooms:
+		if Pace.due(): await Pace.next()
 		k._room(r)
+	if Pace.due(): await Pace.next()
 	k._corridors()
-	k._commit()
+	await k._commit()
 	level.set_meta(&"dressing", k.records)
 	return k.records
 
@@ -274,7 +277,7 @@ static func keep_clear(level: Variant, block: Variant) -> void:
 		if c is MeshInstance3D and String(c.name).ends_with("_ldress"):
 			lv0.remove_child(c)
 			c.free()
-	build(lv0, zones)
+	await build(lv0, zones)
 	for c in lv0.get_children():
 		if c is MeshInstance3D and String(c.name).ends_with("_ldress") and String(c.name).begins_with("0_"):
 			(c as MeshInstance3D).layers = Level.LOWER_LAYER
@@ -1054,6 +1057,7 @@ func _commit() -> void:
 		return
 	var mat := Level.prop_material(Color.WHITE, atlas(), true, 0.5)
 	for key: String in _sts:
+		if Pace.due(): await Pace.next()
 		var st: SurfaceTool = _sts[key]
 		st.index()
 		var mi := MeshInstance3D.new()

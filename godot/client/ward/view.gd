@@ -83,9 +83,15 @@ static func new_figures() -> bool:
 const LIFT_DEPTH := 3.0
 
 var seed_value: int
+## WEAR4: the floor's depth (0: not known, a first visit), set before the view is in the tree.
+var depth := 0
 var walk_model: Ward
 ## WL1: the look round the layout (railings, hangers, the roof, the lift car, the doors): client/ward/dress.gd.
 const Dress = preload("res://client/ward/dress.gd")
+const WearWard = preload("res://client/wear_ward.gd")
+## SPD3: where building may stop and go on in a later frame (client/build_ahead.gd), and whether all of it stands.
+const Pace = preload("res://client/build_ahead.gd")
+var made := false
 ## WL1: the cavern's roof (world y), where every line is fixed.
 var roof_y := 25.0
 ## WL1: the game's lift car (client/lift.gd), its doors open while the lift waits.
@@ -168,18 +174,28 @@ func _ready() -> void:
 	_setup_world()
 	roof_y = Dress.roof_y(layout)
 	for site: Dictionary in layout.houses:
+		if Pace.due(): await Pace.next()
 		_build_house(site)
 	for edge: Dictionary in layout.bridges:
+		if Pace.due(): await Pace.next()
 		_build_bridge(edge)
+	if Pace.due(): await Pace.next()
 	_build_lift()
+	if Pace.due(): await Pace.next()
 	# WL1: the railings, the walkways' stringers and hangers, and the cavern's roof (client/ward/dress.gd).
 	var docked := Dress.docked_sides(layout)
 	for site: Dictionary in layout.houses:
 		Dress.gallery_rail(self, site, docked.get(int(site.id), []), lift_spot.x if int(site.id) == 0 else INF)
+	if Pace.due(): await Pace.next()
 	Dress.cavern_roof(self, layout, roof_y)
+	# WEAR4: the houses as they look the second and third time a crew comes here (client/wear_ward.gd; nothing the first).
+	if Pace.due(): await Pace.next()
+	await WearWard.build(self, depth)
 	_build_crew()
+	if Pace.due(): await Pace.next()
 	_build_rigger()
 	_build_hud()
+	made = true
 
 ## RUN1: the newest host block's struggles in the web (extras.struggles), for the voice (web_voice).
 var struggling := {}
@@ -705,6 +721,8 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 			want = hold_animation
 		elif encounter == "rearing" and animation.has_animation(&"reach"):
 			want = &"reach"
+		if feet != null:
+			feet.set("crawling", want == &"climb")
 		if animation.has_animation(want) and (animation.assigned_animation != want or not animation.is_playing()):
 			animation.play(want)
 			animation.advance(0.0)

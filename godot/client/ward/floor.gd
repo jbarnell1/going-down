@@ -41,6 +41,8 @@ var _block := {}
 ## WG1: the layout options the Ward block carried (sim/ward/layout.gd from_wire; [] today's), so this screen builds
 ## the host's Ward.
 var layout_wire: Array = []
+## WEAR4: the floor's depth, by which its houses are worn (client/wear_ward.gd). Set before setup.
+var depth := 0
 
 func setup(seed_: int, media: bool, events_seen: int, layout: Variant = null) -> void:
 	seed_value = seed_
@@ -56,10 +58,17 @@ func setup(seed_: int, media: bool, events_seen: int, layout: Variant = null) ->
 		view.own_camera = false
 		view.own_environment = false
 		view.name = "WardView"
+		view.depth = depth
 		add_child(view)
 		model = view.walk_model
 	else:
 		model = Ward.new(seed_, Layout.from_wire(layout_wire))
+
+## SPD3: a Ward made on the ride, hidden and still, is taken now; `events_seen` as setup's.
+func join_here(events_seen: int) -> void:
+	_event_index = events_seen
+	process_mode = Node.PROCESS_MODE_INHERIT
+	visible = true
 
 ## One step of the main game's own player, through the Ward's footing and walls: the body after moving (dx, dz).
 ## WN3: the wire carries a body to the centimetre (net/protocol.gd q_body), and the host checks what it receives. A

@@ -51,6 +51,8 @@ const Settings = preload("res://sim/settings.gd")
 const Day = preload("res://sim/day.gd")
 const Prison = preload("res://sim/prison.gd")
 const Places = preload("res://sim/places.gd")
+const Pace = preload("res://client/build_ahead.gd")
+const Arboretum = preload("res://sim/arboretum.gd")
 const Orientation = preload("res://sim/orientation.gd")
 const Playroom = preload("res://sim/playroom.gd")
 const Seek = preload("res://sim/seek.gd")
@@ -651,7 +653,10 @@ func _use_floor(seed: String, depth: int, furniture_layout: bool, floor_deck: Ar
 	plan = p
 	car = Session.car_for(p)
 	plan_depth = depth
-	plan_dict = PlanDump.dump(p, car, furniture_layout)
+	var made: bool = not next_floor.is_empty() and next_floor["plan"] == p and next_floor["depth"] == depth and next_floor["layout"] == furniture_layout
+	plan_dict = next_floor["dict"] if made else PlanDump.dump(p, car, furniture_layout)
+	if made:   # (else it is still to come: on leaving practice another floor is looked at first)
+		next_floor = {}
 	plan_dict["_new"] = true
 	_orderly_tpl = Places.create_resident(p) if p.place == Orientation.PLACE else Entity.create_orderly(p)
 	hides = []
@@ -674,6 +679,34 @@ func warm_solids(solid: bool, furniture_layout: bool) -> void:
 	_solids_warm = plan
 	_solids_warm_layout = furniture_layout
 	Furniture.solids_of(plan, furniture_layout)
+
+## SPD3: what _use_floor works out for a floor, made while the crew still rides to it (client/main.gd _ahead_on_ride): its
+## plan, kept by Session as every plan is, and what is kept with the plan, and its dump. Taken by _use_floor if it is that
+## very floor; else it is made there as always. {plan, depth, layout, dict, hides} or empty.
+var next_floor := {}
+func make_next(seed: String, depth: int, solid: bool, furniture_layout: bool, floor_deck: Array[StringName], garden_dense: bool) -> void:
+	next_floor = {}
+	var on_deck := floor_deck if not floor_deck.is_empty() else Session.deck
+	var garden: Floor.FloorPlan = null
+	if Places.place_at(seed, depth, on_deck) == Places.ARBORETUM:
+		for attempt: int in Arboretum.TRIES:   # one try after another, as Arboretum.generate_arboretum
+			garden = Arboretum.one_try(seed, depth, attempt, garden_dense)
+			if garden != null:
+				break
+			if Pace.due(): await Pace.next()
+	var p := Session.plan_for(seed, depth, floor_deck, garden_dense, garden)
+	if Pace.due(): await Pace.next()
+	var edges: Array = []
+	for level in 2:
+		edges.append(PlanDump.edges_of(p, level))
+		if Pace.due(): await Pace.next()
+	var dict := PlanDump.dump(p, Session.car_for(p), furniture_layout, edges)
+	if Pace.due(): await Pace.next()
+	var its_hides := Hides.hides_for(p, p.seed)
+	if Pace.due(): await Pace.next()
+	if solid:
+		Furniture.solids_of(p, furniture_layout)
+	next_floor = {"plan": p, "depth": depth, "layout": furniture_layout, "dict": dict, "hides": its_hides}
 
 func _idle_frame() -> Client.LocalFrame:
 	var lf := Client.LocalFrame.new()

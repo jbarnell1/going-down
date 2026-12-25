@@ -9,20 +9,24 @@ const Floor = preload("res://sim/floor.gd")
 const Landing = preload("res://sim/landing.gd")
 const Walls = preload("res://sim/walls.gd")
 
-static func dump(p: Floor.FloorPlan, car: Run.CarGeometry, furniture_layout: bool = false) -> Dictionary:
+## The wall edges of one storey.
+static func edges_of(p: Floor.FloorPlan, level: int) -> Dictionary:
 	var w := p.width
 	var h := p.height
-	var edges: Array = []
-	for level in 2:
-		var vertical: Array = []
-		for y in h:
-			for x in w + 1:
-				vertical.append(String(Walls.west_edge(p, level, x, y)))
-		var horizontal: Array = []
-		for y in h + 1:
-			for x in w:
-				horizontal.append(String(Walls.north_edge(p, level, x, y)))
-		edges.append({"vertical": vertical, "horizontal": horizontal})
+	var vertical: Array = []
+	for y in h:
+		for x in w + 1:
+			vertical.append(String(Walls.west_edge(p, level, x, y)))
+	var horizontal: Array = []
+	for y in h + 1:
+		for x in w:
+			horizontal.append(String(Walls.north_edge(p, level, x, y)))
+	return {"vertical": vertical, "horizontal": horizontal}
+
+## `edges`: both storeys' edges_of, if the caller has them already (SPD3).
+static func dump(p: Floor.FloorPlan, car: Run.CarGeometry, furniture_layout: bool = false, edges: Array = []) -> Dictionary:
+	if edges.is_empty():
+		edges = [edges_of(p, 0), edges_of(p, 1)]
 	var lift_dist: Array = []
 	for v: int in Floor.distances_from(p, p.landing):
 		lift_dist.append(v)

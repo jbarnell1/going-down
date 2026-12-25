@@ -24,6 +24,7 @@
 extends Node3D
 
 const AnnexView = preload("res://client/annex_view.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const ModelBatch = preload("res://client/model_batch.gd")
 const Marks = preload("res://client/reactor_marks.gd")
 const CrewFour = preload("res://client/station_crew_view.gd")
@@ -32,6 +33,7 @@ const Dress = preload("res://client/station_dress.gd")
 const Rooms = preload("res://client/station_rooms.gd")
 ## DR6: the hall's crane and the gallery's boards (client/station_floor_dress.gd).
 const FloorDress = preload("res://client/station_floor_dress.gd")
+const WearStation = preload("res://client/wear_station.gd")
 
 const S := 2.0
 const LH := 3.2
@@ -153,7 +155,7 @@ static func dress(level: Level, source_plan: RefCounted = null) -> Node3D:
 	var v: Node3D = new()
 	v.name = "StationView"
 	v.process_priority = 1000
-	v.call(&"_dress", level, source_plan)
+	await v.call(&"_dress", level, source_plan)
 	return v
 
 ## The anchors for this plan: the rules plan's `station` (a property or meta of sim/station.gd's plan), else
@@ -190,38 +192,62 @@ func _dress(level: Level, source_plan: RefCounted) -> void:
 			var g: Array = e
 			_glass["%d,%d,%d,%d" % [int(g[0]), int(g[1]), int(g[2]), int(g[3])]] = true
 			_glass["%d,%d,%d,%d" % [int(g[2]), int(g[3]), int(g[0]), int(g[1])]] = true
+	if Pace.due(): await Pace.next()
 	_materials()
+	if Pace.due(): await Pace.next()
 	_floors_and_ceilings()
+	if Pace.due(): await Pace.next()
 	_walls()
 	# LA1: grey steel frames on the doorways (client/door_frames.gd).
 	var frames := preload("res://client/door_frames.gd")
-	frames.build(lv, frames.STEEL, Color(0, 0, 0, 0), frames.STEEL_TEX)
+	await frames.build(lv, frames.STEEL, Color(0, 0, 0, 0), frames.STEEL_TEX)
+	if Pace.due(): await Pace.next()
 	lv._build_stairs()
+	if Pace.due(): await Pace.next()
 	_battens()
+	if Pace.due(): await Pace.next()
 	_lamps()
 	dresser = Dress.new()
 	add_child(dresser)
-	dresser.prepare(lv, self, anchors)
+	if Pace.due(): await Pace.next()
+	await dresser.prepare(lv, self, anchors)
+	if Pace.due(): await Pace.next()
 	_rotor()
-	dresser.build()
+	if Pace.due(): await Pace.next()
+	await dresser.build()
 	# LA7: the side rooms' own look, looks only (client/station_rooms.gd).
-	Rooms.dress(lv, self, dresser, anchors)
+	if Pace.due(): await Pace.next()
+	await Rooms.dress(lv, self, dresser, anchors)
 	# LA8: the side rooms' walls, ceilings and dressing lit as their floors are, with the mains.
+	if Pace.due(): await Pace.next()
 	_side_fill()
+	if Pace.due(): await Pace.next()
 	_landing()
+	if Pace.due(): await Pace.next()
 	_plinth_table()
+	if Pace.due(): await Pace.next()
 	_crawl_trays()
+	if Pace.due(): await Pace.next()
 	_growths()
+	if Pace.due(): await Pace.next()
 	_cabinet()
-	_commit()
+	if Pace.due(): await Pace.next()
+	await _commit()
+	if Pace.due(): await Pace.next()
 	_movables()
+	if Pace.due(): await Pace.next()
+	await CrewFour.soak_suits()   # SPD3
 	crew = CrewFour.new()
 	crew.name = "StationCrew"
 	add_child(crew)
 	crew.call(&"set_bodies", anchors.get("bodies", []))
 	level.props_placed = placed.size()
+	if Pace.due(): await Pace.next()
 	_apply()
-	FloorDress.build(self)
+	if Pace.due(): await Pace.next()
+	await FloorDress.build(self)
+	# WEAR4: the station as it looks the second and third time a crew comes here (client/wear_station.gd; nothing the first).
+	WearStation.build(self)
 
 # --- anchors -----------------------------------------------------------------------------------------
 
@@ -366,6 +392,7 @@ func _materials() -> void:
 
 func _commit() -> void:
 	for key: String in lv._chunks:
+		if Pace.due(): await Pace.next()
 		var st: SurfaceTool = lv._chunks[key]
 		var what := key.get_slice("_", 3)
 		st.index()

@@ -18,6 +18,7 @@
 extends Node3D
 
 const Arboretum = preload("res://sim/arboretum.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Noises = preload("res://sim/noise.gd")
 const Floor = preload("res://sim/floor.gd")
 const Furniture = preload("res://sim/furniture.gd")
@@ -30,6 +31,7 @@ const Ferns = preload("res://client/arboretum_ferns.gd")
 const Dress = preload("res://client/arboretum_dress.gd")
 ## DR5: the hall round the garden (client/arboretum_floor_dress.gd).
 const FloorDress = preload("res://client/arboretum_floor_dress.gd")
+const WearGarden = preload("res://client/wear_garden.gd")
 const BARK_MAP = preload("res://assets/arboretum/willow_bark.png")
 const LITTER_MAP = preload("res://assets/arboretum/leaf_litter.png")
 const IRON_MAP = preload("res://assets/arboretum/painted_iron.webp")
@@ -146,7 +148,7 @@ static func dress(level: Level, rules_plan: Floor.FloorPlan = null) -> Node3D:
 	var v: Node3D = new()
 	v.name = "ArboretumView"
 	v.process_priority = 1000
-	v.call(&"_dress", level, rules_plan)
+	await v.call(&"_dress", level, rules_plan)
 	return v
 
 func _dress(level: Level, rules_plan: Floor.FloorPlan) -> void:
@@ -167,16 +169,30 @@ func _dress(level: Level, rules_plan: Floor.FloorPlan) -> void:
 	g = Arboretum.garden_of(fp)
 	_rng.seed = hash("arboretum-view:%s:%d" % [fp.seed, fp.depth])
 	_dr = Dress.new(self, fp)
-	_ground()
-	_thicket_and_walls()
-	_pieces()
+	if Pace.due(): await Pace.next()
+	await _ground()
+	if Pace.due(): await Pace.next()
+	await _thicket_and_walls()
+	if Pace.due(): await Pace.next()
+	await _pieces()
+	if Pace.due(): await Pace.next()
 	drawn["fern"] = Ferns.dress(self, fp, g)
-	_landmarks()
+	if Pace.due(): await Pace.next()
+	await _landmarks()
+	if Pace.due(): await Pace.next()
 	_pavilion()
+	if Pace.due(): await Pace.next()
+	await _make_sky()
 	_sky()
-	_commit()
+	# WEAR3: the deeper Arboretums, more ruined each time (client/wear_garden.gd; nothing on the first).
+	if Pace.due(): await Pace.next()
+	await WearGarden.dress(self)
+	if Pace.due(): await Pace.next()
+	await _commit()
 	# DR5: the hall round the garden: the roof frame, sprinkler mains, wall columns, the pavilion's gutter (looks only).
+	if Pace.due(): await Pace.next()
 	FloorDress.build(self)
+	if Pace.due(): await Pace.next()
 	_sounds()
 	level.props_placed = int(drawn.get("trunk", 0)) + int(drawn.get("landmark", 0))
 	_apply(1.0)
@@ -358,13 +374,19 @@ static func _leaf_tex() -> Texture2D:
 
 ## The painted sky: dusk blue panels with their seams, and a few bulbs for stars (most of them dead).
 static func _sky_tex() -> Texture2D:
+	if not _tex.has("sky"):
+		_make_sky()
+	return _tex["sky"]
+
+static func _make_sky() -> void:
 	if _tex.has("sky"):
-		return _tex["sky"]
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var n := 256
 	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
 	for y in n:
+		if Pace.due(): await Pace.next()
 		for x in n:
 			var panel := Vector2i(x / 32, y / 32)
 			var tone := 0.82 + 0.18 * (float((panel.x * 7 + panel.y * 13) % 5) / 4.0)
@@ -379,7 +401,6 @@ static func _sky_tex() -> Texture2D:
 		img.set_pixel(p.x, p.y, Color(1.0, 0.95, 0.8) * (2.2 if lit else 0.25))
 	var tex := ImageTexture.create_from_image(img)
 	_tex["sky"] = tex
-	return tex
 
 func _lit(key: String, tex: Texture2D = null, uv := 1.0, rough := 1.0, emit := Color.BLACK, alpha := false, two_sided := false) -> StandardMaterial3D:
 	if _mats.has(key):
@@ -507,6 +528,7 @@ func _leaf_card(at: Vector3, along: Vector3, across: Vector3, col: Color) -> voi
 
 func _commit() -> void:
 	for key: Array in _tools:
+		if Pace.due(): await Pace.next()
 		var st: SurfaceTool = _tools[key]
 		var mi := MeshInstance3D.new()
 		mi.name = "%s_%d_%d" % key
@@ -536,6 +558,7 @@ func _ground() -> void:
 	_lit("stick", null, 1.0, 0.9)
 	var W := Arboretum.W
 	for y in Arboretum.H:
+		if Pace.due(): await Pace.next()
 		for x in W:
 			var s := g.surface(x, y)
 			if s == Noises.NONE:
@@ -627,6 +650,7 @@ func _thicket_and_walls() -> void:
 	var W := Arboretum.W
 	var H := Arboretum.H
 	for y in H:
+		if Pace.due(): await Pace.next()
 		for x in W:
 			var inside := x >= Arboretum.X0 and x <= Arboretum.X1 and y >= Arboretum.Y0 and y <= Arboretum.Y1
 			var hedge := not inside and (x >= Arboretum.X0 - 1 and x <= Arboretum.X1 + 1 and y >= Arboretum.Y0 - 1 and y <= Arboretum.Y1 + 1)
@@ -738,6 +762,7 @@ func _pieces() -> void:
 	_lit("wood", _noise_tex("wood", 0.8, 0.4, 4, 32), 1.0)
 	_lit("stone", _noise_tex("stone", 0.8, 0.4, 2, 33), 1.0)
 	for p in Furniture.pieces_for(fp):
+		if Pace.due(): await Pace.next()
 		var at := Vector3(p.x / 100.0, 0, p.y / 100.0)
 		var r := _hash01(p.x, p.y, 5)
 		if p.kind in HIDE_PIECES:
@@ -889,6 +914,7 @@ func _landmarks() -> void:
 	_mats["glass"] = glass
 	var W := Arboretum.W
 	for l in g.landmarks:
+		if Pace.due(): await Pace.next()
 		drawn["landmark"] = int(drawn.get("landmark", 0)) + 1
 		if l.building < 0:
 			continue

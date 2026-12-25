@@ -161,6 +161,8 @@ const FILES: Array[String] = [
 	"test_clinic_dress",
 	"test_clinic_floor_dress",
 	"test_wear",  # WEAR1
+	"test_wear_deep",  # WEAR4
+	"test_wear_places",  # WEAR3
 	"test_prison_dress",
 	"test_prison_models",
 	"test_garden_models",
@@ -280,6 +282,8 @@ const FILES: Array[String] = [
 	"test_new_player",
 	"test_first_night_lines",
 	"test_warm_floor",
+	# SPD3: a floor made on the ride, a little a frame, is the very floor made in one go; dropped, nothing of it is left.
+	"test_build_ahead",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).

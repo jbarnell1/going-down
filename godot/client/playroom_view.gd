@@ -24,12 +24,15 @@
 extends Node3D
 
 const Playroom = preload("res://sim/playroom.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Floor = preload("res://sim/floor.gd")
 const AnnexView = preload("res://client/annex_view.gd")
 ## LA6: the walls, the upper deck and the soft shapes dressed (looks only).
 const PlayroomDress = preload("res://client/playroom_dress.gd")
 ## DR4: the ceilings dressed (looks only).
 const PlayroomFloorDress = preload("res://client/playroom_floor_dress.gd")
+## WEAR3: what the second and third visits add (nothing on a first).
+const WearPlayroom = preload("res://client/wear_playroom.gd")
 
 const S := 2.0
 const LH := 3.2
@@ -216,7 +219,7 @@ static func dress(level: Level, source_plan: Floor.FloorPlan = null, source_hide
 	v.name = "PlayroomView"
 	# After main.gd's Level.update_lights, which this overrides for count dark.
 	v.process_priority = 1000
-	v.call(&"_dress", level, source_plan, source_hides)
+	await v.call(&"_dress", level, source_plan, source_hides)
 	return v
 
 func _dress(level: Level, source_plan: Floor.FloorPlan, source_hides: Array[Playroom.Hide]) -> void:
@@ -233,26 +236,44 @@ func _dress(level: Level, source_plan: Floor.FloorPlan, source_hides: Array[Play
 	hides = source_hides if not source_hides.is_empty() else Playroom.hides(fp, fp.seed)
 	zones = Playroom.zones(fp, hides)
 	squeak = Playroom.squeakers(fp, fp.seed, hides)
+	if Pace.due(): await Pace.next()
 	_materials()
+	if Pace.due(): await Pace.next()
 	_floors_and_ceilings()
-	_walls()
+	if Pace.due(): await Pace.next()
+	await _walls()
+	if Pace.due(): await Pace.next()
 	_stairs()
+	if Pace.due(): await Pace.next()
 	_find_junctions()
 	_lights()
+	if Pace.due(): await Pace.next()
 	_strip_lights()
+	if Pace.due(): await Pace.next()
 	_stars()
+	if Pace.due(): await Pace.next()
 	_mat_lines()
+	if Pace.due(): await Pace.next()
 	_squeakers()
-	_furniture()
+	if Pace.due(): await Pace.next()
+	await _furniture()
+	if Pace.due(): await Pace.next()
 	_signs()
 	_exits()
 	if level.props_on:
+		if Pace.due(): await Pace.next()
 		_dress_rooms()
-		dressing = PlayroomDress.build(self)
+		if Pace.due(): await Pace.next()
+		dressing = await PlayroomDress.build(self)
+		if Pace.due(): await Pace.next()
 		mat_dress = PlayroomDress.material(self)
 		# DR4: speakers, fittings over the strip lights and air grilles in the ceilings (looks only).
-		PlayroomFloorDress.build(self)
-	_commit()
+		if Pace.due(): await Pace.next()
+		await PlayroomFloorDress.build(self)
+	if Pace.due(): await Pace.next()
+	await WearPlayroom.dress(self)
+	if Pace.due(): await Pace.next()
+	await _commit()
 	level.props_placed = furniture.size() + words.size()
 	_apply(1.0, 0.0)
 
@@ -538,6 +559,7 @@ func _commit() -> void:
 	mat_decal.set_shader_parameter("albedo_tex", atlas_tex())
 	mat_exit.set_shader_parameter("tex", atlas_tex())
 	for key: String in lv._chunks:
+		if Pace.due(): await Pace.next()
 		var st: SurfaceTool = lv._chunks[key]
 		var what := key.get_slice("_", 3)
 		st.index()
@@ -696,6 +718,7 @@ func _walls() -> void:
 		var vert: Array = lv.edges[level].vertical
 		var hor: Array = lv.edges[level].horizontal
 		for y in H:
+			if Pace.due(): await Pace.next()
 			for x in W + 1:
 				var k: String = vert[y * (W + 1) + x]
 				var is_lift := level == lv.landing.x and lift_edge == Vector4i(0, x, y, 1)
@@ -707,6 +730,7 @@ func _walls() -> void:
 				for piece: Array in lv._edge_parts(level, k, is_lift):
 					lv._wall_edge(level, x * S, y * S, x * S, (y + 1) * S, Vector2i(x - 1, y), Vector2i(x, y), piece[0], piece[1], piece[2], "pwall", lv._ext(k, before_v), lv._ext(k, after_v))
 		for y in H + 1:
+			if Pace.due(): await Pace.next()
 			for x in W:
 				var k: String = hor[y * W + x]
 				var is_lift := level == lv.landing.x and lift_edge == Vector4i(1, x, y, 1)
@@ -994,6 +1018,7 @@ func _draw_chairs(level: int, xfs: Array, cols: Array) -> void:
 func _furniture() -> void:
 	var seat_list := Playroom.seats(fp)
 	for h in hides:
+		if Pace.due(): await Pace.next()
 		var at := Vector3(h.inside.x / 100.0, h.level * LH, h.inside.y / 100.0)
 		var g := gap_vec(h.gap)
 		var xf := piece_xf(at, g)

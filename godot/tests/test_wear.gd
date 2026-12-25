@@ -26,9 +26,9 @@ const LH := 3.2
 const DEEP: Array[int] = [8, 9, 10, 15, 16, 17]
 const FIRST: Array[int] = [1, 2, 3]
 const DECK: Array[StringName] = [&"clinic", &"annex", &"playroom", &"arboretum", &"cycles", &"skeletons", &"annex2"]
-const CEILING: Array[String] = ["open_tile", "panel_hang", "cable_loop", "light_hang", "pipe_burst"]
-const WALL: Array[String] = ["plaster_lath", "paper_sheet"]
-const FOOT: Array[String] = ["tile_heap", "fallen_panel"]
+const CEILING: Array[String] = ["open_tile", "panel_hang", "cable_loop", "light_hang", "pipe_burst", "grille_hang", "wool_hang"]
+const WALL: Array[String] = ["plaster_lath", "paper_sheet", "trunk_hang"]
+const FOOT: Array[String] = ["tile_heap", "fallen_panel", "carpet_curl", "paper_roll", "paper_spill"]
 const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 
 static func _plan(sd: String, depth: int) -> Variant:
@@ -274,11 +274,13 @@ static func _faults(lv: Level) -> Array[String]:
 	return out
 
 ## The broken things' own corners in the floor's meshes: how many, those outside their record, and any corner of the floor
-## itself that the shaders would take for one.
+## itself that the shaders would take for one; and how many of their triangles show their back where their front should be.
 static func _corners(lv: Level) -> Dictionary:
 	var annex := lv.has_meta(&"annex")
 	var tris := 0
 	var stray := 0
+	var inside := 0
+	var grime := 0.0
 	var by_mid := {}
 	var mark := 1000.0 if annex else 0.0
 	for r: Dictionary in _records(lv):
@@ -292,10 +294,16 @@ static func _corners(lv: Level) -> Dictionary:
 		var pts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		var uvs: PackedVector2Array = a[Mesh.ARRAY_TEX_UV] if a[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
 		var cols: PackedColorArray = a[Mesh.ARRAY_COLOR] if a[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+		var ns: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
 		var ids: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(pts.size()))
-		for i in ids:
+		for j in ids.size():
+			var i := ids[j]
 			if (uvs.size() > 0 and uvs[i].x > 500.0) if annex else (cols.size() > 0 and cols[i].a < 0.5):
 				tris += 1
+				grime = maxf(grime, 0.0 if annex else cols[i].a / 0.45)
+				if j % 3 == 0:
+					var face := (pts[ids[j + 1]] - pts[i]).cross(pts[ids[j + 2]] - pts[i])
+					inside += int(face.dot(ns[i]) > 0.0)
 				var p := g.transform * pts[i]
 				# Its middle to the centimetre; a number on the line between two may have gone either way.
 				var key := Vector3i(1 if p.y > LH - 0.0005 else 0, roundi((uvs[i].x - mark) * 100.0), roundi((uvs[i].y - mark) * 100.0))
@@ -306,7 +314,7 @@ static func _corners(lv: Level) -> Dictionary:
 						ours = true
 						break
 				stray += int(not ours)
-	return {"tris": tris / 3, "stray": stray}
+	return {"tris": tris / 3, "stray": stray, "inside": inside, "grime": grime}
 
 static func _want_tris(lv: Level) -> int:
 	var n := 0
@@ -319,10 +327,13 @@ func test_nothing_is_where_it_must_not_be(t: T) -> void:
 	var some := {1: 0, 2: 0}
 	var met := {}
 	var dearest := 0.0
+	var sorts := 99
+	var crowd := 0.0
 	_ceil = {"tiles": 0, "clean": 0, "few": 0, "marked": 0, "beside": 0}
 	var floors := {1: 0, 2: 0}
 	for depth in DEEP:
-		for i in (3 if t.quick else 60):
+		# The quick set has the Annexes in which the share of a kind and the new meshes come to their limits.
+		for i: int in ([0, 1, 2] + {10: [12, 17], 17: [27, 28]}.get(depth, []) if t.quick else range(60)):
 			var fp: Variant = _plan("wear-%d" % i, depth)
 			var name := "%s wear-%d/%d" % [fp.place, i, depth]
 			var lv := _built(fp)
@@ -331,13 +342,23 @@ func test_nothing_is_where_it_must_not_be(t: T) -> void:
 			var c := _corners(lv)
 			t.eq(c.stray, 0, name + ": every corner drawn is its record's, and no other corner is taken for one")
 			t.eq(c.tris, _want_tris(lv), name + ": every broken thing is drawn, whole")
+			t.check(int(c.inside) <= int(c.tris) / 50, name + ": none is inside out, mirrored or not (%d of %d triangles)" % [c.inside, c.tris])
+			t.check(c.grime <= 0.46, name + ": no broken thing is shown grimed out of sight (%.2f)" % c.grime)
+			t.check((lv._wear._fresh as Dictionary).size() <= 6, name + ": %d new meshes" % (lv._wear._fresh as Dictionary).size())
 			t.check(int(c.tris) <= Wear.most(lv.plan), name + ": %d triangles" % c.tris)
 			var recs := _records(lv)
 			t.check(recs.size() >= (12 if depth < 14 else 20), name + ": enough to be seen (%d)" % recs.size())
 			some[Wear.step(lv.plan)] += recs.size()
 			floors[Wear.step(lv.plan)] += 1
+			var here := {}
 			for r: Dictionary in recs:
 				kinds[r.kind] = int(kinds.get(r.kind, 0)) + 1
+				here[r.kind] = int(here.get(r.kind, 0)) + 1
+			t.check(here.size() >= 5, "%s: five kinds or more (%s)" % [name, str(here)])
+			if lv.has_meta(&"annex"):
+				t.check(int(here.values().max()) * 3 <= recs.size(), "%s: no kind is more than a third of the %d (%s)" % [name, recs.size(), str(here)])
+				sorts = mini(sorts, here.size())
+				crowd = maxf(crowd, float(here.values().max()) / recs.size())
 			if lv.has_meta(&"annex"):
 				_check_annex(t, name, lv)
 			var tris := 0
@@ -355,13 +376,14 @@ func test_nothing_is_where_it_must_not_be(t: T) -> void:
 	var all := Vector2.ZERO
 	for depth: int in met:
 		all += met[depth]
-		t.check(t.quick or met[depth].x / met[depth].y >= 6.0, "floor %d: %.1f broken things met in a minute's walk from the lift to the farthest room" % [depth, met[depth].x / met[depth].y])
+		t.check(met[depth].x / met[depth].y >= (5.0 if t.quick else 6.0), "floor %d: %.1f broken things met in a minute's walk from the lift to the farthest room" % [depth, met[depth].x / met[depth].y])
 		t.note("floor %d: %.1f met a minute" % [depth, met[depth].x / met[depth].y])
 	t.check(all.x / all.y >= 6.0, "%.1f met a minute on all of them" % (all.x / all.y))
 	t.check(_ceil.clean >= 0.5 * _ceil.tiles and _ceil.clean <= 0.9 * _ceil.tiles, "half or more of the Annex's tiles are clean (%d of %d)" % [_ceil.clean, _ceil.tiles])
 	t.check(_ceil.beside >= 0.8 * _ceil.marked, "its marks run over several tiles (%d of %d have a marked one beside them)" % [_ceil.beside, _ceil.marked])
 	t.check(_ceil.few >= 0.01 * _ceil.tiles and _ceil.few <= 0.06 * _ceil.tiles, "a few are soaked or gone (%d)" % _ceil.few)
-	t.eq(kinds.size(), 9, "all nine kinds are met: %s" % str(kinds))
+	t.eq(kinds.size(), 15, "all fifteen kinds are met: %s" % str(kinds))
+	t.note("an Annex has %d kinds or more, and at most %.0f %% of one" % [sorts, crowd * 100.0])
 	t.check(float(some[2]) / floors[2] > 1.3 * float(some[1]) / floors[1], "the third visit is further gone than the second (%.0f and %.0f a floor)" % [float(some[2]) / floors[2], float(some[1]) / floors[1]])
 
 # --- the Annex tells nobody the way ----------------------------------------------------------------------------------
@@ -399,6 +421,7 @@ func _check_annex(t: T, name: String, lv: Level) -> void:
 	var of_length := {}
 	var wrong := 0
 	var lone := 0
+	t.check(str(lv._wear.stretches()) == str(AnnexDress.bare_stretches(v)), name + ": the halls it hangs things in are the bare ones")
 	var things := {}
 	for r: Dictionary in _records(lv):
 		if int(r.room) < 0:
@@ -517,6 +540,7 @@ func _check_ceiling(t: T, name: String, lv: Level) -> void:
 	var step := Wear.step(lv.plan) - 1
 	var pool := _pair("POOL")[step]
 	var few := _pair("FEW")[step]
+	var jumps := 0
 	# Rooms of one shape: tile for tile the same place of the pattern, seen in the shape's own frame.
 	var first := {}
 	var unlike := 0
@@ -543,6 +567,14 @@ func _check_ceiling(t: T, name: String, lv: Level) -> void:
 					_ceil.few += int(td != Vector2.ZERO and _wh(id + Vector2(77.5, 77.5)) < few)
 					if f > pool:
 						marked[id] = true
+		# The pattern runs on from cell to cell: the last tile of one is next to the first of the other.
+		for y in int(r.h):
+			for x in int(r.w):
+				for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
+					var a: Variant = tiles.get("%d %d %d" % [int(r.level), int(r.x) + x, int(r.y) + y])
+					var b: Variant = tiles.get("%d %d %d" % [int(r.level), int(r.x) + x + d.x, int(r.y) + y + d.y])
+					if x + d.x < int(r.w) and y + d.y < int(r.h) and a != null and b != null and (a as Vector3i).z > 0 and (b as Vector3i).z > 0:
+						jumps += int(not is_equal_approx(_tile_id(a, Vector2(d)).distance_to(_tile_id(b, -Vector2(d))), 1.0))
 		for id: Vector2 in marked:
 			_ceil.marked += 1
 			_ceil.beside += int(marked.has(id + Vector2(1, 0)) or marked.has(id - Vector2(1, 0)) or marked.has(id + Vector2(0, 1)) or marked.has(id - Vector2(0, 1)))
@@ -552,6 +584,7 @@ func _check_ceiling(t: T, name: String, lv: Level) -> void:
 			first[sh.key] = got
 		unlike += int(str(first[sh.key]) != str(got) and not _same(first[sh.key], got))
 	t.eq(unlike, 0, name + ": rooms of one shape have the same ceiling")
+	t.eq(jumps, 0, name + ": a room's ceiling is one pattern, not one a cell")
 	# Halls: turned end for end, the same tiles.
 	var odd := 0
 	for st: Dictionary in AnnexDress.bare_stretches(v):
@@ -689,8 +722,43 @@ func test_the_models_are_small_and_have_no_pictures(t: T) -> void:
 			t.eq(mi.mesh.get_surface_count(), 1, f + ": one mesh")
 			t.check((mi.mesh.surface_get_material(0) as BaseMaterial3D).albedo_texture == null, f + ": no picture")
 		root.free()
-	t.eq(n, 9, "nine models")
+	t.eq(n, 15, "fifteen models")
 	t.check(bytes <= 400 * 1024, "%d KB of models" % (bytes / 1024))
+
+## A broken thing under the Clinic's ceiling is told from it, near the lift and far from it. What hangs has no lamp on its
+## underside: it and the ceiling are seen by the light of their own that surface.gdshader gives them, worked out here as
+## it is there. In the middle of the walk, where the ceiling turns from white to black, its paint turns the other way.
+func test_a_broken_thing_is_told_from_what_is_behind_it(t: T) -> void:
+	var grey := Vector3(0.2126, 0.7152, 0.0722)
+	var lv := _built(_plan("wear-0", 15))
+	var mat := lv.mat_ceiling
+	var img := (mat.get_shader_parameter("albedo_tex") as Texture2D).get_image()
+	if img.is_compressed():
+		img.decompress()
+	var bare := _mean(img, 0.0, 1.0).dot(grey)
+	var own := float(mat.get_shader_parameter("self_dirt"))
+	var white := float(mat.get_shader_parameter("whiten"))
+	lv.free()
+	var code := (load("res://client/surface.gdshader") as Shader).code
+	t.check(code.contains("piece = 0.3;") and code.contains("t = COLOR.a / 0.45;") and code.contains("EMISSION = c * self_light * max(1.0 - dirt * self_dirt, piece);"), "the shader lights them as reckoned here")
+	var least := 99.0
+	for kind: String in ["cable_loop", "light_hang", "pipe_burst", "panel_hang"]:
+		for corr: float in [0.05, 0.2, 0.35, 0.7, 0.8, 1.0]:
+			var dirt := smoothstep(0.2, 0.85, corr)
+			var behind := lerpf(bare, 0.9 * (0.82 + 0.18 * bare / 0.6), white * (1.0 - smoothstep(0.1, 0.7, corr)))
+			behind *= lerpf(1.0, Vector3(0.74, 0.70, 0.52).dot(grey), dirt) * (1.0 - dirt * own)
+			# As it is put into the mesh: its paint, its grime in the alpha.
+			var paint := Wear._painted(kind, Wear.tone(kind, false, corr), minf(corr, Wear.GRIME_MOST) * 0.45)
+			var sum := 0.0
+			for c in paint:
+				sum += Vector3(c.r, c.g, c.b).dot(grey)
+			var shown := smoothstep(0.2, 0.85, paint[0].a / 0.45)
+			t.check(1.0 - shown * own >= 0.5, "%s at corruption %.2f keeps half of the light it has of its own (%.2f)" % [kind, corr, 1.0 - shown * own])
+			var piece := sum / paint.size() * lerpf(1.0, Vector3(0.80, 0.74, 0.58).dot(grey), shown) * maxf(1.0 - shown * own, 0.3)
+			var apart := maxf(piece / behind, behind / piece)
+			least = minf(least, apart)
+			t.check(apart >= 2.5, "%s at corruption %.2f: %.3f before %.3f, %.1f times" % [kind, corr, piece, behind, apart])
+	t.note("at the least %.1f times as light or as dark as the ceiling behind it" % least)
 
 # --- sight ----------------------------------------------------------------------------------------------------------
 

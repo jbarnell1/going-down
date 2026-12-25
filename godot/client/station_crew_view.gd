@@ -24,6 +24,7 @@
 extends Node3D
 
 const FaceImage = preload("res://client/station_faces.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Point = preload("res://client/station_point.gd")
 const ZOMBIE_MOTION := "res://assets/station/crew_zombie.glb"
 const ZOMBIE_CLIPS: Array[String] = ["zombie_crawl", "zombie_run"]
@@ -141,8 +142,18 @@ static func face_for(n: int) -> Texture2D:
 
 ## The suit darkened, stained and soaked from the collar and the hem, a pattern seeded by seat.
 static func bloodied_suit(base: Texture2D, n: int) -> Texture2D:
+	if not _suits.has(n):
+		_soak(base, n)
+	return _suits[n]
+
+## SPD3: the four seats' suits (an eighth of a second each, once a process) made ahead, row by row.
+static func soak_suits() -> void:
+	for n in range(1, SEATS + 1):
+		await _soak(load("res://assets/entities/crewmate_convict_suit.png"), n)
+
+static func _soak(base: Texture2D, n: int) -> void:
 	if _suits.has(n):
-		return _suits[n]
+		return
 	var img: Image = base.get_image().duplicate() if base != null else Image.create(64, 64, false, Image.FORMAT_RGB8)
 	if img.is_compressed():
 		img.decompress()
@@ -156,6 +167,7 @@ static func bloodied_suit(base: Texture2D, n: int) -> Texture2D:
 	for k in 26:
 		blots.append(Vector3(rng.randf() * w, rng.randf() * h, rng.randf_range(0.03, 0.11) * w))
 	for y in h:
+		if Pace.due(): await Pace.next()
 		for x in w:
 			var c := img.get_pixel(x, y)
 			var g := (c.r + c.g + c.b) / 3.0
@@ -170,7 +182,6 @@ static func bloodied_suit(base: Texture2D, n: int) -> Texture2D:
 	img.generate_mipmaps()
 	var t := ImageTexture.create_from_image(img)
 	_suits[n] = t
-	return t
 
 ## The downloaded crawl and run for this rig, added to each figure's player as "station/zombie_crawl" and
 ## "station/zombie_run", only when every track of both resolves on the crew skeleton. False otherwise.

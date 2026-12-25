@@ -90,6 +90,9 @@ static func plate_for(name: StringName) -> Dictionary:
 	_plates[name] = [key, plate]
 	return plate
 
+## SPD3: set by client/main.gd: the lift's doors are still shut, so nobody sees the room: then one machine is made a frame.
+var doors_shut := false
+
 func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: String, ht: float, delta: float, names: Dictionary = {}, savings: int = -1) -> void:
 	_forget_freed()
 	if level != _level:
@@ -111,6 +114,7 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 	var origins: Array = pv.get("rec_bay_origins")
 	var b: Dictionary = block
 	pct = bool(b.get("pct", false))
+	var made := false
 	for row: Array in b["bays"]:
 		var i := int(row[0])
 		var name := StringName(str(row[1]))
@@ -121,6 +125,9 @@ func update(level: Node3D, pv: Object, block: Variant, me: Dictionary, my_id: St
 		if name == &"" or i >= origins.size():
 			continue
 		if not views.has(i):
+			if doors_shut and made:
+				continue
+			made = true
 			var v := Registry.make(name)
 			if v == null:
 				continue

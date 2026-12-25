@@ -165,8 +165,10 @@ const MicHud = preload("res://client/mic_hud.gd")
 ## LOAD1: a new floor's materials drawn once while it is hidden, and the stand-by card.
 const WarmUpScript = preload("res://client/warm_up.gd")
 const LoadCover = preload("res://client/load_cover.gd")
+const BuildAhead = preload("res://client/build_ahead.gd")
 const GustsViewScript = preload("res://client/dangers/gusts_view.gd")
 const GustsSim = preload("res://sim/dangers/gusts.gd")
+const DangersSim = preload("res://sim/dangers.gd")
 
 const VFOV := 70.0
 const SENS := 0.0022
@@ -1447,6 +1449,7 @@ func _back_to_title() -> void:
 		_leaving = true
 		link.rc.leave()
 		link = null
+	_drop_first()
 	_clear_world()
 	start.error = ""   # the error belonged to the join form the player just left
 	_show_start("title")
@@ -1514,6 +1517,7 @@ func _pre_run(rc: RoomClient, now: float) -> void:
 	if mode != "lobby":
 		_clear_world()
 		menu_overlay = false
+		_first_over = false
 		_show_start("lobby")
 	start.people = rc.people
 	start.my_id = rc.my_id
@@ -1530,6 +1534,7 @@ func _pre_run(rc: RoomClient, now: float) -> void:
 		start.start_on_choices = start_on_choices()
 	start.start_on = int(rc.get("start_on")) if shared and rc.get("start_on") != null else -1
 	start.start_on_host = shared and rc.host_id == rc.my_id and not rc.run_on
+	_warm_first(AHEAD_LOBBY_US)
 
 func _leave_room() -> void:
 	_back_to_title()
@@ -1581,6 +1586,8 @@ func _clear_solo_diagnostics() -> void:
 		_solo_diagnostics = null
 
 func _clear_world() -> void:
+	_drop_ahead()
+	_held = {}
 	kiosk.close()
 	_clear_solo_diagnostics()
 	for c: Node in world.get_children():
@@ -1627,6 +1634,9 @@ func _clear_world() -> void:
 
 ## A run has begun on this screen (alone or with friends): the presentation starts fresh.
 func _on_new_run() -> void:
+	_drop_ahead()
+	_held = {}
+	_ward_wire_seen = null
 	hint_cues.reset()
 	pitch = 0.0
 	_looked_since_ride = false
@@ -1673,18 +1683,31 @@ func _new_run() -> void:
 
 func _build_floor(plan: Dictionary) -> void:
 	var build_us := Time.get_ticks_usec()
+	# SPD3: the floor made on the ride, if it is this very one and all of it stands; else it is made here, as ever.
+	var ready := _ahead_is(plan) and (_ahead["job"] as BuildAhead).done
+	if not ready:
+		_drop_ahead()
 	for c: Node in world.get_children():
-		c.queue_free()
-	level = Level.new()
-	level.name = "Level"
-	level.shadows = quality == "full"
-	level.props_on = props_on
-	world.add_child(level)
-	level.build(plan, str(snap.get("seed", seed)), link.plan, link.hides)
+		if not ready or c != _ahead.get("ward"):
+			c.queue_free()
+	var made_cams: Variant = _ahead.get("cams")
+	if ready:
+		level = _ahead["level"]
+		_ahead.erase("level")
+		if _ahead.get("ward") == null:
+			_drop_ahead()
+		world.add_child(level)
+	else:
+		level = _new_level()
+		world.add_child(level)
+		if _on_native_ward():
+			level.build_bare(plan, str(snap.get("seed", seed)))
+		else:
+			level.build(plan, str(snap.get("seed", seed)), link.plan, link.hides)
 	# CAM1: the floor's security cameras, drawn for everyone (under the level: hidden where it is, as on the Ward).
 	var cams: Array[Dictionary] = []
-	if link.plan != null and str(link.plan.place) == str(plan.get("place", "")):
-		cams = Cameras.for_plan(link.plan)
+	if not level.bare and link.plan != null and str(link.plan.place) == str(plan.get("place", "")):
+		cams = made_cams if ready and made_cams != null else Cameras.for_plan(link.plan)
 	cam_feed.use_plan(level, cams, int(plan["depth"]))
 	if level.has_meta(&"station"):
 		level.get_meta(&"station").call(&"follow", link, sfx)
@@ -1722,7 +1745,233 @@ func _build_floor(plan: Dictionary) -> void:
 	level.set_light_level(1.0)
 	_frame_tag("build:%s:%d" % [str(plan.get("place", "")), (Time.get_ticks_usec() - build_us) / 1000])
 	_load_begin(int(plan["depth"]), str(plan.get("place", "")))
+	if str(plan.get("place", "")) != "orientation":
+		_first_over = true
+		_drop_first()
 	print("floor %d built: %d lights, %d flickering, %d emergency, %d props (%d overturned)" % [built_depth, level.main_lights.size(), level.flickers.size(), level.emergency_lights.size(), level.props_placed, level.props_overturned])
+
+# --- SPD3: a floor made ahead (client/build_ahead.gd) --------------------------------------------
+#
+# The floor the car is riding to is made while it rides, a few milliseconds a frame, outside the tree (_ahead_on_ride);
+# _build_floor puts it up when the host says the crew is there. A floor that no ride led to (the run's first, the host's
+# move), or one the ride was too short for, is made behind the shut doors (_arrive). The doors keep the host's time: once
+# they open, what is left is done in that frame, as all of it always was.
+
+## How long a frame may work at it, in microseconds: on the ride, on the ride once it is nearly over, there, and there
+## under the stand-by card (no ride led here, so all of it is still to do and the doors open in a second).
+const AHEAD_US := 8000
+const AHEAD_LATE_US := 16000
+const AHEAD_THERE_US := 40000
+const AHEAD_CARD_US := 150000
+const AHEAD_LATE_MS := 3500
+## The same on Ready-up, at a floor like the first one (_warm_first), and at the first one under practice's card.
+const AHEAD_LOBBY_US := 6000
+const AHEAD_PRACTICE_US := 80000
+## {key, since, job, floor (play_link.gd next_floor), level, looks, text, cams, and on a Ward ward (its WardFloor)}, or empty.
+var _ahead := {}
+## What the host said once (the plan, a placement, events) while the floor is still being made behind the shut doors.
+var _held := {}
+## The layout options of the last Ward here (WG1), the best guess for the next one's.
+var _ward_wire_seen: Variant = null
+## The throwaway floor of _warm_first: {link, job, floor, level}, or empty; over for this run once a real one stands.
+var _first := {}
+var _first_over := false
+
+func _new_level() -> Level:
+	var lv := Level.new()
+	lv.name = "Level"
+	lv.shadows = quality == "full"
+	lv.props_on = props_on
+	return lv
+
+func _on_native_ward() -> bool:
+	var c := link.client() if link != null else null
+	return c != null and ward_native_on(c.latest)
+
+## Whether what is made ahead is the floor of `plan` as it would be made now.
+func _ahead_is(plan: Dictionary) -> bool:
+	if _ahead.is_empty() or not _ahead.has("floor") or not is_same((_ahead["floor"] as Dictionary)["dict"], plan):
+		return false
+	var lv: Level = _ahead.get("level")
+	return lv != null and lv.bare == _on_native_ward() and _ahead["looks"] == [quality, props_on] and str(_ahead["text"]) == str(snap.get("seed", seed))
+
+func _drop_ahead() -> void:
+	if _ahead.is_empty():
+		return
+	var lv: Variant = _ahead.get("level")
+	var wf: Variant = _ahead.get("ward")
+	# The work first: with its signal gone, no function that waits on it ever goes on. (The steps hold this dictionary.)
+	_ahead.clear()
+	_ahead = {}
+	if is_instance_valid(lv):
+		(lv as Node).free()
+	if is_instance_valid(wf):
+		if (wf as Node).is_inside_tree():
+			(wf as Node).queue_free()
+		else:
+			(wf as Node).free()
+
+## Begins a floor: `first` puts play_link.gd's next_floor in the dictionary it is given; `ward` is [seed, layout wire] of
+## the Hanging Ward played there, whose floor plan is not drawn, or empty.
+func _begin_ahead(key: Array, first: Callable, ward: Array) -> void:
+	_drop_ahead()
+	var a := {"key": key, "since": _now()}
+	_ahead = a
+	var steps: Array[Callable] = [first.bind(a), _ahead_level.bind(a, not ward.is_empty()), _ahead_dangers.bind(a, not ward.is_empty())]
+	if not ward.is_empty():
+		steps.append(_ahead_ward.bind(a, int(ward[0]), ward[1]))
+	a["job"] = BuildAhead.new(steps)
+
+func _ahead_floor(a: Dictionary, seed_text: String, depth: int, solid: bool, layout: bool, floor_deck: Array[StringName], dense: bool) -> void:
+	await link.make_next(seed_text, depth, solid, layout, floor_deck, dense)
+	a["floor"] = link.next_floor
+
+func _ahead_level(a: Dictionary, bare: bool) -> void:
+	var made: Dictionary = a["floor"]
+	var lv := _new_level()
+	a["level"] = lv
+	a["looks"] = [quality, props_on]
+	a["text"] = str(snap.get("seed", seed))
+	if bare:
+		lv.build_bare(made["dict"], a["text"])
+		return
+	await lv.build(made["dict"], a["text"], made["plan"], made["hides"])
+	if BuildAhead.due(): await BuildAhead.next()
+	# CAM1: its security cameras, room by room.
+	var its: Dictionary = {}
+	var p: Object = made["plan"]
+	if p.place != &"prison" and p.place != &"orientation":
+		var blocks := Cameras._blocks(p, [])
+		for i: int in p.rooms.size():
+			if BuildAhead.due(): await BuildAhead.next()
+			its[i] = Cameras.room_at(p, blocks, i)
+	a["cams"] = Cameras.for_plan(p, [], its)
+
+## The scripts and models of what can live there, read from disk one kind a frame; the views themselves are made once the
+## host has said what does (client/dangers/dangers_view.gd). Only while there is time: once the crew is there, the rest waits
+## for what the host says.
+func _ahead_dangers(a: Dictionary, on_ward: bool) -> void:
+	var place := "ward" if on_ward else str((a["floor"]["dict"] as Dictionary).get("place", ""))
+	for kind: StringName in DangersView.Registry.VIEWS:
+		var info: Dictionary = DangersSim.info(kind)
+		if not bool(info.get("test_only", false)) and (info.get("places", []) as Array).has(place):
+			if BuildAhead.due(): await BuildAhead.next()
+			if a.has("there"):
+				return
+			DangersView.Registry.script_of(kind)
+			for sound: String in DangersView.Registry.sounds_of(kind):
+				if BuildAhead.due(): await BuildAhead.next()
+				if a.has("there"):
+					return
+				DangersView.Registry.script_of(kind).call(&"_sound", sound)
+
+## A run's own first floor cannot be made before the run: its seed is drawn when the run begins (server/room.gd), and the
+## doors open a second later, or three after the practice floor's ride. But half of what it takes is reading files and
+## painting pictures that every such floor uses. So while the crew stands on Ready-up a floor of the same place is made from
+## a seed of its own, shown to nobody, and kept until the real one stands: what it has read, the real one finds.
+func _warm_first(us: int) -> void:
+	if _first_over or link == null:
+		return
+	if _first.get("link") != link:
+		_drop_first()
+		var a := {"link": link}
+		_first = a
+		a["job"] = BuildAhead.new([_ahead_floor.bind(a, "first", 1, true, true, [] as Array[StringName], false), _ahead_level.bind(a, false), _ahead_dangers.bind(a, false)] as Array[Callable])
+	(_first["job"] as BuildAhead).work(us)
+
+func _drop_first() -> void:
+	var lv: Variant = _first.get("level")
+	_first.clear()
+	_first = {}
+	if is_instance_valid(lv):
+		(lv as Node).free()
+
+## The Ward's world is made in the tree (it reads its own places there), unseen and standing still until it is taken.
+func _ahead_ward(a: Dictionary, seed_value: int, wire: Array) -> void:
+	var wf := WardFloor.new()
+	wf.name = "WardFloor"
+	wf.visible = false
+	wf.process_mode = Node.PROCESS_MODE_DISABLED
+	a["ward"] = wf
+	wf.depth = int((a["floor"]["dict"] as Dictionary).get("depth", 0))   # WEAR4: how worn its houses are
+	wf.setup(seed_value, ResourceLoader.exists(WardFloor.View.RIGGER_PATH), 0, wire)
+	if BuildAhead.due(): await BuildAhead.next()
+	world.add_child(wf)
+	while wf.view != null and not wf.view.made:
+		await BuildAhead.next()
+
+## Every frame of a ride: the next few milliseconds of the floor it goes to. The practice floor's own ride is short, and
+## the floor after it is known from the start: that one is begun under the stand-by card, before practice can be seen.
+func _ahead_on_ride() -> void:
+	var phase := str(snap.get("phase", ""))
+	var practice := phase == "arriving" and level != null and link != null and str(link.plan_dict.get("place", "")) == "orientation" \
+		and load_cover.covering()
+	if (phase != "riding" and not practice) or not _held.is_empty():
+		return
+	var c := link.client() if link != null else null
+	if c == null or not c.latest is Dictionary:
+		return
+	var latest: Dictionary = c.latest
+	# (The newest snapshot may be there already while the picture still rides.)
+	if str(latest.get("phase", "")) == phase and int(latest.get("depth", 0)) == int(snap.get("depth", 0)) and (not practice or c.orientation_prelude):
+		var depth := 0 if bool(snap.get("goingUp", false)) else ride_next(latest, int(latest.get("depth", 0)))
+		var floor_deck := c.placed_deck()
+		var solid: Variant = latest.get("solid")
+		if c.orientation_prelude:
+			# Practice has no furniture; the floors after it have what every room has (server/room.gd). Guessed wrong, the
+			# floor is made on arrival.
+			floor_deck = c.floor_deck
+			solid = Protocol.SOLID_RESTORED
+		var ward: Array = []
+		if depth > 0 and Places.local_depth(depth, floor_deck if not floor_deck.is_empty() else Session.deck) == LocalRoom.HostRules.WARD_DEPTH:
+			ward = [str(c.seed).hash(), _ward_wire_guess(c)]
+		var key := [str(c.seed), depth, solid, floor_deck, c.garden_dense, quality, props_on, ward]
+		if _ahead.is_empty() or _ahead["key"] != key:
+			_begin_ahead(key, _ahead_floor.bind(str(c.seed), depth, solid != null, solid == Protocol.SOLID_RESTORED, floor_deck, c.garden_dense), ward)
+	if practice and not _ahead.is_empty():
+		(_ahead["job"] as BuildAhead).work(AHEAD_PRACTICE_US)
+	elif not _ahead.is_empty():
+		# (The ride from the practice floor is half as long as the others.)
+		(_ahead["job"] as BuildAhead).work(AHEAD_US if _now() - int(_ahead["since"]) < AHEAD_LATE_MS and not c.orientation_prelude else AHEAD_LATE_US)
+
+func _ward_wire_guess(c: Variant) -> Array:
+	if _ward_wire_seen is Array:
+		return _ward_wire_seen
+	var options := WardFloor.Layout.options(c.tuning, true)
+	options["homes"] = 1
+	options["stairs"] = 1
+	return WardFloor.Layout.to_wire(options)
+
+## The host says the crew is at a new floor (`s.plan`), or was a moment ago: true once the floor can be put up. Until then
+## the old picture stays (the shut car, or the stand-by card), and what the host says only once is kept.
+func _arrive(s: Dictionary) -> bool:
+	for k: String in ["plan", "placed"]:
+		if s.has(k) and s[k] != null:
+			_held[k] = s[k]
+	for k: String in ["events", "emotes"]:
+		_held[k] = (_held.get(k, []) as Array) + (s.get(k, []) as Array)
+	var plan: Dictionary = _held.get("plan", link.plan_dict)
+	var ward: Array = []
+	if _on_native_ward():
+		var block: Dictionary = link.client().latest["ward"]
+		ward = [int(block["seed"]), block["layout"] if block.get("layout") is Array else []]
+	if not _ahead_is(plan) or (_ahead["key"] as Array).back() != ward:
+		var made := {"dict": plan, "plan": link.plan, "hides": link.hides}
+		_begin_ahead([ward], func(a: Dictionary) -> void: a["floor"] = made, ward)
+	_ahead["there"] = true
+	var job: BuildAhead = _ahead["job"]
+	if LoadCover.allowed(str(s.get("phase", "")), true):
+		var card := _seen_phase != "riding"
+		if not job.work(AHEAD_CARD_US if card else AHEAD_THERE_US):
+			if card:
+				load_cover.raise(_now(), LoadCover.words_for(int(plan["depth"]), str(plan.get("place", ""))), true)
+			return false
+	else:
+		job.finish()   # the doors are open
+	s.merge(_held, true)
+	s["plan"] = plan
+	_held = {}
+	return true
 
 ## THE one place the resident's view is chosen, by the plan's place: the Annex's is the Temp
 ## (client/temp_view.gd, with its own stapler click, so the trolley squeak stays the Orderly's), anywhere
@@ -1754,10 +2003,11 @@ func _load_frame() -> void:
 	# The tape look's strength (null until a setting changes it: the shader's own 1.0).
 	load_cover.tape = tape_look_on(tape_mat)
 	var was := load_cover.state
-	load_cover.tick(_now(), LoadCover.allowed(phase, true), _warm_wait > 0 or not warm_up.done)
+	load_cover.tick(_now(), LoadCover.allowed(phase, true), _warm_wait > 0 or not warm_up.done or not _held.is_empty())
 	if was != load_cover.state:
 		_frame_tag("cover:" + load_cover.state)
-	_seen_phase = phase
+	if _held.is_empty():
+		_seen_phase = phase
 
 func _use_resident(plan: Dictionary) -> void:
 	_annex_note_at = -1
@@ -2589,6 +2839,11 @@ func _process(delta: float) -> void:
 	_frame(delta)
 	_frame_script_ms = (Time.get_ticks_usec() - us) / 1000.0
 
+## SPD3: a floor half made when the game closes goes with it.
+func _exit_tree() -> void:
+	_drop_ahead()
+	_drop_first()
+
 func _frame(delta: float) -> void:
 	_bright_when_free()
 	_sync_esc_menu()
@@ -2697,6 +2952,7 @@ func _frame(delta: float) -> void:
 		return
 	_game_frame(s, dt)
 	_ward_on_ride()
+	_ahead_on_ride()
 	_load_frame()
 	if _lamp_trace_on and _lamp_trace.size() < 20000:
 		_lamp_trace.append(_lamp_trace_row(delta))
@@ -2894,11 +3150,11 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		pitch = 0.0
 	if placed is Dictionary:
 		_looked_since_ride = false
-	if s.has("plan"):
+	# (The late visitor already received the practice floor's same-depth plan while still on Ready-up.)
+	if s.has("plan") or not _held.is_empty() or (level == null and link.plan_dict.get("place") == "orientation"):
+		if not _arrive(s):
+			return
 		_build_floor(s["plan"])
-	elif level == null and link.plan_dict.get("place") == "orientation":
-		# The late visitor already received this same-depth plan while still on Ready-up.
-		_build_floor(link.plan_dict)
 	if level == null:
 		return
 	_mark("build")
@@ -3612,6 +3868,9 @@ func _ward_frame(_dt: float) -> void:
 	if not on:
 		if _ward_floor != null:
 			_leave_ward_floor()
+		# SPD3: the floor plan under a Ward is not drawn; should it ever have to be seen, it is drawn now.
+		if level != null and level.bare and not LoadCover.allowed(str(snap.get("phase", "")), true):
+			_build_floor(link.plan_dict)
 		return
 	# WG1: the block's layout options (net/host_rules.gd ward_layout) are part of which Ward this is.
 	var layout_wire: Array = ward.get("layout", []) if ward.get("layout") is Array else []
@@ -3766,13 +4025,23 @@ func _enter_ward_floor(seed_value: int, c: Variant, layout_wire: Array = []) -> 
 	if _ward_floor != null and is_instance_valid(_ward_floor):
 		_ward_floor.queue_free()
 	var media := ResourceLoader.exists(WardFloor.View.RIGGER_PATH)
-	_ward_floor = WardFloor.new()
-	_ward_floor.name = "WardFloor"
-	_ward_floor.setup(seed_value, media, c.events.size(), layout_wire)
+	_ward_wire_seen = layout_wire
+	var made: Variant = _ahead.get("ward")
+	if is_instance_valid(made) and (_ahead["job"] as BuildAhead).done and made.seed_value == seed_value and made.layout_wire == layout_wire and made.depth == int(snap.get("depth", 0)):
+		_ahead.erase("ward")
+		_ward_floor = made   # SPD3: made on the ride
+		_ward_floor.join_here(c.events.size())
+	else:
+		_ward_floor = WardFloor.new()
+		_ward_floor.name = "WardFloor"
+		_ward_floor.depth = int(snap.get("depth", 0))
+		_ward_floor.setup(seed_value, media, c.events.size(), layout_wire)
+	_drop_ahead()
 	if _ward_floor.view != null:
 		# IV1: the Ward's lift lines through the announcer's queue, not a speaker of their own.
 		_ward_floor.view.say = announcer.ward_line
-	world.add_child(_ward_floor)
+	if _ward_floor.get_parent() == null:
+		world.add_child(_ward_floor)
 	link.walker = _ward_floor.walk
 	# WH1d: the homes' hides (client/ward/hides_view.gd) read the same walk model.
 	link.ward_model = _ward_floor.model
@@ -4031,6 +4300,7 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 			"level": level, "floor_seed": str(link.plan_dict.get("seed", "")), "ward": _ward_floor.model if on_ward else null,
 			"ward_node": _ward_floor if on_ward else null})
 	dangers_view.me = link.my_id()
+	dangers_view.doors_shut = LoadCover.allowed(str(s.get("phase", "")), true)   # SPD3
 	dangers_view.blink_dark = bool(s.get("dark", false))
 	dangers_view.soft = caught_pref.soft
 	var feet: Variant = Vector3(float(me["x"]), float(me.get("y", 0.0)), float(me["z"])) if me.has("x") else null
@@ -4734,6 +5004,7 @@ func _show_day(s: Dictionary, now: int) -> void:
 	var rc_client := link.client()
 	var rb: Variant = rc_client.rec() if rc_client != null else null
 	var me_row: Dictionary = s["me"]
+	rec_view.doors_shut = LoadCover.allowed(str(s.get("phase", "")), true)   # SPD3
 	rec_view.update(level, pv, rb, me_row, link.my_id(), hn, get_process_delta_time(), link.names(), _rec_savings())
 	_rec_f_frame()
 	hud.rec_line = RecView.with_no_double(RecView.hud_line(rb, link.my_id(), float(me_row["x"]), float(me_row["z"]), int(me_row["level"])), rec_view.no_double)

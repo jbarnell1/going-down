@@ -1061,8 +1061,10 @@ func _check_garden_meshes(t: T, g: Arboretum.Garden, view: Node3D, tag: String) 
 		var kind := String(instance.name).get_slice("_", 0)
 		if kind == "gravel":
 			gravel_chunks += 1
+			# On the deeper floors the path is worn, under a shader of its own (client/wear_garden.gd).
+			var worn := instance.material_override as ShaderMaterial
 			var mat := instance.material_override as StandardMaterial3D
-			if mat.emission_enabled:
+			if worn.shader.code.contains("EMISSION") if worn != null else mat.emission_enabled:
 				lit_gravel += 1
 			var arrays := instance.mesh.surface_get_arrays(0)
 			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]

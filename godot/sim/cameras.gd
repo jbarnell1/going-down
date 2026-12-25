@@ -80,7 +80,7 @@ static var test_break := ""
 
 ## THE cameras of a floor plan (see the header). `pieces`: the floor's furniture (sim/furniture.gd pieces_for) when the
 ## caller holds it; [] to make it here. The prison and the practice floor have none.
-static func for_plan(plan: Floor.FloorPlan, pieces: Array = []) -> Array[Dictionary]:
+static func for_plan(plan: Floor.FloorPlan, pieces: Array = [], rooms := {}) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if plan == null or plan.place == &"prison" or plan.place == &"orientation":
 		return out
@@ -92,7 +92,7 @@ static func for_plan(plan: Floor.FloorPlan, pieces: Array = []) -> Array[Diction
 	if plan.place == &"arboretum":
 		for c in _posts(plan, blocks, rng):
 			_take(out, c)
-	for c in _rooms(plan, blocks, rng, out):
+	for c in _rooms(plan, blocks, rng, rooms):
 		_take(out, c)
 	for c in _corridors(plan, blocks):
 		_take(out, c, true)
@@ -302,13 +302,24 @@ static func _landing(plan: Floor.FloorPlan, blocks: Array) -> Dictionary:
 
 # --- rooms --------------------------------------------------------------------------------------------------
 
-static func _rooms(plan: Floor.FloorPlan, blocks: Array, rng: Rng, taken: Array[Dictionary]) -> Array[Dictionary]:
+## SPD3: the camera of the plan's room at `i`, {} for a room that gets none: what for_plan takes longest over. Whoever has
+## the time asks room by room and hands them to for_plan as `rooms`, {i: camera}.
+static func room_at(plan: Floor.FloorPlan, blocks: Array, i: int) -> Dictionary:
+	var r: Floor.Room = plan.rooms[i]
+	var land_room := Floor.room_id_at(plan, plan.landing.level, plan.landing.x, plan.landing.y)
+	return {} if _no_camera_in(r, land_room) else _room_camera(plan, blocks, r)
+
+static func _no_camera_in(r: Floor.Room, land_room: int) -> bool:
+	return NO_CAMERA.has(r.kind) or r.id == land_room or r.kind == &"lobby" or r.w * r.h < 2
+
+static func _rooms(plan: Floor.FloorPlan, blocks: Array, rng: Rng, made: Dictionary) -> Array[Dictionary]:
 	var land_room := Floor.room_id_at(plan, plan.landing.level, plan.landing.x, plan.landing.y)
 	var cands: Array = []
-	for r in plan.rooms:
-		if NO_CAMERA.has(r.kind) or r.id == land_room or r.kind == &"lobby" or r.w * r.h < 2:
+	for i in plan.rooms.size():
+		var r := plan.rooms[i]
+		if _no_camera_in(r, land_room):
 			continue
-		var cam := _room_camera(plan, blocks, r, rng)
+		var cam: Dictionary = made[i] if made.has(i) else _room_camera(plan, blocks, r)
 		# Every room draws its number, chosen or not, so one room never changes another's.
 		var key := float(r.w * r.h) * (0.35 + (randf() if test_break == "engine" else rng.next()))
 		if not cam.is_empty():
@@ -330,7 +341,7 @@ static func _rooms(plan: Floor.FloorPlan, blocks: Array, rng: Rng, taken: Array[
 	return out
 
 ## A room's camera: the corner (both its walls solid) with the longest look to the room's middle, or {}.
-static func _room_camera(plan: Floor.FloorPlan, blocks: Array, r: Floor.Room, rng: Rng) -> Dictionary:
+static func _room_camera(plan: Floor.FloorPlan, blocks: Array, r: Floor.Room) -> Dictionary:
 	var cs := float(plan.cell_size)
 	# Low in the room's middle, so the picture is mostly floor where people walk.
 	var mid := Vector3((r.x + r.w * 0.5) * cs, r.level * LH + 0.3, (r.y + r.h * 0.5) * cs)

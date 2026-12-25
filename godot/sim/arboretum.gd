@@ -226,11 +226,17 @@ static func _in_garden(x: int, y: int) -> bool:
 ## THE Arboretum of a seed and a depth.
 static func generate_arboretum(seed: String, depth: int, dense: bool = false) -> Floor.FloorPlan:
 	for attempt in TRIES:
-		var b := _try(seed, depth, attempt, dense)
-		if b != null:
-			return _plan(seed, depth, b)
+		var p := one_try(seed, depth, attempt, dense)
+		if p != null:
+			return p
 	push_error("arboretum %s/%d: no try kept every rule" % [seed, depth])
 	return null
+
+## SPD3: the garden of one try, or null where a rule was not kept (a garden can take twenty of them: whoever has the time
+## makes them one by one, client/play_link.gd make_next).
+static func one_try(seed: String, depth: int, attempt: int, dense: bool = false) -> Floor.FloorPlan:
+	var b := _try(seed, depth, attempt, dense)
+	return _plan(seed, depth, b) if b != null else null
 
 static func _try(seed: String, depth: int, attempt: int, dense: bool = false) -> Build:
 	var b := Build.new()

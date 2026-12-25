@@ -29,6 +29,7 @@
 extends RefCounted
 
 const AV = preload("res://client/annex_view.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 
 ## Off for the tests that compare the Annex with and without this dressing.
 static var enabled := true
@@ -156,9 +157,12 @@ static func build(view: AV, zones: Array = [[], []], louvers := true) -> Array[D
 	for l in 2:
 		(k._keep[l] as Array).append_array(zones[l] if l < zones.size() else [])
 	if louvers:
-		k._louvers()
+		await k._louvers()
+	if Pace.due(): await Pace.next()
 	k._clocks()
+	if Pace.due(): await Pace.next()
 	k._sprinklers()
+	if Pace.due(): await Pace.next()
 	k._commit()
 	view.lv.set_meta(&"annex_dr3", k.records)
 	return k.records
@@ -212,7 +216,7 @@ static func keep_clear(level: Variant, block: Variant) -> void:
 	for r: Dictionary in lv.get_meta(&"annex_dr3", []):
 		if str(r.kind) == "louver":
 			grids.append(r)
-	var got := build(lv.get_meta(&"annex", null) as AV, zones, false)
+	var got: Array[Dictionary] = await build.call(lv.get_meta(&"annex", null) as AV, zones, false)
 	grids.append_array(got)
 	lv.set_meta(&"annex_dr3", grids)
 	lv.set_meta(&"annex_dr3_zones", sig)
@@ -231,6 +235,7 @@ func _record(kind: String, level: int, cell: Vector2i, at: Vector3, box: AABB) -
 ## Under every panel the view drew (its panel_spots): the rim round its edge and the grid across it, flat, facing down.
 func _louvers() -> void:
 	for spot: Array in v.panel_spots:
+		if Pace.due(): await Pace.next()
 		var level: int = spot[0]
 		var pos: Vector3 = spot[1]
 		var along_x: bool = spot[2]

@@ -11,6 +11,8 @@
 # Looks only; nothing here is random, and every screen cuts the same.
 extends RefCounted
 
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
+
 ## Slots of the renderer's limit kept free on every mesh for the crew's carried lamps (spots) and the flares and glow
 ## sticks (omnis).
 const SLOTS_KEPT := 4
@@ -40,6 +42,7 @@ static func fit(root: Node3D, suffix := "") -> int:
 	if lamps[0].is_empty() and lamps[1].is_empty():
 		return 0
 	for m: Array in meshes:
+		if Pace.due(): await Pace.next()
 		var mi: MeshInstance3D = m[0]
 		if _met(m[1] * mi.get_aabb(), mi.layers, lamps) > most:
 			added += _cut(mi, m[1], lamps, most)

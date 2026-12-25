@@ -30,6 +30,7 @@
 extends RefCounted
 
 const AnnexView = preload("res://client/annex_view.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Floor = preload("res://sim/floor.gd")
 const Playroom = preload("res://sim/playroom.gd")
 
@@ -293,22 +294,33 @@ static func build(v: Node3D) -> RefCounted:
 	d.view = v
 	d.lv = v.get("lv")
 	if not off:
-		d._build()
+		await d._build()
 	d.lv.set_meta(&"playroom_dress", d.records)
 	return d
+
+## The faces with their runs' gaps, for whoever puts something on the walls after this (client/wear_playroom.gd).
+var drawn_faces: Array[Dictionary] = []
 
 func _build() -> void:
 	stars = view.get("stars")
 	_keep_outs()
 	_index_keep_outs()
+	if Pace.due(): await Pace.next()
 	var faces := wall_faces()
+	if Pace.due(): await Pace.next()
 	var runs := _runs(faces)
 	_run_gaps(runs)
+	drawn_faces = faces
 	for f: Dictionary in faces:
+		if Pace.due(): await Pace.next()
 		_face(f)
+	if Pace.due(): await Pace.next()
 	_jambs()
+	if Pace.due(): await Pace.next()
 	_roof_bars()
+	if Pace.due(): await Pace.next()
 	_hangers()
+	if Pace.due(): await Pace.next()
 	_playhouse_fronts()
 
 func _corr(p: Vector3) -> float:

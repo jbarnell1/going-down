@@ -95,7 +95,7 @@ func test_every_leg_holds_real_geometry_or_folds_and_bends_like_a_limb(t: T) -> 
 					off_surface += 1
 					if worst == "":
 						worst = "seed %d pose %d leg %s foot %.3f m off" % [seed_value, i, Feet.LEGS[leg], on]
-				if ankle.distance_to(view.feet.ankles[leg]) > ANKLE_ON or absf((view.feet.ankles[leg] as Vector3).distance_to(foot) - Feet.TARSUS) > 1e-3:
+				if ankle.distance_to(view.feet.ankles[leg]) > ANKLE_ON or absf((view.feet.ankles[leg] as Vector3).distance_to(foot) - float(Feet.TIP_LENGTH[leg])) > 1e-3:
 					unsolved += 1
 		lines.append("seed %d: %d poses, %d legs held, %d folded" % [seed_value, poses, held, folded])
 		t.check(poses > 30, "seed %d: %d poses tried" % [seed_value, poses])
@@ -267,4 +267,93 @@ func test_the_arm_bends_like_a_limb(t: T) -> void:
 	var lead := view.forearm_way()
 	t.check(lead != Vector3.ZERO and rad_to_deg((p1 - p0).angle_to(lead)) < 1.0 and absf(p0.distance_to(p1) - View.ARM_LEAD) < 0.01,
 		"the tube leaves the wrist along his forearm (%.1f degrees off)" % rad_to_deg((p1 - p0).angle_to(lead)))
+	view.free()
+
+## Use the mesh itself as a ruler. The end of a terminal bone is absent in glTF.
+func test_the_bare_claws_end_at_the_solver_contacts(t: T) -> void:
+	var view := _view(8143)
+	var mesh := view.rigger.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var sk: Skeleton3D = view.feet.get_skeleton()
+	var longest := {}
+	for surface in mesh.mesh.get_surface_count():
+		var data := mesh.mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = data[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = data[Mesh.ARRAY_WEIGHTS]
+		var per := bones.size() / vertices.size()
+		for v in vertices.size():
+			for k in per:
+				if weights[v * per + k] < 0.8:
+					continue
+				var bind := bones[v * per + k]
+				var bone := mesh.skin.get_bind_bone(bind)
+				if bone < 0:
+					bone = sk.find_bone(mesh.skin.get_bind_name(bind))
+				var local := mesh.skin.get_bind_pose(bind) * vertices[v]
+				longest[bone] = maxf(float(longest.get(bone, 0.0)), local.y)
+	for i in Feet.LEGS.size():
+		var tip: int = view.feet.chains[i][3]
+		var error := absf(float(longest.get(tip, 0.0)) - float(Feet.TIP_LENGTH[i]))
+		t.check(error < 0.01, "%s claw length agrees with skinned mesh to 1 cm (%.4f m off)" % [Feet.LEGS[i], error])
+	view.free()
+
+## Static poses cannot catch synchronous hopping or stepping straight through
+## a cable. Move the real rig at the host speeds, including inverted travel.
+func test_claws_alternate_and_stay_put_under_load(t: T) -> void:
+	var view := _view(8143)
+	var feet: Feet = view.feet
+	var sk := feet.get_skeleton()
+	for surface: String in ["line", "line beside house", "wall", "roof", "span"]:
+		var graph := G.new()
+		var up := Vector3.BACK
+		var forward := Vector3.UP
+		var half := Vector3(0.05, 30, 0.05)
+		var centre := Vector3.ZERO
+		if surface == "wall":
+			half = Vector3(15, 30, 1)
+			centre = -up
+		elif surface == "roof" or surface == "span":
+			up = Vector3.UP if surface == "roof" else Vector3.DOWN
+			forward = Vector3.BACK
+			half = Vector3(12.0 if surface == "roof" else 0.8, 0.58, 30)
+			centre = -up * half.y
+		var cable := surface.begins_with("line")
+		graph._box(centre, Basis.IDENTITY, half, ["line" if cable else surface, 0])
+		if surface == "line beside house":
+			graph._box(Vector3(0, 0, -1.25), Basis.IDENTITY, Vector3(12, 30, 1), ["house", 0])
+		feet.setup(sk, graph)
+		var pace := Roam.CLIMB_SPEED if cable else Roam.CRAWL_SPEED
+		var minimum := 8
+		var worst := 0.0
+		var changed := PackedInt32Array()
+		changed.resize(8)
+		for frame in 72:
+			var time := float(frame) / 24.0
+			view.rigger.global_transform = Transform3D(Basis(G.pose_basis(up, forward)), up * G.STAND + forward * time * pace)
+			var previous := feet.feet.duplicate()
+			feet.now = time
+			feet._process_modification()
+			var bearing := 0
+			for leg in 8:
+				var foot: Vector3 = feet.feet[leg]
+				if foot == Vector3.INF:
+					continue
+				var bone := sk.global_transform * sk.get_bone_global_pose(feet.chains[leg][3])
+				var tip := bone * (Vector3.UP * float(Feet.TIP_LENGTH[leg]))
+				worst = maxf(worst, tip.distance_to(foot))
+				if float(feet.step_at[leg]) < 0.0:
+					if surface == "line beside house" and leg % 4 == 0:
+						worst = maxf(worst, _on_solid(feet, tip))
+					else:
+						worst = maxf(worst, absf(graph.box_distance(0, tip)))
+					if foot == previous[leg]:
+						bearing += 1
+				elif foot != previous[leg]:
+					changed[leg] += 1
+			if frame > 0:
+				minimum = mini(minimum, bearing)
+		t.check(worst < FOOT_ON, "%s: solved claw contacts stay within %.3f m (worst %.4f)" % [surface, FOOT_ON, worst])
+		t.check(minimum >= 3, "%s: at least three claws bear weight even at handoff (%d)" % [surface, minimum])
+		t.check(not changed.has(0), "%s: every leg took a step %s" % [surface, changed])
+		t.note("%s: minimum %d stationary grips at 24 fps, worst claw error %.4f m" % [surface, minimum, worst])
 	view.free()

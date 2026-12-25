@@ -13,6 +13,8 @@ const FloorDress = preload("res://client/clinic_floor_dress.gd")
 const AnnexFloorDress = preload("res://client/annex_floor_dress.gd")
 const PlayroomFloorDress = preload("res://client/playroom_floor_dress.gd")
 const Wear = preload("res://client/wear.gd")
+const WearWard = preload("res://client/wear_ward.gd")
+const BuildAhead = preload("res://client/build_ahead.gd")
 
 ## Set by client/main.gd each frame: the local player's id and whether the lift's blink or blackout darkens the floor.
 var me := ""
@@ -41,6 +43,12 @@ var holding := false
 var press_fill := -1.0
 ## PZ2: whether the lights where the camera is are cut (client/dangers/breakers_view.gd), so the tubes' hum is gone there.
 var hush := false
+## SPD3: set by client/main.gd each frame: the car's doors are still shut on this floor, so nobody can see it. Then the
+## views are made a few a frame (make_us microseconds, one at least), not all in the one frame the block came in.
+var doors_shut := false
+var make_us := 25000
+## The floor's dressing drawn again clear of the dangers (_clear_dressing), behind the shut doors a little a frame too.
+var _clearing: BuildAhead = null
 ## PZ2: how much of the near light a cut block asks for where the camera is (0 to 1), in place of near_dark's own reach
 ## round a dark region: only inside the block and in its doorways, so a lit corridor beside it never brightens and its
 ## walls tell nobody which block is out. -1 on a floor without the breakers.
@@ -95,18 +103,53 @@ static func blind_alpha(now: float, from: float, until: float, soft_on: bool) ->
 	var fall := clampf((until - now) / BLIND_OUT, 0.0, 1.0)
 	return peak * smoothstep(0.0, 1.0, rise) * fall
 
+## (T14B, see update.) The dressing is to be drawn again clear of `b`'s dangers.
+func clear_for(b: Dictionary) -> void:
+	if _clearing != null:
+		_clearing.finish()
+	_clearing = BuildAhead.new([_clear_dressing.bind(b)] as Array[Callable])
+
+## This frame's part of it: all that is left once the doors open. `busy`: the frame made a danger's view already.
+func clear_some(busy: bool) -> void:
+	if _clearing == null or (doors_shut and busy):
+		return
+	if (_clearing.work(make_us) if doors_shut else _clearing.finish()):
+		_clearing = null
+
+func _clear_dressing(b: Dictionary) -> void:
+	await FloorDress.keep_clear(_ctx.get("level"), b)
+	if BuildAhead.due(): await BuildAhead.next()
+	# PZ1: and the Clinic's walls clear of the two-view lock (client/clinic_dress.gd keep_clear; nothing without one).
+	await WallDress.keep_clear(_ctx.get("level"), b)
+	if BuildAhead.due(): await BuildAhead.next()
+	# DR3: the Annex's clocks and sprinklers likewise (client/annex_floor_dress.gd keep_clear; nothing elsewhere).
+	await AnnexFloorDress.keep_clear(_ctx.get("level"), b)
+	if BuildAhead.due(): await BuildAhead.next()
+	# DR4: the Playroom's ceiling speakers and grilles likewise (client/playroom_floor_dress.gd keep_clear).
+	await PlayroomFloorDress.keep_clear(_ctx.get("level"), b)
+	if BuildAhead.due(): await BuildAhead.next()
+	# WEAR1: the broken things of the deep floors are not drawn on a danger's spot (client/wear.gd; nothing higher up).
+	Wear.keep_clear(_ctx.get("level"), b)
+	# WEAR4: and on the Ward those of its worn houses (client/wear_ward.gd).
+	WearWard.keep_clear(_ctx.get("ward_node"), b)
+
 ## One frame: the newest block (or null), the host time now, the local player's feet (or null) and the frame's delta.
 func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void:
 	ht = host_now
 	block = b if b is Dictionary else {}
 	var seen := {}
 	var first := false
+	var later := false
+	var from := Time.get_ticks_usec()
 	for r: Dictionary in block.get("r", []):
 		var id := int(r["id"])
-		seen[id] = true
 		var v: Node = _views.get(id)
 		if v == null and not _recs.has(id):
+			if doors_shut and first and Time.get_ticks_usec() - from > make_us:
+				later = true
+				continue
 			first = true
+			seen[id] = true
 			var script := Registry.script_of(StringName(str(r["kind"])))
 			_recs[id] = r
 			if script == null:
@@ -121,22 +164,16 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 			_views[id] = v
 			v.call("build", r, _ctx)
 			continue
+		seen[id] = true
 		var before: Dictionary = _recs.get(id, {})
 		if v != null and (str(before.get("state")) != str(r["state"]) or float(before.get("since", 0.0)) != float(r["since"]) or before.get("n") != r["n"]):
 			v.call("changed", r, before, ht)
 		_recs[id] = r
 	# T14B: a record shown for the first time: the Clinic's floor dressing is drawn again clear of every danger's spot
 	# and marks (client/clinic_floor_dress.gd keep_clear; nothing on other floors). Only when one first shows.
-	if first:
-		FloorDress.keep_clear(_ctx.get("level"), block)
-		# PZ1: and the Clinic's walls clear of the two-view lock (client/clinic_dress.gd keep_clear; nothing without one).
-		WallDress.keep_clear(_ctx.get("level"), block)
-		# DR3: the Annex's clocks and sprinklers likewise (client/annex_floor_dress.gd keep_clear; nothing elsewhere).
-		AnnexFloorDress.keep_clear(_ctx.get("level"), block)
-		# DR4: the Playroom's ceiling speakers and grilles likewise (client/playroom_floor_dress.gd keep_clear).
-		PlayroomFloorDress.keep_clear(_ctx.get("level"), block)
-		# WEAR1: the broken things of the deep floors are not drawn on a danger's spot (client/wear.gd; nothing higher up).
-		Wear.keep_clear(_ctx.get("level"), block)
+	if first and not later:
+		clear_for(block)
+	clear_some(first)
 	for id: int in _views.keys():
 		if not seen.has(id) and block.has("r"):
 			pass  # a record never disappears mid-floor; the next floor makes a new base

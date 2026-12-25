@@ -12,6 +12,7 @@
 extends RefCounted
 
 const Floor = preload("res://sim/floor.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Walls = preload("res://sim/walls.gd")
 const Landing = preload("res://sim/landing.gd")
 const Run = preload("res://sim/run.gd")
@@ -163,14 +164,19 @@ static func plain_plan(recreation := false) -> Dictionary:
 func dress(level: Level) -> void:
 	lv = level
 	_make_materials()
-	lv._build_floors_and_ceilings()
-	_teller_side_shell()
-	lv._commit_chunks()
+	if Pace.due(): await Pace.next()
+	await lv._build_floors_and_ceilings()
+	if Pace.due(): await Pace.next()
+	await _teller_side_shell()
+	if Pace.due(): await Pace.next()
+	await lv._commit_chunks()
 	# LA1: the doorways the cells and the bank room do not frame themselves (the lobby's onto the hall) get the
 	# shared kit's frame, in the cells' dark steel (client/door_frames.gd).
 	var frames := preload("res://client/door_frames.gd")
-	frames.build(lv, STEEL_DARK, Color(0, 0, 0, 0), frames.STEEL_TEX, _framed_here)
+	await frames.build(lv, STEEL_DARK, Color(0, 0, 0, 0), frames.STEEL_TEX, _framed_here)
+	if Pace.due(): await Pace.next()
 	_hall()
+	if Pace.due(): await Pace.next()
 	_kiosk()
 	var bunks := Prison.bunk_positions()
 	for i in bunks.size():
@@ -178,6 +184,7 @@ func dress(level: Level) -> void:
 		cabinet_centres.append(Vector3.ZERO)
 		night_lights.append(null)
 	for r: Dictionary in lv.plan.rooms:
+		if Pace.due(): await Pace.next()
 		match str(r.kind):
 			"closet":
 				for i in bunks.size():
@@ -187,11 +194,15 @@ func dress(level: Level) -> void:
 				_bank_room(r)
 			"rec":
 				_rec_room(r)
+	if Pace.due(): await Pace.next()
 	_commit_boxes()
-	_commit_models()
+	if Pace.due(): await Pace.next()
+	await _commit_models()
+	if Pace.due(): await Pace.next()
 	cell_dressing.call("commit", lv)
 	# DR8: the hall's loudspeakers and overhead services, the bank room's panelling (client/prison_floor_dress.gd).
 	var floor_dress := preload("res://client/prison_floor_dress.gd")
+	if Pace.due(): await Pace.next()
 	floor_dress.build(self)
 	preload("res://client/pressure_board.gd").hang(lv)
 	if lv.shadows:
@@ -220,7 +231,7 @@ func _teller_side_shell() -> void:
 			lv._floor_quad(0, x, y, 0.0, true, "floor")
 			lv._floor_quad(0, x, y, Level.LH - 0.001, false, "ceiling")
 	lv.edges[0] = {"vertical": vertical, "horizontal": horizontal}
-	lv._build_walls()
+	await lv._build_walls()
 	lv.edges[0] = saved
 
 ## Whether this file frames the doorway between cells a and b itself (_doorway: a cell's or the bank room's).
@@ -333,6 +344,7 @@ func _put_model(name: String, xf: Transform3D) -> void:
 
 func _commit_models() -> void:
 	for name: String in _model_xfs:
+		if Pace.due(): await Pace.next()
 		var path := MODEL_DIR % name
 		ModelBatch.draw(lv, "Prison_model_" + name, path, _model_xfs[name], Level.prop_material(Color.WHITE, ModelBatch.model(path)[1]))
 	_model_xfs.clear()

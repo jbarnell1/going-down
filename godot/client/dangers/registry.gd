@@ -31,3 +31,11 @@ static func script_of(kind: StringName) -> Script:
 		s = load(String(VIEWS[kind]))
 	_scripts[kind] = s
 	return s
+
+## SPD3: the names of the sounds a kind's view works out in its build (its static _sound(name) keeps each), for whoever
+## has the time to have them worked out ahead (client/main.gd _ahead_dangers).
+static func sounds_of(kind: StringName) -> Array:
+	if kind == &"trapdoor":
+		return ["hiss", "grit_loop"]
+	var s := script_of(kind)
+	return s.get_script_constant_map().get("KEYS", []) if s != null else []

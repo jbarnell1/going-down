@@ -63,6 +63,8 @@ const CLINIC_DRESS := preload("res://client/clinic_dress.gd")
 const CLINIC_FLOOR_DRESS := preload("res://client/clinic_floor_dress.gd")
 const LAMP_CUT := preload("res://client/lamp_cut.gd")
 const WEAR := preload("res://client/wear.gd")
+## SPD3: where building may stop and go on in a later frame (client/build_ahead.gd): only in a floor made ahead.
+const Pace = preload("res://client/build_ahead.gd")
 const Hides = preload("res://sim/hides.gd")
 const ClinicPlan = preload("res://sim/clinic.gd")
 const PlayroomLib = preload("res://sim/playroom.gd")
@@ -182,13 +184,15 @@ static func _shader(path: String) -> Shader:
 	return _shared[path]
 
 func build(p: Dictionary, seed_text: String, source_plan: FloorLib.FloorPlan = null, source_hides: Array[PlayroomLib.Hide] = []) -> void:
-	_build_place(p, seed_text, source_plan, source_hides)
+	await _build_place(p, seed_text, source_plan, source_hides)
 	# WEAR1: the floors under the seventh, more ruined each time a place comes round (client/wear.gd; null on the rest).
 	if _wear != null:
-		_wear.dress()
+		await _wear.dress()
+	if Pace.due(): await Pace.next()
 	split_storeys()
+	if Pace.due(): await Pace.next()
 	# CL9: last, on the finished floor: a patch that meets more lamps than the renderer lights a mesh with is cut.
-	LAMP_CUT.fit(self)
+	await LAMP_CUT.fit(self)
 
 ## LT1: keeps the upper storey's lamps off the lower storey's meshes. A lamp under the upper ceiling
 ## points down through the slab it hangs over; without this every one of them also paired with the
@@ -211,7 +215,20 @@ func split_storeys() -> void:
 		if k != "atriumOpen" and k != "stair":
 			l.light_cull_mask = UPPER_LAMP_MASK
 
-func _build_place(p: Dictionary, seed_text: String, source_plan: FloorLib.FloorPlan = null, source_hides: Array[PlayroomLib.Hide] = []) -> void:
+## SPD3: a floor plan nobody will see, because the floor has a world of its own drawn in its place (the Hanging Ward,
+## client/ward/floor.gd). It knows its plan as any level does, for whoever asks, and draws nothing of it: no meshes, no
+## lamps, no sounds. `bare` says so (client/main.gd builds the whole floor should it ever have to be seen).
+var bare := false
+func build_bare(p: Dictionary, seed_text: String) -> void:
+	bare = true
+	_know_plan(p, seed_text)
+	if str(p.get("place", "")) == "arboretum":
+		# The garden's near light is on whatever the lamps do, and the crew has it in the Ward over a garden too.
+		var garden := preload("res://client/arboretum_view.gd")
+		set_meta(&"near_light", garden.NEAR_LIGHT)
+		set_meta(&"near_light_gain", 1.7)
+
+func _know_plan(p: Dictionary, seed_text: String) -> void:
 	plan = p
 	W = int(p.width)
 	H = int(p.height)
@@ -228,43 +245,51 @@ func _build_place(p: Dictionary, seed_text: String, source_plan: FloorLib.FloorP
 	for d in dist:
 		max_dist = maxi(max_dist, d)
 	_index_rooms()
+
+func _build_place(p: Dictionary, seed_text: String, source_plan: FloorLib.FloorPlan = null, source_hides: Array[PlayroomLib.Hide] = []) -> void:
+	_know_plan(p, seed_text)
 	_wear = WEAR.begin(self)
 	# The Prison hub and the Annex have their own looks (client/prison_view.gd, client/annex_view.gd);
 	# everything below is the Clinic's.
 	if str(p.get("place", "")) == "prison":
-		PRISON_VIEW.new().dress(self)
+		var prison := PRISON_VIEW.new()   # held here while it stops
+		await prison.dress(self)
 		return
 	if str(p.get("place", "clinic")) == "annex":
-		preload("res://client/annex_view.gd").dress(self, source_plan, source_hides)
+		await preload("res://client/annex_view.gd").dress(self, source_plan, source_hides)
 		return
 	if str(p.get("place", "clinic")) == "playroom":  # the Playroom's look (client/playroom_view.gd)
-		preload("res://client/playroom_view.gd").dress(self, source_plan, source_hides)
+		await preload("res://client/playroom_view.gd").dress(self, source_plan, source_hides)
 		return
 	if str(p.get("place", "clinic")) == "arboretum":  # the Arboretum's look (client/arboretum_view.gd)
-		preload("res://client/arboretum_view.gd").dress(self, source_plan)
+		await preload("res://client/arboretum_view.gd").dress(self, source_plan)
 		return
 	if str(p.get("place", "clinic")) == "reactor":  # the generating station (client/station_view.gd)
-		preload("res://client/station_view.gd").dress(self, source_plan)
+		await preload("res://client/station_view.gd").dress(self, source_plan)
 		return
 	_make_materials()
-	_build_floors_and_ceilings()
-	_build_walls()
+	await _build_floors_and_ceilings()
+	await _build_walls()
 	if str(p.get("place", "")) == "orientation":
-		_commit_chunks()
-		_build_lights()
+		await _commit_chunks()
+		await _build_lights()
 		preload("res://client/orientation_view.gd").dress(self, int(p["depth"]) == 0)
 		return
 	_build_stairs()
-	_build_furniture()
+	await _build_furniture()
 	# LA1: white enamel steel frames on the doorways, yellowing with the walk from the lift (client/door_frames.gd).
-	DOOR_FRAMES.build(self, DOOR_FRAMES.CLINIC, DOOR_FRAMES.CLINIC_GRIME)
+	await DOOR_FRAMES.build(self, DOOR_FRAMES.CLINIC, DOOR_FRAMES.CLINIC_GRIME)
+	if Pace.due(): await Pace.next()
 	# LA3: the wall, ceiling and furniture-top dressing, kept out of every line of sight (client/clinic_dress.gd).
-	CLINIC_DRESS.build(self)
-	_commit_chunks()
-	_build_lights()
+	await CLINIC_DRESS.build(self)
+	if Pace.due(): await Pace.next()
+	await _commit_chunks()
+	await _build_lights()
+	if Pace.due(): await Pace.next()
 	# T14: the guide line, the atrium's inlay and the far side's fallen tiles, flat on the floor or flush in the ceiling
 	# (client/clinic_floor_dress.gd).
 	CLINIC_FLOOR_DRESS.build(self)
+	if Pace.due(): await Pace.next()
 	_build_signs_and_decals()
 
 # --- data helpers ---------------------------------------------------------------------------
@@ -405,6 +430,7 @@ func _floor_quad(level: int, x: int, y: int, h: float, up: bool, what: String) -
 
 func _build_floors_and_ceilings() -> void:
 	for y in H:
+		if Pace.due(): await Pace.next()
 		for x in W:
 			if walkable(0, x, y):
 				if kind(0, x, y) != "stair":
@@ -592,6 +618,7 @@ func _build_walls() -> void:
 		var vert: Array = edges[level].vertical
 		var hor: Array = edges[level].horizontal
 		for y in H:
+			if Pace.due(): await Pace.next()
 			for x in W + 1:
 				var k: String = vert[y * (W + 1) + x]
 				var is_lift := level == landing.x and lift_edge == Vector4i(0, x, y, 1)
@@ -603,6 +630,7 @@ func _build_walls() -> void:
 				if k == "door" and not is_lift:
 					_door_glow(level, Vector2(x * S, y * S), Vector2(x * S, (y + 1) * S), Vector2i(x - 1, y), Vector2i(x, y))
 		for y in H + 1:
+			if Pace.due(): await Pace.next()
 			for x in W:
 				var k: String = hor[y * W + x]
 				var is_lift := level == landing.x and lift_edge == Vector4i(1, x, y, 1)
@@ -673,6 +701,7 @@ func _dir_vec(d: String) -> Vector2i:
 
 func _commit_chunks() -> void:
 	for key: String in _chunks:
+		if Pace.due(): await Pace.next()
 		var st: SurfaceTool = _chunks[key]
 		var what: String = key.get_slice("_", 3)
 		st.index()
@@ -744,6 +773,7 @@ func _build_lights() -> void:
 	panel_mesh.size = Vector3(0.6, 0.03, 1.2)
 	for level in 2:
 		for y in H:
+			if Pace.due(): await Pace.next()
 			for x in W:
 				if not _want_panel(level, x, y):
 					continue
@@ -956,9 +986,12 @@ func _build_furniture() -> void:
 	if fp.width != W or fp.height != H:
 		push_error("level: the Clinic plan for %s/%d does not match the one being drawn" % [plan.seed, plan.depth])
 		return
+	if Pace.due(): await Pace.next()
 	hides = Hides.hides_for(fp, str(plan.seed))
+	if Pace.due(): await Pace.next()
 	pieces = Furniture.pieces_for(fp, str(plan.seed), int(plan.depth), bool(plan.get("furnitureLayout", false)))
 	for pc: Furniture.Piece in pieces:
+		if Pace.due(): await Pace.next()
 		if pc.hide >= 0:
 			var h: PlayroomLib.Hide = hides[pc.hide]
 			_draw_clinic_hide(h)

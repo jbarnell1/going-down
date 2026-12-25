@@ -24,6 +24,7 @@
 extends Node3D
 
 const AnnexView = preload("res://client/annex_view.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Point = preload("res://client/station_point.gd")
 
 const S := 2.0
@@ -106,23 +107,33 @@ func prepare(level: Level, station_view: Node3D, station_anchors: Dictionary) ->
 	for d: Dictionary in view.get("lamps"):
 		_lamps.append(d["at"])
 	_materials()
+	if Pace.due(): await Pace.next()
 	_sides()
 
 ## Lays and draws everything (after `rotor`, so the runs keep clear of it).
 func build() -> void:
 	var lines := {}
 	for run: Dictionary in RUNS:
+		if Pace.due(): await Pace.next()
 		lines[run["name"]] = _lay(run)
+	if Pace.due(): await Pace.next()
 	_crawl_trays()
-	_growths()
+	if Pace.due(): await Pace.next()
+	await _growths()
 	for run: Dictionary in RUNS:
-		_draw_run(run, lines[run["name"]])
+		if Pace.due(): await Pace.next()
+		await _draw_run(run, lines[run["name"]])
+	if Pace.due(): await Pace.next()
 	_frames_and_kerbs()
+	if Pace.due(): await Pace.next()
 	_beams()
 	_floor_marks()
+	if Pace.due(): await Pace.next()
 	_signs()
-	_draw_soft()
-	_commit()
+	if Pace.due(): await Pace.next()
+	await _draw_soft()
+	if Pace.due(): await Pace.next()
+	await _commit()
 
 ## The growths' own glow for the power: with the mains they never read as black cut-outs; in the cut they dim to
 ## their veins and a faint rim (worse to see, never gone).
@@ -166,6 +177,7 @@ func _tool(mat: String, at: Vector3) -> SurfaceTool:
 
 func _commit() -> void:
 	for key: String in _st:
+		if Pace.due(): await Pace.next()
 		var st: SurfaceTool = _st[key]
 		var mat := key.get_slice("|", 0)
 		var mi := MeshInstance3D.new()
@@ -564,6 +576,7 @@ func _draw_run(run: Dictionary, lines: Array) -> void:
 		var tube_mat := "paint" if mat == "paint" else "steel"
 		var col := C_PAINT if mat == "paint" else C_STEEL.lerp(C_RUST, 0.25)
 		for i in range(1, pts.size()):
+			if Pace.due(): await Pace.next()
 			var a := pts[i - 1]
 			var b := pts[i]
 			if lag > 0.0:
@@ -775,6 +788,7 @@ func _growths() -> void:
 	# One cluster per seeded anchor.
 	var i := 0
 	for g: Variant in anchors.get("growths", []):
+		if Pace.due(): await Pace.next()
 		var at := Point.v3(g)
 		if at == Vector3.INF:
 			continue
@@ -795,6 +809,7 @@ func _growths() -> void:
 	var extra := 8 + _rng.randi_range(0, 3)
 	var tries := 0
 	while extra > 0 and tries < 60:
+		if Pace.due(): await Pace.next()
 		tries += 1
 		var rot := Point.v3(anchors.get("rotor"))
 		var hall := _rect(anchors.get("hall"))
@@ -928,6 +943,7 @@ static func soft_rect(item: Array) -> Rect2:
 ## Draws the soft parts, leaving out each that would lie on a door plate (its enamel and PLATE_CLEAR round it).
 func _draw_soft() -> void:
 	for item: Array in _soft:
+		if Pace.due(): await Pace.next()
 		var si: int = item[1]
 		var rect := soft_rect(item)
 		var on_plate := false

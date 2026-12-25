@@ -30,6 +30,7 @@ const GROUP := 8
 ## The Clinic's second skeleton has its rooms, and so its lamps, closer together: smaller patches meet fewer of them.
 const GROUP_SPINE := 4
 const STEEL_TEX := preload("res://assets/reactor/steel_plate.webp")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 
 ## Frames every plain doorway of `lv` (built up to its walls), in `tint`; `grime` (if not transparent) is mixed in by
 ## the doorway's corruption (the Clinic's walk from clean to corrupt); `tex` a texture laid on in world space (steel).
@@ -51,15 +52,18 @@ static func build(lv: Level, tint: Color, grime := Color(0, 0, 0, 0), tex: Textu
 		var vert: Array = lv.edges[level].vertical
 		var hor: Array = lv.edges[level].horizontal
 		for y in lv.H:
+			if Pace.due(): await Pace.next()
 			for x in lv.W + 1:
 				if vert[y * (lv.W + 1) + x] == "door" and not (level == lv.landing.x and lift_edge == Vector4i(0, x, y, 1)):
 					_doorway(lv, level, Vector2i(x - 1, y), Vector2i(x, y), Vector3(x * s, 0, (y + 0.5) * s), Vector3(0, 0, 1), tint, grime, skip, sts, framed, keep_off[level])
 		for y in lv.H + 1:
+			if Pace.due(): await Pace.next()
 			for x in lv.W:
 				if hor[y * lv.W + x] == "door" and not (level == lv.landing.x and lift_edge == Vector4i(1, x, y, 1)):
 					_doorway(lv, level, Vector2i(x, y - 1), Vector2i(x, y), Vector3((x + 0.5) * s, 0, y * s), Vector3(1, 0, 0), tint, grime, skip, sts, framed, keep_off[level])
 	var mat := Level.prop_material(Color.WHITE, tex, true, 0.0, 0.0, tex != null)
 	for key: String in sts:
+		if Pace.due(): await Pace.next()
 		var st: SurfaceTool = sts[key]
 		st.index()
 		var mi := MeshInstance3D.new()

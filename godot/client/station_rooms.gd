@@ -35,6 +35,7 @@
 extends Node3D
 
 const Point = preload("res://client/station_point.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Dress = preload("res://client/station_dress.gd")
 
 const S := 2.0
@@ -126,7 +127,7 @@ static func dress(level: Level, station_view: Node3D, station_dress: Node3D, sta
 	var r: Node3D = new()
 	r.name = "StationRooms"
 	station_dress.add_child(r)
-	r.call(&"build", level, station_view, station_dress, station_anchors)
+	await r.call(&"build", level, station_view, station_dress, station_anchors)
 	return r
 
 func build(level: Level, station_view: Node3D, station_dress: Node3D, station_anchors: Dictionary) -> void:
@@ -177,6 +178,7 @@ func build(level: Level, station_view: Node3D, station_dress: Node3D, station_an
 			var d_rng: RandomNumberGenerator = dresser.get(&"_rng")
 			d_rng.randf()
 		_room(r)
+		if Pace.due(): await Pace.next()
 	_commit()
 
 # --- frames ----------------------------------------------------------------------------------------------

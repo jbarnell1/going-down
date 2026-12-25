@@ -66,6 +66,7 @@ const HAZE_DENSITY := 0.016
 const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 const PLAQUES: Array[String] = ["301", "302", "304", "307", "311", "312", "315", "318"]
 const Playroom = preload("res://sim/playroom.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Hides = preload("res://sim/hides.gd")
 const AnnexPlan = preload("res://sim/annex.gd")
 const FloorLib = preload("res://sim/floor.gd")
@@ -124,13 +125,19 @@ static func dress(level: Level, source_plan: FloorLib.FloorPlan = null, source_h
 	level.shadows = false
 	level.ambient_dark = AMBIENT_DARK
 	v._materials()
-	v._floors_and_ceilings()
-	v._walls()
+	if Pace.due(): await Pace.next()
+	await v._floors_and_ceilings()
+	if Pace.due(): await Pace.next()
+	await v._walls()
+	if Pace.due(): await Pace.next()
 	v._stairs()
+	if Pace.due(): await Pace.next()
 	v._find_junctions()
 	for r: Dictionary in level.plan.rooms:
 		v.shapes[int(r.id)] = shape_of(level, r)
+	if Pace.due(): await Pace.next()
 	v._panels_and_lights()
+	if Pace.due(): await Pace.next()
 	v._signs()
 	if source_plan == null:
 		source_plan = AnnexPlan.generate_annex(str(level.plan.seed), int(level.plan.depth), StringName(level.plan.get("skeleton", "")))
@@ -138,18 +145,24 @@ static func dress(level: Level, source_plan: FloorLib.FloorPlan = null, source_h
 		source_hides = Hides.hides_for(source_plan, str(level.plan.seed))
 	v.hides = source_hides
 	# The furniture is the rules' (sim/furniture.gd): drawn whatever props_on says, since it blocks you.
-	v._furniture(source_plan)
+	if Pace.due(): await Pace.next()
+	await v._furniture(source_plan)
 	# LA1: cream-painted wooden frames on the doorways, kept off the furniture (client/door_frames.gd).
-	preload("res://client/door_frames.gd").build(level, FRAME_TRIM)
+	if Pace.due(): await Pace.next()
+	await preload("res://client/door_frames.gd").build(level, FRAME_TRIM)
 	v._light_frames()
 	if level.props_on:
+		if Pace.due(): await Pace.next()
 		v._pictures()
+		if Pace.due(): await Pace.next()
 		# LA2: skirting, sockets, switches, cable trays and planters (client/annex_dress.gd).
 		if Dress.enabled:
-			Dress.dress(v)
+			await Dress.dress(v)
 		# DR3: the fittings' grids (into the panels' chunks, so before they are committed), clocks and sprinklers.
-		FloorDress.build(v)
-	v._commit()
+		if Pace.due(): await Pace.next()
+		await FloorDress.build(v)
+	if Pace.due(): await Pace.next()
+	await v._commit()
 	return v
 
 # --- textures ----------------------------------------------------------------
@@ -418,6 +431,7 @@ func _light_frames() -> void:
 
 func _commit() -> void:
 	for key: String in lv._chunks:
+		if Pace.due(): await Pace.next()
 		var st: SurfaceTool = lv._chunks[key]
 		var what := key.get_slice("_", 3)
 		st.index()
@@ -486,6 +500,7 @@ static func picture(st: SurfaceTool, at: Vector3, n: Vector3, w: float, h: float
 
 func _floors_and_ceilings() -> void:
 	for y in H:
+		if Pace.due(): await Pace.next()
 		for x in W:
 			if lv.walkable(0, x, y):
 				if lv.kind(0, x, y) != "stair":
@@ -506,6 +521,7 @@ func _walls() -> void:
 		var vert: Array = lv.edges[level].vertical
 		var hor: Array = lv.edges[level].horizontal
 		for y in H:
+			if Pace.due(): await Pace.next()
 			for x in W + 1:
 				var k: String = vert[y * (W + 1) + x]
 				var is_lift := level == lv.landing.x and lift_edge == Vector4i(0, x, y, 1)
@@ -515,6 +531,7 @@ func _walls() -> void:
 					var what := "arail" if piece.size() > 3 else "awall"
 					lv._wall_edge(level, x * S, y * S, x * S, (y + 1) * S, Vector2i(x - 1, y), Vector2i(x, y), piece[0], piece[1], piece[2], what, lv._ext(k, before_v), lv._ext(k, after_v))
 		for y in H + 1:
+			if Pace.due(): await Pace.next()
 			for x in W:
 				var k: String = hor[y * W + x]
 				var is_lift := level == lv.landing.x and lift_edge == Vector4i(1, x, y, 1)
@@ -1288,6 +1305,7 @@ func _furniture(floor_plan: FloorLib.FloorPlan) -> void:
 		bool(lv.plan.get("furnitureLayout", false)), hides)
 	lv.pieces = list
 	for pc: Furniture.Piece in list:
+		if Pace.due(): await Pace.next()
 		var xf: Transform3D
 		var boxes := piece_boxes(pc, hides)
 		var type := String(pc.kind)
@@ -1335,7 +1353,7 @@ func _furniture(floor_plan: FloorLib.FloorPlan) -> void:
 			lv.prop_spots.append({"room": pc.room, "level": pc.level, "type": type, "pos": [xf.origin.x, xf.origin.z]})
 			lv.props_placed += 1
 		records.append({"room": pc.room, "type": type, "xf": xf})
-	_commit_models()
+	await _commit_models()
 
 # --- MD2: the furniture as models -------------------------------------------------------------------
 
@@ -1422,6 +1440,7 @@ const UNMIRROR := Vector3(-1, 1, 1)
 func _commit_models() -> void:
 	var n := 0
 	for key: String in _batches:
+		if Pace.due(): await Pace.next()
 		var b: Dictionary = _batches[key]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D

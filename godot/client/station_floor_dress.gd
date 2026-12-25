@@ -37,6 +37,7 @@
 extends RefCounted
 
 const Floor = preload("res://sim/floor.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const AnnexView = preload("res://client/annex_view.gd")
 const ModelBatch = preload("res://client/model_batch.gd")
 
@@ -157,10 +158,14 @@ static func build(view: Node3D) -> Array[Dictionary]:
 		lvl.set_meta(&"station_turbine_mat", rotor.get_meta(&"mat"))
 	var zc := crane_z(hall, rotor)
 	k._runways(hall, zc)
+	if Pace.due(): await Pace.next()
 	k._crane(hall, zc)
 	if gal.has_area():
+		if Pace.due(): await Pace.next()
 		k._boards(hall, gal)
+		if Pace.due(): await Pace.next()
 		k._desk(hall, gal)
+	if Pace.due(): await Pace.next()
 	k._commit()
 	lvl.set_meta(&"station_dr6_mats", [k._mat] + k._model_mats.values())
 	set_lit(lvl, bool(view.call(&"lit")))

@@ -25,8 +25,10 @@
 extends RefCounted
 
 const Floor = preload("res://sim/floor.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const AnnexView = preload("res://client/annex_view.gd")
 const PlayroomDress = preload("res://client/playroom_dress.gd")
+const WearPlayroom = preload("res://client/wear_playroom.gd")
 const ClinicFlush = preload("res://client/clinic_floor_dress.gd")
 
 ## Off for the tests that compare the Playroom with and without this dressing.
@@ -92,9 +94,13 @@ static func build(view: Node3D, zones: Array = [[], []]) -> Array[Dictionary]:
 	for l in 2:
 		(k._keep[l] as Array).append_array(zones[l] if l < zones.size() and test_break != "zones" else [])
 	k._index()
+	if Pace.due(): await Pace.next()
 	k._fittings()
+	if Pace.due(): await Pace.next()
 	k._speakers()
+	if Pace.due(): await Pace.next()
 	k._grilles()
+	if Pace.due(): await Pace.next()
 	k._commit()
 	lvl.set_meta(&"playroom_dr4", k.records)
 	return k.records
@@ -122,6 +128,7 @@ static func danger_zones(block: Variant) -> Array:
 ## (client/dangers/dangers_view.gd). Draws the dressing again with danger_zones(block) kept clear; nothing when those
 ## zones are the ones already kept clear, or the level has no such dressing.
 static func keep_clear(level: Variant, block: Variant) -> void:
+	WearPlayroom.keep_clear(level, block)
 	if not level is Level or not (level as Level).has_meta(&"playroom_dr4"):
 		return
 	var lvl := level as Level
@@ -133,7 +140,7 @@ static func keep_clear(level: Variant, block: Variant) -> void:
 		if c is MeshInstance3D and String(c.name).ends_with("_pdr4"):
 			lvl.remove_child(c)
 			c.free()
-	build(lvl.get_meta(&"playroom", null) as Node3D, zones)
+	await build(lvl.get_meta(&"playroom", null) as Node3D, zones)
 	Level.LAMP_CUT.fit(lvl, "_pdr4")
 	lvl.set_meta(&"playroom_dr4_zones", sig)
 

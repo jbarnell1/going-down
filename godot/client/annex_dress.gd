@@ -16,6 +16,7 @@
 extends RefCounted
 
 const AV = preload("res://client/annex_view.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Furniture = preload("res://sim/furniture.gd")
 
 ## Off for the tests that compare the Annex with and without the dressing (the Annex as it was before LA2).
@@ -71,11 +72,16 @@ static func dress(v: AV) -> void:
 	for d: Dictionary in v.lv.furniture_drawn:
 		if level_of.has(int(d.piece)):
 			(v.hide_rects[int(level_of[int(d.piece)])] as Array).append((d.rect as Rect2).grow(0.01))
+	if Pace.due(): await Pace.next()
 	_skirting(v)
+	if Pace.due(): await Pace.next()
 	_corridors(v)
+	if Pace.due(): await Pace.next()
 	_paintings(v)
 	for r: Dictionary in v.lv.plan.rooms:
+		if Pace.due(): await Pace.next()
 		_room(v, r)
+	if Pace.due(): await Pace.next()
 	_balconies(v)
 
 # --- drawing and recording ---------------------------------------------------------------------
