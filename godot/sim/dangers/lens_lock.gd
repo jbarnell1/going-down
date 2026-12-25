@@ -36,6 +36,7 @@ const Sight = preload("res://sim/sight.gd")
 const Settings = preload("res://sim/settings.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const Playroom = preload("res://sim/playroom.gd")
+const Reach = preload("res://sim/dangers/reach.gd")
 
 const S_PAY := &"danger.lens_lock.pay"
 const S_STUCK := &"danger.lens_lock.stuck"
@@ -363,8 +364,8 @@ static func _off_view(rec: Dictionary, i: int, eye: Vector3, yaw: float, pitch: 
 	return Vector2(across, up / 3.0).length()
 
 ## Whether the host takes an ask for thing `i` from a player whose body and view it has: it is there to be worked, and
-## they stand before it, in reach (REACH_SLACK more than their screen asked) and about facing it.
-static func may_work(rec: Dictionary, i: int, w: Api.Who) -> bool:
+## they stand before it, in reach (REACH_SLACK more than their screen asked) and about facing it, with no wall between.
+static func may_work(rec: Dictionary, i: int, w: Api.Who, k: Api.Tick) -> bool:
 	if not open_things(rec).has(i) or not w.up or w.hidden or w.aboard or w.body == null or w.body.level != int(rec["level"]):
 		return false
 	var at := thing_at(rec, i)
@@ -372,7 +373,7 @@ static func may_work(rec: Dictionary, i: int, w: Api.Who) -> bool:
 	if d.length() > REACH + REACH_SLACK or absf(angle_difference(w.yaw, atan2(-d.x, -d.y))) > deg_to_rad(75.0):
 		return false
 	var before := Basis(Vector3.UP, float(rec["yaw"])).inverse() * (Vector3(w.body.x, at.y, w.body.z) - at)
-	return before.z > 0.0
+	return before.z > 0.0 and not Reach.refused(k, at, w.body)
 
 # --- the rules ------------------------------------------------------------------------------------------
 
@@ -392,7 +393,7 @@ func step(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 			if k.t - float(rec["since"]) >= OPEN - 1e-9:
 				ask.set_state(rec, &"open")
 	for w in k.players:
-		if w.press < 0 or not may_work(rec, w.press, w):
+		if w.press < 0 or not may_work(rec, w.press, w, k):
 			continue
 		var nums: Array = rec["n"]
 		match w.press:

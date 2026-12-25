@@ -1,7 +1,7 @@
 # Whole runs, headless and faster than real time (tests/whole_runs.gd says how the bots play and what is checked).
 #
 #   godot --headless --path godot --script res://tools/whole_runs.gd -- flare=1 lamp=1 lens_lock=1 hoist=1 breakers=1
-#       standpipes=1 skeletons=1 engine_solid=1 runs=10 crews=1,2,4,8 days=4 seed=whole out=C:/.../runs.jsonl
+#       standpipes=1 playthings=1 skeletons=1 annex2=1 engine_solid=1 counterweight=1 runs=10 crews=1,2,4,8 days=4 seed=whole out=C:/.../runs.jsonl
 #   (the switches are the home server's own: keep them the same as in server/run-on-host.sh)
 #
 # runs     how many seeds (seed-0, seed-1, ...) of each crew size; from=N begins at another number

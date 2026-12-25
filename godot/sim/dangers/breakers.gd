@@ -46,6 +46,7 @@ const Walls = preload("res://sim/walls.gd")
 const Sight = preload("res://sim/sight.gd")
 const Settings = preload("res://sim/settings.gd")
 const Lock = preload("res://sim/dangers/lens_lock.gd")
+const Reach = preload("res://sim/dangers/reach.gd")
 
 const S_DARK := &"danger.breakers.dark"
 const S_PAY := &"danger.breakers.pay"
@@ -448,8 +449,8 @@ static func aimed(rec: Dictionary, eye: Vector3, yaw: float, pitch: float, dead 
 	return best
 
 ## Whether the host takes an ask for thing `i` from this player: it is there to be worked, and they are up, before it, in
-## reach (REACH_SLACK more than their screen asked) and about facing it.
-static func may_work(rec: Dictionary, i: int, w: Api.Who) -> bool:
+## reach (REACH_SLACK more than their screen asked) and about facing it, with no wall and no shut door between.
+static func may_work(rec: Dictionary, i: int, w: Api.Who, k: Api.Tick) -> bool:
 	if not (open_things(rec).has(i) or (i == TRY and open_things(rec).has(DOOR))):
 		return false
 	if not w.up or w.hidden or w.aboard or w.body == null or w.body.level != int(rec["level"]):
@@ -458,7 +459,7 @@ static func may_work(rec: Dictionary, i: int, w: Api.Who) -> bool:
 	var d := Vector2(at.x - w.body.x, at.z - w.body.z)
 	if d.length() > REACH + REACH_SLACK or absf(angle_difference(w.yaw, atan2(-d.x, -d.y))) > deg_to_rad(75.0):
 		return false
-	return (Basis(Vector3.UP, float(rec["yaw"])).inverse() * (Vector3(w.body.x, at.y, w.body.z) - at)).z > 0.0
+	return (Basis(Vector3.UP, float(rec["yaw"])).inverse() * (Vector3(w.body.x, at.y, w.body.z) - at)).z > 0.0 and not Reach.refused(k, at, w.body)
 
 # --- the rules ------------------------------------------------------------------------------------------
 
@@ -481,7 +482,7 @@ static func _step_panel(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 		_up(rec, k, ask, "")
 	for w in k.players:
 		var i := w.press - SWITCH
-		if i < 0 or i > 3 or not may_work(rec, w.press, w) or k.t - float(rec["k"]["moved"][i]) < REST - 1e-9:
+		if i < 0 or i > 3 or not may_work(rec, w.press, w, k) or k.t - float(rec["k"]["moved"][i]) < REST - 1e-9:
 			continue
 		var was := down_of(rec)
 		if was == i:
@@ -535,7 +536,7 @@ static func _step_cabinet(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 			own["asked"] = -1.0
 			_thunk(rec, k, ask)
 	for w in k.players:
-		if w.press < DOOR or not may_work(rec, w.press, w):
+		if w.press < DOOR or not may_work(rec, w.press, w, k):
 			continue
 		match w.press:
 			DOOR, TRY:

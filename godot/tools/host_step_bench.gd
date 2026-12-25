@@ -2,7 +2,7 @@
 # would take with the messages written the old way, measured on the same step of the same run, one after the other.
 #
 #   godot --headless --path godot --script res://tools/host_step_bench.gd -- flare=1 lamp=1 lens_lock=1 hoist=1 breakers=1
-#       standpipes=1 skeletons=1 engine_solid=1 floors=3,5,7,8,0 crews=1,4,8 seconds=6
+#       standpipes=1 playthings=1 skeletons=1 annex2=1 engine_solid=1 counterweight=1 floors=3,5,7,8,0 crews=1,4,8 seconds=6
 #   (the switches are the home server's: server/run-on-host.sh)
 #
 # floors   the floor a run starts on (0 the prison); seconds of play for each floor and crew; seed; from: the first seconds

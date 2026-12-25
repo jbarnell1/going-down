@@ -199,6 +199,8 @@ const FILES: Array[String] = [
 	# PZ5 playthings
 	"prop_playthings", "test_danger_playthings", "test_playthings_view",
 	# END playthings
+	# WALL1: no puzzle is worked through a wall
+	"prop_reach",
 	# DANGER roost
 	"test_danger_roost",
 	# END roost

@@ -493,6 +493,8 @@ func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	var i := -1
 	if not look.is_empty() and int(look["level"]) == int(rec["level"]):
 		i = Rules.aimed(rec, look["at"], float(look["yaw"]), float(look["pitch"]), not lamp_lit)
+		if i >= 0 and walled_off(Rules.thing_at(rec, i), look["at"], i == aimed_at):
+			i = -1
 	if i != aimed_at:
 		_brighten(aimed_at, 1.0)
 		_brighten(i, AIMED)

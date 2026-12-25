@@ -43,7 +43,7 @@ const Settings = preload("res://sim/settings.gd")
 const House = preload("res://sim/ward/house.gd")
 const Homes = preload("res://sim/ward/homes.gd")
 const Layout = preload("res://sim/ward/layout.gd")
-const Arm = preload("res://sim/ward/arm.gd")
+const Reach = preload("res://sim/dangers/reach.gd")
 
 const S_HOLD := &"danger.counterweight.hold"
 const S_THUD := &"danger.counterweight.thud_loud"
@@ -87,11 +87,6 @@ const REACH := 1.7
 const VIEW_ACROSS := 26.0
 const VIEW_UP := 65.0
 const REACH_SLACK := 0.6
-## A thing is behind a wall when neither its middle nor a point this far to either side of it (as the eye sees it) can be
-## seen. Whose hand is on it already keeps it while it can be seen from EYE_GIVE beside their eye: the last place a screen
-## offers it at a door's edge, and the few centimetres between a screen and the host, take nothing out of a hand.
-const PART := 0.12
-const EYE_GIVE := 0.04
 ## Feet this far from a floor's height are on it.
 const FLOOR_NEAR := 0.6
 
@@ -668,47 +663,9 @@ static func aimed(rec: Dictionary, eye: Vector3, yaw: float, pitch: float, t: fl
 			best_off = off
 	return best
 
-## Whether a wall, a floor or a shut door of the Ward's homes stands between an eye and thing `i`: the same for what a
-## screen offers and for what the host takes (`held`: the hand is on it already, and the host's own measure always).
+## Whether a wall, a floor or a shut door of the Ward's homes stands between an eye and thing `i` (sim/dangers/reach.gd).
 static func walled(ward: Variant, rec: Dictionary, i: int, eye: Vector3, t: float, held := false) -> bool:
-	if ward == null:
-		return false
-	var at := thing_at(rec, i, t)
-	if _hidden(ward, at, eye):
-		if not held:
-			return true
-		for way: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
-			if not _hidden(ward, at, eye + way * EYE_GIVE):
-				return false
-		return true
-	return false
-
-static func _hidden(ward: Variant, at: Vector3, eye: Vector3) -> bool:
-	var beside := Vector3(eye.z - at.z, 0, at.x - eye.x).normalized() * PART
-	return _crosses(ward, eye, at) and _crosses(ward, eye, at + beside) and _crosses(ward, eye, at - beside)
-
-static func _crosses(ward: Variant, from: Vector3, to: Vector3) -> bool:
-	for h: int in ward.houses.size():
-		var house: House = ward.houses[h]
-		var a := house.to_local(from)
-		var b := house.to_local(to)
-		if not Rect2(Vector2(minf(a.x, b.x), minf(a.z, b.z)), Vector2(absf(a.x - b.x), absf(a.z - b.z))).grow(0.3).intersects(house.floor_bounds):
-			continue
-		var solid: Array[AABB] = house.walls.duplicate()
-		solid.append_array(house.upper_envelope)
-		for storey in house.storeys:
-			solid.append_array(storey.slab)
-			solid.append_array(storey.partitions)
-		var open: bool = ward.arm.door_open if ward.resident_house == h and ward.arm != null else bool(ward.requested_doors.get(h, true))
-		if not open:
-			solid.append(house.door)
-		for d: int in house.inner_doors.size():
-			if house.inner_open[d] == 0:
-				solid.append(house.inner_doors[d].leaf)
-		for box: AABB in solid:
-			if Arm._hits_box(a, b, box, 0.0):
-				return true
-	return false
+	return Reach.walled(ward, [], thing_at(rec, i, t), eye, held)
 
 ## Whether the host takes an ask for thing `i` from this player: it is there to be worked, and they are up, free, on its
 ## floor, in reach (REACH_SLACK more than their screen asked), about facing it, with no wall between, and at no door.
@@ -723,8 +680,7 @@ static func may_work(rec: Dictionary, i: int, w: Api.Who, k: Api.Tick) -> bool:
 	# Right under the bundle no way is towards it.
 	if d.length() > 0.3 and absf(angle_difference(w.yaw, atan2(-d.x, -d.y))) > deg_to_rad(75.0):
 		return false
-	var feet := Vector3(w.body.x, w.body.y, w.body.z)
-	return k.ward == null or not (walled(k.ward, rec, i, feet + Vector3.UP * House.STAND_EYE, k.t, true) or door_near(k.ward, feet))
+	return k.ward == null or not (Reach.refused(k, at, w.body) or door_near(k.ward, Vector3(w.body.x, w.body.y, w.body.z)))
 
 ## On their feet and at nobody's mercy: not hidden, caught, hung in the web or aboard.
 static func at_large(w: Api.Who, k: Api.Tick) -> bool:

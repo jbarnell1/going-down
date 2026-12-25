@@ -17,7 +17,7 @@ const Split = preload("res://sim/split.gd")
 const Findables = preload("res://sim/findables.gd")
 const Rng = preload("res://sim/rng.gd")
 
-const SWITCHES := ["skeletons", "hoist", "engine_solid"]
+const Switches = preload("res://tests/server_switches.gd")
 
 ## What the messages of a test had in them, so that no kind of player can quietly be missing.
 var _met := {}
@@ -25,7 +25,7 @@ var _met := {}
 func _with_switches(play: Callable) -> void:
 	var deck := Session.deck
 	var on: Array[String] = HostRules.test_on.duplicate()
-	for sw: String in SWITCHES:
+	for sw in Switches.all():
 		if not HostRules.test_on.has(sw):
 			HostRules.test_on.append(sw)
 	_met = {}

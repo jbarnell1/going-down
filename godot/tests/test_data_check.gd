@@ -55,3 +55,15 @@ func _collect(dir: String, out: Array[String]) -> void:
 			out.append(dir.path_join(f))
 	for sub in d.get_directories():
 		_collect(dir.path_join(sub), out)
+
+## The tests that play as the home server does read its start script (tests/server_switches.gd): each part named there is one
+## the rules know, so a slip of the pen in the script is seen here too.
+func test_the_servers_switches_are_all_known(t: T) -> void:
+	var Switches := preload("res://tests/server_switches.gd")
+	var on := Switches.all()
+	t.check(on.has("hoist") and on.has("lamp") and on.size() >= 9, "read from the script: %s" % [on])
+	t.check(Switches.dangers().size() >= 5, "the dangers among them: %s" % [Switches.dangers()])
+	var known := FileAccess.get_file_as_string("res://net/host_rules.gd") + FileAccess.get_file_as_string("res://server/room.gd") + FileAccess.get_file_as_string("res://server/server.gd")
+	for name in on:
+		t.check(known.contains("\"%s\"" % name) or known.contains("\"%s=" % name), "%s=1 in the script is read by no part of the server" % name)
+	t.eq(Switches.read("# docker run going-down-server old=1\nx going-down-server a=1 b=0 c=12 d=1 >/dev/null\n"), ["a", "d"] as Array[String], "only what is =1, and no comment")

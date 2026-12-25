@@ -161,7 +161,10 @@ func test_off_unless_asked_by_name(t: T) -> void:
 	t.check(not Dangers.data_enabled().has(&"standpipes"), "not in the shipped list")
 	t.check(not Dangers.all_kinds().has(&"standpipes") and not Dangers.resolve(["all"]).has(&"standpipes"), "not in all: it is not a danger")
 	t.check(not HostRules.dangers_by_arg().has(&"standpipes"), "and not in the rooms without its start argument")
-	t.check(FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if _arg_on(\"standpipes\"):"), "standpipes=1 asks for it")
+	t.check(FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if test_on.has(\"standpipes\") or _arg_on(\"standpipes\"):"), "standpipes=1 asks for it")
+	HostRules.test_on = ["standpipes"]
+	t.check(HostRules.dangers_by_arg().has(&"standpipes"), "and with it a room has it")
+	HostRules.test_on = []
 	for depth: int in [1, 3, 5]:
 		var s := _floor_of("pz3-place", ["standpipes"], depth)
 		t.eq(_records(s).size(), 1 if s.plan.place == &"arboretum" else 0, "floor %d (%s): the Arboretum only" % [depth, s.plan.place])
@@ -646,13 +649,15 @@ func test_who_may_work_it(t: T) -> void:
 		rig.tap("a", 0)
 		t.eq(not rig.cues().is_empty(), row[2], "a player %s" % row[3])
 	var w := Dangers.Api.Who.new()
+	var k := Dangers.Api.Tick.new()
+	k.plan = rig.s.plan
 	w.body = _before_pipe(rig.rec(), 0)[0]
 	w.yaw = _before_pipe(rig.rec(), 0)[1]
-	t.check(not Pipes.may_work(rig.rec(), 0, w), "nobody who is down, out or gone")
+	t.check(not Pipes.may_work(rig.rec(), 0, w, k), "nobody who is down, out or gone")
 	w.up = true
-	t.check(Pipes.may_work(rig.rec(), 0, w), "(the same player up may)")
+	t.check(Pipes.may_work(rig.rec(), 0, w, k), "(the same player up may)")
 	w.hidden = true
-	t.check(not Pipes.may_work(rig.rec(), 0, w), "nobody in a hide")
+	t.check(not Pipes.may_work(rig.rec(), 0, w, k), "nobody in a hide")
 	for i in 3:
 		rig.at_pipe("a", i)
 		for other: int in [(i + 1) % 3, 7, 8, 15]:

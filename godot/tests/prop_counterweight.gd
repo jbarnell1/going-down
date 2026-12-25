@@ -360,7 +360,10 @@ func test_the_switch(t: T) -> void:
 	t.check(not Dangers.data_enabled().has(PLACES), "not in the shipped list")
 	t.check(not Dangers.resolve(["all"]).has(PLACES), "nor in `all`")
 	t.eq(Dangers.resolve([PLACES]), [PLACES] as Array[StringName], "by its name")
-	t.check(not HostRules.dangers_by_arg().has(PLACES) and FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if _arg_on(\"counterweight\"):"), "a room has it when started with counterweight=1")
+	t.check(not HostRules.dangers_by_arg().has(PLACES) and FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if test_on.has(\"counterweight\") or _arg_on(\"counterweight\"):"), "a room has it when started with counterweight=1")
+	HostRules.test_on = ["counterweight"]
+	t.check(HostRules.dangers_by_arg().has(&"counterweight"), "and with it a room has it")
+	HostRules.test_on = []
 	var off := rules_of_the_game(false)
 	var on := rules_of_the_game(true)
 	t.check(HostRules.counterweight_alone_by_arg() and on.dangers.has(PLACES), "a game begun alone with the full deck has it")

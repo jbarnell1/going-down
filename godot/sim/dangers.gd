@@ -515,6 +515,7 @@ static func _tick(c: Ctx, inputs: Array[Run.PlayerInput], dt: float) -> Api.Tick
 	var blink := Run.blinking(s)
 	k._lit = func(level: int, x: float, z: float) -> bool:
 		return not blink and not Effects.dark_at(d, level, x, z, c.t)
+	k._shut = func() -> Array: return d.doors
 	var input_of := {}
 	for i in inputs:
 		input_of[i.id] = i

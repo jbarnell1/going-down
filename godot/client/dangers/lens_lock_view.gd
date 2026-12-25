@@ -320,6 +320,8 @@ func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	var i := -1
 	if not drums.is_empty() and not look.is_empty() and int(look["level"]) == int(rec["level"]):
 		i = Rules.aimed(rec, look["at"], float(look["yaw"]), float(look["pitch"]))
+		if i >= 0 and walled_off(Rules.thing_at(rec, i), look["at"], i == aimed_at):
+			i = -1
 	if i != aimed_at:
 		for k in things.size():
 			for m in _materials_of(things[k]):

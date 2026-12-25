@@ -373,7 +373,7 @@ func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	var i := -1
 	if not look.is_empty():
 		i = Rules.aimed(rec, look["at"], float(look["yaw"]), float(look["pitch"]), float(base.get("ht")))
-		if i >= 0 and (Rules.walled(_ward(), rec, i, look["at"], float(base.get("ht")), i == aimed_at) or _at_a_door(rec, look["at"])):
+		if i >= 0 and (walled_off(Rules.thing_at(rec, i, float(base.get("ht"))), look["at"], i == aimed_at) or _at_a_door(rec, look["at"])):
 			i = -1
 	if i != aimed_at:
 		_brighten(aimed_at, 1.0)

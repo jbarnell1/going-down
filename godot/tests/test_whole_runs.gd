@@ -13,8 +13,8 @@ const Run = preload("res://sim/run.gd")
 const Session = preload("res://net/session.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
 
-## What the home server starts with, as far as a test can ask for it (net/host_rules.gd test_on).
-const SWITCHES := ["skeletons", "hoist", "engine_solid"]
+## What the home server starts with (net/host_rules.gd test_on).
+const Switches = preload("res://tests/server_switches.gd")
 
 func _game(seed: String, n: int, practice: bool) -> Whole.Game:
 	var g := Whole.Game.new(seed, n, practice)
@@ -30,7 +30,7 @@ func _said(g: Whole.Game) -> String:
 func _with_switches(play: Callable) -> void:
 	var deck := Session.deck
 	var on: Array[String] = HostRules.test_on.duplicate()
-	for sw: String in SWITCHES:
+	for sw in Switches.all():
 		if not HostRules.test_on.has(sw):
 			HostRules.test_on.append(sw)
 	play.call()

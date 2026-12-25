@@ -233,7 +233,10 @@ func test_where_it_is_on(t: T) -> void:
 	t.check(not Dangers.all_kinds().has(&"playthings") and not Dangers.resolve(["all"]).has(&"playthings"), "not in all: it is not a danger")
 	t.check(not HostRules.dangers_by_arg().has(&"playthings"), "nor in a room begun without its start argument")
 	t.check(HostRules.playthings_alone_by_arg(), "but on for who plays alone")
-	t.check(FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if _arg_on(\"playthings\"):"), "playthings=1 asks for it")
+	t.check(FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if test_on.has(\"playthings\") or _arg_on(\"playthings\"):"), "playthings=1 asks for it")
+	HostRules.test_on = ["playthings"]
+	t.check(HostRules.dangers_by_arg().has(&"playthings"), "and with it a room has it")
+	HostRules.test_on = []
 	t.check(FileAccess.get_file_as_string("res://server/run-on-host.sh").contains(" playthings=1 "), "as the home server does")
 	for depth: int in [1, 3, 4]:
 		var s := _floor_of("pz5-place", _ids(1), true, depth)

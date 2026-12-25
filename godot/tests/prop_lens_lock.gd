@@ -136,7 +136,10 @@ func test_off_unless_asked_by_name(t: T) -> void:
 	t.check(not Dangers.all_kinds().has(&"lens_lock") and not Dangers.resolve(["all"]).has(&"lens_lock"), "not in all: it is not a danger")
 	t.check(not HostRules.dangers_by_arg().has(&"lens_lock"), "and not in the rooms without its start argument")
 	t.eq(Dangers.resolve(["all", "lens_lock"]).size(), Dangers.all_kinds().size() + 1, "asked by name it is there beside them")
-	t.check(FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if _arg_on(\"lens_lock\"):"), "lens_lock=1 asks for it")
+	t.check(FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if test_on.has(\"lens_lock\") or _arg_on(\"lens_lock\"):"), "lens_lock=1 asks for it")
+	HostRules.test_on = ["lens_lock"]
+	t.check(HostRules.dangers_by_arg().has(&"lens_lock"), "and with it a room has it")
+	HostRules.test_on = []
 	t.eq(Protocol.INV_OPS.slice(0, 13), ["", "drop", "take", "give", "stash", "fetch", "buy", "use", "throw", "skill", "lamp", "stake", "act"] as Array[String], "every older request keeps its number")
 	for depth: int in [1, 2, 3]:
 		var rules := HostRules.new(true, depth, Places.FULL, false, false, true)
@@ -433,13 +436,15 @@ func test_who_may_work_it(t: T) -> void:
 		rig.work("a", n)
 	t.eq(rig.nums(), was2, "nothing inside can be taken through the shut door, and a number that means nothing does nothing")
 	var w := Dangers.Api.Who.new()
+	var k := Dangers.Api.Tick.new()
+	k.plan = rig.s.plan
 	w.body = up[0]
 	w.yaw = up[1]
-	t.check(not Lock.may_work(rig.cab(), 1, w), "nobody who is down, out or gone")
+	t.check(not Lock.may_work(rig.cab(), 1, w, k), "nobody who is down, out or gone")
 	w.up = true
-	t.check(Lock.may_work(rig.cab(), 1, w), "(the same player up may)")
+	t.check(Lock.may_work(rig.cab(), 1, w, k), "(the same player up may)")
 	w.hidden = true
-	t.check(not Lock.may_work(rig.cab(), 1, w), "nobody in a hide")
+	t.check(not Lock.may_work(rig.cab(), 1, w, k), "nobody in a hide")
 
 func test_a_wrong_pull_sticks_the_handle_and_nothing_else(t: T) -> void:
 	var rig := Rig.new("pz1-0", ["a"])

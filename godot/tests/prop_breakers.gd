@@ -134,7 +134,10 @@ func test_off_unless_asked_by_name(t: T) -> void:
 	t.check(not Dangers.data_enabled().has(&"breakers"), "not in the shipped list")
 	t.check(not Dangers.all_kinds().has(&"breakers") and not Dangers.resolve(["all"]).has(&"breakers"), "not in all: it is not a danger")
 	t.check(not HostRules.dangers_by_arg().has(&"breakers"), "and not in the rooms without its start argument")
-	t.check(FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if _arg_on(\"breakers\"):"), "breakers=1 asks for it")
+	t.check(FileAccess.get_file_as_string("res://net/host_rules.gd").contains("if test_on.has(\"breakers\") or _arg_on(\"breakers\"):"), "breakers=1 asks for it")
+	HostRules.test_on = ["breakers"]
+	t.check(HostRules.dangers_by_arg().has(&"breakers"), "and with it a room has it")
+	HostRules.test_on = []
 	for depth: int in [1, 2, 3]:
 		var s := _floor_of("pz2-place", ["breakers"], depth)
 		t.eq(_records(s).size(), 2 if s.plan.place == &"annex" else 0, "floor %d (%s): the Annex only" % [depth, s.plan.place])
@@ -493,13 +496,15 @@ func test_who_may_work_it(t: T) -> void:
 	rig.work("a", Breakers.SWITCH)
 	t.eq(rig.panel()["state"], &"up", "nobody on the other storey")
 	var w := Dangers.Api.Who.new()
+	var k := Dangers.Api.Tick.new()
+	k.plan = rig.s.plan
 	w.body = up[0]
 	w.yaw = up[1]
-	t.check(not Breakers.may_work(rig.panel(), Breakers.SWITCH, w), "nobody who is down, out or gone")
+	t.check(not Breakers.may_work(rig.panel(), Breakers.SWITCH, w, k), "nobody who is down, out or gone")
 	w.up = true
-	t.check(Breakers.may_work(rig.panel(), Breakers.SWITCH, w), "(the same player up may)")
+	t.check(Breakers.may_work(rig.panel(), Breakers.SWITCH, w, k), "(the same player up may)")
 	w.hidden = true
-	t.check(not Breakers.may_work(rig.panel(), Breakers.SWITCH, w), "nobody in a hide")
+	t.check(not Breakers.may_work(rig.panel(), Breakers.SWITCH, w, k), "nobody in a hide")
 	# The first lock's numbers and this one's never meet.
 	rig.stand("a", rig.panel())
 	for n in 8:

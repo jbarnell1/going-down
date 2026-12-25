@@ -47,6 +47,7 @@ const Settings = preload("res://sim/settings.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const Arboretum = preload("res://sim/arboretum.gd")
 const GardenSites = preload("res://sim/garden_sites.gd")
+const Reach = preload("res://sim/dangers/reach.gd")
 
 const S_WHISTLE := &"danger.standpipes.whistle_loud"
 const S_TAP := &"danger.standpipes.tap_loud"
@@ -458,8 +459,8 @@ static func aimed(rec: Dictionary, eye: Vector3, yaw: float, pitch: float) -> in
 	return best
 
 ## Whether the host takes an ask for thing `i` from this player: it is there to be worked, and they are up, before it, in
-## reach (REACH_SLACK more than their screen asked) and about facing it.
-static func may_work(rec: Dictionary, i: int, w: Api.Who) -> bool:
+## reach (REACH_SLACK more than their screen asked) and about facing it, with no wall between.
+static func may_work(rec: Dictionary, i: int, w: Api.Who, k: Api.Tick) -> bool:
 	var there := open_things(rec)
 	if not (there.has(i) or (i == TRY and there.has(LID))):
 		return false
@@ -469,7 +470,7 @@ static func may_work(rec: Dictionary, i: int, w: Api.Who) -> bool:
 	var d := Vector2(at.x - w.body.x, at.z - w.body.z)
 	if d.length() > REACH + REACH_SLACK or absf(angle_difference(w.yaw, atan2(-d.x, -d.y))) > deg_to_rad(75.0):
 		return false
-	return _before(rec, i, at, Vector3(w.body.x, at.y, w.body.z))
+	return _before(rec, i, at, Vector3(w.body.x, at.y, w.body.z)) and not Reach.refused(k, at, w.body)
 
 # --- the rules ------------------------------------------------------------------------------------------
 
@@ -489,7 +490,7 @@ func step(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 			for i in 3:
 				if own["hold"][i] != null and str(own["hold"][i][0]) == w.id:
 					_let_go(rec, i)
-		if w.press >= PIPE and w.press <= GIFT and may_work(rec, w.press, w):
+		if w.press >= PIPE and w.press <= GIFT and may_work(rec, w.press, w, k):
 			_work(rec, w, k, ask)
 		for i in 3:
 			if own["hold"][i] != null and str(own["hold"][i][0]) == w.id:
@@ -564,7 +565,7 @@ static func _hold(rec: Dictionary, i: int, w: Api.Who, k: Api.Tick, ask: Api.Ask
 	var h: Array = rec["k"]["hold"][i]
 	if w.use:
 		h[2] = k.t
-	if not may_work(rec, PIPE + i, w) or k.t - float(h[2]) > SLACK + 1e-9:
+	if not may_work(rec, PIPE + i, w, k) or k.t - float(h[2]) > SLACK + 1e-9:
 		_let_go(rec, i)
 	elif StringName(rec["state"]) == &"shriek":
 		h[1] = k.t

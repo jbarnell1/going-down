@@ -1011,19 +1011,19 @@ static func dangers_by_arg() -> Array[StringName]:
 	if asked == null:
 		asked = ",".join(Dangers.data_enabled())
 	# PZ1: `lens_lock=1` adds the two-view lock to whatever dangers are on (it is off until judged).
-	if _arg_on("lens_lock"):
+	if test_on.has("lens_lock") or _arg_on("lens_lock"):
 		asked = str(asked) + ",lens_lock"
 	# PZ2: `breakers=1` adds the Annex's breaker panel the same way (the home server is: server/run-on-host.sh).
-	if _arg_on("breakers"):
+	if test_on.has("breakers") or _arg_on("breakers"):
 		asked = str(asked) + ",breakers"
 	# PZ3: `standpipes=1` adds the Arboretum's standpipes the same way (the home server is: server/run-on-host.sh).
-	if _arg_on("standpipes"):
+	if test_on.has("standpipes") or _arg_on("standpipes"):
 		asked = str(asked) + ",standpipes"
 	# PZ4: `counterweight=1` adds the Hanging Ward's counterweight the same way (the home server is: server/run-on-host.sh).
-	if _arg_on("counterweight"):
+	if test_on.has("counterweight") or _arg_on("counterweight"):
 		asked = str(asked) + ",counterweight"
 	# PZ5: `playthings=1` adds the Playroom's playthings the same way (the home server is: server/run-on-host.sh).
-	if _arg_on("playthings"):
+	if test_on.has("playthings") or _arg_on("playthings"):
 		asked = str(asked) + ",playthings"
 	return Dangers.resolve(str(asked).split(",", false))
 

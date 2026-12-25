@@ -53,9 +53,8 @@ const LAST_DEPTH := 21
 ## The practice floor before a first run, among the depths this test begins on.
 const PRACTICE := -1
 const CREWS: Array[int] = [1, 4, 8]
-## What the home server is started with, beyond the room's own defaults (server/run-on-host.sh); the flare and the lamp besides.
-const SERVER_ON: Array[String] = ["engine_solid", "hoist", "skeletons"]
-const SERVER_DANGERS: Array[String] = ["lens_lock", "breakers", "standpipes"]
+## What the home server is started with, beyond the room's own defaults (server/run-on-host.sh).
+const Switches = preload("res://tests/server_switches.gd")
 ## Numbers travel in centimetres or milliseconds.
 const NEAR := 0.0051
 ## Fields left out of the message on purpose: a false sight goes only to the one it is for, so it does not say whose it is.
@@ -118,7 +117,9 @@ class Rig:
 		if host == null:
 			return
 		var kinds: Array = Dangers.data_enabled()
-		kinds.append_array(SERVER_DANGERS)
+		for kind in Switches.dangers():
+			if not kinds.has(StringName(kind)):
+				kinds.append(StringName(kind))
 		host.state = Dangers.with_dangers(Run.with_lamp(Run.with_flare(host.state)), kinds)
 		for id in ids:
 			say(id, {"type": "join", "name": name_of(id), "ct": now})
@@ -842,17 +843,24 @@ static func _late_day(y: Tally, r: Rig, what: String) -> void:
 	if r.host.state.depth < 1:
 		return
 	# The ride up with its film, and the votes to skip it (sim/run.gd _ride_up, with_reel_votes); the crew's last tally (_summarize).
+	var base := r.host.state
+	r.host.state = base.copy()
+	record(r, Instr.RATE_NEAR, 600.0)
+	var full := r.host.state
+	r.host.state = base
 	for day in range(1, 6):
-		var s := r.host.state.copy()
+		var s := full.copy()
 		s.day_state = s.day_state.copy()
 		s.day_state.day = day
 		var players := s.players.duplicate()
 		var some: Array[String] = [r.ids[0]]
 		var none: Array[String] = []
-		var no_tapes: Array[TapeLib.Tape] = []
+		var tapes: Array[TapeLib.Tape] = []
+		for m in s.crew.members:
+			tapes.append(m.tape)
 		Run._ride_up(s, players, r.ids, true)
 		s.players = players
-		s.summary = Run._summarize(s, no_tapes, day % 2 == 0)
+		s.summary = Run._summarize(s, tapes, day % 2 == 0)
 		posed(y, r, s, "%s, up on day %d" % [what, day])
 		posed(y, r, Run.with_reel_votes(s, r.ids, none), "%s, up on day %d, nobody skips" % [what, day])
 		posed(y, r, Run.with_reel_votes(s, r.ids, some), "%s, up on day %d, one skips" % [what, day])
@@ -928,6 +936,25 @@ static func _late_floor(y: Tally, r: Rig, what: String) -> void:
 			with_tapes.crew = got.crew
 		posed(y, r, with_tapes, what + ", every tape in one hand")
 	_late_downs(y, r, what, &"danger")
+	# The doors held open (sim/run.gd, "boarding").
+	var held := base.copy()
+	held.phase = &"boarding"
+	held.held = true
+	posed(y, r, held, what + ", the doors held")
+	if base.annex != null:
+		# A second annex of a run: the notes of the first count on (sim/run.gd AnnexFloor.start).
+		var s := base.copy()
+		s.annex = s.annex.copy()
+		s.annex.notes_from = 40
+		posed(y, r, s, what + ", notes from an earlier annex")
+	if base.seek == null and base.plan.place == &"clinic":
+		# sim/entity.gd: walking through a doorway, and over somebody who is down.
+		for pose: Array in [[&"hunting", &"duck"], [&"bending", &"bend"]]:
+			var s := base.copy()
+			s.orderly = s.orderly.copy()
+			s.orderly.mode = pose[0]
+			s.orderly.anim = pose[1]
+			posed(y, r, s, "%s, the Orderly: %s" % [what, pose])
 	if base.plan.place == &"arboretum":
 		# sim/hearing.gd, after a catch from a lean.
 		var s := base.copy()
@@ -1414,7 +1441,7 @@ static func tell(t: T, y: Tally) -> void:
 		t.note("%s: %s" % [path, ", ".join((y.words.get(path, {}) as Dictionary).keys())])
 
 static func _server(on: bool) -> void:
-	HostRules.test_on.assign(SERVER_ON if on else [])
+	HostRules.test_on.assign(Switches.all() if on else [])
 
 # ---------------------------------------------------------------------------------------------
 

@@ -6,6 +6,7 @@ extends Node3D
 ## DG0R3: named so no kind's own constants clash with them.
 const _WALL_SIGHT = preload("res://sim/sight.gd")
 const _WALL_MOVE = preload("res://sim/move.gd")
+const _WALL_REACH = preload("res://sim/dangers/reach.gd")
 
 ## Set by the base before build(): the base node (helpers), the record's id and kind.
 var base: Node = null
@@ -44,6 +45,13 @@ func lurch(_e: Dictionary) -> Vector2:
 ## they cannot work anything now): [the prompt, the number sent to the host as the request "lock"], or [].
 func press_of(_rec: Dictionary, _look: Dictionary) -> Array:
 	return []
+
+## WALL1, for press_of: whether a wall or a shut door stands between this player's eye and the thing at `at` (world), as
+## the host asks it too (sim/dangers/reach.gd); `held`: it is what they had last frame.
+func walled_off(at: Vector3, eye: Vector3, held: bool) -> bool:
+	var ctx: Dictionary = base.get("_ctx")
+	var ward: Variant = ctx.get("ward")
+	return _WALL_REACH.walled(ward if ward != null else ctx.get("plan"), (base.get("block") as Dictionary).get("doors", []), at, eye, held)
 
 ## PZ3, optional: how full the prompt's bar is at what press_of gave (-1: no bar); `holding`: F is down.
 func press_fill_of(_rec: Dictionary, _holding: bool) -> float:

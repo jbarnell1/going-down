@@ -97,12 +97,17 @@ class Tick:
 	## This tick's run events (read-only).
 	var events: Array[Dictionary] = []
 	var _lit: Callable = Callable()
+	var _shut: Callable = Callable()
 	var _resident: Move.Body = null
 	var _reader := false
 
 	## False inside a danger dark region or while the lift's blink or blackout darkens the floor.
 	func lit(level: int, x: float, z: float) -> bool:
 		return _lit.call(level, x, z) if _lit.is_valid() else true
+
+	## WALL1: the doors shut now by dangers (close_edge): [level, ax, ay, bx, by, ...]. Read-only.
+	func shut_doors() -> Array:
+		return _shut.call() if _shut.is_valid() else []
 
 	## The resident's feet: null unless this kind is one of sim/dangers.gd RESIDENT_READERS.
 	func resident() -> Move.Body:
