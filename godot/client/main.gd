@@ -2696,6 +2696,7 @@ func _frame(delta: float) -> void:
 		hud.center_note = "JOINING THE RUN..."
 		return
 	_game_frame(s, dt)
+	_ward_on_ride()
 	_load_frame()
 	if _lamp_trace_on and _lamp_trace.size() < 20000:
 		_lamp_trace.append(_lamp_trace_row(delta))
@@ -3784,6 +3785,17 @@ func _enter_ward_floor(seed_value: int, c: Variant, layout_wire: Array = []) -> 
 	_frame_tag("ward:%d" % ((Time.get_ticks_usec() - ward_us) / 1000))
 	_load_begin(int(snap.get("depth", 0)), "ward")
 	print("FLOOR NATIVE ward seed=%d media=%s" % [seed_value, media])
+
+## SPD2: on the ride down to the Ward its wind is made beside the game (client/dangers/gusts_view.gd prewarm_beside).
+func _ward_on_ride() -> void:
+	if str(snap.get("phase", "")) != "riding" or bool(snap.get("goingUp", false)) or _ward_floor != null:
+		return
+	var c := link.client() if link != null else null
+	if c == null or not c.latest is Dictionary:
+		return
+	var next := ride_next(c.latest, int(snap.get("depth", 0)))
+	if Places.local_depth(next, c.floor_deck if not c.floor_deck.is_empty() else Session.deck) == LocalRoom.HostRules.WARD_DEPTH:
+		GustsViewScript.prewarm_beside(GustsSim.rise_secs(c.tuning), GustsSim.sway_secs(c.tuning))
 
 func _leave_ward_floor() -> void:
 	if link != null:

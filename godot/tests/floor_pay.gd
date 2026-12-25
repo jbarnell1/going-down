@@ -2,8 +2,8 @@
 #
 # One PLAY: a crew of bots plays one floor of a run made as the home server makes it (server/room.gd _start through
 # tests/contract_bench.gd room_run, then the extras of server/run-on-host.sh: the second Clinic layout, the breakers,
-# the standpipes, the two-view lock; without the badge doors, see LEFT_OUT), every live setting at today's value unless
-# `tuning` is given. The clock starts as the doors open and stops when the floor's amount is met, when nobody is left, or after LIMIT seconds.
+# the standpipes, the two-view lock, the playthings, the second Annex layout; without the badge doors, see LEFT_OUT; with fair_pay unless `fair`
+# is false), every live setting at today's value unless `tuning` is given. The clock starts as the doors open and stops when the floor's amount is met, when nobody is left, or after LIMIT seconds.
 #
 # FLOORS: "clinic" and "clinic2" (its two layouts; the seed is searched for one that draws it), "annex", "playroom",
 # "arboretum", "ward" (stepped by the real host: net/host.gd _step_ward_review, crewed by sim/ward/bots.gd).
@@ -16,10 +16,13 @@
 #            back in, everybody sits back. Arboretum: one whistles from cover, everybody stands 5 m from the place.
 #            Ward: the "sensible" crew of sim/ward/bots.gd (lure him, record the climb from the gallery, half of them
 #            record from an entry corner). Those bots were taught in empty houses, not in the furnished homes played now.
+#   search   the Annex: the same, and until it comes everybody goes through the drawers round their own post, so the one
+#            round the corner and the others work two rooms at once; whoever it runs at calls the others in time. What the drawers give ("found") never counts for the floor's amount.
 #   bold     takes the risk the pay asks for. Clinic: 2 m and 3.5 m. Annex: everyone goes alone, records until it is
 #            2.2 m off, then runs. Playroom: everybody leans to the gap. Arboretum: 3 m from the place, so it leans to
 #            them. Ward: the "expert" crew (everybody records inside).
 #   hide     (the Ward only) from inside the furnished homes' hiding places: see _ward_hide.
+#   apart    (the Ward only) the same, everybody in a house of their own.
 #   trick    Annex: one waits in the middle of the longest straight, walks off down it with the instrument up and runs
 #            at its end, while the rest wait in the lift. Arboretum: 2.1 m from the place. (Nowhere else.)
 #
@@ -29,7 +32,9 @@
 #   - on the Annex a pair of spots out of sight of each other is found from the plan, not by looking round;
 #   - whoever hears the resident (within its own hearing distance) knows which way to walk to it.
 # They do not know: what the resident will do next, where it goes when it is out of hearing, or the seed's draws.
-# Nobody searches drawers, uses an item, or works a danger's puzzle: this is what the instrument alone pays.
+# Nobody uses an item or works a danger's puzzle, and only the search way opens drawers: this is what the instrument alone
+# pays. With `envelope` the floor's puzzle (the breakers, the standpipes, the lock, the counterweight), where this run has it
+# here, has been solved after ENVELOPE_AT seconds by nobody in particular, and pays what it pays.
 extends RefCounted
 
 const CB = preload("res://tests/contract_bench.gd")
@@ -68,10 +73,10 @@ const DEPTH := {"clinic": 1, "clinic2": 1, "annex": 3, "playroom": 4, "arboretum
 const WAYS := {
 	"clinic": ["safe", "careful", "bold"],
 	"clinic2": ["safe", "careful", "bold"],
-	"annex": ["safe", "careful", "bold", "trick"],
+	"annex": ["safe", "careful", "search", "bold", "trick"],
 	"playroom": ["safe", "careful", "bold"],
 	"arboretum": ["safe", "careful", "bold", "trick"],
-	"ward": ["careful", "bold", "hide"],
+	"ward": ["apart", "careful", "bold", "hide"],
 }
 
 ## The bots' distances (metres).
@@ -86,10 +91,21 @@ const WHISTLE := {"careful": [15.0, 17.5], "bold": [13.0, 16.5], "trick": [11.0,
 # The run.
 
 ## The dangers the home server adds to the shipped ones (server/run-on-host.sh).
-const HOST_EXTRAS: Array[StringName] = [&"breakers", &"lens_lock", &"standpipes"]
+const HOST_EXTRAS: Array[StringName] = [&"breakers", &"counterweight", &"lens_lock", &"playthings", &"standpipes"]
 ## The one danger left out: no bot here knows how to pass a badge door, and on some floors they are most of the time a
 ## tick takes (measured: 7 of 8 ms).
 const LEFT_OUT := &"badge_doors"
+## PAY2 (sim/run.gd fair_pay) on or off, and whether the floor's puzzle has been solved after ENVELOPE_AT seconds.
+static var fair := true
+static var envelope := false
+## The Annex's second layout among its floors, as the home server has it.
+static var annex2 := true
+const ENVELOPE_AT := 240.0
+## The first play a table counts (a long table in parts).
+static var first_play := 0
+## Called every tick with (the crew, the run), to look into one play.
+static var watch := Callable()
+const PUZZLES: Array[StringName] = [&"breakers", &"counterweight", &"lens_lock", &"standpipes"]
 
 ## [rules, first state] of a run as the home server starts one, on floor `depth` with `n` players.
 static func home_run(seed: String, depth: int, n: int, tuning: Dictionary = {}) -> Array:
@@ -98,12 +114,16 @@ static func home_run(seed: String, depth: int, n: int, tuning: Dictionary = {}) 
 	if not rules.with_skeletons:
 		rules.with_skeletons = true
 		rules.deck = Places.with_skeletons(rules.deck)
+	if annex2:
+		rules.with_annex2 = true
+		rules.deck = Places.with_annex2(rules.deck)
 	for k in HOST_EXTRAS:
 		if not rules.dangers.has(k):
 			rules.dangers.append(k)
 	rules.dangers.erase(LEFT_OUT)
 	Dangers.sort_names(rules.dangers)
 	rules.add_engine_solid()
+	rules.fair_pay = fair
 	var ids: Array[String] = []
 	for i in n:
 		ids.append("p%d" % i)
@@ -150,6 +170,10 @@ class P extends CB.Mind:
 	## Seconds held up on the straight way, and how much longer they go round by the cells instead.
 	var jam := 0.0
 	var around := 0.0
+	## The search way: the drawer they are at (-1: none), and the last one they gave up on until when.
+	var piece := -1
+	var piece_since := 0.0
+	var given_up := {}
 
 class Crew:
 	var way := "careful"
@@ -520,7 +544,7 @@ static func _annex(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: P, inp: Run.Pl
 		if prey == p.id:
 			inp.raised = true
 			CB._aim(m, o)
-			if d <= STEP_IN:
+			if d <= STEP_IN or (c.way == "search" and d <= _call_at(m, up)):
 				c.called = true
 			if c.called:
 				var friend: Move.Body = null
@@ -536,7 +560,11 @@ static func _annex(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: P, inp: Run.Pl
 				if q.id == prey:
 					_go(s, m, q.body, g2, dt)
 			return _gait(s, m, start, g2, dt)
+		if c.way == "search" and _drawers(c, s, p, m, inp, dt, up):
+			return _gait(s, m, start, &"walk", dt)
 		_go(s, m, c.guard, &"walk", dt)
+		return _gait(s, m, start, &"walk", dt)
+	if c.way == "search" and _drawers(c, s, p, m, inp, dt, up):
 		return _gait(s, m, start, &"walk", dt)
 	# Nothing came for 40 s: another corner.
 	if s.t - c.since > 40.0:
@@ -544,6 +572,67 @@ static func _annex(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: P, inp: Run.Pl
 	var mine: Move.Body = c.at if p.id == _leader(c, s) else c.guard
 	inp.raised = _go(s, m, mine, &"walk", dt)
 	return _gait(s, m, start, &"walk", dt, Stamina.WALK_SPEED)
+
+## Where to stand before a drawer, and which way to face (tests/prop_search.gd stand).
+static func _before(p: Run.Findables.Furniture.Piece) -> Array:
+	var inward := -Run.Findables.Furniture.dir_vec(p.wall) if p.wall != &"" else Run.Findables.Furniture.dir_vec(p.facing)
+	var ext := p.foot.size.x / 2 if inward.x != 0 else p.foot.size.y / 2
+	var at := p.foot.position + p.foot.size / 2 + inward * (ext + 45)
+	var body := Move.Body.make(at.x / 100.0, at.y / 100.0, p.level, Move.LEVEL_HEIGHT if p.level == 1 else 0.0)
+	return [body, Entity.yaw_toward(p.x / 100.0 - body.x, p.y / 100.0 - body.z)]
+
+## How far from their post (the corner, or where the others wait) they go for a drawer.
+const NEAR_STEPS := 6
+
+## How near it may come before the one it runs at calls: it comes at 3.9 m/s, they meet at a sprint and a walk with the
+## instrument up, and 8 m is company.
+static func _call_at(m: P, up: Array[Run.RunPlayer]) -> float:
+	var far := INF
+	for q in up:
+		if q.body != m.body:
+			var g := _gap(q.body, m.body)
+			if g > 0.0:
+				far = minf(far, g)
+	return STEP_IN + 3.9 * maxf(0.0, far - 8.0) / 7.2 if is_finite(far) else 6.0
+
+## The search way: goes through the drawers round their own post, one after another. False: none left there.
+static func _drawers(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: P, inp: Run.PlayerInput, dt: float, up: Array[Run.RunPlayer]) -> bool:
+	var ff: Run.Findables.FindFloor = s.find
+	if ff == null:
+		return false
+	if ff.searches.has(p.id):
+		inp.search = true
+		return true
+	if m.piece >= 0 and (ff.opened.has(m.piece) or s.t - m.piece_since > 25.0):
+		if not ff.opened.has(m.piece):
+			m.given_up[m.piece] = true
+		m.piece = -1
+		return true
+	if m.piece < 0:
+		var taken := {}
+		for q in up:
+			var qm: P = c.minds.get(q.id)
+			if qm != null and qm.piece >= 0:
+				taken[qm.piece] = true
+		var post: Move.Body = c.at if p.id == _leader(c, s) else c.guard
+		var mine := Floor.distances_from(s.plan, Move.cell_of(s.plan, m.body))
+		var round_it := Floor.distances_from(s.plan, Move.cell_of(s.plan, post))
+		var best := 9999
+		for pc in ff.pieces:
+			if ff.opened.has(pc.id) or taken.has(pc.id) or m.given_up.has(pc.id):
+				continue
+			var cell := Floor.pos_index(s.plan, Move.cell_of(s.plan, _before(pc)[0]))
+			if mine[cell] >= 0 and round_it[cell] <= NEAR_STEPS and mine[cell] < best:
+				best = mine[cell]
+				m.piece = pc.id
+				m.piece_since = s.t
+		if m.piece < 0:
+			return false
+	var spot := _before(ff.by_id[m.piece])
+	if _go(s, m, spot[0], &"walk", dt) or (_flat(m.body, spot[0]) < 0.4 and m.jam > 0.3):
+		m.yaw = spot[1]
+		inp.search = true
+	return true
 
 const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
@@ -928,7 +1017,8 @@ static func _garden(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: P, inp: Run.P
 				if s.t - c.since > 60.0:
 					c.stage = "travel"
 				return _gait(s, m, start, &"creep", dt)
-			if c.held > 3.0:
+			# Something in the way of the last step, for a minute: another spot.
+			if c.held > 3.0 or s.t - c.since > 60.0:
 				c.stage = "travel"
 			var kept := c.held
 			var there := _creep(c, s, m, c.at if caller else m.spot, k.body, dt)
@@ -979,16 +1069,34 @@ static func play(place: String, n: int, way: String, k: int, tuning: Dictionary 
 		var ins := inputs(c, s, DT)
 		var r := rules.step(s, ins, DT)
 		s = r.state
+		if watch.is_valid():
+			watch.call(c, s)
 		if opened < 0.0 and s.phase != &"arriving":
 			opened = s.t
 		_count(c, s, out, r.events)
+		_solved(s, out, s.t - opened if opened >= 0.0 else 0.0)
 		if opened >= 0.0 and (_over(s, out, s.t - opened, limit) or (first_only and s.floor_earned > 0.0)):
 			break
 	return out
 
+## The puzzle's envelope, by the game's own reckoning (sim/dangers.gd "found": 3 drawers' worth, onto the floor's amount).
+static func _solved(s: Run.RunState, out: Dictionary, secs: float) -> void:
+	if not envelope or secs < ENVELOPE_AT or out.has("envelope") or s.dangers == null:
+		return
+	out["envelope"] = 0
+	for kind in PUZZLES:
+		for r in (s.dangers as Dangers.DangerFloor).records:
+			if StringName(r["kind"]) == kind:
+				var up := _up(s)
+				if up.is_empty():
+					return
+				out["envelope"] = roundi(3.0 * Dangers.drawer_worth(s))
+				Dangers._to_floor(s, up[0].id, roundi(float(out["envelope"]) * Run.fair_share(s, s.players)))
+				return
+
 static func _blank(n: int) -> Dictionary:
 	return {"n": n, "met": -1.0, "needed": 0, "earned": 0.0, "secs": 0.0, "caught": 0, "out": 0, "earners": 0,
-		"wiped": false, "acts": 0, "leans": 0, "first": -1.0, "acts_met": 0, "causes": {}, "readings": 0}
+		"wiped": false, "acts": 0, "leans": 0, "first": -1.0, "acts_met": 0, "causes": {}, "readings": 0, "found": 0, "opened": 0, "curve": []}
 
 static func _count(c: Crew, s: Run.RunState, out: Dictionary, events: Array[Dictionary]) -> void:
 	for e in events:
@@ -1013,11 +1121,16 @@ static func _count(c: Crew, s: Run.RunState, out: Dictionary, events: Array[Dict
 				out["causes"][why] = int(out["causes"].get(why, 0)) + 1
 			"readingClosed":
 				out["readings"] += 1
+			"searchDone":
+				out["opened"] += 1
+				out["found"] += int(e["credits"])
 
 static func _over(s: Run.RunState, out: Dictionary, secs: float, limit: float) -> bool:
 	out["secs"] = secs
 	out["needed"] = s.floor_needed
 	out["earned"] = s.floor_earned
+	if secs >= 60.0 * ((out["curve"] as Array).size() + 1):
+		(out["curve"] as Array).append(roundi(s.floor_earned))
 	if secs <= 720.0:
 		out["at12"] = s.floor_earned
 	var alive := 0
@@ -1053,9 +1166,20 @@ static func play_ward(n: int, way: String, k: int, tuning: Dictionary = {}, limi
 	for i in n:
 		room.people["p%d" % (i + 1)] = "P%d" % (i + 1)
 		room.ready["p%d" % (i + 1)] = 0.0
+	var asked := HostRules.test_on
+	var on: Array[String] = []
+	if fair:
+		on.append("fair_pay")
+	HostRules.test_on = on
 	room._start(0.0)
+	HostRules.test_on = asked
 	var host: Host = room.host
 	var s := host.state
+	# The home server's counterweight (server/run-on-host.sh): asked for before the first tick.
+	s.dangers = (s.dangers as Dangers.DangerFloor).copy()
+	(s.dangers as Dangers.DangerFloor).kinds = (s.dangers as Dangers.DangerFloor).kinds.duplicate()
+	(s.dangers as Dangers.DangerFloor).kinds.append(&"counterweight")
+	Dangers.sort_names((s.dangers as Dangers.DangerFloor).kinds)
 	if not tuning.is_empty():
 		s = Run.with_tuning(s, tuning)
 		Run._new_quota_floor(s, s.players)
@@ -1074,7 +1198,7 @@ static func play_ward(n: int, way: String, k: int, tuning: Dictionary = {}, limi
 	var c := Crew.new()
 	var out := _blank(n)
 	var res := {"earned": 0.0, "needed": s.floor_needed, "seed": k}
-	var plan := {"house": -1, "stage": &"", "lurer": "", "hunts": 0, "since": 0.0}
+	var plan := {"house": -1, "stage": &"", "lurer": "", "hunts": 0, "since": 0.0, "apart": way == "apart"}
 	var opened := -1.0
 	while true:
 		var now := s.t + DT
@@ -1104,7 +1228,7 @@ static func play_ward(n: int, way: String, k: int, tuning: Dictionary = {}, limi
 				b.gait = &"walk"
 			else:
 				cutting = _cut(b, bots, w, g, now)
-				if not cutting and way == "hide":
+				if not cutting and (way == "hide" or way == "apart"):
 					_ward_hide(b, bots, w, g, limb, now, plan, inp)
 				elif not cutting:
 					WB._think(b, bots, w, g, rng, now, DT, limb, hand, 600.0, false, false, plan, res, n)
@@ -1123,6 +1247,7 @@ static func play_ward(n: int, way: String, k: int, tuning: Dictionary = {}, limi
 			if e["type"] == "ward_weight" and StringName(str(e.get("surface", ""))) == &"line":
 				plan["line"] = [int(e.house), int(e.corner)]
 		_count(c, s, out, r.events)
+		_solved(s, out, s.t - opened if opened >= 0.0 else 0.0)
 		if opened >= 0.0 and (_over(s, out, s.t - opened, limit) or (first_only and s.floor_earned > 0.0)):
 			break
 	host.close()
@@ -1134,6 +1259,8 @@ static func play_ward(n: int, way: String, k: int, tuning: Dictionary = {}, limi
 static func _ward_hide(b: WB.Bot, bots: Array[WB.Bot], w: Ward, g: WB.Graph, limb: PackedVector3Array, now: float, plan: Dictionary, inp: Run.PlayerInput) -> void:
 	if int(plan["house"]) < 0:
 		_ward_house(bots, w, g, plan)
+		if plan["apart"]:
+			_ward_apart(bots, w, g, plan)
 	var spots: Dictionary = plan["spots"]
 	b.raised = false
 	b.gait = &"creep"
@@ -1180,7 +1307,7 @@ static func _ward_hide(b: WB.Bot, bots: Array[WB.Bot], w: Ward, g: WB.Graph, lim
 		b.gait = &"walk"
 		return
 	var here := w.hide_in_reach(b.pos)
-	if int(here[0]) == int(plan["house"]) and int(here[1]) == int(row[1]) and Vector2(b.pos.x - feet.x, b.pos.z - feet.z).length() < Ward.HIDE_LEAVE - 0.1:
+	if int(here[0]) == (int(row[3]) if row.size() > 3 else int(plan["house"])) and int(here[1]) == int(row[1]) and Vector2(b.pos.x - feet.x, b.pos.z - feet.z).length() < Ward.HIDE_LEAVE - 0.1:
 		inp.hide_use = true
 		return
 	b.gait = &"walk" if WB._calm(w) else &"creep"
@@ -1188,9 +1315,11 @@ static func _ward_hide(b: WB.Bot, bots: Array[WB.Bot], w: Ward, g: WB.Graph, lim
 
 ## The nearest house (not the lift's) with a ground-floor hide for the most of them, and whose hide is whose:
 ## plan.spots {id: [the graph's node beside it, the hide, where to stand]}.
-static func _ward_house(bots: Array[WB.Bot], w: Ward, g: WB.Graph, plan: Dictionary) -> void:
+static func _ward_house(bots: Array[WB.Bot], w: Ward, g: WB.Graph, plan: Dictionary, not_in: Array[int] = []) -> void:
 	var best := -INF
 	for i in range(1, w.houses.size()):
+		if not_in.has(i):
+			continue
 		var h := w.houses[i]
 		var rows: Array = []
 		for k in h.hides.size():
@@ -1218,6 +1347,20 @@ static func _ward_house(bots: Array[WB.Bot], w: Ward, g: WB.Graph, plan: Diction
 			plan["spots"] = {}
 			for j in mini(rows.size(), bots.size()):
 				plan["spots"][bots[j].id] = rows[j]
+
+## Everybody a house of their own, as far as there are houses with a ground-floor hide.
+static func _ward_apart(bots: Array[WB.Bot], w: Ward, g: WB.Graph, plan: Dictionary) -> void:
+	var used: Array[int] = []
+	var spots := {}
+	for b in bots:
+		var mine := {"house": -1, "spots": {}}
+		_ward_house([b] as Array[WB.Bot], w, g, mine, used)
+		if int(mine["house"]) < 0:
+			used.clear()
+			_ward_house([b] as Array[WB.Bot], w, g, mine)
+		used.append(int(mine["house"]))
+		spots[b.id] = ((mine["spots"] as Dictionary)[b.id] as Array) + [int(mine["house"])]
+	plan["spots"] = spots
 
 ## The nearest free bot goes under whoever hangs and holds F, while he is not hunting. True while it is at it.
 static func _cut(b: WB.Bot, bots: Array[WB.Bot], w: Ward, g: WB.Graph, now: float) -> bool:
@@ -1263,9 +1406,9 @@ static func table(place: String, n: int, way: String, seeds: int, tuning: Dictio
 	var row := {"place": place, "n": n, "way": way, "seeds": seeds, "needed": 0, "earned": 0.0, "secs": 0.0, "caught": 0, "out": 0,
 		"earners": 0.0, "wiped": 0, "acts": 0, "leans": 0, "first": [], "acts_met": [], "causes": {}, "shares": []}
 	for k in seeds:
-		var r := play(place, n, way, k, tuning, limit)
+		var r := play(place, n, way, first_play + k, tuning, limit)
 		if say_each:
-			print("  %d: %s" % [k, r])
+			print("  %d: %s" % [first_play + k, r])
 		if float(r["met"]) >= 0.0:
 			met.append(r["met"])
 			(row["acts_met"] as Array).append(r["acts_met"])

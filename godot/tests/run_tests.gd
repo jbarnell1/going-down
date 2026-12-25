@@ -160,6 +160,7 @@ const FILES: Array[String] = [
 	"prop_ward_stairs",
 	"test_clinic_dress",
 	"test_clinic_floor_dress",
+	"test_wear",  # WEAR1
 	"test_prison_dress",
 	"test_prison_models",
 	"test_garden_models",
@@ -203,6 +204,8 @@ const FILES: Array[String] = [
 	"prop_reach",
 	# SPD1: hides, badge doors and messages worked out faster, to the same end
 	"prop_same_faster",
+	# SPD2: the floors and the Ward made ahead and faster, to the same end
+	"prop_ward_faster",
 	# DANGER roost
 	"test_danger_roost",
 	# END roost
@@ -233,6 +236,7 @@ const FILES: Array[String] = [
 	"prop_deal_read", "test_one_voice",
 	"prop_minder_instr",
 	"prop_floor_pay",
+	"prop_fair_pay",
 	"test_pola_looks",
 	"test_clinic_models",
 	"test_annex_models",

@@ -30,6 +30,9 @@ func _initialize() -> void:
 			var g := Texts.Crew.new(str(a.get("seed", "bench")), int(c), int(f))
 			if a.has("settled"):
 				g.host()._advance_roam_build(true)
+				# SPD2: today's graph, then the next day's.
+				g.host()._prebuild_roam()
+				g.host()._advance_roam_build(true)
 			var now: Array[int] = []
 			var old: Array[int] = []
 			var send: Array[int] = []

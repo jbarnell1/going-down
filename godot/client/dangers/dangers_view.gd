@@ -12,6 +12,7 @@ const WallDress = preload("res://client/clinic_dress.gd")
 const FloorDress = preload("res://client/clinic_floor_dress.gd")
 const AnnexFloorDress = preload("res://client/annex_floor_dress.gd")
 const PlayroomFloorDress = preload("res://client/playroom_floor_dress.gd")
+const Wear = preload("res://client/wear.gd")
 
 ## Set by client/main.gd each frame: the local player's id and whether the lift's blink or blackout darkens the floor.
 var me := ""
@@ -134,6 +135,8 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 		AnnexFloorDress.keep_clear(_ctx.get("level"), block)
 		# DR4: the Playroom's ceiling speakers and grilles likewise (client/playroom_floor_dress.gd keep_clear).
 		PlayroomFloorDress.keep_clear(_ctx.get("level"), block)
+		# WEAR1: the broken things of the deep floors are not drawn on a danger's spot (client/wear.gd; nothing higher up).
+		Wear.keep_clear(_ctx.get("level"), block)
 	for id: int in _views.keys():
 		if not seen.has(id) and block.has("r"):
 			pass  # a record never disappears mid-floor; the next floor makes a new base

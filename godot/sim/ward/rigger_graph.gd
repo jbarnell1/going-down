@@ -167,6 +167,16 @@ var ops := 0
 func done() -> bool:
 	return _stage == 6
 
+## SPD2: the Ward may begin while the graph is still being built (net/host.gd): his lair is known once every pose on the
+## lines is tried, and he lies there until he first hears somebody. What needs the edges or the reach poses asks for the
+## whole graph first, which builds what is left at once: the same graph, whenever it is asked for.
+func lair_known() -> bool:
+	return _stage >= 2 or _stage < 0
+
+func whole() -> void:
+	if _stage >= 0 and _stage < 6:
+		advance(-1)
+
 ## Builds steps for about `budget_usec` microseconds (a negative budget: to the end), at least one step a call, and
 ## (FIX41) at least `min_work` of work (counted the same on every machine) before the time may stop it; with
 ## `max_steps` above 0, also stops after that many steps (tests: a bound that does not depend on the machine). True
@@ -349,12 +359,14 @@ func _corner(i: int, c: int) -> Vector3:
 
 ## Signed distance from a point to solid k (negative inside).
 func box_distance(k: int, p: Vector3) -> float:
-	var d := p - ob_o[k]
-	var local := Vector3(ob_x[k].dot(d), ob_y[k].dot(d), ob_z[k].dot(d))
-	var h := ob_h[k]
-	var q := Vector3(absf(local.x) - h.x, absf(local.y) - h.y, absf(local.z) - h.z)
-	var outside := Vector3(maxf(q.x, 0.0), maxf(q.y, 0.0), maxf(q.z, 0.0)).length()
-	return outside + minf(maxf(q.x, maxf(q.y, q.z)), 0.0)
+	var q := ((p - ob_o[k]) * ob_b[k]).abs() - ob_h[k]
+	var e := maxf(q.x, maxf(q.y, q.z))
+	return e if e <= 0.0 else q.max(Vector3.ZERO).length()
+
+# SPD2: the loops below measure the same distance as box_distance, written out where it is needed (a call each cost more
+# than the measuring), and leave a solid out as soon as its nearest face alone shows that it changes nothing (NEAR_ENOUGH
+# more than rounding could be). Every number they give is box_distance's, to the last bit.
+const NEAR_ENOUGH := 0.001
 
 ## The solids that can matter to a body centred at `c` or moving up to `extra` from it (within BODY_REACH +
 ## CLEAR_CAP + `extra` of it; a solid farther off is more than CLEAR_CAP from every sphere, so leaving it out never
@@ -362,8 +374,11 @@ func box_distance(k: int, p: Vector3) -> float:
 func near_solids(c: Vector3, extra := 0.0) -> PackedInt32Array:
 	ops += 1
 	work += ob_o.size()
+	return _within(c, BODY_REACH + CLEAR_CAP + extra)
+
+## The solids within `reach` of a point.
+func _within(c: Vector3, reach: float) -> PackedInt32Array:
 	var out := PackedInt32Array()
-	var reach := BODY_REACH + CLEAR_CAP + extra
 	for k in ob_o.size():
 		if c.distance_to(ob_o[k]) - ob_r[k] <= reach and box_distance(k, c) <= reach:
 			out.append(k)
@@ -377,24 +392,57 @@ func clearances(c: Vector3, q: Quaternion, among: PackedInt32Array) -> PackedFlo
 	out.resize(BODY.size())
 	var b := Basis(q)
 	for s in BODY.size():
-		var p: Vector3 = c + b * (BODY[s][0] as Vector3)
-		var best := CLEAR_CAP
-		for k in among:
-			best = minf(best, box_distance(k, p) - float(BODY[s][1]) - MARGIN)
-		out[s] = best
+		out[s] = _room(c + b * BODY_AT[s], BODY_RADIUS[s], among)
 	return out
+
+## One sphere's clearance (clearances).
+func _room(p: Vector3, radius: float, among: PackedInt32Array) -> float:
+	var best := CLEAR_CAP
+	for k in among:
+		var q := ((p - ob_o[k]) * ob_b[k]).abs() - ob_h[k]
+		var e := maxf(q.x, maxf(q.y, q.z))
+		if e - radius - MARGIN < best + NEAR_ENOUGH:
+			best = minf(best, (e if e <= 0.0 else q.max(Vector3.ZERO).length()) - radius - MARGIN)
+	return best
+
+## The least of the clearances of a body at `c` over `_r_near`, its spheres at `body` from `first` on: min_of(clearances).
+func _least_room(c: Vector3, body: PackedVector3Array, first: int) -> float:
+	work += BODY.size() * _r_near.size()
+	var best := CLEAR_CAP
+	for k in _r_near:
+		var o := ob_o[k]
+		var b := ob_b[k]
+		var h := ob_h[k]
+		var whole := maxf(0.0, (((c - o) * b).abs() - h).max(Vector3.ZERO).length() - NEAR_ENOUGH)
+		if whole - BODY_REACH - MARGIN >= best:
+			continue
+		for s in BODY.size():
+			if whole - BODY_FAR[s] >= best:
+				continue
+			var q := ((c + body[first + s] - o) * b).abs() - h
+			var e := maxf(q.x, maxf(q.y, q.z))
+			if e - BODY_RADIUS[s] - MARGIN < best + NEAR_ENOUGH:
+				best = minf(best, (e if e <= 0.0 else q.max(Vector3.ZERO).length()) - BODY_RADIUS[s] - MARGIN)
+	# As the clearances are kept (32 bits).
+	return PackedFloat32Array([best])[0]
 
 ## Whether no sphere of a body at `c` turned by `q` touches any of `among` (stops at the first that does).
 func quick_clear(c: Vector3, q: Quaternion, among: PackedInt32Array) -> bool:
 	work += BODY.size() * among.size()
 	var b := Basis(q)
 	for s in BODY.size():
-		var p: Vector3 = c + b * (BODY[s][0] as Vector3)
-		var r := float(BODY[s][1]) + MARGIN
-		for k in among:
-			if box_distance(k, p) <= r:
-				return false
+		if _touches(c + b * BODY_AT[s], BODY_MARGIN[s], among):
+			return false
 	return true
+
+## Whether a sphere touches any of `among`.
+func _touches(p: Vector3, r: float, among: PackedInt32Array) -> bool:
+	for k in among:
+		var q := ((p - ob_o[k]) * ob_b[k]).abs() - ob_h[k]
+		var e := maxf(q.x, maxf(q.y, q.z))
+		if e <= r + NEAR_ENOUGH and (e if e <= 0.0 else q.max(Vector3.ZERO).length()) <= r:
+			return true
+	return false
 
 ## Whether a segment of radius `r` touches no solid (sampled every 5 cm; for his arm's short run outside an opening).
 func segment_clear(a: Vector3, b: Vector3, r: float) -> bool:
@@ -402,10 +450,8 @@ func segment_clear(a: Vector3, b: Vector3, r: float) -> bool:
 	var steps := maxi(1, ceili(a.distance_to(b) / 0.05))
 	work += (steps + 1) * among.size()
 	for i in steps + 1:
-		var p := a.lerp(b, float(i) / steps)
-		for k in among:
-			if box_distance(k, p) <= r:
-				return false
+		if _touches(a.lerp(b, float(i) / steps), r, among):
+			return false
 	return true
 
 static func min_of(values: PackedFloat32Array) -> float:
@@ -446,7 +492,7 @@ func _sweep(a: Vector3, qa: Quaternion, ca: PackedFloat32Array, b: Vector3, qb: 
 	var turn := qa.angle_to(qb)
 	var failing := PackedInt32Array()
 	for s in which:
-		if ca[s] + cb[s] < move + turn * float(BODY_LENGTH[s]):
+		if ca[s] + cb[s] < move + turn * BODY_LENGTH[s]:
 			failing.append(s)
 	if failing.is_empty():
 		return true
@@ -460,11 +506,14 @@ func _sweep(a: Vector3, qa: Quaternion, ca: PackedFloat32Array, b: Vector3, qb: 
 	var basis := Basis(qm)
 	work += failing.size() * among.size()
 	for s in failing:
-		var p: Vector3 = m + basis * (BODY[s][0] as Vector3)
+		var p: Vector3 = m + basis * BODY_AT[s]
 		var best := CLEAR_CAP
-		var r := float(BODY[s][1]) + MARGIN
+		var r := BODY_MARGIN[s]
 		for k in among:
-			best = minf(best, box_distance(k, p) - r)
+			var q := ((p - ob_o[k]) * ob_b[k]).abs() - ob_h[k]
+			var e := maxf(q.x, maxf(q.y, q.z))
+			if e - r < best + NEAR_ENOUGH:
+				best = minf(best, (e if e <= 0.0 else q.max(Vector3.ZERO).length()) - r)
 		if best <= 0.0:
 			return false
 		cm[s] = best
@@ -472,6 +521,13 @@ func _sweep(a: Vector3, qa: Quaternion, ca: PackedFloat32Array, b: Vector3, qb: 
 
 ## How far each sphere's centre is from the body's centre.
 static var BODY_LENGTH: PackedFloat32Array = _lengths()
+
+## The body's spheres (BODY), packed: where, how big, and how big with MARGIN.
+static var BODY_AT: PackedVector3Array = BODY.map(func(s: Array) -> Vector3: return s[0])
+static var BODY_RADIUS: PackedFloat64Array = BODY.map(func(s: Array) -> float: return float(s[1]))
+## How far each reaches from the body's centre, with MARGIN.
+static var BODY_FAR: PackedFloat64Array = BODY.map(func(s: Array) -> float: return (s[0] as Vector3).length() + float(s[1]) + MARGIN)
+static var BODY_MARGIN: PackedFloat64Array = BODY.map(func(s: Array) -> float: return float(s[1]) + MARGIN)
 
 static func _lengths() -> PackedFloat32Array:
 	var out := PackedFloat32Array()
@@ -674,6 +730,19 @@ var _r_try := 0
 var _r_found: Array = []
 var _r_f := 0
 var _r_kept := 0
+var _r_touch := PackedInt32Array()
+var _r_near := PackedInt32Array()
+var _r_hit := 0
+
+## SPD2: the turns tried at an opening (R_TRY), in their order, for the openings that face one way: each turn, and where
+## it puts his wrist and his spheres from his centre. Worked out as they are first tried.
+class Turns:
+	var rot: Array[Quaternion] = []
+	var wrist := PackedVector3Array()
+	var body := PackedVector3Array()
+## By the way the opening faces.
+var _r_turns := {}
+var _r_turn: Turns = null
 
 func _reach_step() -> bool:
 	match _r_phase:
@@ -711,6 +780,15 @@ func _reach_step() -> bool:
 				return false
 			_r_try = 0
 			_r_phase = R_TRY
+			# SPD2: his wrist is here whatever the turn, so his centre is as far from it as WRIST is long: the solids that can
+			# touch him, and those that can matter to his clearances (near_solids), are found once for all the turns.
+			ops += 1
+			work += ob_o.size() * 2
+			_r_touch = _within(_r_wrist, WRIST.length() + BODY_REACH + MARGIN + 0.05)
+			_r_near = _within(_r_wrist, WRIST.length() + BODY_REACH + CLEAR_CAP + 0.05)
+			if not _r_turns.has(_r_inward):
+				_r_turns[_r_inward] = Turns.new()
+			_r_turn = _r_turns[_r_inward]
 		R_TRY:
 			var per_yaw := REACH_PITCHES.size() * REACH_ROLLS.size()
 			if _r_try >= REACH_YAWS.size() * per_yaw:
@@ -719,19 +797,34 @@ func _reach_step() -> bool:
 				_r_slack += 1
 				_r_phase = R_SLACK
 				return false
-			var yaw: float = REACH_YAWS[_r_try / per_yaw]
-			var pitch: float = REACH_PITCHES[(_r_try / REACH_ROLLS.size()) % REACH_PITCHES.size()]
-			var roll: float = REACH_ROLLS[_r_try % REACH_ROLLS.size()]
+			var turns := _r_turn
+			if _r_try >= turns.rot.size():
+				var yaw: float = REACH_YAWS[_r_try / per_yaw]
+				var pitch: float = REACH_PITCHES[(_r_try / REACH_ROLLS.size()) % REACH_PITCHES.size()]
+				var roll: float = REACH_ROLLS[_r_try % REACH_ROLLS.size()]
+				var f0 := _r_inward.rotated(Vector3.UP, deg_to_rad(yaw))
+				var x0 := Vector3.UP.cross(f0).normalized()
+				var turned := Basis(x0, Vector3.UP, f0).rotated(x0, deg_to_rad(pitch))
+				turns.rot.append(turned.rotated(turned.z, deg_to_rad(roll)).get_rotation_quaternion())
+				var b := Basis(turns.rot[_r_try])
+				turns.wrist.append(b * WRIST)
+				for at in BODY_AT:
+					turns.body.append(b * at)
+			var centre := _r_wrist - turns.wrist[_r_try]
+			var first := _r_try * BODY.size()
+			var i := _r_try
 			_r_try += 1
-			var f0 := _r_inward.rotated(Vector3.UP, deg_to_rad(yaw))
-			var x0 := Vector3.UP.cross(f0).normalized()
-			var turned := Basis(x0, Vector3.UP, f0).rotated(x0, deg_to_rad(pitch))
-			var q := turned.rotated(turned.z, deg_to_rad(roll)).get_rotation_quaternion()
-			var centre := _r_wrist - Basis(q) * WRIST
-			var among := near_solids(centre, EDGE_R_LONG)
-			if quick_clear(centre, q, among):
-				var room := min_of(clearances(centre, q, among))
-				_r_found.append([room, centre, q, _r_wrist])
+			ops += 1
+			# The sphere that touched at the turn before most often touches at this one: it is looked at first.
+			work += _r_touch.size()
+			if _touches(centre + turns.body[first + _r_hit], BODY_MARGIN[_r_hit], _r_touch):
+				return false
+			for s in BODY.size():
+				work += _r_touch.size()
+				if _touches(centre + turns.body[first + s], BODY_MARGIN[s], _r_touch):
+					_r_hit = s
+					return false
+			_r_found.append([_least_room(centre, turns.body, first), centre, turns.rot[i], _r_wrist])
 		R_KEEP:
 			# The clearest, each at least REACH_SPREAD from those kept (so they stand in different places).
 			if _r_f >= _r_found.size() or _r_kept >= REACH_KEEP:
@@ -771,23 +864,30 @@ func _edges_begin() -> void:
 func _edge_candidates(i: int) -> PackedInt32Array:
 	var out := PackedInt32Array()
 	var cells := _cells
-	if kind[i] == LAIR:
+	var ki := kind[i]
+	if ki == LAIR:
 		return out
-	var key := Vector3i((pos[i] / EDGE_R_REACH).floor())
+	var at := pos[i]
+	var turn := rot[i]
+	var key := Vector3i((at / EDGE_R_REACH).floor())
 	for dx: int in [-1, 0, 1]:
 		for dy: int in [-1, 0, 1]:
 			for dz: int in [-1, 0, 1]:
 				var other: Variant = cells.get(key + Vector3i(dx, dy, dz))
 				if other == null:
 					continue
-				for j: int in other:
-					if j <= i or kind[j] == LAIR:
+				for j: int in (other as PackedInt32Array):
+					if j <= i:
 						continue
-					if kind[i] == REACH and kind[j] == REACH:
+					var far := at.distance_to(pos[j])
+					if far > EDGE_R_REACH:
 						continue
-					var long := kind[i] == LINE or kind[j] == LINE or kind[i] == REACH or kind[j] == REACH
-					var reach_edge := kind[i] == REACH or kind[j] == REACH
-					if pos[i].distance_to(pos[j]) > (EDGE_R_REACH if reach_edge else (EDGE_R_LONG if long else EDGE_R)) or rot[i].angle_to(rot[j]) > (EDGE_TURN_LONG if long else EDGE_TURN):
+					var kj := kind[j]
+					if kj == LAIR or (ki == REACH and kj == REACH):
+						continue
+					var reach_edge := ki == REACH or kj == REACH
+					var long := reach_edge or ki == LINE or kj == LINE
+					if far > (EDGE_R_REACH if reach_edge else (EDGE_R_LONG if long else EDGE_R)) or turn.angle_to(rot[j]) > (EDGE_TURN_LONG if long else EDGE_TURN):
 						continue
 					out.append(j)
 	return out
@@ -813,7 +913,19 @@ func _try(i: int, j: int) -> bool:
 	ops += 1
 	var d := pos[i].distance_to(pos[j])
 	if d <= EDGE_R_REACH:
-		return sweep_clear(pos[i], rot[i], clear[i], pos[j], rot[j], clear[j], _near[i])
+		if _near[i].is_empty():
+			return true
+		# SPD2: of the solids near the first pose, those that come within CLEAR_CAP of a sphere somewhere between the two
+		# (its middle is at most half the way from any point of it); the others leave every clearance at CLEAR_CAP.
+		work += _near[i].size()
+		var middle := pos[i].lerp(pos[j], 0.5)
+		var reach := BODY_REACH + CLEAR_CAP + d * 0.5 + 0.05
+		var close := PackedInt32Array()
+		for k in _near[i]:
+			var q := ((middle - ob_o[k]) * ob_b[k]).abs() - ob_h[k]
+			if maxf(q.x, maxf(q.y, q.z)) <= reach and q.max(Vector3.ZERO).length() <= reach:
+				close.append(k)
+		return _sweep(pos[i], rot[i], clear[i], pos[j], rot[j], clear[j], close, ALL_SPHERES, 0)
 	var among := near_solids(pos[i], d)
 	if among.is_empty():
 		return true
@@ -879,6 +991,10 @@ func _keep_step() -> bool:
 				_stack.append(j)
 		return false
 	_joined = _seen
+	# SPD2: what only the build needs goes with it: a server keeps the graphs of several days.
+	_near = []
+	_r_turns = {}
+	_r_turn = null
 	reach.clear()
 	for i in houses.size():
 		var per := []
@@ -894,10 +1010,12 @@ var _stack := PackedInt32Array()
 var _joined := PackedByteArray()
 
 func joined(node: int) -> bool:
+	whole()
 	return node >= 0 and node < _joined.size() and _joined[node] == 1
 
 ## Every opening index of house `h` with a reach pose joined to the lair.
 func openings_of(h: int) -> PackedInt32Array:
+	whole()
 	var out := PackedInt32Array()
 	for r: Dictionary in reach[h]:
 		var index := int(r.opening.index)
@@ -907,6 +1025,7 @@ func openings_of(h: int) -> PackedInt32Array:
 
 ## The reach poses of one opening.
 func reach_nodes(h: int, opening: int) -> PackedInt32Array:
+	whole()
 	var out := PackedInt32Array()
 	for r: Dictionary in reach[h]:
 		if int(r.opening.index) == opening:
@@ -925,6 +1044,7 @@ func edge_time(i: int, j: int, speeds: PackedFloat32Array) -> float:
 
 ## The fastest path from pose `from` to any of `targets` (nodes, from included), or empty when none is joined.
 func path(from: int, targets: PackedInt32Array, speeds: PackedFloat32Array) -> PackedInt32Array:
+	whole()
 	var n := pos.size()
 	var cost := PackedFloat64Array()
 	cost.resize(n)
@@ -1003,6 +1123,7 @@ static func _less(a: Array, b: Array) -> bool:
 
 ## The joined pose nearest a point (ties: the lower index).
 func nearest(p: Vector3, kinds: Array = []) -> int:
+	whole()
 	var best := -1
 	var d := INF
 	for i in pos.size():

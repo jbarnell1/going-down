@@ -662,8 +662,13 @@ static func entity_facing(plan: Floor.FloorPlan) -> StringName:
 # Reading the lattice and blocks back from a plan.
 
 ## The lattice from the plan: the outer ring is never pruned, so the bounding box of level 0's
-## walkway is the lattice. Null if the plan has no square lattice.
+## walkway is the lattice. Null if the plan has no square lattice. Worked out once a plan and everybody's: never edited.
 static func layout_of(plan: Floor.FloorPlan) -> Layout:
+	if plan._lattice == null:
+		plan._lattice = _layout_of(plan)
+	return plan._lattice as Layout
+
+static func _layout_of(plan: Floor.FloorPlan) -> Layout:
 	var x0 := plan.width
 	var y0 := plan.height
 	var x1 := -1
@@ -750,15 +755,23 @@ static func cell_of(p: Vector2i) -> Vector2i:
 ## door cell, on every side where the room ends; rows top to bottom, cells left to right, n e s w.
 static func _slots(plan: Floor.FloorPlan, room: Floor.Room, doors: Dictionary) -> Array[Vector3i]:
 	var out: Array[Vector3i] = []
-	for y in range(room.y, room.y + room.h):
-		for x in range(room.x, room.x + room.w):
-			if doors.has(Floor.pos_index(plan, Floor.Pos.make(room.level, x, y))):
+	var row := room.level * plan.width * plan.height
+	var x1 := room.x + room.w - 1
+	var y1 := room.y + room.h - 1
+	for y in range(room.y, y1 + 1):
+		var edge := y == room.y or y == y1
+		for x in range(room.x, x1 + 1):
+			if (not edge and x != room.x and x != x1) or doors.has(row + y * plan.width + x):
 				continue
-			for k in 4:
-				var nx := x + Floor.dir_dx(DIRS[k])
-				var ny := y + Floor.dir_dy(DIRS[k])
-				if nx < room.x or ny < room.y or nx >= room.x + room.w or ny >= room.y + room.h:
-					out.append(Vector3i(x, y, k))
+			# DIRS: n, e, s, w.
+			if y == room.y:
+				out.append(Vector3i(x, y, 0))
+			if x == x1:
+				out.append(Vector3i(x, y, 1))
+			if y == y1:
+				out.append(Vector3i(x, y, 2))
+			if x == room.x:
+				out.append(Vector3i(x, y, 3))
 	return out
 
 ## A seeded free wall slot of the room (its cell not yet used), or Vector3i(-1, -1, -1).
@@ -805,13 +818,20 @@ static func _centre(room: Floor.Room) -> Vector2i:
 
 ## hides(plan, seed): every hiding place on the floor, zone by zone (ascending zone id), from each
 ## room's shape and doors, the seed choosing which optional ones exist and where. `floor_seed` "" means
-## plan.seed. Rng fork "hides", one sub-fork per zone.
+## plan.seed. Rng fork "hides", one sub-fork per zone. Worked out once a plan and seed: the list is the caller's own, the
+## hides in it are everybody's and are never edited.
 static func hides(plan: Floor.FloorPlan, floor_seed: String = "") -> Array[Hide]:
+	var sd := floor_seed if floor_seed != "" else plan.seed
+	if not plan._hides.has(sd):
+		plan._hides[sd] = _hides(plan, sd)
+	return (plan._hides[sd] as Array[Hide]).duplicate()
+
+static func _hides(plan: Floor.FloorPlan, floor_seed: String) -> Array[Hide]:
 	var out: Array[Hide] = []
 	var lay := layout_of(plan)
 	if lay == null:
 		return out
-	var root := _root(floor_seed if floor_seed != "" else plan.seed, plan.depth).fork("hides")
+	var root := _root(floor_seed, plan.depth).fork("hides")
 	var doors := _door_cells(plan)
 	for zid in lay.zone_ids:
 		var ids: PackedInt32Array = lay.zone_rooms[zid]
@@ -933,7 +953,16 @@ static func _cubby_wall(plan: Floor.FloorPlan, room: Floor.Room, doors: Dictiona
 ## has a quiet loop without that segment. Never in the lobby, on a door's cells, on a hide's inside or
 ## front spot, on a junction or at a stair's ends. `floor_seed` "" means plan.seed. Rng fork "squeak".
 ## A caller that has already resolved this plan and seed's hides can supply that list.
+## Without one they are worked out once a plan and seed.
 static func squeakers(plan: Floor.FloorPlan, floor_seed: String = "", source_hides: Array[Hide] = []) -> PackedInt32Array:
+	if not source_hides.is_empty():
+		return _squeakers(plan, floor_seed, source_hides)
+	var sd := floor_seed if floor_seed != "" else plan.seed
+	if not plan._squeakers.has(sd):
+		plan._squeakers[sd] = _squeakers(plan, sd, source_hides)
+	return (plan._squeakers[sd] as PackedInt32Array).duplicate()
+
+static func _squeakers(plan: Floor.FloorPlan, floor_seed: String, source_hides: Array[Hide]) -> PackedInt32Array:
 	var out := PackedInt32Array()
 	var lay := layout_of(plan)
 	if lay == null:

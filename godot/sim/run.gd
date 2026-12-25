@@ -687,6 +687,22 @@ const PLAY_HIDE_MOST := 0.2
 const PLAY_HIDE_REST := 0.05
 const PLAY_HIDE_FROM := 0.5
 const PLAY_HIDE_TO := 1.5
+## PAY2 (with_fair_pay), what a floor pays set right where bots showed it wrong; each a live setting, read only with it on:
+##  - the Annex asks one player what it always did, two ANNEX_TWO of that (annex.two) and each more ANNEX_EACH of it
+##    (annex.each): a chase pays one player at a time, however many there are, and company ends it;
+##    So the drawers hold what they did (find_base), and a puzzle's envelope counts for the same part of the amount as ever
+##    (fair_share). With two or more, one chase is good for ANNEX_CHASE_MOST of the amount to the one it runs at
+##    (annex.chase_most): from CHASE_FROM of that on the pay sinks, to nothing at all of it. Whoever steps in is paid as always;
+##  - the Groundskeeper's lean pays Hearing.FAIR_LEAN_FAR to FAIR_LEAN_NEAR of the nearness curve;
+##  - on the Ward one visit of the Rigger's is good for WARD_HIDE_MOST of what the floor asks (ward.hide_most), shared out
+##    among those who have recorded it from a hiding place in that visit: each one's pay sinks as their part fills, as in one
+##    count of the Playroom (PLAY_HIDE_FROM, PLAY_HIDE_TO, PLAY_HIDE_REST). Whoever is not hidden is paid as always.
+## Where a pay sinks so, the needle still goes by nearness and the ticking falls to once a second (Instr.EntityTick.left).
+const ANNEX_TWO := 0.6
+const ANNEX_EACH := 0.02
+const ANNEX_CHASE_MOST := 0.5
+const CHASE_FROM := 0.6
+const WARD_HIDE_MOST := 0.05
 ## How far onto the landing side of the wall line the doorway channel reaches, beyond a body's radius.
 const DOOR_ZONE_SLACK := 0.01
 
@@ -1483,6 +1499,12 @@ class RunState:
 	## PZ5, only with the playthings: [the count's number, {player id: what they recorded of it sitting back in that count}].
 	## Replaced, never edited.
 	var play_hid: Array = [-1, {}]
+	## PAY2, what floors pay set right (with_fair_pay; net/host_rules.gd add_fair_pay). Off: nothing below reads it.
+	var fair_pay := false
+	## PAY2, the Ward: [the Rigger's visit, {player id: what they recorded of it from a hiding place}]. Replaced, never edited.
+	var ward_hid: Array = [-1, {}]
+	## PAY2, the Annex: {player id: what they recorded of the chase that runs at them}. Replaced, never edited.
+	var chase_got: Dictionary = {}
 	## G1, the Recreation Room (sim/recreation.gd RecState), or null with the flag off: then nothing reads it. Only
 	## sim/recreation.gd writes it, after the run's own step (net/host_rules.gd step). Replaced, never edited.
 	var recreation: RefCounted = null
@@ -1495,6 +1517,9 @@ class RunState:
 		s.minder_instr = minder_instr
 		s.minder_rec = minder_rec
 		s.play_hid = play_hid
+		s.fair_pay = fair_pay
+		s.ward_hid = ward_hid
+		s.chase_got = chase_got
 		s.last_stand = last_stand
 		s.stand = stand
 		s.orderly_fix = orderly_fix
@@ -1738,12 +1763,31 @@ class _FloorFor:
 	var entity_id: String
 
 static func _floor_for(seed: String, depth: int, deck: Array[StringName], garden_dense: bool = false) -> _FloorFor:
+	var ready := _made_ahead
+	if not ready.is_empty() and ready[0] == seed and ready[1] == depth and ready[2] == deck and ready[3] == garden_dense:
+		_made_ahead = []
+		return ready[4]
 	var f := _FloorFor.new()
 	f.plan = Places.generate(seed, depth, deck, garden_dense)
 	f.car = car_geometry(f.plan)
 	f.orderly = Places.create_resident(f.plan)
 	f.entity_id = Places.entity_id(f.plan.place, depth)
 	return f
+
+## SPD2: a floor made before the crew is there (sim/ahead.gd): [seed, depth, deck, garden, floor]. Whoever asks for that very
+## floor next gets it, once.
+static var _made_ahead: Array = []
+static func make_ahead(seed: String, depth: int, deck: Array[StringName], garden_dense: bool) -> _FloorFor:
+	_made_ahead = []
+	var f := _floor_for(seed, depth, deck, garden_dense)
+	_made_ahead = [seed, depth, deck, garden_dense, f]
+	return f
+
+## The floor the car stops at when the ride down it is on ends.
+static func arrival_depth(s: RunState) -> int:
+	# ED1: an Express landed on this ride stops two floors down (sim/deal.gd arrival_depth). OC1: the ride from the Clinic
+	# passes the second Clinic (Places.next_depth).
+	return next_depth(s) if s.deal != null or s.clinic_once else s.depth + 1
 
 ## The deck a caller gave, or Clinic only.
 static func deck_of(deck: Array) -> Array[StringName]:
@@ -1777,7 +1821,8 @@ static func at_home(s: RunState) -> bool:
 ## 0 at home (depth 0 or less). `tuning` (live settings; null: none): the host's quota.step.
 ## `mult` (DF1's pressure_quota_mult; 1 for none): the quota x this before it is rounded.
 ## `economy` (PY1): the growth by the floor's place in its cycle (1 to 7), times the cycle's multiplier.
-static func floor_quota(depth: int, crew: int, tuning: Settings.Values = null, mult := 1.0, economy := false) -> int:
+## `fair` (PAY2): the Annex asks two players annex.two of what it asks one, and annex.each of it more for each after them.
+static func floor_quota(depth: int, crew: int, tuning: Settings.Values = null, mult := 1.0, economy := false, fair := false) -> int:
 	if depth <= 0:
 		return 0
 	var steps := (economy_depth(depth) if economy else depth) - 1
@@ -1787,6 +1832,8 @@ static func floor_quota(depth: int, crew: int, tuning: Settings.Values = null, m
 	if mult != 1.0:
 		raw *= mult
 	raw *= Settings.f(tuning, &"ward.quota", 100.0) / 100.0 if economy_depth(depth) == 6 else 1.0  # QB1: the Ward's share.
+	if fair and economy_depth(depth) == 3 and crew > 1:
+		raw *= (Settings.f(tuning, &"annex.two", ANNEX_TWO * 100.0) + (crew - 2) * Settings.f(tuning, &"annex.each", ANNEX_EACH * 100.0)) / (100.0 * crew)
 	return maxi(QUOTA_ROUND, roundi(raw / QUOTA_ROUND) * QUOTA_ROUND)
 
 ## The crew a floor quota is for: everyone in the run who has not left the game (the host marks those
@@ -1820,7 +1867,7 @@ static func with_quota(s0: RunState) -> RunState:
 	s.quota = true
 	s.floor_earned = 0.0
 	s.floor_by = {}
-	s.floor_needed = floor_quota(0 if at_home(s) else s.depth, quota_crew(s.players), s.tuning, pressure_quota_mult(s, s.tuning), s.economy_fix)
+	s.floor_needed = floor_quota(0 if at_home(s) else s.depth, quota_crew(s.players), s.tuning, pressure_quota_mult(s, s.tuning), s.economy_fix, s.fair_pay)
 	s.quota_tuning = s.tuning
 	s.quota_met = false
 	return s
@@ -1831,7 +1878,7 @@ static func _new_quota_floor(s: RunState, players: Array[RunPlayer]) -> void:
 		return
 	s.floor_earned = 0.0
 	s.floor_by = {}
-	s.floor_needed = floor_quota(0 if at_home(s) else s.depth, quota_crew(players), s.tuning, pressure_quota_mult(s, s.tuning), s.economy_fix)
+	s.floor_needed = floor_quota(0 if at_home(s) else s.depth, quota_crew(players), s.tuning, pressure_quota_mult(s, s.tuning), s.economy_fix, s.fair_pay)
 	s.quota_tuning = s.tuning
 	s.quota_met = false
 
@@ -1845,7 +1892,7 @@ static func _step_quota(s: RunState, players: Array[RunPlayer]) -> void:
 		if setting:
 			s.quota_tuning = s.tuning
 		# The Reactor (RN1): nothing here gives a reading, so it asks no quota; its lift waits for the power instead.
-		var want := 0 if s.station != null else floor_quota(s.depth, quota_crew(players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix)
+		var want := 0 if s.station != null else floor_quota(s.depth, quota_crew(players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix, s.fair_pay)
 		s.floor_needed = want if setting else mini(s.floor_needed, want)
 
 ## A new run: the crew in the car at floor 1's landing, doors about to open. `deck`: the places its
@@ -1987,6 +2034,13 @@ static func resume_start(s: RunState, game_over := false) -> int:
 		first = maxi(first, Places.next_depth(s.deepest_done, s.deck, s.clinic_once))
 	return first
 
+## SPD2: the floor the coming morning starts on, as _morning works it out.
+static func morning_floor(s: RunState) -> int:
+	var game_over := s.day_result is Dictionary and str((s.day_result as Dictionary).get("kind", "")) == "game_over"
+	if game_over:
+		return 1
+	return resume_start(s) if s.resume_floors else (Places.cycle_start(s.cycles_done) if cycles_on(s) else 1)
+
 ## Turns the doors' closing time on (T6C, see the header): no doors closing.
 static func with_door_time(s0: RunState) -> RunState:
 	var s := s0.copy()
@@ -2123,7 +2177,15 @@ static func with_economy_fix(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.economy_fix = true
 	if s.quota and not s.orientation and s.floor_needed > 0 and not at_home(s):
-		s.floor_needed = 0 if s.station != null else floor_quota(s.depth, quota_crew(s.players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), true)
+		s.floor_needed = 0 if s.station != null else floor_quota(s.depth, quota_crew(s.players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), true, s.fair_pay)
+	return s
+
+## Turns PAY2 on (see ANNEX_EACH). A floor quota already set is set again by the new rule.
+static func with_fair_pay(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.fair_pay = true
+	if s.quota and not s.orientation and s.floor_needed > 0 and not at_home(s):
+		s.floor_needed = 0 if s.station != null else floor_quota(s.depth, quota_crew(s.players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix, true)
 	return s
 
 ## Turns PT4 on (see "PT4" in the header): on every Playroom from now on a player sitting back in a hide records the
@@ -3218,6 +3280,10 @@ static func _crew_tick(s: RunState, players: Array[Instr.CrewPlayer], entities: 
 	var paid := entities
 	if s.last_stand and s.stand != null and s.stand.id != "":
 		paid = LastStand.with_bonus(entities, s.stand.id, s.stand.mult)
+		if s.fair_pay:  # PAY2: a needle that goes by nearness goes by it here too, with the bonus.
+			for i in paid.size():
+				paid[i].shown = entities[i].shown * s.stand.mult
+				paid[i].left = entities[i].left
 	var out := Instr.step_crew(s.plan, s.crew, players, paid, dt, s.tuning)
 	# PY1: the cycle's pay (pay_multiplier: the old depth multiplier with economy_fix off), then the deal's card on top.
 	var mult := pay_multiplier(s)
@@ -3688,8 +3754,64 @@ static func _note_play_hid(s: RunState, ss: Seek.SeekState, dt: float) -> void:
 static func _play_hid_rest(s: RunState, count: int, id: String, hidden: int) -> float:
 	if not s.quota or s.floor_needed <= 0 or int(s.play_hid[0]) != count:
 		return 1.0
-	var part := Settings.f(s.tuning, &"danger.playthings.hide_most", PLAY_HIDE_MOST * 100.0) / 100.0 * s.floor_needed / maxi(1, hidden)
-	return lerpf(1.0, PLAY_HIDE_REST, smoothstep(PLAY_HIDE_FROM, PLAY_HIDE_TO, float((s.play_hid[1] as Dictionary).get(id, 0.0)) / part))
+	var most := Settings.f(s.tuning, &"danger.playthings.hide_most", PLAY_HIDE_MOST * 100.0) / 100.0
+	return _hid_rest(s, most, float((s.play_hid[1] as Dictionary).get(id, 0.0)), hidden)
+
+## What is left of the pay of one of `hidden` who has recorded `got` from hiding, where all of them together are good for
+## `most` of what the floor asks (0: no limit).
+static func _hid_rest(s: RunState, most: float, got: float, hidden: int) -> float:
+	if most <= 0.0:
+		return 1.0
+	return lerpf(1.0, PLAY_HIDE_REST, smoothstep(PLAY_HIDE_FROM, PLAY_HIDE_TO, got / (most * s.floor_needed / maxi(1, hidden))))
+
+## PAY2: the pay of those in the Ward's hiding places (`ids`) in the Rigger's visit `visit`, and the needle left as it was.
+static func _ward_hid_pay(s: RunState, et: Instr.EntityTick, visit: int, ids: Array) -> void:
+	if not s.quota or s.floor_needed <= 0:
+		return
+	if visit >= 0 and int(s.ward_hid[0]) != visit:
+		s.ward_hid = [visit, {}]
+	if ids.is_empty():
+		return
+	var most := Settings.f(s.tuning, &"ward.hide_most", WARD_HIDE_MOST * 100.0) / 100.0
+	var got: Dictionary = s.ward_hid[1]
+	var pay := {}
+	var left := {}
+	for id: String in ids:
+		# Shared by those who have recorded some of this visit, wherever they are now, and this one: a friend hidden in a
+		# house he does not search takes no part of it.
+		pay[id] = _hid_rest(s, most, float(got.get(id, 0.0)), got.size() + (0 if got.has(id) else 1))
+		left[id] = clampf((float(pay[id]) - PLAY_HIDE_REST) / (1.0 - PLAY_HIDE_REST), 0.0, 1.0)
+	et.pay = pay
+	et.left = left
+	et.shown = 1.0
+
+## PAY2: the pay of the one it runs at on the Annex (`who`; "": nobody), as their part of this chase fills.
+static func _chase_pay(s: RunState, et: Instr.EntityTick, players: Array[RunPlayer], who: String) -> void:
+	if who == "" or not s.chase_got.has(who):
+		s.chase_got = {} if who == "" else {who: 0.0}
+	var most := Settings.f(s.tuning, &"annex.chase_most", ANNEX_CHASE_MOST * 100.0) / 100.0 * s.floor_needed
+	if who == "" or most <= 0.0 or not s.quota or s.plan.place != &"annex" or quota_crew(players) < 2:
+		return
+	var left := 1.0 - smoothstep(CHASE_FROM, 1.0, float(s.chase_got[who]) / most)
+	et.pay = {who: left}
+	et.left = {who: left}
+	et.shown = 1.0
+
+## PAY2: notes what the one it runs at recorded this tick.
+static func _note_chase(s: RunState, dt: float) -> void:
+	var got := s.chase_got.duplicate()
+	for m in s.crew.members:
+		if got.has(m.id):
+			got[m.id] = float(got[m.id]) + m.instrument.rate * dt * pay_multiplier(s)
+	s.chase_got = got
+
+## PAY2: notes what those in hiding places recorded this tick.
+static func _note_ward_hid(s: RunState, ids: Array, dt: float) -> void:
+	var got: Dictionary = (s.ward_hid[1] as Dictionary).duplicate()
+	for m in s.crew.members:
+		if ids.has(m.id) and m.instrument.rate > 0.0:
+			got[m.id] = float(got.get(m.id, 0.0)) + m.instrument.rate * dt * pay_multiplier(s)
+	s.ward_hid = [s.ward_hid[0], got]
 
 ## PT4: notes, at the start of a Playroom tick, the count each player's instrument recorded the Minder in on the
 ## tick before (the count's number; nothing outside a count records it).
@@ -3930,7 +4052,7 @@ static func _step_garden(s: RunState, players: Array[RunPlayer], input_of: Dicti
 		var pay := {}
 		for p in players:
 			if p.status == &"ok" and p.body.level == k.body.level:
-				pay[p.id] = Hearing.lean_pay(k, M.hypot2(p.body.x - k.body.x, p.body.z - k.body.z), s.tuning)
+				pay[p.id] = Hearing.lean_pay(k, M.hypot2(p.body.x - k.body.x, p.body.z - k.body.z), s.tuning, s.fair_pay)
 		et.pay = pay
 	return et
 
@@ -5477,6 +5599,8 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 		# The car waits (see the header): a player aboard records nothing, so the open car is safe but unpaid.
 		crew_players.append(Instr.CrewPlayer.make(p.id, p.body, _is_active(p, input_of) and not (s.car_waits and p.aboard)))
 	var out := _crew_tick(s, crew_players, entity_ticks, dt)
+	if not s.chase_got.is_empty():
+		_note_chase(s, dt)
 	s.crew = out.crew
 	for e in out.events:
 		events.append(_with_t(e, t))
@@ -5539,11 +5663,7 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 				_morning(s, players, t, events)
 	# ---- Arriving on the next floor.
 	elif s.phase == &"riding" and s.timer <= EPS:
-		var depth := s.depth + 1
-		if s.deal != null or s.clinic_once:
-			# ED1: an Express landed on this ride stops two floors down (sim/deal.gd arrival_depth). OC1: the ride from
-			# the Clinic passes the second Clinic (Places.next_depth).
-			depth = next_depth(s)
+		var depth := arrival_depth(s)
 		var f := _floor_for(s.seed, depth, s.deck, s.garden_search)
 		var bodies := {}
 		var outside := 0
@@ -6016,6 +6136,8 @@ static func step_ward(prev: RunState, inputs: Array[PlayerInput], crew_rows: Dic
 	# NF1: as on every other floor (before, the Ward's quota stayed what it was on arrival whoever left).
 	if s.gone_mark:
 		_step_quota(s, players)
+	# PAY2: who sits in a hiding place of its homes (net/host.gd).
+	var hidden: Array = opts.get("hidden", []) if s.fair_pay else []
 	var entities: Array[Instr.EntityTick] = []
 	if not web:
 		heard_catches.append_array(caught_events)
@@ -6025,9 +6147,13 @@ static func step_ward(prev: RunState, inputs: Array[PlayerInput], crew_rows: Dic
 		resident.limb = limb
 		# WD1: while he searches a house, only those on its ground floor may record his arm (sim/ward/state.gd recorders).
 		resident.holders = holders
+		if s.fair_pay:
+			_ward_hid_pay(s, resident, int(opts.get("visit", -1)), hidden)
 		entities.append(resident)
 	var reading := _crew_tick(s, crew_holders, entities, dt)
 	s.crew = reading.crew
+	if not hidden.is_empty():
+		_note_ward_hid(s, hidden, dt)
 	for event in reading.events:
 		out.events.append(_with_t(event, s.t))
 		# WD1: the floor quota counts the Ward's readings as on every floor (step_run).
@@ -6669,6 +6795,8 @@ static func _step_lonely(s: RunState, players: Array[RunPlayer], input_of: Dicti
 	var who := Lonely.chased(before, next)
 	et.acting = who != ""
 	et.holders = {who: true} if who != "" else {}
+	if s.fair_pay:
+		_chase_pay(s, et, players, who)
 	for e in er.events:
 		if e["type"] != "caught":
 			continue
@@ -6704,10 +6832,19 @@ static func searching(s: RunState, id: String) -> bool:
 
 ## The floor's quota as set on arrival, for the fill's credit units: the quota's own number, else what it would be.
 static func find_base(s: RunState, players: Array[RunPlayer]) -> int:
+	# PAY2: the Annex asks a crew for less, and its drawers hold what they did.
+	if s.fair_pay and economy_depth(s.depth) == 3:
+		return floor_quota(s.depth, quota_crew(players), s.quota_tuning if s.quota else s.tuning, 1.0, s.economy_fix)
 	# DF1: the fill is the quota without the pressure (more to find would answer the pressure for the crew).
 	if pressure_quota_mult(s, s.quota_tuning) != 1.0:
-		return floor_quota(s.depth, quota_crew(players), s.quota_tuning, 1.0, s.economy_fix)
-	return s.floor_needed if s.quota and s.floor_needed > 0 else floor_quota(s.depth, quota_crew(players), s.tuning, 1.0, s.economy_fix)
+		return floor_quota(s.depth, quota_crew(players), s.quota_tuning, 1.0, s.economy_fix, s.fair_pay)
+	return s.floor_needed if s.quota and s.floor_needed > 0 else floor_quota(s.depth, quota_crew(players), s.tuning, 1.0, s.economy_fix, s.fair_pay)
+
+## PAY2: what the floor asks for, as a part of what its drawers go by (1 on every floor but the Annex).
+static func fair_share(s: RunState, players: Array[RunPlayer]) -> float:
+	if not s.fair_pay or economy_depth(s.depth) != 3:
+		return 1.0
+	return float(floor_quota(s.depth, quota_crew(players), s.quota_tuning, 1.0, s.economy_fix, true)) / float(find_base(s, players))
 
 ## Whether a player is in, getting into or getting out of a hide.
 ## PN3: inside a hide (not getting in or out, which is out in the open).

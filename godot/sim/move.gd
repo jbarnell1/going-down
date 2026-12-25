@@ -375,7 +375,8 @@ static func clear_at(plan: Floor.FloorPlan, solids: Solids, level: int, x: float
 	var s := float(plan.cell_size)
 	if not Floor.is_walkable(plan, level, int(floor(x / s)), int(floor(z / s))):
 		return false
-	return wall_clearance(plan, level, x, z) >= r - CLEARANCE_SLACK and box_clearance(solids, level, x, z) >= r - CLEARANCE_SLACK
+	# The boxes first: they are quicker to ask, and whoever is being settled stands in one.
+	return box_clearance(solids, level, x, z) >= r - CLEARANCE_SLACK and wall_clearance(plan, level, x, z) >= r - CLEARANCE_SLACK
 
 ## Where a body standing in a solid box (put there by a drag, a grab, a relocation, or furniture turning on
 ## under it) is pushed out to: the nearest spot (5 cm rings, out to SETTLE_REACH) in its own cell or one it
@@ -400,6 +401,7 @@ static func _settle_at(plan: Floor.FloorPlan, solids: Solids, body: Body, r: flo
 	var best_d := INF
 	var best := Vector3.ZERO
 	var rings := int(round(SETTLE_REACH / SETTLE_STEP))
+	var levels := {}  # the level a step from the body's cell to each other one leads to
 	for k in range(1, rings + 1):
 		if float(k) * SETTLE_STEP > best_d:
 			break
@@ -431,7 +433,10 @@ static func _settle_at(plan: Floor.FloorPlan, solids: Solids, body: Body, r: flo
 				var cy := int(floor(z / s))
 				var level := body.level
 				if cx != from.x or cy != from.y:
-					level = _level_after_step(plan, from, cx, cy)
+					var to := Vector2i(cx, cy)
+					if not levels.has(to):
+						levels[to] = _level_after_step(plan, from, cx, cy)
+					level = levels[to]
 					if level < 0:
 						continue
 				if not clear_at(plan, solids, level, x, z, r):

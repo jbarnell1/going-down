@@ -125,9 +125,9 @@ func test_ready_long_before_the_crew_can_reach_the_ward(t: T) -> void:
 			while not g.advance(0, 0, Host.ROAM_BUILD_MIN_WORK):
 				calls += 1
 			# The earliest the Ward can start on the lift: the run's first floor is reached without a ride, then each floor
-			# down to HostRules.WARD_DEPTH takes at least the doors' all-aboard count and the ride (sim/run.gd). A run begun
-			# on the Ward, or moved there by the host, finishes the build at once (net/host.gd _finish_roam_build) as before,
-			# on its arrival behind the car's shut doors.
+			# down to HostRules.WARD_DEPTH takes at least the doors' all-aboard count and the ride (sim/run.gd). On a run begun
+			# on the Ward, or moved there by the host, the build goes on while he lies in his lair, and what is left of it is
+			# done when he first asks for a way (net/host.gd start_ward_review, sim/ward/rigger_graph.gd whole).
 			t.check(calls <= Host.ROAM_BUILD_MAX_CALLS and Host.ROAM_BUILD_MAX_CALLS / 20.0 < earliest_s,
 				"%s seed %d: at most %d calls on any machine (work %d, %d a call); at 20 a second done in %.0f s, before the Ward could start (%.0f s)" % [
 				layout, seed_value, calls, g.work, Host.ROAM_BUILD_MIN_WORK, calls / 20.0, earliest_s])

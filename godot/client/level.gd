@@ -62,6 +62,7 @@ const DOOR_FRAMES := preload("res://client/door_frames.gd")
 const CLINIC_DRESS := preload("res://client/clinic_dress.gd")
 const CLINIC_FLOOR_DRESS := preload("res://client/clinic_floor_dress.gd")
 const LAMP_CUT := preload("res://client/lamp_cut.gd")
+const WEAR := preload("res://client/wear.gd")
 const Hides = preload("res://sim/hides.gd")
 const ClinicPlan = preload("res://sim/clinic.gd")
 const PlayroomLib = preload("res://sim/playroom.gd")
@@ -89,6 +90,7 @@ var mat_rail: ShaderMaterial
 var _passage := {}
 var mat_glow: ShaderMaterial
 var _chunks := {}
+var _wear: WEAR = null
 var main_lights: Array[Light3D] = []
 var _base_energy: Array[float] = []
 var panels: Array = []           # [{mat, col, dead}]
@@ -181,6 +183,9 @@ static func _shader(path: String) -> Shader:
 
 func build(p: Dictionary, seed_text: String, source_plan: FloorLib.FloorPlan = null, source_hides: Array[PlayroomLib.Hide] = []) -> void:
 	_build_place(p, seed_text, source_plan, source_hides)
+	# WEAR1: the floors under the seventh, more ruined each time a place comes round (client/wear.gd; null on the rest).
+	if _wear != null:
+		_wear.dress()
 	split_storeys()
 	# CL9: last, on the finished floor: a patch that meets more lamps than the renderer lights a mesh with is cut.
 	LAMP_CUT.fit(self)
@@ -223,6 +228,7 @@ func _build_place(p: Dictionary, seed_text: String, source_plan: FloorLib.FloorP
 	for d in dist:
 		max_dist = maxi(max_dist, d)
 	_index_rooms()
+	_wear = WEAR.begin(self)
 	# The Prison hub and the Annex have their own looks (client/prison_view.gd, client/annex_view.gd);
 	# everything below is the Clinic's.
 	if str(p.get("place", "")) == "prison":
@@ -384,6 +390,8 @@ func _floor_quad(level: int, x: int, y: int, h: float, up: bool, what: String) -
 	var x0 := x * S
 	var z0 := y * S
 	var c := Color(corruption(level, x, y), _rng.randf(), 0.0)
+	if _wear != null and what == "aceil":
+		c = _wear.ceiling_code(level, x, y)
 	var st := _st(level, x0 + 1, z0 + 1, what)
 	var a := Vector3(x0, h, z0)
 	var b := Vector3(x0 + S, h, z0)
@@ -413,7 +421,8 @@ func _build_floors_and_ceilings() -> void:
 func _wall_face(level: int, ax: float, az: float, bx: float, bz: float, y0: float, y1: float, n: Vector3, cx: int, cy: int, what := "wall") -> void:
 	var base := level * LH
 	var st := _st(level, (ax + bx) * 0.5 + n.x * 0.5, (az + bz) * 0.5 + n.z * 0.5, what)
-	var c := Color(corruption(level, cx, cy), _rng.randf(), 0.0)
+	# WEAR1: COLOR.b says which torn wallpaper a deep Annex wall has; 0 everywhere else, as it was.
+	var c := Color(corruption(level, cx, cy), _rng.randf(), 0.0 if _wear == null else _wear.wall_code(level, cx, cy, n, Vector2(bx - ax, bz - az).length(), what))
 	var p0 := Vector3(ax, base + y0, az)
 	var p1 := Vector3(bx, base + y0, bz)
 	var p2 := Vector3(bx, base + y1, bz)

@@ -449,7 +449,13 @@ func frame(rec: Dictionary, ht: float, _delta: float) -> void:
 		_sound(rec, ht)
 	ease_duck(ht)
 	if _player != null and is_instance_valid(_player):
-		_player.volume_db = float(_player.get_meta(&"v0", _player.volume_db)) - _duck
+		_set_duck(_player)
+
+## A player at its own level less the duck, and the most it may play at too (max_db): close by, a sound stands at that, and
+## lowering its level alone took only part of the duck off it there.
+func _set_duck(p: AudioStreamPlayer3D) -> void:
+	p.volume_db = float(p.get_meta(&"v0", p.volume_db)) - _duck
+	p.max_db = -_duck
 
 ## Moves the duck toward duck_db() at DUCK_DB per DUCK_EASE seconds of host time (the first call takes it at once).
 func ease_duck(ht: float) -> float:
@@ -516,7 +522,7 @@ func _cue(name: String, from: float) -> AudioStreamPlayer3D:
 	if p != null:
 		p.max_distance = minf(p.max_distance, float(row[2]))
 		p.set_meta(&"v0", p.volume_db)
-		p.volume_db -= _duck
+		_set_duck(p)
 	return p
 
 # --- sound -----------------------------------------------------------------------------------------------------------

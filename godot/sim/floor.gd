@@ -152,6 +152,8 @@ class FloorPlan:
 	var _has_reachable := false
 	var _hides := {}  # hides.gd hides_for: seed -> the floor's hides
 	var _shapes := {}  # hides.gd shape_of: room id -> [room, its shape]
+	var _lattice: RefCounted = null  # playroom.gd layout_of
+	var _squeakers := {}  # playroom.gd squeakers: seed -> the tiles
 
 	## A shallow copy with fresh caches (TypeScript: { ...plan }). Arrays are copied, items shared.
 	func copy() -> FloorPlan:

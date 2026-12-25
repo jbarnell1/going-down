@@ -295,13 +295,47 @@ static func _new_floor(c: Ctx, key: String) -> void:
 	if key == "":
 		return
 	var s := c.s
-	var place := place_of(s, c.ward)
+	var l := draw(s, c.ward, d)
+	if l == null:
+		return
+	for k in l.chosen:
+		var placed := _laid_ahead(k, _asked(l, k, d.records))
+		if l.extras.has(k) and not placed.is_empty():
+			var once := d.once.duplicate()
+			once[String(k)] = [key, s.day_index, _day_number(s)]
+			d.once = once
+		for r in placed:
+			d.records.append(_record_of(r, k, d.next_id, c.t))
+			d.next_id += 1
+
+## The kinds drawn for a floor and what they are given to place by (SPD2: apart from _new_floor, so that sim/ahead.gd can go
+## through it before the crew is there).
+class Laying:
+	extends RefCounted
+	var s: Run.RunState
+	var ward: Variant = null
+	var chosen: Array[StringName] = []
+	var extras: Array[StringName] = []
+	var floor_seed := ""
+	var clear: Array[Dictionary] = []
+	var steps := PackedInt32Array()
+	## lay_ahead: how many kinds are done, and their records.
+	var done := 0
+	var records: Array[Dictionary] = []
+
+## The draw for the floor `s` is on, or null when no kind can stand there. `d0`: its dangers (null: the run's own).
+static func draw(s: Run.RunState, ward: Variant, d0: DangerFloor = null) -> Laying:
+	var d := d0 if d0 != null else s.dangers as DangerFloor
+	var key := floor_key(s, ward)
+	if key == "":
+		return null
+	var place := place_of(s, ward)
 	var candidates: Array[StringName] = []
 	var extras: Array[StringName] = []
 	for k in d.kinds:
 		var places: Array = info(k).get("places", [])
 		if places.has(String(place)) and kind_of(k) != null:
-			if c.ward != null and bool(info(k).get("active", false)):
+			if ward != null and bool(info(k).get("active", false)):
 				continue
 			if is_extra(k):
 				if _may_place_extra(s, d, k, key):
@@ -309,7 +343,7 @@ static func _new_floor(c: Ctx, key: String) -> void:
 				continue
 			candidates.append(k)
 	if candidates.is_empty() and extras.is_empty():
-		return
+		return null
 	var floor_seed := Run.day_seed(s.seed, s.day_index) + ":%d" % s.depth
 	var want := Settings.i(s.tuning, &"danger.per_floor_deep", PER_FLOOR_DEEP) if s.depth >= Settings.i(s.tuning, &"danger.deep_from", DEEP_FROM) \
 		else Settings.i(s.tuning, &"danger.per_floor", PER_FLOOR)
@@ -322,50 +356,95 @@ static func _new_floor(c: Ctx, key: String) -> void:
 		pool.remove_at(i)
 	sort_names(chosen)
 	chosen.append_array(extras)
-	var clear := keep_clear_of(s, c.ward)
-	var steps := PackedInt32Array()
-	if s.plan != null and c.ward == null:
-		steps = Floor.distances_from(s.plan, s.plan.landing)
-	for k in chosen:
-		var p := Api.Place.new()
-		p.plan = s.plan if c.ward == null else null
-		p.ward = c.ward
-		p.place = place
-		p.depth = s.depth
-		p.floor_seed = floor_seed
-		p.tuning = s.tuning
-		p.car = s.car if c.ward == null else null
-		p.rng = Rng.make_rng(floor_seed + ":danger:" + String(k))
-		p.lift_steps = steps
-		p.keep_clear = clear
-		p.taken = d.records.duplicate()
-		if extras.has(k):
-			p.pieces = _floor_pieces(s)
-			p.hides = _floor_hides(s)
-			p.flares = _flares(s)
-			p.crew = Run.quota_crew(s.players)
-		var placed: Array[Dictionary] = kind_of(k).place(p)
-		var first: StringName = kind_of(k).states()[0]
-		if extras.has(k) and not placed.is_empty():
-			var once := d.once.duplicate()
-			once[String(k)] = [key, s.day_index, _day_number(s)]
-			d.once = once
-		for r in placed:
-			var rec := r.duplicate(true)
-			rec["id"] = d.next_id
-			d.next_id += 1
-			rec["kind"] = k
-			rec["since"] = c.t
-			if not rec.has("state"):
-				rec["state"] = first
-			for f: String in ["x", "y", "z", "yaw"]:
-				rec[f] = float(rec.get(f, 0.0))
-			rec["level"] = int(rec.get("level", 0))
-			if not rec.has("n"):
-				rec["n"] = []
-			if not rec.has("k"):
-				rec["k"] = {}
-			d.records.append(rec)
+	var l := Laying.new()
+	l.s = s
+	l.ward = ward
+	l.chosen = chosen
+	l.extras = extras
+	l.floor_seed = floor_seed
+	l.clear = keep_clear_of(s, ward)
+	if s.plan != null and ward == null:
+		l.steps = Floor.distances_from(s.plan, s.plan.landing)
+	return l
+
+## What kind `k` is given to place by, after `records`.
+static func _asked(l: Laying, k: StringName, records: Array[Dictionary]) -> Api.Place:
+	var s := l.s
+	var p := Api.Place.new()
+	p.plan = s.plan if l.ward == null else null
+	p.ward = l.ward
+	p.place = place_of(s, l.ward)
+	p.depth = s.depth
+	p.floor_seed = l.floor_seed
+	p.tuning = s.tuning
+	p.car = s.car if l.ward == null else null
+	p.rng = Rng.make_rng(l.floor_seed + ":danger:" + String(k))
+	p.lift_steps = l.steps
+	p.keep_clear = l.clear
+	p.taken = records.duplicate()
+	if l.extras.has(k):
+		p.pieces = _floor_pieces(s)
+		p.hides = _floor_hides(s)
+		p.flares = _flares(s)
+		p.crew = Run.quota_crew(s.players)
+	return p
+
+## A placed record as the floor keeps it.
+static func _record_of(r: Dictionary, k: StringName, id: int, t: float) -> Dictionary:
+	var rec := r.duplicate(true)
+	rec["id"] = id
+	rec["kind"] = k
+	rec["since"] = t
+	if not rec.has("state"):
+		rec["state"] = kind_of(k).states()[0]
+	for f: String in ["x", "y", "z", "yaw"]:
+		rec[f] = float(rec.get(f, 0.0))
+	rec["level"] = int(rec.get("level", 0))
+	if not rec.has("n"):
+		rec["n"] = []
+	if not rec.has("k"):
+		rec["k"] = {}
+	return rec
+
+## SPD2: what kinds have placed on a floor nobody is on yet (sim/ahead.gd): [kind, what it was given, its records].
+const AHEAD_MOST := 8
+static var _ahead: Array = []
+
+## The next kind of `l` places, ahead; false when all have.
+static func lay_ahead(l: Laying) -> bool:
+	if l.done >= l.chosen.size():
+		return false
+	var k := l.chosen[l.done]
+	l.done += 1
+	var p := _asked(l, k, l.records)
+	var placed: Array[Dictionary] = kind_of(k).place(p)
+	_ahead.append([k, p, placed])
+	if _ahead.size() > AHEAD_MOST:
+		_ahead.pop_front()
+	for r in placed:
+		l.records.append(_record_of(r, k, 0, 0.0))
+	return true
+
+## What kind `k` places by `p`: what it placed ahead when it was given the very same, else it places now.
+static func _laid_ahead(k: StringName, p: Api.Place) -> Array[Dictionary]:
+	for i in _ahead.size():
+		if _ahead[i][0] == k and _same_place(_ahead[i][1], p):
+			return _ahead.pop_at(i)[2]
+	return kind_of(k).place(p)
+
+## Whether two askings are the same: every field of Api.Place but the generator, which is made from the floor's seed and the
+## kind. The records before it are compared without their numbers and times, which no kind places by.
+static func _same_place(a: Api.Place, b: Api.Place) -> bool:
+	return is_same(a.plan, b.plan) and is_same(a.ward, b.ward) and a.place == b.place and a.depth == b.depth and a.floor_seed == b.floor_seed \
+		and is_same(a.tuning, b.tuning) and is_same(a.car, b.car) and a.flares == b.flares and a.crew == b.crew and a.lift_steps == b.lift_steps \
+		and a.keep_clear == b.keep_clear and a.pieces == b.pieces and a.hides == b.hides and _bare(a.taken) == _bare(b.taken)
+
+static func _bare(records: Array[Dictionary]) -> Array:
+	return records.map(func(r: Dictionary) -> Dictionary:
+		var out := r.duplicate()
+		out.erase("id")
+		out.erase("since")
+		return out)
 
 ## The floor's furniture, made once a floor (it is slow to make).
 static var _pieces_of: Array = [null, false, []]
@@ -771,7 +850,8 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 			Run._add_found(s, str(a[0]), credits, FOUND_PIECE + rid, t)
 			c.events.append({"type": "dangerFound", "t": t, "id": rid, "playerId": str(a[0]), "credits": credits})
 			if d.kinds.has(&"playthings"):
-				_to_floor(s, str(a[0]), credits)
+				# PAY2: where the drawers hold more than the amount goes by, the same part of the amount as ever.
+				_to_floor(s, str(a[0]), roundi(float(credits) * Run.fair_share(s, c.players)))
 			return true
 		&"work":
 			# PZ5: [at, by, how much of the bar (0 to 1), how far their own meter shows it (m, 0: not now), how loud (0 to 1)].
@@ -862,7 +942,7 @@ static func drawer_worth(s: Run.RunState) -> float:
 		var fill: Run.Findables.Fill = (s.find as Run.Findables.FindFloor).fill
 		if fill != null and fill.credit_pieces > 0:
 			return float(fill.credits) / float(fill.credit_pieces)
-	return maxf(1.0, 0.03 * float(s.floor_needed))
+	return maxf(1.0, 0.03 * float(s.floor_needed) / Run.fair_share(s, s.players))
 
 ## Whether an active ask may take player `id` (index k): an active kind, not on the Ward, the down rule on, the
 ## player up, and someone else still up after.

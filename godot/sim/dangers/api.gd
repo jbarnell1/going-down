@@ -39,15 +39,27 @@ class Place:
 
 	## Whether a disc of radius r at (level, x, z) touches none of keep_clear.
 	func clear(level: int, x: float, z: float, r: float) -> bool:
-		for c: Dictionary in keep_clear:
-			if int(c["level"]) != level:
-				continue
-			var dx := x - float(c["x"])
-			var dz := z - float(c["z"])
-			var reach := r + float(c["r"])
+		if _discs_of != keep_clear.size():
+			_discs = {}
+			_discs_of = keep_clear.size()
+			for c: Dictionary in keep_clear:
+				var on: PackedFloat64Array = _discs.get(int(c["level"]), PackedFloat64Array())
+				on.append_array(PackedFloat64Array([float(c["x"]), float(c["z"]), float(c["r"])]))
+				_discs[int(c["level"])] = on
+		if not _discs.has(level):
+			return true
+		var discs: PackedFloat64Array = _discs[level]
+		for i in range(0, discs.size(), 3):
+			var dx := x - discs[i]
+			var dz := z - discs[i + 1]
+			var reach := r + discs[i + 2]
 			if dx * dx + dz * dz < reach * reach:
 				return false
 		return true
+
+	## clear()'s discs, by level: x, z, r of each; and how many there were when they were laid out.
+	var _discs := {}
+	var _discs_of := -1
 
 ## One player as a kind sees them this tick.
 class Who:

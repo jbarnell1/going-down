@@ -17,11 +17,16 @@ const HAND_PATH := "res://assets/ward/search-hand.glb"
 const WardSkin = preload("res://client/ward/skin.gd")
 const HomesDress = preload("res://client/ward/homes_dress.gd")
 const WardFloorDress = preload("res://client/ward_floor_dress.gd")
+const Sfx = preload("res://client/sfx.gd")
 ## AW1: the height fog under the decks (world y, density): the drop reads as haze, not a black void.
 const FOG_HEIGHT := -4.0
 const FOG_HEIGHT_DENSITY := 0.08
 ## The loaded line: the library's net creak (assets/sfx/playroom/net_flap.ogg, the owner's; SOURCES.md).
 const WARNING_PATH := "res://assets/sfx/playroom/net_flap.ogg"
+## His loaded line plays on the level everything else does (Sfx.BASE_DB), and its unit size makes up for it: from 5 m on it
+## is as loud as with 5.0 and no base level. It may not be less there: told from the hum to 16 m instead of 21, the first of
+## it that a crew could tell came later than the rules mean it to on nearly half of his ways to a house.
+const WARNING_UNIT := 8.9
 ## The rig (assets_src/blender/rigger/build_rigger.py) is authored around the abdomen. The forward wrist sits 3.82 m
 ## ahead of that origin; the host supplies the contact at the sill, not the abdomen.
 const RIGGER_WRIST := Vector3(1.81, 0.88, 3.82)
@@ -844,6 +849,8 @@ func play_event(event: Dictionary) -> void:
 		# WC1: the lines creak as the cocoon is hung, and as it is cut (the loaded line's own take, on its own player).
 		var creak := AudioStreamPlayer3D.new()
 		creak.stream = load_sound.stream
+		creak.volume_db = load_sound.volume_db
+		creak.max_db = load_sound.max_db
 		creak.unit_size = load_sound.unit_size
 		creak.max_distance = load_sound.max_distance
 		add_child(creak)
@@ -878,7 +885,8 @@ func play_event(event: Dictionary) -> void:
 ## hand is in view (the cue carries the door's place). The recording is the library's metal door take (client/sfx.gd
 ## search_locker); no new sound. Each rattle played: {house, door, at}, for the tests.
 const RATTLE_PATH := "res://assets/sfx/search/locker.ogg"
-const RATTLE_UNIT := 3.0
+## On the base level too: as loud from 3 m on as with 3.0 and none, so that it is told in every room of its house.
+const RATTLE_UNIT := 5.3
 const RATTLE_FAR := 30.0
 var rattles: Array[Dictionary] = []
 
@@ -890,6 +898,8 @@ func _door_rattle(event: Dictionary) -> void:
 	if ResourceLoader.exists(RATTLE_PATH):
 		player.stream = load(RATTLE_PATH)
 	player.bus = &"Effects"
+	player.volume_db = Sfx.BASE_DB
+	player.max_db = 0.0
 	player.unit_size = RATTLE_UNIT
 	player.max_distance = RATTLE_FAR
 	add_child(player)
@@ -1755,7 +1765,9 @@ func _build_rigger() -> void:
 	rope.mesh = ribbon
 	add_child(rope)
 	load_sound.stream = load(WARNING_PATH) as AudioStream
-	load_sound.unit_size = 5.0
+	load_sound.volume_db = Sfx.BASE_DB
+	load_sound.max_db = 0.0
+	load_sound.unit_size = WARNING_UNIT
 	load_sound.max_distance = 42.0
 	add_child(load_sound)
 

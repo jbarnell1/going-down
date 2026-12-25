@@ -9,6 +9,7 @@
 #   5. The count: a toy steps back under it by the whole of what it should.
 #   6. Eight at once stay under the limiter.
 #   7. A toy tells what it is doing: nearly wound, let go, how far the marble got, right or wrong.
+#   8. The Ward's own two: the Rigger's loaded line, which is a warning, and a shut door's rattle.
 #
 # The ear here is a rule of thumb and not a person: a sound is told from the room when, in some band a third of an octave
 # wide between 160 Hz and 8 kHz, it comes within 3 dB of what the room has there. Under that small speakers play little.
@@ -21,10 +22,12 @@ const Lens = preload("res://tests/test_lens_lock_view.gd")
 const Pipes = preload("res://tests/test_standpipes_view.gd")
 const Weight = preload("res://tests/test_counterweight_view.gd")
 const Toys = preload("res://tests/test_playthings_view.gd")
+const Homes = preload("res://tests/test_ward_homes_view.gd")
 const KindView = preload("res://client/dangers/kind_view.gd")
 const Noises = preload("res://sim/noise.gd")
 const TempView = preload("res://client/temp_view.gd")
 const MinderView = preload("res://client/minder_view.gd")
+const WardView = preload("res://client/ward/view.gd")
 const WakingToys = preload("res://client/dangers/waking_toys_view.gd")
 
 const RATE := 22050
@@ -53,6 +56,8 @@ class Snd extends RefCounted:
 	var unit := 1.0
 	var far := 0.0
 	var loops := false
+	## The engine's own distance filter, in the clear (over 20 kHz: none).
+	var cut := 20500.0
 
 	func gain(d: float, wall := false) -> float:
 		if d >= far:
@@ -63,8 +68,9 @@ class Snd extends RefCounted:
 	func ways(d: float, wall := false) -> PackedFloat64Array:
 		var out := PackedFloat64Array()
 		var g := gain(d, wall)
+		var at := KindView.MUFFLED_CUTOFF_HZ if wall else cut
 		for hz in HZ:
-			out.append(g + (Me._shelf_db(hz, KindView.MUFFLED_CUTOFF_HZ, -24.0 * (1.0 - minf(1.0, db_to_linear(g)))) if wall else 0.0))
+			out.append(g + (Me._shelf_db(hz, at, -24.0 * (1.0 - minf(1.0, db_to_linear(g)))) if at < 20000.0 else 0.0))
 		return out
 
 	func key() -> String:
@@ -98,6 +104,7 @@ static func _snd(name: String, room: String, p: AudioStreamPlayer3D, from := 0.0
 	s.top = p.max_db
 	s.unit = p.unit_size
 	s.far = p.max_distance
+	s.cut = p.attenuation_filter_cutoff_hz
 	s.loops = (p.stream is AudioStreamOggVorbis and (p.stream as AudioStreamOggVorbis).loop) or (p.stream is AudioStreamWAV and (p.stream as AudioStreamWAV).loop_mode != AudioStreamWAV.LOOP_DISABLED)
 	return s
 
@@ -460,7 +467,7 @@ static func _resident(room: String, d: float) -> Array:
 			return ["orderly/trolley_squeak", Sfx.BASE_DB + Sfx.trolley_db(pow(1.0 - d / 34.0, 2.0), false) + linear_to_db(1.0 - d / 40.0)]
 		"garden":
 			return ["arboretum/badge_1", minf(0.0, Sfx.BASE_DB + 6.0 + linear_to_db(5.0 / d)) + linear_to_db(1.0 - d / 34.0)]
-	return ["playroom/net_flap", minf(3.0, linear_to_db(5.0 / d)) + linear_to_db(1.0 - d / 42.0)]
+	return ["playroom/net_flap", minf(0.0, Sfx.BASE_DB + linear_to_db(WardView.WARNING_UNIT / d)) + linear_to_db(1.0 - d / 42.0)]
 
 static var _comes := {}
 
@@ -617,3 +624,42 @@ func test_a_toy_tells_what_it_is_doing(t: T) -> void:
 
 static func _files(v: Node) -> Array:
 	return _players(v).map(func(p: AudioStreamPlayer3D) -> String: return p.stream.resource_path.get_file())
+
+# --- 8. the Ward's own ----------------------------------------------------------------------------------------------------------
+
+## The Rigger's weight on a line is what a crew hears of him first, and the Ward has it sound at least 3.35 s before his
+## hand is in a room. Measured over 80 of his ways to a house: who can tell it 21 m off gets that on all but one of them,
+## who can tell it only 16 m off misses it on nearly half. So it is told at 20 m, and nowhere from 5 m on quieter than it
+## was before it was put on the base level (volume 0, unit size 5, max_db 3). No wall muffles it: the view plays it clear.
+## Break: view.gd WARNING_UNIT 5.0.
+## A rattle says at which door of the house the hand was stopped: told in every room of that house. Break: RATTLE_UNIT 3.0;
+## and view.gd _door_rattle without its volume_db line.
+func test_the_wards_warning_and_rattle(t: T) -> void:
+	var view := Homes._view(8143, Homes.Layout.to_wire(Homes._homes()))
+	var line := _snd("the Rigger's line", "ward", view.load_sound)
+	t.check(_reach(line) >= 20, "his line is told from the hum at 20 m (%d)" % _reach(line))
+	view.play_event({"type": "ward_hung", "id": "p1", "x": 0.0, "y": 0.0, "z": 0.0})
+	view.play_event({"type": "ward_door_rattle", "house": 1, "door": 0, "x": 0.0, "y": 0.0, "z": 0.0, "t": 1.0})
+	var hung: AudioStreamPlayer3D = null
+	for p: AudioStreamPlayer3D in _players(view):
+		if p != view.load_sound and p.stream == view.load_sound.stream:
+			hung = p
+	var rattle := _snd("a door's rattle", "ward", view.get_node("DoorRattle") as AudioStreamPlayer3D)
+	for row: Array in [[line, 5.0, 42.0], [_snd("the line at a hanging", "ward", hung), 5.0, 42.0], [rattle, 3.0, 30.0]]:
+		var s: Snd = row[0]
+		t.eq([s.vol, s.top], [Sfx.BASE_DB, 0.0], "%s: on the base level, never louder than its file" % s.name)
+		t.check(float(_of(s)["loud"]) + s.gain(1.0) <= V - 2.5, "%s: under the voice beside it (%.1f LU)" % [s.name, float(_of(s)["loud"]) + s.gain(1.0) - V])
+		for d in range(int(row[1]), int(row[2])):
+			var was := minf(linear_to_db(float(row[1]) / d), 3.0) + linear_to_db(1.0 - d / float(row[2]))
+			t.check(absf(s.gain(d) - was) < 0.1, "%s: %d m off as loud as it was (%.1f, %.1f dB)" % [s.name, d, s.gain(d), was])
+	t.note("his line: told to %d m" % _reach(line))
+	# From any shut door to any room of its house, over some seeds.
+	var most := 0.0
+	for seed_value: int in [8143, 11, 502]:
+		for house: Homes.House in Homes.Ward.new(seed_value, Homes._homes()).houses:
+			for door: Dictionary in house.inner_doors:
+				for room: StringName in house.areas:
+					most = maxf(most, (house.to_world(door["at"]) + Vector3.UP).distance_to(house.to_world(house.areas[room]) + Vector3.UP * (1.65 - Homes.House.ARM_HEIGHT)))
+	t.check(most > 3.0 and _over(rattle, most) >= 0.0, "told in every room of its house, %.1f m off at most (%.0f dB over the hum)" % [most, _over(rattle, most)])
+	t.note("a rattle: told to %d m, its house's furthest room %.1f m" % [_reach(rattle), most])
+	view.free()

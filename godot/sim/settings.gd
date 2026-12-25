@@ -161,6 +161,10 @@ const ROWS: Array = [
 	[&"temp.speed", &"temp", "HUNT SPEED", "how fast it chases a player who is alone", "m/s", 3.9, 2.4, 4.8, 0.05, &"now", &"LS1", F],
 	[&"temp.dark_speed", &"temp", "SPEED IN THE BLACKOUT", "the same, while the lights are out before the car", "m/s", 3.9, 2.4, 4.8, 0.05, &"now", &"LS1", F],
 	[&"temp.alone_speed", &"temp", "HUNT SPEED, PLAYING ALONE", "its chase in a run of one player (slower than a walk)", "m/s", 2.6, 1.5, 4.5, 0.1, &"now", &"LS1", F],
+	# PAY2 (sim/run.gd floor_quota, fair_pay).
+	[&"annex.two", &"temp", "THE ANNEX ASKS TWO PLAYERS", "in 100 of what it asks of one player alone", "in 100", 60.0, 25.0, 200.0, 1.0, &"floor", &"PAY2", W],
+	[&"annex.each", &"temp", "THE ANNEX ASKS, EACH MORE PLAYER", "each player after the second adds this much of what one is asked for", "in 100", 2.0, 0.0, 100.0, 1.0, &"floor", &"PAY2", W],
+	[&"annex.chase_most", &"temp", "ONE CHASE PAYS THE CHASED", "with two or more, at most this much of what the floor asks (0: no limit)", "in 100", 50.0, 0.0, 100.0, 1.0, &"now", &"PAY2", W],
 	# The Minder (the Playroom).
 	[&"minder.stroll", &"minder", "STROLL SPEED", "tidying, outside a count", "m/s", 1.2, 0.6, 2.0, 0.1, &"now", &"LS4", F],
 	[&"minder.search_speed", &"minder", "SEARCH SPEED", "going from hide to hide in a count", "m/s", 3.0, 1.5, 4.5, 0.1, &"now", &"LS1", F],
@@ -213,8 +217,8 @@ const ROWS: Array = [
 	[&"groundskeeper.turn", &"groundskeeper", "LISTENING TURN", "how fast its head turns while it listens", "deg/s", 30.0, 10.0, 90.0, 5.0, &"now", &"AR", F],
 	# QB1: what recording it pays (sim/hearing.gd lean_pay), of the nearness curve.
 	[&"groundskeeper.pay_come", &"groundskeeper", "ITS COMING PAYS", "in 100 of the usual pay, for recording it on its way to a noise", "in 100", 100.0, 0.0, 300.0, 5.0, &"now", &"QB1", W],
-	[&"groundskeeper.pay_far", &"groundskeeper", "ITS LEAN PAYS, FROM AFAR", "in 100 of the usual pay, at the lean's range and beyond", "in 100", 150.0, 0.0, 300.0, 5.0, &"now", &"QB1", W],
-	[&"groundskeeper.pay_near", &"groundskeeper", "ITS LEAN PAYS, AT ITS REACH", "in 100 of the usual pay, as near as it can take you", "in 100", 300.0, 0.0, 400.0, 5.0, &"now", &"QB1", W],
+	[&"groundskeeper.pay_far", &"groundskeeper", "ITS LEAN PAYS, FROM AFAR", "in 100 of the usual pay, at the lean's range and beyond", "in 100", 50.0, 0.0, 300.0, 5.0, &"now", &"QB1", W],
+	[&"groundskeeper.pay_near", &"groundskeeper", "ITS LEAN PAYS, AT ITS REACH", "in 100 of the usual pay, as near as it can take you", "in 100", 125.0, 0.0, 400.0, 5.0, &"now", &"QB1", W],
 	[&"noise.creep_loud", &"groundskeeper", "HEARS A CREEP ON LITTER WITHIN", "a creep on litter or gravel (on moss it is silent)", "m", 2.5, 1.0, 5.0, 0.5, &"now", &"AR", F],
 	[&"noise.walk_moss", &"groundskeeper", "HEARS A WALK ON MOSS WITHIN", "a walk on moss or worn path", "m", 3.0, 1.0, 6.0, 0.5, &"now", &"AR", F],
 	[&"noise.walk_litter", &"groundskeeper", "HEARS A WALK ON LITTER WITHIN", "a walk on leaf litter", "m", 8.0, 4.0, 14.0, 0.5, &"now", &"AR", F],
@@ -335,6 +339,8 @@ const ROWS: Array = [
 	[&"ward.rise", &"ward", "HOUSES HANG WITHIN", "metres above or below the lift's cottage; walkways never steeper than 1 in 5.5", "m", 1.5, 0.0, 3.0, 0.1, &"floor", &"WG1", F],
 	# QB1: the Ward's share of what its depth would ask (sim/run.gd floor_quota).
 	[&"ward.quota", &"ward", "THE WARD ASKS", "in 100 of the floor quota its depth would ask", "in 100", 100.0, 25.0, 150.0, 5.0, &"floor", &"QB1", W],
+	# PAY2 (sim/run.gd fair_pay).
+	[&"ward.hide_most", &"ward", "ONE VISIT PAYS HIDERS", "of what the floor asks, shared out among those in hiding places; as a hider's part fills, it pays less and less, to next to nothing (0: no limit)", "in 100", 5.0, 0.0, 100.0, 1.0, &"now", &"PAY2", W],
 	# Players: stamina.
 	[&"stamina.tank", &"stamina", "A FULL TANK SPRINTS FOR", "seconds of sprinting in a full tank", "s", 7.0, 3.0, 15.0, 0.5, &"now", &"LS5", F],
 	[&"stamina.refill_walk", &"stamina", "REFILL, WALKING", "empty to full", "s", 8.0, 3.0, 20.0, 0.5, &"now", &"LS5", F],
@@ -699,6 +705,8 @@ const WIRED_IDS: Array[StringName] = [
 	&"orderly.catch_dance",
 	# QB1: the lean's pay and the Ward's quota (its coming's pay waits for sim/run.gd to ask while it comes).
 	&"groundskeeper.pay_far", &"groundskeeper.pay_near", &"ward.quota",
+	# PAY2.
+	&"annex.two", &"annex.each", &"annex.chase_most", &"ward.hide_most",
 	# LS4: the lift and the dark.
 	&"lift.false_stop", &"lift.board", &"lift.hold", &"lift.ride",
 	# DOOR1: all aboard.

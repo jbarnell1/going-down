@@ -131,14 +131,31 @@ static var _cache := {}
 ## streams: build() only reads them from the cache. Rise and sway as the rules send them (Gusts.rise_secs and
 ## sway_secs of the room's settings); other values are simply made at build() as before.
 static func prewarm(rise: float, sway: float) -> void:
+	_made_by_now()
 	wind(rise, sway)
 	muffled(rise, sway)
 	walkway(rise, sway)
 	stumble()
 	own_stumble()
 
+## SPD2: the same, beside the game, on the ride down to the Ward: making them takes most of a second, and in the frame that
+## builds the Ward it was most of what that frame took. Whoever wants a sound before the work is done waits for the rest of
+## it. A browser has no thread to spare: there they are made with the Ward, as before.
+static var _making := -1
+static func prewarm_beside(rise: float, sway: float) -> void:
+	if _making >= 0 or OS.has_feature("web") or prewarmed(rise, sway):
+		return
+	_making = WorkerThreadPool.add_task(prewarm.bind(rise, sway), false, "the Ward's wind")
+
+## Before anything reads or writes the sounds kept: the work beside the game is over (from that work itself: nothing).
+static func _made_by_now() -> void:
+	if _making >= 0 and OS.get_thread_caller_id() == OS.get_main_thread_id():
+		WorkerThreadPool.wait_for_task_completion(_making)
+		_making = -1
+
 ## Tests: whether the sounds for this rise and sway are made already.
 static func prewarmed(rise: float, sway: float) -> bool:
+	_made_by_now()
 	return _cache.has("wind:%.2f:%.2f" % [rise, sway]) and _cache.has("muffled:%.2f:%.2f" % [rise, sway]) 		and _cache.has("walkway:%.2f:%.2f" % [rise, sway]) and _cache.has("stumble") and _cache.has("own")
 
 func build(rec: Dictionary, ctx: Dictionary) -> void:
@@ -238,6 +255,7 @@ func _mat(color: Color, emit := 0.0) -> StandardMaterial3D:
 ## per tenth, shared.
 func _chain_mat(down: float) -> StandardMaterial3D:
 	var k := "chain%d" % roundi(down * 10.0)
+	_made_by_now()
 	if _cache.has(k):
 		return _cache[k]
 	var m := _mat(CHAIN_STEEL)
@@ -259,6 +277,7 @@ func _rust() -> StandardMaterial3D:
 
 ## A soft round alpha texture (full in the middle, nothing at the edge), for dust and the lantern's pool.
 static func _soft() -> GradientTexture2D:
+	_made_by_now()
 	if _cache.has("soft"):
 		return _cache["soft"]
 	var g := Gradient.new()
@@ -915,6 +934,7 @@ static func _fit(a: PackedFloat32Array, category: StringName) -> AudioStreamWAV:
 ## SWAY_UNDER_DB under the rise's peak and falling away over its last second; then a short tail. Nothing above about
 ## 1.2 kHz is loud, so the Rigger's creak (a crack at 1.6 to 6 kHz) still cuts through it. One stream, no seam.
 static func wind(rise: float, sway: float) -> AudioStreamWAV:
+	_made_by_now()
 	var key := "wind:%.2f:%.2f" % [rise, sway]
 	if _cache.has(key):
 		return _cache[key]
@@ -988,6 +1008,7 @@ static func _wind_raw(rise: float, sway: float) -> PackedFloat32Array:
 ## The wind as an ear inside a house hears it: the same stream low-passed at the base's MUFFLED_CUTOFF_HZ (two poles);
 ## its gain (MUFFLED_GAIN) is the player's volume.
 static func muffled(rise: float, sway: float) -> AudioStreamWAV:
+	_made_by_now()
 	var key := "muffled:%.2f:%.2f" % [rise, sway]
 	if _cache.has(key):
 		return _cache[key]
@@ -1009,6 +1030,7 @@ static func muffled(rise: float, sway: float) -> AudioStreamWAV:
 ## metal partials at about 2.1, 3.4 and 5.7 kHz). No creak of a loaded line: that is the Rigger's alone. The clicks
 ## are kept dull (low-passed at 1.8 kHz) so the walkways never fill the creak's band.
 static func walkway(rise: float, sway: float) -> AudioStreamWAV:
+	_made_by_now()
 	var key := "walkway:%.2f:%.2f" % [rise, sway]
 	if _cache.has(key):
 		return _cache[key]
@@ -1069,6 +1091,7 @@ static func walkway(rise: float, sway: float) -> AudioStreamWAV:
 ## A stumble as everyone hears it: two heavy board bangs (a 110 to 130 Hz thump, so small speakers still carry it, and a
 ## woody crack under 2.5 kHz) and a scuff.
 static func stumble() -> AudioStreamWAV:
+	_made_by_now()
 	if _cache.has("stumble"):
 		return _cache["stumble"]
 	var a := _stumble_raw()
@@ -1107,6 +1130,7 @@ static func _stumble_raw() -> PackedFloat32Array:
 
 ## In the stumbler's own ears: the bang close and a sharp breath in.
 static func own_stumble() -> AudioStreamWAV:
+	_made_by_now()
 	if _cache.has("own"):
 		return _cache["own"]
 	var bang := _stumble_raw()

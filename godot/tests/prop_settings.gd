@@ -89,6 +89,7 @@ const PropDeal = preload("res://tests/prop_deal.gd")
 const PropDealRead = preload("res://tests/prop_deal_read.gd")
 const PropTerminal = preload("res://tests/prop_terminal.gd")
 const PropSplit = preload("res://tests/prop_split.gd")
+const PropFair = preload("res://tests/prop_fair_pay.gd")
 const Split = preload("res://sim/split.gd")
 
 const DT := 0.05
@@ -110,6 +111,10 @@ const PROOFS := {
 	&"groundskeeper.pay_far": "test_groundskeeper_pay",
 	&"groundskeeper.pay_near": "test_groundskeeper_pay",
 	&"ward.quota": "test_ward_quota_share",
+	&"annex.two": "test_annex_asks",
+	&"annex.each": "test_annex_asks",
+	&"annex.chase_most": "test_annex_chase_most",
+	&"ward.hide_most": "test_ward_hide_most",
 	&"groundskeeper.sweep": "test_garden_state_clock_settings",
 	&"groundskeeper.turn": "test_garden_state_clock_settings",
 	&"noise.creep_loud": "test_garden_noise_table_settings",
@@ -393,6 +398,7 @@ const PROOFS := {
 
 ## The rows of later pieces wired so far (sim/settings.gd WIRED_IDS), in the registry's order.
 const MORE: Array[StringName] = [
+	&"annex.two", &"annex.each", &"annex.chase_most",
 	&"groundskeeper.tilt", &"groundskeeper.beat", &"groundskeeper.sweep", &"groundskeeper.turn",
 	&"groundskeeper.pay_far", &"groundskeeper.pay_near",
 	&"noise.creep_loud", &"noise.walk_moss", &"noise.walk_litter", &"noise.walk_gravel", &"noise.twig",
@@ -404,7 +410,7 @@ const MORE: Array[StringName] = [
 	&"shop.price.marker", &"shop.price.glow", &"shop.price.flash", &"shop.price.speed", &"shop.price.toy", &"shop.price.salts", &"shop.glow", &"badge.chance", &"badge.depth_chance",
 	&"tenant.minutes",
 	&"reactor.power_hold", &"reactor.wake_after", &"reactor.wake_gap", &"reactor.crawl_time", &"reactor.crawl_speed", &"reactor.run_speed",
-	&"ward.lift_minutes", &"rigger.call_heard", &"rigger.cut_heard", &"ward.lift_clock", &"ward.carry_time", &"ward.cut_time", &"ward.spread", &"ward.rise", &"ward.quota",
+	&"ward.lift_minutes", &"rigger.call_heard", &"rigger.cut_heard", &"ward.lift_clock", &"ward.carry_time", &"ward.cut_time", &"ward.spread", &"ward.rise", &"ward.quota", &"ward.hide_most",
 	&"rigger.steps_reach", &"rigger.click_reach", &"rigger.open_heard", &"rigger.door_heard", &"rigger.move_on", &"rigger.record_inside", &"rigger.room_warn", &"rigger.probe", &"rigger.arm_speed", &"rigger.alone_arm_speed", &"rigger.arm_back",
 	&"rigger.climb_speed", &"rigger.crawl_speed", &"rigger.lair_speed", &"rigger.linger", &"rigger.opening_time", &"rigger.feel", &"rigger.openings", &"rigger.loud", &"rigger.chase_time", &"rigger.chase_gap", &"rigger.chase_gain", &"rigger.chase_top", &"rigger.reach_pause",
 	&"reactor.alone_scale", &"reactor.pair_scale", &"reactor.crawl_keep", &"reactor.feed", &"reactor.stand_off",
@@ -541,8 +547,10 @@ static func game_values() -> Dictionary:
 		&"groundskeeper.tilt": Hearing.TILT,
 		&"groundskeeper.beat": Hearing.BEAT,
 		&"groundskeeper.pay_come": Hearing.COME_PAY * 100.0,
-		&"groundskeeper.pay_far": Hearing.LEAN_PAY_FAR * 100.0,
-		&"groundskeeper.pay_near": Hearing.LEAN_PAY_NEAR * 100.0,
+		# PAY2: what floors pay set right (on in the game's rooms).
+		&"annex.two": Run.ANNEX_TWO * 100.0, &"annex.each": Run.ANNEX_EACH * 100.0, &"annex.chase_most": Run.ANNEX_CHASE_MOST * 100.0, &"ward.hide_most": Run.WARD_HIDE_MOST * 100.0,
+		&"groundskeeper.pay_far": Hearing.FAIR_LEAN_FAR * 100.0,
+		&"groundskeeper.pay_near": Hearing.FAIR_LEAN_NEAR * 100.0,
 		&"ward.quota": 100.0,
 		&"groundskeeper.sweep": Hearing.SWEEP,
 		&"groundskeeper.turn": Hearing.TURN,
@@ -777,7 +785,8 @@ func test_registry_rows(t: T) -> void:
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
 	# QB1 added the Groundskeeper's three pay rows and the Ward's share of the quota.
-	t.eq(rows.size(), 283, "rows in the registry (OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time)")
+	# PAY2 added what the Annex asks (two) and what one visit pays hiders on the Ward.
+	t.eq(rows.size(), 287, "rows in the registry (OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -825,8 +834,8 @@ func test_registry_rows(t: T) -> void:
 		if TEN.has(s.id) or MORE.has(s.id) or KEEPER_SIX.has(s.id):
 			want.append(s.id)
 	t.check(wired == want and want.size() == TEN.size() + MORE.size() + KEEPER_SIX.size(), "the wired rows are exactly those of LS1 and the groups wired since, in order: %s" % str(wired))
-	t.eq(by_group.get(&"residents", 0), 129, "residents (QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
-	t.eq(by_group.get(&"lift", 0), 21, "the lift and the dark (and the Ward's quota, QB1, its lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
+	t.eq(by_group.get(&"residents", 0), 132, "residents (PAY2 added what the Annex asks and what one chase pays, three, QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
+	t.eq(by_group.get(&"lift", 0), 22, "the lift and the dark (and what one visit pays hiders, PAY2, the Ward's quota, QB1, its lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
 	t.eq(by_group.get(&"players", 0), 44, "players (DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
 	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
@@ -3036,7 +3045,9 @@ func test_groundskeeper_pay(t: T) -> void:
 		k.mode = mode
 		for d: float in [0.5, Hearing.REACH, 2.1, 3.0, 3.7, Hearing.LEAN_RANGE, 9.0]:
 			t.eq(Hearing.lean_pay(k, d, Settings.make({&"groundskeeper.pay_come": 100.0, &"groundskeeper.pay_far": 150.0, &"groundskeeper.pay_near": 300.0})),
-				Hearing.lean_pay(k, d), "%s at %.1f m: today's numbers are the untuned ones" % [mode, d])
+				Hearing.lean_pay(k, d), "%s at %.1f m: the old numbers are the untuned ones" % [mode, d])
+			t.eq(Hearing.lean_pay(k, d, Settings.make({&"groundskeeper.pay_come": 100.0, &"groundskeeper.pay_far": Settings.today(&"groundskeeper.pay_far"), &"groundskeeper.pay_near": Settings.today(&"groundskeeper.pay_near")}), true),
+				Hearing.lean_pay(k, d, null, true), "%s at %.1f m, with PAY2: today's numbers are the untuned ones" % [mode, d])
 	k.mode = &"coming"
 	for v: float in [0.0, 50.0, 200.0]:
 		t.eq(Hearing.lean_pay(k, 3.0, Settings.make({&"groundskeeper.pay_come": v})), v / 100.0, "its coming at %.0f in 100" % v)
@@ -3058,6 +3069,44 @@ func test_ward_quota_share(t: T) -> void:
 					t.check(absf(float(half) - today * 0.5) <= Run.QUOTA_ROUND, "floor %d (a Ward) for %d at 50: %d of %d" % [depth, n, half, today])
 				else:
 					t.eq(half, today, "floor %d (no Ward) for %d at 50 is untouched" % [depth, n])
+
+## PAY2: what the Annex asks of two, and of each more, in 100 of what it asks one player.
+func test_annex_asks(t: T) -> void:
+	var one := float(Run.floor_quota(3, 1))
+	for two: float in [50.0, 70.0, 200.0]:
+		for each: float in [0.0, 10.0, 100.0]:
+			var tun := Settings.make({&"annex.two": two, &"annex.each": each})
+			for n: int in [2, 3, 8]:
+				var asks := Run.floor_quota(3, n, tun, 1.0, true, true)
+				t.check(absf(asks - one * (two + (n - 2) * each) / 100.0) <= Run.QUOTA_ROUND * n, "%.0f and %.0f for each more: %d asked of %d" % [two, each, asks, n])
+	var today := Settings.make({&"annex.two": Settings.today(&"annex.two"), &"annex.each": Settings.today(&"annex.each")})
+	for n in range(1, 9):
+		t.eq(Run.floor_quota(3, n, today, 1.0, true, true), Run.floor_quota(3, n, null, 1.0, true, true), "today's numbers for %d are the untuned ones" % n)
+
+## PAY2: what one chase on the Annex is good for to the one it runs at (tests/prop_fair_pay.gd plays it).
+func test_annex_chase_most(t: T) -> void:
+	var paid := {}
+	for v: float in [20.0, 50.0, 0.0]:
+		paid[v] = PropFair.Chase.new(true, 4, {&"annex.chase_most": v}).play(60.0)
+	var asks := float(Run.floor_quota(3, 4, null, 1.0, true, true))
+	t.check(absf(paid[20.0] - 0.2 * asks) < 0.03 * asks and absf(paid[50.0] - 0.5 * asks) < 0.03 * asks, "20 and 50 in 100: %.0f and %.0f of %.0f" % [paid[20.0], paid[50.0], asks])
+	t.check(paid[0.0] > asks * 2.0, "0: no limit (%.0f)" % paid[0.0])
+	t.eq(PropFair.Chase.new(true, 4, {&"annex.chase_most": Settings.today(&"annex.chase_most")}).play(60.0), PropFair.Chase.new(true, 4).play(60.0), "today's number is the untuned one")
+
+## PAY2: what one visit of the Rigger's is good for to those in hiding places (tests/prop_fair_pay.gd plays it).
+func test_ward_hide_most(t: T) -> void:
+	var last := 0.0
+	for v: float in [Settings.today(&"ward.hide_most"), 20.0, 50.0, 0.0]:
+		var visit := PropFair.Visit.new(true, 1, {&"ward.hide_most": v})
+		visit.play(60.0, ["p0"], 1, false)
+		var got: float = visit.got["p0"]
+		t.check(got > last * 1.3, "at %.0f in 100: %.0f of %d in a minute" % [v, got, visit.s.floor_needed])
+		last = got
+	var plain := PropFair.Visit.new(true, 1)
+	plain.play(60.0, ["p0"], 1, false)
+	var today := PropFair.Visit.new(true, 1, {&"ward.hide_most": Settings.today(&"ward.hide_most")})
+	today.play(60.0, ["p0"], 1, false)
+	t.eq(str(today.got), str(plain.got), "today's number is the untuned one")
 
 func test_quota_step(t: T) -> void:
 	for step: float in [1.0, Run.QUOTA_DEPTH_STEP, 2.0]:

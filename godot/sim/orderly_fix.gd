@@ -69,20 +69,29 @@ static func starts(plan: Floor.FloorPlan, seed: String, depth: int, car: PackedF
 	var at := Move.body_at_cell(plan, plan.landing)
 	var eyes: Array[Relocate.Eye] = [Relocate.Eye.make("#landing", at, 1.65, plan.landing, false)]
 	var k := Entity.orderly_body()
-	var unseen: Array[int] = []
-	for c in cands:
-		if Relocate.out_of_view(plan, eyes, Move.body_at_cell(plan, Floor.pos_from_index(plan, c)), k):
-			unseen.append(c)
-	var pool := unseen if not unseen.is_empty() else cands
+	# The first in the shuffle's order out of view; the cells after it are looked at only when one is asked for (a cell's
+	# sight lines are slow to test, and there are hundreds).
+	var unseen := func(c: int) -> bool: return Relocate.out_of_view(plan, eyes, Move.body_at_cell(plan, Floor.pos_from_index(plan, c)), k)
+	var at_first := 0
+	while at_first < cands.size() and not unseen.call(cands[at_first]):
+		at_first += 1
+	var none_unseen := at_first == cands.size()
+	var pool := cands if none_unseen else cands.slice(at_first)
 	var first := pool[0]
 	out.append(Floor.pos_from_index(plan, first))
 	if count < 2:
 		return out
 	var from_first := Floor.distances_from(plan, Floor.pos_from_index(plan, first))
 	var cs := float(plan.cell_size)
+	var looked := {}
 	for apart: float in [SECOND_APART, SECOND_APART_MIN, cs]:
 		for c in pool:
 			if c != first and from_first[c] >= 0 and float(from_first[c]) * cs >= apart - EPS:
+				if not none_unseen:
+					if not looked.has(c):
+						looked[c] = unseen.call(c)
+					if not looked[c]:
+						continue
 				out.append(Floor.pos_from_index(plan, c))
 				return out
 	return out

@@ -111,23 +111,38 @@ var loud := {}
 ## The last catch by the chase, for the caught player's sequence (WC1): the hand, his wrist and his body then.
 var last_catch := {}
 
-func _init(ward_: RefCounted, build := true) -> void:
+## `going`: his graph, perhaps still being built (net/host.gd start_ward_review); null: the kept one, or built now.
+func _init(ward_: RefCounted, build := true, going: G = null) -> void:
 	ward = ward_
 	if not build:
 		# A screen's copy: his pose is set from the host's snapshot (client/ward/view.gd walk_model_rigger).
 		return
-	g = graph_for(ward)
+	g = going if going != null else graph_for(ward)
+	while not g.lair_known():
+		g.advance(0)
 	from_node = g.lair
 	at = g.pos[g.lair]
 	turn = g.rot[g.lair]
 
-## The graph of a Ward's layout, built once per seed in this process (it depends on nothing else) and shared.
+## The graph of a Ward's layout, built once per seed in this process (it depends on nothing else) and shared. The
+## newest KEEP of them (SPD2: a server runs for weeks, and every day of a run has its own).
+const KEEP := 64
 static var _graphs := {}
 static var _lock := Mutex.new()
 
 ## The cache's key for a Ward: its seed and its layout's options (WG1).
 static func key_for(w: Variant) -> String:
-	return "%d|%s" % [int(w.layout.seed), JSON.stringify(w.get("layout_options") if w.get("layout_options") != null else {})]
+	return key_of(int(w.layout.seed), w.get("layout_options") if w.get("layout_options") != null else {})
+
+static func key_of(seed_value: int, options: Dictionary) -> String:
+	return "%d|%s" % [seed_value, JSON.stringify(options)]
+
+## The finished graph kept under a key, or null.
+static func kept(key: String) -> G:
+	_lock.lock()
+	var found: G = _graphs.get(key)
+	_lock.unlock()
+	return found
 
 ## A build of a Ward's graph to do in pieces (net/host.gd _prebuild_roam): advance() it; once it is done, `keep` it
 ## and graph_for finds it.
@@ -137,23 +152,23 @@ static func begin_graph(w: Variant) -> G:
 	return g
 
 static func keep(w: Variant, g: G) -> void:
+	_put(key_for(w), g)
+
+static func _put(key: String, g: G) -> void:
 	_lock.lock()
-	_graphs[key_for(w)] = g
+	_graphs.erase(key)
+	_graphs[key] = g
+	while _graphs.size() > KEEP:
+		_graphs.erase(_graphs.keys()[0])
 	_lock.unlock()
 
 static func graph_for(w: Variant) -> G:
 	var key := key_for(w)
-	_lock.lock()
-	var found: Variant = _graphs.get(key)
-	_lock.unlock()
+	var found := kept(key)
 	if found != null:
 		return found
 	var built := G.build(w.layout, w.houses, w.lift_door()) as G
-	_lock.lock()
-	if _graphs.size() > 64:
-		_graphs.clear()
-	_graphs[key] = built
-	_lock.unlock()
+	_put(key, built)
 	return built
 
 func _f(id: StringName, fallback: float) -> float:
@@ -233,6 +248,7 @@ func _best_opening(house: int, area: StringName, point: Vector3, start: int) -> 
 
 ## Seconds from `start` to every node.
 func _costs(start: int) -> PackedFloat64Array:
+	g.whole()
 	var n := g.pos.size()
 	var cost := PackedFloat64Array()
 	cost.resize(n)

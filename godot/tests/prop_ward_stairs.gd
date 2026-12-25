@@ -92,7 +92,9 @@ func test_the_flag_reaches_the_rules(t: T) -> void:
 	var local := FileAccess.get_file_as_string("res://net/local_room.gd")
 	t.check(local.contains("late_floors_on() and not _orientation_playtest and ward_layout and HostRules.ward_stairs_by_arg(),"), "net/local_room.gd passes it (before DG0's dangers), with the layout")
 	var host := FileAccess.get_file_as_string("res://net/host.gd")
-	t.eq(host.count("if ward_stairs():\n\t\toptions[\"stairs\"] = 1"), 2, "net/host.gd puts it in the options of both of its Wards")
+	# SPD2: every Ward and graph the host makes takes its options from one place (_ward_options), and there is no other.
+	t.eq(host.count("if ward_stairs():\n\t\toptions[\"stairs\"] = 1"), host.count("WardLayout.options("), "net/host.gd puts it in the options wherever it makes them")
+	t.eq(host.count("WardLayout.options("), 1, "and it makes them in one place")
 
 func test_the_wire_carries_it(t: T) -> void:
 	for homes: bool in [false, true]:

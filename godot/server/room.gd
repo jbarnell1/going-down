@@ -635,6 +635,9 @@ func _start(now: float) -> void:
 	# RX4: the Reactor's stopped engine is solid when started with engine_solid=1 (the home server is).
 	if not (ward_review or reactor_review or orientation_review) and HostRules.engine_solid_by_arg():
 		rules.add_engine_solid()
+	# PAY2: what floors pay set right when started with fair_pay=1.
+	if not (ward_review or reactor_review or orientation_review) and HostRules.fair_pay_by_arg():
+		rules.add_fair_pay()
 	if orientation_review:
 		rules.enable_orientation()
 	elif orientation_campaign and not playtest_run:

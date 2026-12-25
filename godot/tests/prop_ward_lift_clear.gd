@@ -318,4 +318,5 @@ func test_the_wire_and_the_rooms(t: T) -> void:
 	var local := FileAccess.get_file_as_string("res://net/local_room.gd")
 	t.check(local.contains("late_floors_on() and not _orientation_playtest and ward_layout and HostRules.ward_lift_clear_by_arg(),"), "net/local_room.gd passes it, with the layout (WH1's ward_homes_ follows it)")
 	var host := FileAccess.get_file_as_string("res://net/host.gd")
-	t.check(host.contains("WardLayout.options(state.tuning, ward_lift_clear())") and host.contains("WardLayout.options(state.tuning if state != null else null, ward_lift_clear())"), "net/host.gd builds both of its Wards with it")
+	# SPD2: the Ward and its graph's take their options from one place (_ward_options), and there is no other.
+	t.check(host.count("WardLayout.options(") == 1 and host.contains("WardLayout.options(state.tuning if state != null else null, ward_lift_clear())"), "net/host.gd builds every Ward with it")

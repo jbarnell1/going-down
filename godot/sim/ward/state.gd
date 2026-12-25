@@ -100,9 +100,10 @@ var _speeds := {}
 
 ## RR1: turns the solid, crawling Rigger on (builds his surface graph from this Ward's layout). `shown`: a screen's
 ## walk model, which never steps him and only places his body where the host says (no graph is built).
-func enable_roam(shown := false) -> void:
+## `going`: his graph where the host is still building it (SPD2; net/host.gd).
+func enable_roam(shown := false, going: Roam.G = null) -> void:
 	if roam == null:
-		roam = Roam.new(self, not shown)
+		roam = Roam.new(self, not shown, going)
 
 ## WC1, the lift called from a far house (net/host_rules.gd ward_call; the owner, 20 Nov: "There should be nothing
 ## special mechanically ... except that in the ward the button for the elevator is on the other side"). With `called`

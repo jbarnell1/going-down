@@ -1336,6 +1336,35 @@ static func _duck_after(v: Node3D, hv: FakeCount, rec: Dictionary, phase: String
 	var pl: AudioStreamPlayer3D = v.get("_player")
 	return pl.volume_db if pl != null else 99.0
 
+## How loud a player is `d` metres off (dB on its file), as the engine reckons it: its volume and the distance, at most
+## max_db, then the fade to nothing at max_distance.
+static func _at_ear(p: AudioStreamPlayer3D, d: float) -> float:
+	return minf(p.volume_db + linear_to_db(p.unit_size / d), p.max_db) + linear_to_db(1.0 - d / p.max_distance)
+
+## The duck is all there for whoever stands beside the toy, where a sound stands at the most it may play at: with that left
+## as it was, the song lost 5.5 of its 10 dB a metre off, and none of the search's 4.
+## Break: _set_duck without its max_db line.
+func test_the_duck_is_whole_beside_the_toy(t: T) -> void:
+	if _child():
+		return
+	var got := _duck_rig()
+	var v: Node3D = got[0]
+	var hv: FakeCount = got[1]
+	var rec: Dictionary = got[2]
+	var far: Array[float] = [0.5, 1.0, 3.0, 12.0]
+	var full: Array = far.map(func(d: float) -> float: return _at_ear(v.get("_player"), d))
+	for row: Array in [["hide", View.DUCK_DB, 5.1], ["seek", View.DUCK_SEARCH_DB, 5.6], ["over", 0.0, 6.1]]:
+		_duck_after(v, hv, rec, row[0], row[2], View.DUCK_EASE + 0.05)
+		for i in far.size():
+			var less: float = full[i] - _at_ear(v.get("_player"), far[i])
+			t.check(absf(less - float(row[1])) < 0.01, "%s: %.1f dB quieter %.1f m off, of %.0f" % [row[0], less, far[i], row[1]])
+	# One that begins while it is ducked is as quiet from its first instant.
+	_duck_after(v, hv, rec, "hide", 6.6, View.DUCK_EASE + 0.05)
+	var begun: AudioStreamPlayer3D = v.call("_cue", "song", 0.0)
+	t.check(absf(full[1] - _at_ear(begun, 1.0) - View.DUCK_DB) < 0.01, "begun during the count: %.1f dB quieter" % (full[1] - _at_ear(begun, 1.0)))
+	v.free()
+	hv.free()
+
 func test_view_ducks_under_the_count(t: T) -> void:
 	if _child():
 		return

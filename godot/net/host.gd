@@ -157,6 +157,7 @@ const Shop = preload("res://sim/shop.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
 const StationPlan = preload("res://sim/station.gd")
 const HostMove = preload("res://sim/host_move.gd")
+const Ahead = preload("res://sim/ahead.gd")
 
 const EPS := 1e-9
 const TICK := Session.TICK
@@ -497,7 +498,9 @@ func update(now: float) -> void:
 	while next_tick_at() <= now + 1e-9:
 		_step(now)
 	# RR1: a piece of the crawling Rigger's graph, between ticks (_prebuild_roam).
+	_prebuild_roam()
 	_advance_roam_build()
+	_lay_ahead()
 	_lay_out_floor()
 
 ## Applies the seen reports that have arrived since the last tick now, between ticks.
@@ -1034,19 +1037,19 @@ func start_ward_review(review_seed: int, place_crew := false) -> void:
 	_reactor_plan = null
 	# WG1: with the run flag ward_layout (net/host_rules.gd) the layout comes from the seed and the host's live
 	# settings in force now (ward.spread, ward.rise); the snapshot carries them so every screen builds the same.
-	var options := WardLayout.options(state.tuning if state != null else null, ward_lift_clear()) if ward_layout() else {}
-	# WH1: the homes (net/host_rules.gd ward_homes) ride in the layout's options, so every screen builds the same.
-	if ward_homes():
-		options["homes"] = 1
-	# ST1: a stair's body (net/host_rules.gd ward_stairs) rides there too, so every screen walks by the same rule.
-	if ward_stairs():
-		options["stairs"] = 1
-	_ward_review = Ward.new(review_seed, options)
-	# RR1: the solid, crawling Rigger (net/host_rules.gd rigger_roam); off, the Ward is exactly as before. His graph
-	# was started on a worker thread with the late floors (_prebuild_roam); wait for it rather than build it twice.
+	var options := _ward_options()
+	_ward_review = _ahead.take_ward(review_seed, options) if _ahead != null else null
+	if _ward_review == null:
+		_ward_review = Ward.new(review_seed, options)
+	# RR1: the solid, crawling Rigger (net/host_rules.gd rigger_roam); off, the Ward is exactly as before. SPD2: his graph
+	# is built ahead (_prebuild_roam). Where the Ward comes first (a run begun on it), it is not waited for: he lies in his
+	# lair until he hears somebody, the building goes on between ticks meanwhile, and what is left is done when he does.
 	if rigger_roam():
-		_finish_roam_build()
-		_ward_review.enable_roam()
+		if late_floors and RiggerRoam.kept(RiggerRoam.key_of(review_seed, options)) == null:
+			_begin_roam(review_seed, options)
+			_ward_review.enable_roam(false, _roam_build)
+		else:
+			_ward_review.enable_roam()
 	_ward_plan = state.plan
 	_ward_use.clear()
 	# WC1: the lift called from its station, unless the host has the clock back (ward.lift_clock, read now), and the web.
@@ -1165,6 +1168,10 @@ func _step_ward_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> Run.R
 	for k in range(before, ward_events.size()):
 		if StringName(str(ward_events[k].kind)) == &"struggle_lost":
 			opts["struggle_lost"] = true
+	# PAY2 (the run's fair_pay): who sits in a hiding place, and which of his visits this is.
+	if s.fair_pay:
+		opts["hidden"] = _ward_review.hidden.keys()
+		opts["visit"] = roundi(_ward_review.encounter_at / TICK)
 	if called:
 		opts["car"] = _ward_car
 		opts["call_at"] = _ward_review.station
@@ -2232,38 +2239,93 @@ static func pressure_block(s: Run.RunState) -> Variant:
 			free.append(p.id)
 	return {"light": Run.pressure_near_light(s), "heals": Run.pressure_heals_left(s), "free": free}
 
-## RR1: the crawling Rigger's surface graph takes seconds to build (sim/ward/rigger_graph.gd). The run's Ward seed is
-## known from the start (late_seed), so it is built in pieces of ROAM_BUILD_US a tick (update) from when the late floors
-## are turned on, long before the crew reaches floor 6; only a run begun on floor 6 builds it at once. No thread.
-const ROAM_BUILD_US := 3000
+## RR1: the crawling Rigger's surface graph takes a second to build (sim/ward/rigger_graph.gd). The Ward's seed is the
+## day's (late_seed), so it is built in pieces of ROAM_BUILD_US an update, long before the crew reaches floor 6. No thread.
+## SPD2: today's Ward first, then the next day's (its seed is known, and a morning may begin on floor 6), and again when a
+## live setting changes how the Ward is laid out. Until then only the first day's was built ahead: on every later day the
+## whole graph was built in the update that arrived at the Ward, and nobody heard from the host for as long as it took.
+const ROAM_BUILD_US := 1000
 ## FIX41: and at least this much of its work a call (sim/ward/rigger_graph.gd `work`, counted the same on every machine),
-## so a slow machine, where 3 ms does less, still finishes it within ROAM_BUILD_MAX_CALLS host updates: long before the
-## crew can reach the Ward (tests/test_rigger_graph_steps.gd). If a run still reaches the Ward first, the rest is built
-## at once when the Ward starts (_finish_roam_build), on its arrival behind the car's shut doors.
-const ROAM_BUILD_MIN_WORK := 20000
+## so a slow machine, where a millisecond does less, still finishes it within ROAM_BUILD_MAX_CALLS host updates: long
+## before the crew can reach the Ward (tests/test_rigger_graph_steps.gd).
+const ROAM_BUILD_MIN_WORK := 12000
 ## The most calls the build takes with that floor (tests/test_rigger_graph_steps.gd holds every tested Ward to it).
 const ROAM_BUILD_MAX_CALLS := 1000
 var _roam_ward: Ward = null
 var _roam_build: RefCounted = null
+## The Ward being built for, and the day and the layout's options it was last looked at for (_prebuild_roam).
+var _roam_key := ""
+var _roam_day := -1
+var _roam_options := {}
 
-func _prebuild_roam() -> void:
-	if _roam_build != null or not rigger_roam() or state == null:
-		return
-	# The layout's options as start_ward_review will make them (WG1), so the graph built now is the one it uses.
-	var options := WardLayout.options(state.tuning, ward_lift_clear()) if ward_layout() else {}
+## The layout's options as the Ward is made with them now (WG1; the homes, WH1; the stairs, ST1): every screen gets them
+## with the Ward's block, so all build the same.
+func _ward_options() -> Dictionary:
+	var options := WardLayout.options(state.tuning if state != null else null, ward_lift_clear()) if ward_layout() else {}
 	if ward_homes():
 		options["homes"] = 1
 	if ward_stairs():
 		options["stairs"] = 1
-	_roam_ward = Ward.new(late_seed(state), options)
-	_roam_build = RiggerRoam.begin_graph(_roam_ward)
+	return options
 
-## A piece of the graph's build (each tick), or the rest of it (`all`); kept for the Ward once it is done.
+## Whether another graph is wanted, and its build begun: today's, or once that is done the next day's.
+func _prebuild_roam() -> void:
+	if not late_floors or state == null or not rigger_roam():
+		return
+	var options := _ward_options()
+	if state.day_index != _roam_day or options != _roam_options:
+		_roam_day = state.day_index
+		_roam_options = options
+		_begin_roam(late_seed(state), options)
+	elif state.days and _roam_build != null and _roam_build.call("done") and _roam_key == RiggerRoam.key_of(late_seed(state), options):
+		_begin_roam(Run.day_seed(state.base_seed, state.day_index + 1).hash(), options)
+
+## The graph of the Ward of this seed: the one going on, the one kept, or a new build.
+func _begin_roam(ward_seed: int, options: Dictionary) -> void:
+	var key := RiggerRoam.key_of(ward_seed, options)
+	if key == _roam_key and _roam_build != null:
+		return
+	_roam_key = key
+	_roam_build = RiggerRoam.kept(key)
+	if _roam_build == null:
+		_roam_ward = Ward.new(ward_seed, options)
+		_roam_build = RiggerRoam.begin_graph(_roam_ward)
+
+## A piece of the graph's build (each update), or the rest of it (`all`); kept for the Ward once it is done.
 func _advance_roam_build(all := false) -> void:
-	if _roam_build == null or _roam_build.call("done"):
+	if _roam_build == null or _roam_ward == null:
 		return
 	if _roam_build.call("advance", -1 if all else ROAM_BUILD_US, 0, ROAM_BUILD_MIN_WORK):
 		RiggerRoam.keep(_roam_ward, _roam_build)
+		_roam_ward = null
+
+## SPD2: the floor the crew is on its way to, made a piece a tick (sim/ahead.gd): on the ride down, and in the cells in the
+## morning. `_ahead_for`: the day and floor it was begun for; begun again when the car turns out to stop elsewhere.
+var _ahead: Ahead = null
+var _ahead_for := Vector2i(-1, -1)
+var _ahead_tick := -1
+
+func _lay_ahead() -> void:
+	if state == null or tick == _ahead_tick:
+		return
+	_ahead_tick = tick
+	var s := state
+	var to := Vector2i(-1, -1)
+	if s.orientation or s.orientation_resume != null:
+		pass
+	elif s.phase == &"riding" and not s.going_up and s.depth >= 1:
+		to = Vector2i(s.day_index, Run.arrival_depth(s))
+	elif s.shop and Run.at_home(s) and (s.shop_state as Shop.ShopState).wake_until >= 0.0:
+		to = Vector2i(s.day_index + 1, Run.morning_floor(s))
+	if to != _ahead_for:
+		_ahead_for = to
+		_ahead = null
+		if to.y >= 1:
+			var on := Run.day_seed(s.base_seed, to.x).hash() if to.x != s.day_index else late_seed(s)
+			var ward_here := late_floors and Places.local_depth(to.y, s.deck) == HostRules.WARD_DEPTH
+			_ahead = Ahead.new(s, to.y, to.x if to.x != s.day_index else 0, [on, _ward_options()] if ward_here else [])
+	if _ahead != null and to.y >= 1:
+		_ahead.piece()
 
 ## HN1: which furniture of a floor can be searched is worked out once a floor, in one go (100 to 300 ms), and the run first
 ## asks as the doors open: the crew's first steps out stood still for it. Asked for here while the doors are still shut,
@@ -2280,9 +2342,6 @@ func _lay_out_floor() -> void:
 	_laid_out = state.plan
 	if Run.finds_here(state):
 		Findables.spots_for(state.plan, state.plan.seed, state.depth, state.garden_search)
-
-func _finish_roam_build() -> void:
-	_advance_roam_build(true)
 
 ## RR1: whether the rules stepping this run have the solid, crawling Rigger (net/host_rules.gd rigger_roam).
 func rigger_roam() -> bool:

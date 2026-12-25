@@ -440,6 +440,9 @@ func start_run() -> void:
 	# RX4: the Reactor's stopped engine is solid, with the full deck (engine_solid=0 takes it out).
 	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.engine_solid_alone_by_arg():
 		rules.add_engine_solid()
+	# PAY2: what floors pay set right, with the full deck (fair_pay=0 takes it out).
+	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.fair_pay_alone_by_arg():
+		rules.add_fair_pay()
 	if _orientation_playtest:
 		rules.enable_orientation()
 	elif orientation_campaign and _playtest_depth < 0:

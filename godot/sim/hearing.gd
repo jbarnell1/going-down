@@ -84,6 +84,9 @@ const FACE_RATE := 9.0
 ## The lean's pay: this at the lean range and beyond, rising to LEAN_PAY_NEAR at its reach.
 const LEAN_PAY_FAR := 1.5
 const LEAN_PAY_NEAR := 3.0
+## The same with PAY2 on (sim/run.gd fair_pay): one lean no longer fills the floor.
+const FAIR_LEAN_FAR := 0.5
+const FAIR_LEAN_NEAR := 1.25
 ## Its coming's pay (QB1: the live setting groundskeeper.pay_come; the lean's two are pay_far and pay_near).
 const COME_PAY := 1.0
 ## Its body's radius (a player's: wherever a player stood, it can stand).
@@ -228,15 +231,15 @@ static func acting(k: Keeper) -> bool:
 
 ## The pay multiplier of a holder standing `d` metres from it this tick: 1 unless it leans; in the lean
 ## LEAN_PAY_FAR at the lean range and beyond, rising in a straight line to LEAN_PAY_NEAR at its reach (and
-## inside it).
-static func lean_pay(k: Keeper, d: float, tuning: Settings.Values = null) -> float:
+## inside it); with `fair` (PAY2) FAIR_LEAN_FAR and FAIR_LEAN_NEAR.
+static func lean_pay(k: Keeper, d: float, tuning: Settings.Values = null, fair := false) -> float:
 	if k.mode != &"lean":
 		return Settings.f(tuning, &"groundskeeper.pay_come", COME_PAY * 100.0) / 100.0
 	var near := reach(tuning)
 	var far := maxf(near + 0.01, lean_range(tuning))
 	var w := clampf((far - d) / (far - near), 0.0, 1.0)
-	var at_range := Settings.f(tuning, &"groundskeeper.pay_far", LEAN_PAY_FAR * 100.0) / 100.0
-	return at_range + (Settings.f(tuning, &"groundskeeper.pay_near", LEAN_PAY_NEAR * 100.0) / 100.0 - at_range) * w
+	var at_range := Settings.f(tuning, &"groundskeeper.pay_far", (FAIR_LEAN_FAR if fair else LEAN_PAY_FAR) * 100.0) / 100.0
+	return at_range + (Settings.f(tuning, &"groundskeeper.pay_near", (FAIR_LEAN_NEAR if fair else LEAN_PAY_NEAR) * 100.0) / 100.0 - at_range) * w
 
 # ---------------------------------------------------------------------------------------------
 # The step.

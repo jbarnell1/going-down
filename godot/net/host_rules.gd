@@ -370,6 +370,8 @@ var dangers: Array[StringName] = []
 var reactor_seek: bool
 ## RX4, the Reactor's stopped engine is solid (add_engine_solid; not a parameter). Off: everyone walks through it.
 var engine_solid := false
+## PAY2, what floors pay set right (add_fair_pay; not a parameter; sim/run.gd fair_pay). Off: every floor pays as it did.
+var fair_pay := false
 ## PT4-LIFT, time to read the deal's card (the last parameter, after reactor_seek_; see the header). Only with `deal`.
 var deal_read: bool
 ## PT4, the Playroom's instrument (the parameter after deal_read_; see the header). Only with minder_hunt.
@@ -652,6 +654,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	# RX3: the Reactor's seek fix (sim/station_floor.gd seek_fix).
 	if reactor_seek and not s.reactor_seek:
 		s = Run.with_reactor_seek(s)
+	# PAY2: what the Annex asks, the Groundskeeper's lean pays and the Ward's hiding places pay.
+	if fair_pay and not s.fair_pay:
+		s = Run.with_fair_pay(s)
 	# RX4: the Reactor's stopped engine is solid (sim/station.gd engine_box).
 	if engine_solid and not s.engine_solid:
 		s = Run.with_engine_solid(s)
@@ -879,6 +884,18 @@ static func engine_solid_alone_by_arg() -> bool:
 ## RX4: makes the engine solid. Before the first prepare(); nothing without the Reactor as a place.
 func add_engine_solid() -> void:
 	engine_solid = reactor_place
+
+## PAY2: what floors pay set right on a server started with `fair_pay=1`.
+static func fair_pay_by_arg() -> bool:
+	return test_on.has("fair_pay") or _arg_on("fair_pay")
+
+## PAY2: the room for playing alone (net/local_room.gd) has it unless started with `fair_pay=0` (or `?fair_pay=0`).
+static func fair_pay_alone_by_arg() -> bool:
+	return not _arg_off("fair_pay")
+
+## PAY2: before the first prepare().
+func add_fair_pay() -> void:
+	fair_pay = true
 
 ## PT4-LIFT: the deal's card stays up long enough to read in the game's rooms unless started with `deal_read=0`.
 static func deal_read_by_arg() -> bool:

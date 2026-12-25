@@ -129,6 +129,8 @@ class Instrument:
 	## Ticking, for sound and for entities that hear: ticks per second and loudness 0..1.
 	var tick_hz: float = 0.0  # TypeScript: tickHz
 	var loudness: float = 0.0
+	## PAY2: what is left of this one's pay for what is being recorded, 1 to 0 (EntityTick.left).
+	var pay_left := 1.0
 	## Fractional tick carried between steps.
 	var tick_phase: float = 0.0  # TypeScript: tickPhase
 	## Audible ticks that fell within this step.
@@ -146,6 +148,7 @@ class Instrument:
 		i.distance = distance
 		i.tick_hz = tick_hz
 		i.loudness = loudness
+		i.pay_left = pay_left
 		i.tick_phase = tick_phase
 		i.ticks = ticks
 		i.recorded = recorded
@@ -169,9 +172,13 @@ class EntityTick:
 	## number}; a holder it does not name is paid as usual), or null for none: the lean pays by closeness to
 	## its reach. Every other resident leaves it null, and the rate is then computed exactly as before.
 	var pay: Variant = null
-	## PZ5 (the Playroom with its playthings): the needle goes by the nearness curve times this, whatever `pay` leaves of it;
-	## 0: by what is paid, as for every other resident.
+	## PZ5 (the Playroom with its playthings) and PAY2 (the Ward with somebody hidden): the needle goes by the nearness curve
+	## (times the repeat factor, where the crew's applies) times this, whatever `pay` leaves of it; 0: by what is paid, as
+	## for every other resident.
 	var shown := 0.0
+	## PAY2: {holder id: how much is left of their pay, 1 to 0} where it runs out (the Ward's hiders, the Annex's chased
+	## player), or null: as it does, the ticking falls to its resting rate, once a second, and the needle stays.
+	var left: Variant = null
 	## A Ward limb in world space, or empty for the normal body-based distance.
 	var limb := PackedVector3Array()
 	## Whether the crew's repeat factor applies to this entity's readings (true for every resident). PT4 (the
@@ -385,10 +392,12 @@ static func step_instrument(plan: Floor.FloorPlan, prev: Instrument, holder_body
 			cur = null
 		var factor: float = factor_for.call(best.id, best.trait_name) if best.repeat else 1.0
 		var rate := rate_at(best_d, tuning) * factor
+		var near := rate
 		if best.pay != null:
 			rate *= float((best.pay as Dictionary).get(holder_id, 1.0))
 		var add := rate * dt
-		var show := rate_at(best_d, tuning) * best.shown * dt if best.shown > 0.0 else add
+		var show := near * best.shown * dt if best.shown > 0.0 else add
+		inst.pay_left = float((best.left as Dictionary).get(holder_id, 1.0)) if best.left != null else 1.0
 		if cur != null:
 			var n := cur.copy()
 			n.value = cur.value + add
@@ -432,6 +441,9 @@ static func _set_ticking(inst: Instrument, live: bool, dt: float) -> void:
 		var k := 1.0 - M.exp_js(-inst.current.shown / TICK_SCALE)
 		inst.tick_hz = TICK_MIN_HZ + (TICK_MAX_HZ - TICK_MIN_HZ) * k
 		inst.loudness = LOUDNESS_MIN + (LOUDNESS_MAX - LOUDNESS_MIN) * k
+		if inst.pay_left < 1.0:  # PAY2: next to nothing goes onto the tape, and it says so.
+			inst.tick_hz = lerpf(TICK_REST_HZ, inst.tick_hz, inst.pay_left)
+			inst.loudness = LOUDNESS_MIN + (LOUDNESS_MAX - LOUDNESS_MIN) * clampf((inst.tick_hz - TICK_MIN_HZ) / (TICK_MAX_HZ - TICK_MIN_HZ), 0.0, 1.0)
 	elif live:
 		inst.tick_hz = TICK_REST_HZ
 		inst.loudness = LOUDNESS_REST
