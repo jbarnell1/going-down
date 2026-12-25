@@ -65,9 +65,16 @@ const FLOOR_FILES: Array[String] = [
 	# MT1: the Temp's new figure (figures=new), loaded by name rather than preloaded, so named here.
 	"assets/entities/temp_v2.glb",
 	"assets/entities/groundskeeper_v2.glb",
+	"assets/entities/worn/keeper_worn.glb", "assets/entities/worn/keeper_2.webp", "assets/entities/worn/keeper_3.webp",
+	"assets/entities/worn/rigger_worn.glb", "assets/entities/worn/rigger_2.webp", "assets/entities/worn/rigger_3.webp",
+	"assets/entities/worn/crew_worn.glb", "assets/entities/worn/crew_2_1.webp", "assets/entities/worn/crew_3_4.webp",
 	"assets/entities/minder_v2.glb",
 	# MO1: the Orderly's second model (drawn with figures=new) and the texture Godot takes out of it.
 	"assets/entities/orderly_v2.glb", "assets/entities/orderly_v2_Orderly_v2_albedo.webp",
+	# WEAR5: the worn Orderly, Temp and Minder (client/resident_wear.gd loads them by name).
+	"assets/entities/orderly_worn.glb", "assets/entities/orderly_worn_parts.webp", "assets/entities/orderly_worn_body2.webp", "assets/entities/orderly_worn_body3.webp",
+	"assets/entities/temp_worn.glb", "assets/entities/temp_worn_parts.webp", "assets/entities/temp_worn_body2.webp", "assets/entities/temp_worn_body3.webp",
+	"assets/entities/minder_worn.glb", "assets/entities/minder_worn_parts.webp", "assets/entities/minder_worn_body2.webp", "assets/entities/minder_worn_body3.webp",
 	# AR1: the Reactor's photo maps (loaded by name, client/station_dress.gd tex) and its Meshy growth with the
 	# colour map Godot takes out of it.
 	"assets/reactor/wall_concrete.webp", "assets/reactor/wall_paint.webp", "assets/reactor/floor_concrete.webp",

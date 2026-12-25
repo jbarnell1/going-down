@@ -161,6 +161,7 @@ const FILES: Array[String] = [
 	"test_clinic_dress",
 	"test_clinic_floor_dress",
 	"test_wear",  # WEAR1
+	"test_wear_resident_a",  # WEAR5
 	"test_wear_deep",  # WEAR4
 	"test_wear_places",  # WEAR3
 	"test_prison_dress",
@@ -171,6 +172,7 @@ const FILES: Array[String] = [
 	"test_playroom_dress",
 	"test_station_rooms",
 	# DG0: the dangers. Kinds add their test file only between their own markers.
+	"test_wear_resident_b",  # WEAR6
 	"test_dangers_base",
 	"test_dangers_net",
 	"test_dangers_dark",  # DG0D

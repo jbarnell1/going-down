@@ -73,6 +73,8 @@ const MODEL_V2 := "res://assets/entities/orderly_v2.glb"
 static var figures_override := ""
 ## This view draws the second model.
 var figure_v2 := false
+## WEAR5: how far gone it looks now (set_wear).
+var wear := 0
 
 ## Whether this run draws the new resident figures (client/figures.gd).
 static func new_figures() -> bool:
@@ -119,6 +121,25 @@ func reset() -> void:
 func set_floor(plan: Floor.FloorPlan, pieces: Array[Furniture.Piece]) -> void:
 	floor_plan = plan
 	_trolley_solids = Furniture.solids_from(plan, pieces) if plan != null else null
+	set_wear(ResidentWear.enter(plan))
+
+## WEAR5: how far gone it looks (client/resident_wear.gd: 0 as it always was, 1, 2), by the floor's depth alone.
+func set_wear(step: int) -> void:
+	if step == wear or skel == null or not figure_v2:
+		return
+	var body := model.find_child("Orderly", true, false) as MeshInstance3D
+	if body == null or not ResidentWear.has("orderly"):
+		return
+	wear = step
+	var parts := ResidentWear.hang("orderly", skel, body, step)
+	if parts == null:
+		body.set_surface_override_material(0, null)
+	else:
+		var base := body.mesh.surface_get_material(0)
+		body.set_surface_override_material(0, ResidentWear.cut_material(base, ResidentWear.body_texture("orderly", step)))
+		parts.set_surface_override_material(0, ResidentWear.cut_material(base, load(ResidentWear.paint_path("orderly")) as Texture2D))
+	if second_look:
+		_tint_second()
 
 ## The watched walk: the one watcher's eye point ([x, y, z]), or null for none. Call before show_pose.
 func set_watched(at: Variant) -> void:
@@ -585,8 +606,10 @@ var second_look := false
 ## The second Orderly's look on this view only (see above). Call once it is in the tree.
 func use_second_look() -> void:
 	second_look = true
-	if model == null:
-		return
+	if model != null:
+		_tint_second()
+
+func _tint_second() -> void:
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			var base := mi.get_active_material(i) as StandardMaterial3D

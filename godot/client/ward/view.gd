@@ -1780,6 +1780,8 @@ func _build_rigger() -> void:
 	hand.hide()
 	if path == RIGGER_V2_PATH:
 		wear_skin()
+		# How he looks the second and the third time the Ward comes. After wear_skin: the paid-out arm keeps its skin.
+		preload("res://client/worn_figure.gd").dress_rigger(rigger, self)
 	rope.mesh = ribbon
 	add_child(rope)
 	load_sound.stream = load(WARNING_PATH) as AudioStream

@@ -142,6 +142,8 @@ func test_the_ways_over_the_drop_are_as_they_were(t: T) -> void:
 		var digest := SkinTest.digest(bare)
 		for depth: int in [WARD[1], WARD[2]]:
 			var view := _view(s, depth)
+			# The Rigger wears too (client/worn_figure.gd, tests/test_wear_resident_b.gd): here he is put back as he was.
+			preload("res://client/worn_figure.gd").dress(view.rigger, "res://assets/entities/worn/rigger_worn.glb", "", 0)
 			t.check(_picture(view) == was, "seed %d floor %d: every other mesh is as on the first visit" % [s, depth])
 			t.eq(SkinTest.digest(view), digest, "seed %d floor %d: the bodies, lines and lift too" % [s, depth])
 			for kind: String in ["Light3D", "CollisionObject3D", "Label3D", "AudioStreamPlayer3D"]:

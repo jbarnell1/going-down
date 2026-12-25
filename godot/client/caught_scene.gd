@@ -133,11 +133,23 @@ func prepare(k: String, ctx: Dictionary = {}) -> void:
 		return
 	if k == "temp":
 		_make_ink(ctx)
+	if not _figures.has(k):
+		var f := _build(k)
+		if not f.is_empty():
+			_figures[k] = f
 	if _figures.has(k):
+		_dress(k, _figures[k])
+	_wear(k)
+
+## The figure as worn as the floor's own resident is now (client/worn_figure.gd).
+func _wear(k: String) -> void:
+	if not _figures.has(k):
 		return
-	var f := _build(k)
-	if not f.is_empty():
-		_figures[k] = f
+	match k:
+		"keeper":
+			Keeper.wear(_figures[k]["root"])
+		"crew":
+			StationCrew.wear(_figures[k]["root"], _crew_seat)
 
 ## Starts `k`'s scene now (`now_ms` this screen's clock). `own`: for this screen's own player (else watched).
 ## `ctx` as prepare, and "seat" (the Reactor's crew member, 1 to 4). False when `k` has no scene.
@@ -436,6 +448,38 @@ func _build(k: String) -> Dictionary:
 	return {"root": root, "ap": ap, "skel": skel, "bone": bone, "rel": rel, "mask": mask_off, "offset": offset, "path": path, "clip": use,
 		"len": ap.get_animation(use).length if use != "" else 1.0}
 
+## WEAR5: the figure as far gone as the one on this floor (client/resident_wear.gd). The face point is the one found on
+## the whole figure, so the camera and the timeline are the same on every visit.
+func _dress(k: String, f: Dictionary) -> void:
+	var step_now := ResidentWear.here if ResidentWear.has(k) and str(f["path"]).ends_with("_v2.glb") else 0
+	if step_now == int(f.get("wear", 0)):
+		return
+	f["wear"] = step_now
+	var skel: Skeleton3D = f["skel"]
+	var body: MeshInstance3D = null
+	for mi: MeshInstance3D in (f["root"] as Node3D).find_children("*", "MeshInstance3D", true, false):
+		if mi.skin != null and mi.name != ResidentWear.PARTS:
+			body = mi
+	var parts := ResidentWear.hang(k, skel, body, step_now)
+	for mi: MeshInstance3D in [body, parts]:
+		for i in (mi.mesh.get_surface_count() if mi != null else 0):
+			var own_mat := mi.mesh.surface_get_material(i)
+			var use: Material = null
+			if own_mat.resource_name.begins_with("temp_face_sheet"):
+				use = _paper_mat
+			elif mi == parts and own_mat.resource_name.to_lower().contains("mask"):
+				use = _surface_named(body.get_meta(ResidentWear.PARTS) as Mesh, "Minder_mask")
+			elif parts != null:
+				use = ResidentWear.cut_material(body.mesh.surface_get_material(0),
+					ResidentWear.body_texture(k, step_now) if mi == body else load(ResidentWear.paint_path(k)) as Texture2D)
+			mi.set_surface_override_material(i, use)
+
+static func _surface_named(m: Mesh, begins: String) -> Material:
+	for i in m.get_surface_count():
+		if m.surface_get_material(i).resource_name.begins_with(begins):
+			return m.surface_get_material(i)
+	return null
+
 func _pose(f: Dictionary, t: float) -> void:
 	var ap: AnimationPlayer = f["ap"]
 	var c := str(f["clip"])
@@ -506,6 +550,7 @@ func _dress_crew(f: Dictionary, seat: int) -> void:
 	v.set_number(_crew_seat)
 	v.set_skin((_crew_seat - 1) % 4)
 	v.set_face(StationCrew.face_for(_crew_seat))
+	StationCrew.wear(v, _crew_seat)
 
 # --- the Temp's page, with the ink running from its eyes ------------------------------------------------------------
 

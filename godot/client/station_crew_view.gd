@@ -26,6 +26,10 @@ extends Node3D
 const FaceImage = preload("res://client/station_faces.gd")
 const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
 const Point = preload("res://client/station_point.gd")
+## How the four look the second and the third time the Reactor comes (client/worn_figure.gd; wear() below).
+const Worn = preload("res://client/worn_figure.gd")
+const WORN_KIT := "res://assets/entities/worn/crew_worn.glb"
+const WORN_SUIT := "res://assets/entities/worn/crew_%d_%d.webp"
 const ZOMBIE_MOTION := "res://assets/station/crew_zombie.glb"
 const ZOMBIE_CLIPS: Array[String] = ["zombie_crawl", "zombie_run"]
 const SEATS := 4
@@ -74,6 +78,7 @@ func _build() -> void:
 	if _built:
 		return
 	_built = true
+	worn_now = _step_here()
 	for i in SEATS:
 		var v := CrewView.new()
 		v.name = "Seat%d" % (i + 1)
@@ -109,6 +114,49 @@ func _audio(path: String, bus: StringName, unit: float, far: float, loop: bool) 
 		p.stream = st
 	return p
 
+## How worn the four are on the floor being played; the caught scene's figure (client/caught_scene.gd) follows it.
+static var worn_now := 0
+static var _paint: ShaderMaterial = null
+
+## The floor's level is some way above this node; without one (a test, the caught scene) nothing is worn.
+func _step_here() -> int:
+	var n := get_parent()
+	while n != null and not (n is Level):
+		n = n.get_parent()
+	return Worn.step_of(n)
+
+## Dresses seat n's figure for how worn it is: its split suit with what is gone cut out, the triangles there left out, new
+## parts on the same bones, and a worse screen with the same drawing. 0 puts back what _dress gave it.
+static func wear(v: CrewView, n: int, how := worn_now) -> bool:
+	var body := v.body_mesh
+	var suit: ShaderMaterial = v._mats.get("convict_suit")
+	if body == null or suit == null or (how <= 0 and not body.has_meta(Worn.KEPT)):
+		return false
+	for old: Node in v.skel.find_children(Worn.NODE, "MeshInstance3D", false, false):
+		v.skel.remove_child(old)
+		old.queue_free()
+	if body.has_meta(Worn.KEPT):
+		var kept: Array = body.get_meta(Worn.KEPT)
+		body.mesh = kept[0]
+		suit.set_shader_parameter("tex", kept[1])
+		suit.set_shader_parameter("scissor", 0.0)
+		body.remove_meta(Worn.KEPT)
+		v.set_face(face_for(n))
+	var path := WORN_SUIT % [how + 1, n]
+	if how <= 0 or not ResourceLoader.exists(WORN_KIT) or not ResourceLoader.exists(path):
+		return false
+	if _paint == null:
+		_paint = Level.prop_material(Color.WHITE, null, true)
+	if not Worn.hang(body, WORN_KIT, "worn_%d%d" % [how + 1, n], _paint):
+		return false
+	var cut: Texture2D = load(path)
+	body.set_meta(Worn.KEPT, [body.mesh, suit.get_shader_parameter("tex")])
+	body.mesh = Worn.trimmed(body.mesh, cut)
+	suit.set_shader_parameter("tex", cut)
+	suit.set_shader_parameter("scissor", 0.5)
+	v.set_face(FaceImage.damaged(1 if test_break == "face" else n, how))
+	return true
+
 ## The look for seat n (1 to 4) on the players' own figure.
 func _dress(v: CrewView, n: int) -> void:
 	v.set_number(n)
@@ -120,7 +168,11 @@ func _dress(v: CrewView, n: int) -> void:
 	var suit: ShaderMaterial = v._mats.get("convict_suit")
 	if suit != null:
 		var base: Texture2D = suit.get_shader_parameter("tex")
-		suit.set_shader_parameter("tex", bloodied_suit(base, n))
+		if v.body_mesh != null and v.body_mesh.has_meta(Worn.KEPT):
+			base = v.body_mesh.get_meta(Worn.KEPT)[1]   # its own cloth, not the worn one it has on
+			(v.body_mesh.get_meta(Worn.KEPT) as Array)[1] = bloodied_suit(base, n)
+		else:
+			suit.set_shader_parameter("tex", bloodied_suit(base, n))
 	v.set_face(face_for(n))
 	var screen: ShaderMaterial = v._mats.get("face_screen")
 	if screen != null:
@@ -132,6 +184,7 @@ func _dress(v: CrewView, n: int) -> void:
 			thin.bones.append(id)
 	thin.head = v.skel.find_bone("Head")
 	v.skel.add_child(thin)
+	wear(v, n)
 
 ## The face on seat n's screen: the game's drawing for that seat (assets/station/faces, the same four the
 ## recovered tape shows), else station_faces.gd's own drawing for the seat; cracked either way.

@@ -11,6 +11,9 @@ const N := 64
 const SCREEN := Color(0.80, 0.85, 0.79)
 const INK := Color(0.08, 0.08, 0.07)
 const CRACK := Color(0.2, 0.22, 0.2)
+## What a broken-out piece of the glass shows, and its edge (the second and third visit).
+const BEHIND := Color(0.20, 0.15, 0.11)
+const EDGE := Color(0.60, 0.64, 0.58)
 
 static var _cache := {}
 
@@ -86,9 +89,11 @@ static func own_drawing(n: int) -> Image:
 	return img
 
 ## The screen of seat n as worn: the drawing, cracked from one knock (seeded by seat), a dead band across it.
-static func damaged(n: int) -> Texture2D:
-	if _cache.has(n):
-		return _cache[n]
+## `worse` 1 and 2: the same drawing under more cracks, with a corner of the glass gone (the second and third visit).
+static func damaged(n: int, worse := 0) -> Texture2D:
+	var key := n + worse * 10
+	if _cache.has(key):
+		return _cache[key]
 	var img := drawing(n)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("station-screen-%d" % n)
@@ -106,7 +111,45 @@ static func damaged(n: int) -> Texture2D:
 		for x in N:
 			img.set_pixel(x, y, img.get_pixel(x, y).lerp(Color(0.95, 0.97, 0.94), 0.75))
 	_dot(img, Vector2i(roundi(hit.x), roundi(hit.y)), 2, CRACK)
+	if worse > 0:
+		_break_more(img, n, worse)
 	img.generate_mipmaps()
 	var t := ImageTexture.create_from_image(img)
-	_cache[n] = t
+	_cache[key] = t
 	return t
+
+## The glass broken out of a corner, further the third time, with a bright edge, and long bright cracks from it over the
+## whole screen: the glass is dark, so what is broken has to be pale to be seen. The cracks are a dot wide and the drawing
+## is laid over them again, so every line of it stays.
+static func _break_more(img: Image, n: int, worse: int) -> void:
+	var own := drawing(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("station-screen-worse-%d" % n)
+	var right := n % 2 == 0
+	var reach := 17.0 if worse == 1 else 27.0
+	for k in 2 + 2 * worse:
+		var p := Vector2(rng.randf_range(4.0, reach), 2.0)
+		p.y = maxf(1.0, (reach - p.x) / 0.9)
+		if right:
+			p.x = N - 1 - p.x
+		var a := lerpf(0.15, 1.45, (k + rng.randf()) / (2.0 + 2.0 * worse))
+		if right:
+			a = PI - a
+		for seg in 4 + 2 * worse:
+			var q := p + Vector2(cos(a), sin(a)) * rng.randf_range(6.0, 11.0)
+			_line(img, p, q, EDGE.darkened(0.28), 0)
+			p = q
+			a += rng.randf_range(-0.4, 0.4)
+	for y in N:
+		for x in N:
+			var across := float(N - 1 - x if right else x)
+			var jag := 3.0 * sin(x * 0.9 + n) + 2.0 * sin(y * 1.3 + n * 2.0)
+			var d := across + y * 0.9 - reach - jag
+			if d < 0.0:
+				img.set_pixel(x, y, BEHIND.darkened(rng.randf_range(0.0, 0.3)))
+			elif d < 2.2:
+				img.set_pixel(x, y, EDGE)
+	for y in N:
+		for x in N:
+			if own.get_pixel(x, y).get_luminance() > 0.45:
+				img.set_pixel(x, y, own.get_pixel(x, y))

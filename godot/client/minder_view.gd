@@ -153,6 +153,11 @@ var _rest_scl := PackedVector3Array()
 var _body_mat: ShaderMaterial
 var _mask_mat: ShaderMaterial
 var _halo_mat: ShaderMaterial = null
+## WEAR5: how far gone it looks now (set_wear), the figure's mesh and picture as built, the added parts' material.
+var wear := 0
+var _whole: Mesh
+var _whole_tex: Texture2D
+var _worn_mat: ShaderMaterial = null
 var _mask_lit_e := MASK_LIT_E
 var _mask_surface := -1
 var _player: AudioStreamPlayer3D
@@ -271,6 +276,7 @@ func _load_model() -> void:
 	skel = model.find_child("Skeleton3D", true, false)
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		mesh = mi
+		_whole = mi.mesh
 		break
 	for b in skel.get_bone_count():
 		var rest := skel.get_bone_rest(b)
@@ -303,6 +309,7 @@ func _load_model() -> void:
 			_mask_mat.set_shader_parameter("roughness", src.roughness)
 			_mask_lit_e = src.emission.srgb_to_linear().r * src.emission_energy_multiplier
 		elif src != null:
+			_whole_tex = src.albedo_texture
 			_body_mat.set_shader_parameter("albedo_tex", src.albedo_texture)
 			_body_mat.set_shader_parameter("normal_tex", src.normal_texture)
 			_body_mat.set_shader_parameter("rough_tex", src.roughness_texture)
@@ -369,10 +376,30 @@ func _make_halo() -> void:
 ## Playroom the body dims with the strip lights and the mask glows brighter in count dark.
 func set_floor(plan: Floor.FloorPlan, lv: Level = null) -> void:
 	_plan = plan
+	set_wear(ResidentWear.enter(plan))
 	if lv != null and lv.has_meta("playroom"):
 		var view: Object = lv.get_meta("playroom")
 		view.call(&"add_lit", _body_mat)
+		if _worn_mat != null:
+			view.call(&"add_lit", _worn_mat)
 		view.call(&"add_glow", _mask_mat, MASK_LIT, MASK_DARK, _mask_lit_e, MASK_DARK_E)
+
+## WEAR5: how far gone it looks (client/resident_wear.gd: 0 as it always was, 1, 2), by the floor's depth alone. The mask
+## glows as it does on every visit: what is left of it is drawn with the same material.
+func set_wear(step: int) -> void:
+	if step == wear or not v2 or not ResidentWear.has("minder"):
+		return
+	wear = step
+	var parts := ResidentWear.hang("minder", skel, mesh, step)
+	_worn_mat = null
+	_body_mat.set_shader_parameter("albedo_tex", _whole_tex if parts == null else ResidentWear.body_texture("minder", step))
+	if parts != null:
+		_worn_mat = _body_mat.duplicate() as ShaderMaterial   # lit as the body is, in every setting
+		_worn_mat.set_shader_parameter("albedo_tex", load(ResidentWear.paint_path("minder")))
+	for mi: MeshInstance3D in [mesh, parts]:
+		for s in (mi.mesh.get_surface_count() if mi != null else 0):
+			var card := mi.mesh.surface_get_material(s).resource_name.to_lower().contains("mask")
+			mi.set_surface_override_material(s, _mask_mat if card else (_body_mat if mi == mesh else _worn_mat))
 
 ## The mask's glow energy under the strip lights (the model's own) and in count dark.
 func mask_glow() -> Dictionary:
@@ -576,7 +603,7 @@ var _arrays := {}
 
 func _surface(s: int) -> Array:
 	if not _arrays.has(s):
-		_arrays[s] = mesh.mesh.surface_get_arrays(s)
+		_arrays[s] = _whole.surface_get_arrays(s)
 	return _arrays[s]
 
 ## A bone's pose in the skeleton's frame, composed from the local poses just set (the skeleton's own
@@ -659,7 +686,7 @@ static func _side(n: String) -> String:
 func extent() -> AABB:
 	var box := AABB()
 	var first := true
-	for s in mesh.mesh.get_surface_count():
+	for s in _whole.get_surface_count():
 		for p in posed_vertices(s):
 			if first:
 				box = AABB(p, Vector3.ZERO)

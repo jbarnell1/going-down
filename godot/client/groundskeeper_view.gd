@@ -7,6 +7,10 @@ const MODEL := "res://assets/entities/groundskeeper.glb"
 ## The Meshy figure (MG1), drawn unless the game was started with `figures=old` (client/figures.gd), or its
 ## file is missing. Same clips, bones and timings.
 const MODEL_NEW := "res://assets/entities/groundskeeper_v2.glb"
+## What he looks like the second and the third time the garden comes (client/worn_figure.gd): the new figure only.
+const Worn = preload("res://client/worn_figure.gd")
+const WORN_KIT := "res://assets/entities/worn/keeper_worn.glb"
+const WORN_SKIN := "res://assets/entities/worn/keeper"
 const CLIPS := {"idle": &"listen", "tilt": &"tilt", "walk": &"walk", "lean": &"lean",
 	"sweep": &"sweep", "catch": &"snatch"}
 
@@ -47,6 +51,13 @@ var _strike_impact := 0.0
 var _garden_audio := GardenSound.new()
 ## Which figure _build loads. Empty: whatever the switch says.
 var figure_model := ""
+
+## How worn he is on the floor being played (set_floor); the caught scene's figure (client/caught_scene.gd) follows it.
+static var worn_now := 0
+
+## Dresses any copy of his figure as he looks on this floor.
+static func wear(figure: Node, how := worn_now) -> bool:
+	return Worn.dress(figure, WORN_KIT, WORN_SKIN, how if model_path() == MODEL_NEW else 0)
 
 ## The figure the shared switch (client/figures.gd) picks from the user arguments and the address's query string.
 static func model_for(args: PackedStringArray, query: String) -> String:
@@ -133,6 +144,8 @@ func set_watched(_at: Variant) -> void:
 
 ## The floor it stands on: the Arboretum's view hushes the garden round it (the ring of silence).
 func set_floor(level: Node) -> void:
+	worn_now = Worn.step_of(level)
+	wear(_model)
 	if level != null and level.has_meta(&"arboretum"):
 		level.get_meta(&"arboretum").set(&"keeper", self)
 

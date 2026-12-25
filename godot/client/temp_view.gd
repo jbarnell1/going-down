@@ -122,6 +122,12 @@ var _attachments: Array[BoneAttachment3D] = []
 var _stapler: Node3D
 var _body_mats: Array[ShaderMaterial] = []
 var _paper_mat: ShaderMaterial
+## WEAR5: how far gone it looks now (set_wear), the skinned figure's mesh, its own picture and the added parts' material.
+var wear := 0
+var _figure: MeshInstance3D
+var _figure_mat: ShaderMaterial
+var _figure_tex: Texture2D
+var _worn_mat: ShaderMaterial = null
 var _gait_phase := 0.0
 var _fast := false
 ## Tests only: judge the pace from one frame to the next, as the view did before PT4 (the jitter check must catch it).
@@ -231,10 +237,33 @@ static func _shade(self_light: float) -> ShaderMaterial:
 ## its materials then follow (Level.update_lights sets "energy" on every entry of `panels`).
 func set_floor(plan: Floor.FloorPlan, lv: Level = null) -> void:
 	_plan = plan
+	set_wear(ResidentWear.enter(plan))
 	if lv != null:
-		for m: ShaderMaterial in _body_mats + [_paper_mat]:
+		var mats: Array[ShaderMaterial] = _body_mats + ([_paper_mat] as Array[ShaderMaterial])
+		if _worn_mat != null:
+			mats.append(_worn_mat)
+		for m: ShaderMaterial in mats:
 			m.shader = load("res://client/annex_shade.gdshader")   # PZ2: a floor with the breakers put its own in
 			lv.panels.append({"mat": m, "dead": false, "k": 1.0})
+
+## WEAR5: how far gone it looks (client/resident_wear.gd: 0 as it always was, 1, 2), by the floor's depth alone. The page
+## it wears stays the crew's (set_crew): the worn figure's own torn page is drawn with the same material.
+func set_wear(step: int) -> void:
+	if step == wear or _figure == null or not ResidentWear.has("temp"):
+		return
+	wear = step
+	var parts := ResidentWear.hang("temp", _skel, _figure, step)
+	_worn_mat = null
+	_figure_mat.set_shader_parameter("albedo_tex", _figure_tex if parts == null else ResidentWear.body_texture("temp", step))
+	_figure_mat.set_shader_parameter("scissor", 0.0 if parts == null else 0.5)
+	if parts != null:
+		_worn_mat = _shade(BODY_LIGHT)
+		_worn_mat.set_shader_parameter("albedo_tex", load(ResidentWear.paint_path("temp")))
+		_worn_mat.set_shader_parameter("scissor", 0.5)
+	for mi: MeshInstance3D in [_figure, parts]:
+		for i in (mi.mesh.get_surface_count() if mi != null else 0):
+			var page := mi.mesh.surface_get_material(i).resource_name.begins_with("temp_face_sheet")
+			mi.set_surface_override_material(i, _paper_mat if page else (_figure_mat if mi == _figure else _worn_mat))
 
 ## The run's seed and every crewmate's face in join order: the paper shows the face of crewmate
 ## hash(seed + ":temp") mod the crew's size, photocopied; the blank face if that one drew none or
@@ -541,6 +570,10 @@ func _build_model() -> void:
 				mat = _shade(BODY_LIGHT)
 				mat.set_shader_parameter("albedo_tex", source.albedo_texture)
 				_body_mats.append(mat)
+				if mesh.skin != null and model_path() == MODEL_V2:
+					_figure = mesh
+					_figure_mat = mat
+					_figure_tex = source.albedo_texture
 			mesh.set_surface_override_material(i, mat)
 
 ## A short hash of the root and every joint as drawn, including the bones the hand props follow.
