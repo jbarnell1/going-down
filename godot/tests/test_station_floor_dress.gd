@@ -376,6 +376,8 @@ func test_the_switchboard_and_the_desk(t: T) -> void:
 				t.check(at[i] - at[i - 1] > long - 0.001, "%s: %s %d does not run into the one before it" % [sd, kind, i])
 			if kind == "desk":
 				t.eq(what.count(FD.DESK_CALL), 1, "%s: one telephone" % sd)
+				t.check(what.size() < 5 or what.has(FD.DESK_KINDS[0]) and what.has(FD.DESK_KINDS[1]), "%s: both plain sections stand in it (%s)" % [sd, str(what)])
+				_desk_as_recorded(t, lv, at, what, w)
 				continue
 			t.eq(what.count(FD.GENERATOR), 1, "%s: one generator's bay (%s)" % [sd, str(what)])
 			t.eq(what.count(FD.BURNT), 1, "%s: one burnt bay (%s)" % [sd, str(what)])
@@ -406,6 +408,47 @@ func test_the_switchboard_and_the_desk(t: T) -> void:
 			if n == 8:
 				many[str(kinds)] = true
 	t.eq(many.size(), 3, "a wall of eight has three orders")
+
+## POL6: every plain section is in one mesh, each as large as the file's half and over its own place, none twice.
+func _desk_as_recorded(t: T, lv: Level, at: Array[float], what: Array[String], w: Dictionary) -> void:
+	var desks := _mine(lv).filter(func(m: MeshInstance3D) -> bool: return String(m.name).contains("_desk_"))
+	t.eq(desks.size(), 2, "%s: the desk is two draws, the telephone's section and the rest" % lv.plan["seed"])
+	var plain: MeshInstance3D = desks.filter(func(m: MeshInstance3D) -> bool: return String(m.name).contains(FD.DESK_PLAIN))[0]
+	var whole := (FD.ModelBatch.model(FD.DIR + FD.DESK_PLAIN + ".glb")[0] as Mesh)
+	var own := [0, 0]
+	var f := whole.get_faces()
+	for i in range(0, f.size(), 3):
+		own[int(f[i].x + f[i + 1].x + f[i + 2].x > 0.0)] += 1
+	t.check(own[0] > 500 and own[1] > 500, "the file holds two sections (%s triangles)" % str(own))
+	var n := {}
+	var tris := _tri_list(plain)
+	for i in range(0, tris.size(), 3):
+		var z := (tris[i].z + tris[i + 1].z + tris[i + 2].z) / 3.0
+		for k in at.size():
+			if absf(z - at[k]) <= FD.DESK_W * 0.5:
+				n[k] = int(n.get(k, 0)) + 1
+				break
+	for k in at.size():
+		var want: int = 0 if what[k] == FD.DESK_CALL else own[FD.DESK_KINDS.find(what[k])]
+		t.check(absi(int(n.get(k, 0)) - want) <= 12, "%s: section %d (%s) is drawn with %d triangles, its own are %d" % [lv.plan["seed"], k, what[k], int(n.get(k, 0)), want])
+
+## The desk does not march: never three alike in a row, both kinds in any desk of six, and not every floor the same.
+func test_the_desks_sections_change(t: T) -> void:
+	var many := {}
+	for n in range(1, 13):
+		for q in 24:
+			var kinds := FD.desk_kinds(n, "desk-%d" % q)
+			t.check(kinds.size() == n and kinds.count(FD.DESK_CALL) == int(n >= 2), "%d sections, one telephone (%s)" % [n, str(kinds)])
+			t.eq(str(kinds), str(FD.desk_kinds(n, "desk-%d" % q)), "the same for everybody")
+			# (The telephone's section has the first plain one's doors.)
+			var looks := kinds.map(func(k: String) -> int: return maxi(0, FD.DESK_KINDS.find(k)))
+			var most := 0
+			for i in looks.size() - 2:
+				most += int(looks[i] == looks[i + 1] and looks[i] == looks[i + 2])
+			t.eq(most, 0, "%d sections: no three alike in a row (%s)" % [n, str(kinds)])
+			if n == 8:
+				many[str(kinds)] = true
+	t.check(many.size() >= 6, "a desk of eight has many orders (%d)" % many.size())
 
 func test_the_same_seed_draws_the_same(t: T) -> void:
 	var a := _built(Station.generate_station("dr6-b", 7))

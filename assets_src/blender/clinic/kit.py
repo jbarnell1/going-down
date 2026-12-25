@@ -18,7 +18,8 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 # name: (colour sRGB hex, unevenness, chipped edges 0..1, what shows where it is chipped, grime 0..1), and for things
-# that stand outdoors a sixth, optional: {"moss": (hex, how much 0..1), "grain": how the noise is stretched (x, y, z)}.
+# that stand outdoors a sixth, optional: {"moss": (hex, how much 0..1), "grain": how the noise is stretched (x, y, z),
+# "runs": how the grime's runs are (stretched down a wall unless told otherwise; the same three ways, they are blotches)}.
 PAINTS = {
     "enamel": ("#cfd3c6", 0.05, 0.55, "#5b4a3c", 0.55),
     "enamel_green": ("#9fb3a0", 0.06, 0.60, "#5a4a3d", 0.55),
@@ -464,7 +465,7 @@ def paint_material(name):
     # Grime: rising from the floor, and in runs.
     if grime > 0.0:
         low = ramp(sep.outputs["Z"], 0.34, 0.0)
-        runs = ramp(noise(9.0, 3.0, (3.0, 3.0, 0.35)), 0.52, 0.78)
+        runs = ramp(noise(9.0, 3.0, more.get("runs", (3.0, 3.0, 0.35))), 0.52, 0.78)
         g = math_("ADD", math_("MULTIPLY", low, 0.55), math_("MULTIPLY", runs, 0.35), True)
         c = mix(math_("MULTIPLY", g, grime, True), c, lin("#4a4030"))
     # Moss: on what looks up and along the foot, in patches.

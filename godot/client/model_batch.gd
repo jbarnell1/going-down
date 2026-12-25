@@ -7,18 +7,40 @@ extends RefCounted
 const MIRROR := Vector3(-1, 1, 1)
 static var _cache := {}
 
-## A model's mesh and its picture: [Mesh, Texture2D].
+## The models asked for that were not there, each once; `quiet` (tests only) keeps the error out of the log.
+static var missing := PackedStringArray()
+static var quiet := false
+
+## A model's mesh and its picture: [Mesh, Texture2D]. A file that is not there (or holds no mesh) is said once, by name, and
+## gives a mesh with nothing in it, so that whoever stands it gets an empty node and goes on.
 static func model(path: String) -> Array:
 	if not _cache.has(path):
-		var n: Node = (load(path) as PackedScene).instantiate()
-		var mi: MeshInstance3D = n.find_children("*", "MeshInstance3D", true, false)[0]
-		_cache[path] = [mi.mesh, (mi.mesh.surface_get_material(0) as BaseMaterial3D).albedo_texture]
-		n.free()
+		_cache[path] = _loaded(path)
+		if _cache[path].is_empty():
+			missing.append(path)
+			if not quiet:
+				push_error("A model is missing from this build, nothing is drawn in its place: %s" % path)
+			_cache[path] = [ArrayMesh.new(), null]
 	return _cache[path]
+
+static func _loaded(path: String) -> Array:
+	var scene := load(path) as PackedScene if ResourceLoader.exists(path) else null
+	if scene == null:
+		return []
+	var n: Node = scene.instantiate()
+	var found := n.find_children("*", "MeshInstance3D", true, false)
+	var mesh: Mesh = (found[0] as MeshInstance3D).mesh if not found.is_empty() else null
+	n.free()
+	if mesh == null or mesh.get_surface_count() == 0:
+		return []
+	var mat := mesh.surface_get_material(0) as BaseMaterial3D
+	return [mesh, mat.albedo_texture if mat != null else null]
 
 ## The same mesh as in a mirror (across x), its faces turned right side out again.
 static func mirrored(path: String) -> ArrayMesh:
 	var key := path + ":mirrored"
+	if model(path)[0].get_surface_count() == 0:
+		return model(path)[0]
 	if not _cache.has(key):
 		var a: Array = (model(path)[0] as Mesh).surface_get_arrays(0)
 		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]

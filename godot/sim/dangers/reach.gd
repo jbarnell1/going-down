@@ -1,5 +1,5 @@
 # Whether a wall stands between somebody's eye and a thing F would work: one answer for every puzzle, for what a screen
-# offers and for what the host takes (lens_lock, breakers, standpipes, counterweight).
+# offers and for what the host takes (lens_lock, breakers, standpipes, counterweight, playthings).
 #   What stops a hand: on a floor with a plan its walls, its storey's slab, the wall beside and over a doorway, and a door a
 #   danger has shut (sim/dangers.gd close_edge: the badge doors); on the Ward its homes' walls and floors, their shut inner
 #   doors and a shut front door. Furniture, rails and other things that stand about never do.

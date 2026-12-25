@@ -22,8 +22,8 @@ const Hoist = preload("res://tests/test_rec_hoist.gd")
 
 ## Each piece: its triangles at most, and its size (m; x, y up, z), as the views' own measures ask, to 6 cm.
 const PIECES := {
-	"payroll_case": [6000, Vector3(1.5, 2.46, 1.59)],
-	"payroll_lever": [1200, Vector3(0.09, 0.6, 0.09)],
+	"payroll_case": [6000, Vector3(1.57, 2.46, 1.59)],
+	"payroll_lever": [1200, Vector3(0.09, 0.69, 0.09)],
 	"dealer_cabinet": [7000, Vector3(1.88, 1.97, 1.39)],
 	"dealer_table": [2000, Vector3(1.88, 0.1, 1.01)],
 	"dealer_carriage": [900, Vector3(0.12, 0.09, 0.13)],
@@ -257,6 +257,83 @@ func test_what_moves_goes_through_nothing(t: T) -> void:
 	var rest := Transform3D(Basis(Vector3.BACK, TAU / 48.0) * MachineView.HALF_TURN, w.wheel.position)
 	t.eq(Hoist._crossings(peg, rest, flap).size(), 0, "at rest the leather hangs free between two pegs")
 	w.free()
+
+# --- POL6 --------------------------------------------------------------------------------------------------------------
+
+## The table's felt as it is baked: its middle colour, over the flat of the table.
+static func _felt() -> Color:
+	var made: Array = MachineView.ModelBatch.model(MachineView.PIECES % "dealer_table")
+	var a: Array = (made[0] as Mesh).surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var img := (made[1] as Texture2D).get_image()
+	if img.is_compressed():
+		img.decompress()
+	var sum := Color(0, 0, 0)
+	var n := 0
+	for i in range(0, ix.size(), 3):
+		var up := true
+		for c in 3:
+			up = up and absf(v[ix[i + c]].y + 0.002) < 0.0003
+		if not up:
+			continue
+		for j in range(1, 40):
+			for k in range(1, 40 - j):
+				var w := Vector3(j, k, 40 - j - k) / 40.0
+				var at := uv[ix[i]] * w.x + uv[ix[i + 1]] * w.y + uv[ix[i + 2]] * w.z
+				sum += img.get_pixel(clampi(int(at.x * img.get_width()), 0, img.get_width() - 1), clampi(int(at.y * img.get_height()), 0, img.get_height() - 1))
+				n += 1
+	return sum / maxf(1.0, n)
+
+## The colour the tiles are checked against (test_rec_twenty_one) is the felt's own; an empty seat stands out on it.
+func test_the_felt_is_the_colour_the_code_says(t: T) -> void:
+	var felt := _felt()
+	var off := maxf(absf(felt.r - TableView.FELT.r), maxf(absf(felt.g - TableView.FELT.g), absf(felt.b - TableView.FELT.b)))
+	t.check(off < 0.01, "the felt is baked %.3f, %.3f, %.3f and FELT says %.3f, %.3f, %.3f" % [felt.r, felt.g, felt.b, TableView.FELT.r, TableView.FELT.g, TableView.FELT.b])
+	t.check(felt.get_luminance() - TableView.INK.get_luminance() > 0.09, "an empty seat's tile is darker than the felt (%.3f)" % (felt.get_luminance() - TableView.INK.get_luminance()))
+
+## What is fixed to the payroll touches it: the pay line's pointers lie on the window's frame, the lever's shaft goes into
+## its boss; and the finger under its hub stops short of both stops.
+func test_what_is_fixed_to_the_payroll_touches_it(t: T) -> void:
+	var p: PayrollView = _made(&"payroll")
+	var solids := [["Case", Hoist._solid(p.get_node("Case"), p)["tm"]]]
+	for name_: String in ["PayLinePointerLeft", "PayLinePointerRight"]:
+		var ptr: MeshInstance3D = p.get_node(name_)
+		var back := ptr.position + Vector3(0, 0, (ptr.mesh as PrismMesh).size.z * 0.5)
+		for dx: float in [-0.010, 0.0, 0.010]:
+			var gap := _down(solids, back + Vector3(dx, 0, -0.004), Vector3(0, 0, 1)) - 0.004
+			t.check(gap > -0.0015 and gap < 0.0005, "%s lies on the frame (%.4f m off it)" % [name_, gap])
+	# The shaft: a ray from the hub along the axle, just inside its radius, leaves the shaft only inside the boss.
+	var arm := Hoist._solid(p.lever.get_node("Arm"), p.lever)
+	var side := signf(PayrollView.CAB_X - PayrollView.LEVER_X)
+	var end := 0.0
+	for v: Vector3 in (p.lever.get_node("Arm") as MeshInstance3D).mesh.get_faces():
+		var q: Vector3 = (p.lever.get_node("Arm") as Node3D).transform * v
+		if Vector2(q.y, q.z).length() < 0.025:
+			end = maxf(end, q.x * side)
+	var boss := _down(solids, p.lever.position + Vector3(0, 0.02, 0), Vector3(side, 0, 0))
+	t.check(end > boss + 0.002 and end < boss + 0.02, "the lever's shaft reaches %.3f m, its boss is %.3f m off" % [end, boss])
+	# The stops: turned past either end of its travel by a little more than the pull, the finger meets one; within it, none.
+	var case := Hoist._solid(p.get_node("Case"), p)
+	for row: Array in [[-0.12, true], [0.0, false], [0.5, false], [1.0, false], [1.12, true]]:
+		var turn := Basis(Vector3.RIGHT, -PayrollView.LEVER_TILT - PayrollView.PULL_ANGLE * float(row[0]))
+		var hits := Hoist._crossings(arm, Transform3D(turn, p.lever.position), case).filter(func(x: Vector3) -> bool: return x.distance_to(p.lever.position) > 0.07)
+		t.eq(not hits.is_empty(), row[1], "the lever at %.2f of its pull %s" % [row[0], "is against a stop" if row[1] else "is free"])
+	p.free()
+
+## A model that is not in the build: said once, by name, and whoever stands it gets a node with nothing in it and goes on.
+func test_a_missing_piece_is_an_empty_node(t: T) -> void:
+	var v := MachineView.new()
+	var said := MachineView.ModelBatch.missing.size()
+	MachineView.ModelBatch.quiet = true
+	var mi := v.stand("no_such_piece", Vector3(1, 2, 3), null, "Gone")
+	t.check(mi != null and mi.get_parent() == v and mi.mesh.get_surface_count() == 0, "it stands, with nothing to draw")
+	t.eq(v.stand("no_such_piece", Vector3.ZERO).mesh, mi.mesh, "asked again, it is the same nothing")
+	t.eq(MachineView.ModelBatch.draw(v, "Many", MachineView.PIECES % "no_such_piece", [Transform3D.IDENTITY, Transform3D(Basis.from_scale(Vector3(-1, 1, 1)), Vector3.ZERO)], null).size(), 2, "and a batch of it, mirrored copies too")
+	MachineView.ModelBatch.quiet = false
+	t.eq(MachineView.ModelBatch.missing.size(), said + 1, "and it is said once, by name")
+	v.free()
 
 func test_the_views_print_no_new_word(t: T) -> void:
 	for name_: StringName in [&"payroll", &"twenty_one", &"wheel"]:

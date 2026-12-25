@@ -13,7 +13,7 @@
 #    lines out, the recorders whose pens drew the last night, the relays, one of them burnt (once), and one
 #    bay somebody had open (once, never beside the generator's). Every needle lies dead or stuck. No lamps, no words.
 #  - The control desk (_desk, MD6): sections of a narrow sloping desk on the low wall under the wired glass; at one of
-#    them the telephone lies off its rest.
+#    them the telephone lies off its rest. POL6: the others are of two kinds, in an order from the seed, all in one mesh.
 #
 # Nothing here is a rule and nothing can be walked into, hidden behind or seen through:
 #  - overhead pieces lie wholly above HIGH (over every point of a figure the rules look at, over the doors' heads and
@@ -83,8 +83,10 @@ const BURNT := "board_burnt"
 const RELAYS := "board_relay"
 ## The bays that may stand anywhere and more than once, in turn.
 const COMMON: Array[String] = ["board_feed", "board_rec", RELAYS]
-const DESK := "desk_run"
 const DESK_CALL := "desk_call"
+## The two plain sections, in one file: the first at x under 0, the second at x over 0, each DESK_W long.
+const DESK_PLAIN := "desk_plain"
+const DESK_KINDS: Array[String] = ["desk_keys", "desk_watch"]
 ## Margins: from a room's corner, from a doorway's row.
 const CORNER := 0.3
 const DOOR_GAP := 0.2
@@ -313,9 +315,9 @@ func _put(what: String, xf: Transform3D) -> MeshInstance3D:
 	return mi
 
 ## One model on a wall whose normal is (nx, 0, 0), its back on the wall's face, its middle at z.
-func _stand(what: String, X: float, nx: float, z: float) -> void:
+func _stand(what: String, X: float, nx: float, z: float) -> MeshInstance3D:
 	var out := WALL_HALF + (0.5 if test_break == "proud" else 0.0)
-	_put(what, Transform3D(Basis(Vector3.UP, PI * 0.5 * nx), Vector3(X + nx * out, 0.12 if test_break == "high" else 0.0, z)))
+	return _put(what, Transform3D(Basis(Vector3.UP, PI * 0.5 * nx), Vector3(X + nx * out, 0.12 if test_break == "high" else 0.0, z)))
 
 ## The switchboard on the gallery's back wall, on its plain stretches.
 func _boards(hall: Rect2, gal: Rect2) -> void:
@@ -333,20 +335,103 @@ func _boards(hall: Rect2, gal: Rect2) -> void:
 		_stand(kind, X, nx, at[i])
 		_record("board", Vector3(X + nx * WALL_HALF, BOARD_TOP * 0.5, at[i]), {"what": kind})
 
-## The control desk on the low wall under the wired glass. The section with the telephone is the second.
+## Which sections stand in a desk of n: the one with the telephone second, the plain ones as the floor's seed throws them, never
+## three that look alike in a row (the telephone's has the same two doors as the first plain one).
+static func desk_kinds(n: int, sd: String) -> Array[String]:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = ("%s:desk" % sd).hash()
+	var out: Array[String] = []
+	var looks: Array[int] = []
+	for i in n:
+		if i == 1:
+			out.append(DESK_CALL)
+			looks.append(0)
+			continue
+		var k := dice.randi_range(0, 1)
+		if i >= 2 and looks[i - 1] == k and looks[i - 2] == k and test_break != "march":
+			k = 1 - k
+		looks.append(k)
+		out.append(DESK_KINDS[k])
+	return out
+
+## Plain sections as one mesh: `row` is [which (0, 1), its middle along the desk (m)]. A vertex belongs to a section by the
+## side of x 0 it is on; its triangles come along whole.
+static func desk_mesh(row: Array) -> ArrayMesh:
+	var made: Mesh = ModelBatch.model(DIR + DESK_PLAIN + ".glb")[0]
+	var out := ArrayMesh.new()
+	if made.get_surface_count() == 0 or row.is_empty():
+		return out
+	var a := made.surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	# Each half once: its vertices and its triangles in its own numbers.
+	var half: Array = []
+	for k in 2:
+		var new_of := {}
+		var hv := PackedVector3Array()
+		var hn := PackedVector3Array()
+		var hu := PackedVector2Array()
+		var hi := PackedInt32Array()
+		for t in range(0, ix.size(), 3):
+			if int((v[ix[t]].x + v[ix[t + 1]].x + v[ix[t + 2]].x) > 0.0) != k:
+				continue
+			for c in 3:
+				var i := ix[t + c]
+				if not new_of.has(i):
+					new_of[i] = hv.size()
+					hv.append(v[i] - Vector3((k - 0.5) * DESK_W, 0, 0))
+					hn.append(n[i])
+					hu.append(uv[i])
+				hi.append(new_of[i])
+		half.append([hv, hn, hu, hi])
+	var av := PackedVector3Array()
+	var an := PackedVector3Array()
+	var au := PackedVector2Array()
+	var ai := PackedInt32Array()
+	for one: Array in row:
+		var h: Array = half[one[0]]
+		var from := av.size()
+		for p: Vector3 in h[0]:
+			av.append(p + Vector3(float(one[1]), 0, 0))
+		an.append_array(h[1])
+		au.append_array(h[2])
+		for i: int in h[3]:
+			ai.append(from + i)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = av
+	arr[Mesh.ARRAY_NORMAL] = an
+	arr[Mesh.ARRAY_TEX_UV] = au
+	arr[Mesh.ARRAY_INDEX] = ai
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return out
+
+## The control desk on the low wall under the wired glass: the telephone's section, and one mesh of all the plain ones.
 func _desk(hall: Rect2, gal: Rect2) -> void:
 	var w := gallery_walls(hall, gal)
 	var X: float = w["glass"]
 	var nx: float = w["glass_n"]
-	var k := 0
+	var at: Array[float] = []
 	for sp in _spans(X, floori(gal.position.y / S), floori(gal.end.y / S) - 1, "glass"):
 		var run := run_of(sp, DESK_W)
 		for i in int(run.x):
-			var what := DESK_CALL if k == 1 else DESK
-			var z := run.y + DESK_W * i
-			_stand(what, X, nx, z)
-			_record("desk", Vector3(X + nx * WALL_HALF, DESK_FRONT, z), {"what": what})
-			k += 1
+			at.append(run.y + DESK_W * i)
+	if at.is_empty():
+		return
+	var kinds := desk_kinds(at.size(), str(lv.plan.get("seed", "")))
+	var mid := (at[0] + at[-1]) * 0.5
+	var row: Array = []
+	for i in at.size():
+		if kinds[i] == DESK_CALL:
+			_stand(DESK_CALL, X, nx, at[i])
+		else:
+			# Along the wall its own x runs against z on one side of the hall and with it on the other.
+			row.append([DESK_KINDS.find(kinds[i]), (mid - at[i]) * nx])
+		_record("desk", Vector3(X + nx * WALL_HALF, DESK_FRONT, at[i]), {"what": kinds[i]})
+	if not row.is_empty():
+		_stand(DESK_PLAIN, X, nx, mid).mesh = desk_mesh(row)
 
 # --- geometry -------------------------------------------------------------------------------------------------------
 

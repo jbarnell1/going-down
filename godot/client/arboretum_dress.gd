@@ -14,12 +14,13 @@
 #     under a hood (boarded shut), dark sash windows;
 #   - the bandstand: a brick base with an octagonal deck, eight cast-iron columns, a railing all round, a swept lead roof
 #     with a lyre on it, a music stand left standing;
-#   - the aviary: a round cage of thin bars on a stone base, a domed top with a finial, its door standing open on a
-#     dead tree and a nest box;
+#   - the aviary: a round cage of thin bars on a stone base, a domed top with a finial, its door a hand's length ajar
+#     and a dead tree with a nest box in it;
 #   - the dry fountain: an octagonal basin on a kerb, dead leaves in it, a centre stem and bowl;
 #   - the fallen statue: a plinth with only the feet left on it, and a plain robed figure lying broken beside it;
 #   - the sundial: a stone pillar on two steps, a dial plate with its hour marks and gnomon;
-#   - the rose arch: an iron arch grown through by roses, and a pair of iron gates chained shut under it;
+#   - the rose arch: a white hooped arch under a thick crown of pale roses, wider than it is, and a pair of iron gates
+#     chained shut under it (POL6: it was a dark arch among dark trees);
 #   - the greenhouse and the lift pavilion: unchanged (the judge did not fault them).
 #
 # What holds (tests/test_arboretum_dress.gd checks it on many gardens):

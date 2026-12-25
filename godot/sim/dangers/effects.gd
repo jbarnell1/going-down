@@ -57,6 +57,10 @@ class DangerFloor:
 	var _solid_base: Move.Solids = null
 	var _solid_has_base := false
 	var _solid_cache: Move.Solids = null
+	## resident_solids_with's boxes, and what they were made from: [the shut doors in its way, the kinds' solids, the plan, the
+	## floor's own boxes], the first two by value (copies), so a change of any of them is seen whoever made it.
+	var _resident_cache: Move.Solids = null
+	var _resident_from: Array = []
 
 	func copy() -> DangerFloor:
 		var d := DangerFloor.new()
@@ -82,6 +86,8 @@ class DangerFloor:
 		d._solid_base = _solid_base
 		d._solid_has_base = _solid_has_base
 		d._solid_cache = _solid_cache
+		d._resident_cache = _resident_cache
+		d._resident_from = _resident_from
 		return d
 
 	func dirty() -> void:
@@ -162,21 +168,7 @@ static func solids_with(d: DangerFloor, plan: Floor.FloorPlan, base: Move.Solids
 		return base
 	if d._solid_cache != null and d._solid_has_base and d._solid_base == base:
 		return d._solid_cache
-	var s := Move.Solids.new()
-	s.cell_size = float(plan.cell_size)
-	if base != null:
-		for level in 2:
-			var b: PackedFloat64Array = base.boxes[level]
-			for i in b.size() / 4:
-				s.add(level, b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3])
-	for e: Array in d.doors:
-		var box := edge_box(float(plan.cell_size), int(e[1]), int(e[2]), int(e[3]), int(e[4]))
-		s.add(int(e[0]), box[0], box[1], box[2], box[3])
-	var keys: Array = d.solids.keys()
-	keys.sort()
-	for key: String in keys:
-		var r: Array = d.solids[key]
-		s.add(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]))
+	var s := _boxes(d, plan, base, d.doors)
 	d._solid_base = base
 	d._solid_has_base = true
 	d._solid_cache = s
@@ -184,26 +176,34 @@ static func solids_with(d: DangerFloor, plan: Floor.FloorPlan, base: Move.Solids
 
 ## DG0R3: the walk model's boxes for a resident's planning and walking (sim/run.gd _resident_solids): solids_with, less
 ## the shut doors whose kind said the resident may pass (close_edge's resident_passes: the kind opens it as the resident
-## comes). Exactly solids_with when no such door is shut.
+## comes). Exactly solids_with when no such door is shut. Kept until one of these changes: made anew every step, it was
+## most of what a floor with badge doors cost.
 static func resident_solids_with(d: DangerFloor, plan: Floor.FloorPlan, base: Move.Solids) -> Move.Solids:
 	var passes := false
+	var stay: Array = []
 	if d != null:
 		for e: Array in d.doors:
 			if e.size() > 7 and bool(e[7]):
 				passes = true
-				break
+			else:
+				stay.append(e.slice(0, 5))
 	if not passes:
 		return solids_with(d, plan, base)
+	if base != null and stay.is_empty() and d.solids.is_empty():
+		return base
+	var from := d._resident_from
+	if from.is_empty() or not (is_same(from[2], plan) and is_same(from[3], base) and from[0] == stay and from[1] == d.solids):
+		d._resident_from = [stay, d.solids.duplicate(true), plan, base]
+		d._resident_cache = _boxes(d, plan, base, stay)
+	return d._resident_cache
+
+## `base`'s boxes, then those of `doors` ([level, ax, ay, bx, by, ...] each) and the kinds' own, as a new Solids.
+static func _boxes(d: DangerFloor, plan: Floor.FloorPlan, base: Move.Solids, doors: Array) -> Move.Solids:
 	var s := Move.Solids.new()
 	s.cell_size = float(plan.cell_size)
 	if base != null:
-		for level in 2:
-			var b: PackedFloat64Array = base.boxes[level]
-			for i in b.size() / 4:
-				s.add(level, b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3])
-	for e: Array in d.doors:
-		if e.size() > 7 and bool(e[7]):
-			continue
+		s.take(base)
+	for e: Array in doors:
 		var box := edge_box(float(plan.cell_size), int(e[1]), int(e[2]), int(e[3]), int(e[4]))
 		s.add(int(e[0]), box[0], box[1], box[2], box[3])
 	var keys: Array = d.solids.keys()

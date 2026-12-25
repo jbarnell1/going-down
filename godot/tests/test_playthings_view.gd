@@ -104,6 +104,30 @@ func test_f_offers_nothing_through_a_wall(t: T) -> void:
 	t.eq(offered, 0, "F offers nothing from behind a wall or from the other storey")
 	t.check(would > 0, "(and it would, but for the walls: %d)" % would)
 
+## And what the hand is on already the screen goes on offering a hair into a wall's shade, but not to one who comes there.
+func test_f_stays_at_an_edge(t: T) -> void:
+	var edges := 0
+	for k in (10 if t.quick else 40):
+		var s := Prop._floor_of("pz5-wall-%d" % k, Prop._ids(8))
+		for r in Prop._records(s):
+			var b := _base(r, s.plan)
+			var v: View = b._views[int(r["id"])]
+			for e: Array in Prop.edges_of(s.plan, r):
+				var at := View.Rules.thing_at(r, e[0])
+				var got: Array[int] = []
+				# From where it is offered into the shade, then looking away and back again.
+				for eye: Variant in [e[1], e[2], null, e[2]]:
+					var look := {}
+					if eye != null:
+						look = Prop.Reach.looking(eye, at)
+						look["at"] = eye
+						look["level"] = r["level"]
+					got.append(v.press_of(r, look).size())
+				edges += 1
+				t.eq(got, [2, 2, 0, 0] as Array[int], "%s: thing %d of toy %d at an edge" % [s.seed, e[0], int(r["id"])])
+			b.free()
+	t.check(edges > 0, "(%d edges)" % edges)
+
 # --- 2. as the host says ------------------------------------------------------------------------------------------------
 
 func test_drawn_as_it_stands(t: T) -> void:

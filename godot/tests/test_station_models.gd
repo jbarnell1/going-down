@@ -69,6 +69,57 @@ func test_the_cabinet_keeps_its_marks_clear(t: T) -> void:
 	t.check(clip[0] < fuse.y - 0.02 and clip[1] > fuse.y + 0.02 and clip[2] > fuse.z, "the fuse lies in its clips (%s about %s)" % [str(clip), fuse])
 	lv.free()
 
+## POL6: the cabinet's three cables end in collars on a box on the wall, none in the air: over the head, whatever is black
+## and round stops short of the wall behind something that is not.
+func test_the_cabinets_cables_go_into_the_wall(t: T) -> void:
+	var f := (ModelBatch.model(View.MODELS + "cabinet.glb")[0] as Mesh).get_faces()
+	var on_wall := Array(f).filter(func(p: Vector3) -> bool: return p.y > 1.72 and p.z < 0.021)
+	t.check(not on_wall.is_empty(), "something is on the wall over it")
+	if on_wall.is_empty():
+		return
+	var box := AABB(on_wall[0], Vector3.ZERO)
+	for p: Vector3 in on_wall:
+		box = box.expand(p)
+	t.check(box.size.x > 0.55 and box.size.y > 0.06 and box.position.z < 0.001, "a box on the wall takes them (%s)" % box)
+	var tm := TriangleMesh.new()
+	tm.create_from_faces(f)
+	for x: float in [-0.2, 0.0, 0.2]:
+		# From before and above, down to the wall where the cable goes in: it meets the cable or its collar, never the wall.
+		for dx: float in [-0.022, 0.0, 0.022]:
+			var hit := tm.intersect_segment(Vector3(x + dx, 1.86, 0.30), Vector3(x + dx, 1.775, 0.0))
+			t.check(not hit.is_empty() and (hit["position"] as Vector3).z > 0.019, "the cable at %.1f goes into its collar (%s)" % [x, hit.get("position", "nothing met")])
+
+## POL6: a coat peg is told from across the landing: pale knobs on a dark board, three of them, the longest well off the wall.
+const KNOBS: Array[Vector3] = [Vector3(0, 0.066, 0.123), Vector3(-0.08, -0.026, 0.088), Vector3(0.08, -0.026, 0.088)]   # (build_station.py hook)
+func test_a_peg_reads_as_a_peg(t: T) -> void:
+	var made := ModelBatch.model(View.MODELS + "hook.glb")
+	var a: Array = (made[0] as Mesh).surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var img := (made[1] as Texture2D).get_image()
+	if img.is_compressed():
+		img.decompress()
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var knobs := {}
+	var pale := 0.0
+	var np := 0
+	var dark := 0.0
+	var nd := 0
+	for i in range(0, ix.size(), 3):
+		var mid := (v[ix[i]] + v[ix[i + 1]] + v[ix[i + 2]]) / 3.0
+		var at := (uv[ix[i]] + uv[ix[i + 1]] + uv[ix[i + 2]]) / 3.0
+		var lum := img.get_pixel(clampi(int(at.x * img.get_width()), 0, img.get_width() - 1), clampi(int(at.y * img.get_height()), 0, img.get_height() - 1)).get_luminance()
+		var k := KNOBS.find_custom(func(p: Vector3) -> bool: return p.distance_to(mid) < 0.022)
+		if k >= 0:
+			knobs[k] = true
+			pale += lum
+			np += 1
+		elif mid.z < 0.027 and mid.z > 0.015 and absf(mid.y) < 0.13 and absf(mid.x) < 0.13 and absf(mid.x) > 0.03 and mid.y < 0.09:
+			dark += lum
+			nd += 1
+	t.eq(knobs.size(), 3, "three knobs")
+	t.check(np > 40 and nd > 1 and pale / maxf(1, np) > dark / maxf(1, nd) + 0.3, "pale on dark (%.2f on %.2f)" % [pale / maxf(1, np), dark / maxf(1, nd)])
+
 func test_they_stand_at_their_places_and_go_dark_with_the_rest(t: T) -> void:
 	for sd: String in (Dress.QUICK_SEEDS if t.quick else Dress.SEEDS):
 		var lv := Dress._built(Station.generate_station(sd, 7))

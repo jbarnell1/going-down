@@ -22,7 +22,11 @@
 # TOP and its RIGHT as a player sees it. The rails, the ball, the lamps, the lever and the studs are drawn here.
 #
 # Words: HOLD F  WIND, F  TURN, F  DROP, F  LISTEN, F  PLAY, and nothing else.
-# Sounds: files the game has (SOUNDS). While the Minder is within QUIET_NEAR of a toy its sounds are QUIET_DB quieter,
+# Sounds (SOUNDS): the toys' own, made from arithmetic (assets_src/sfx/dangers/playthings.mjs), and a few the game has.
+# A loud one is heard as far as its noise counts, a bar of the chimes about as far as the meter shows it. What a toy is
+# doing is heard: the key winds higher as the stage fills and its pawl falls when it is let go before that; the marble
+# knocks higher at every piece it gets through, and ends in the tray or on the bell; a wrong note is a dull knock.
+# While the Minder is within QUIET_NEAR of a toy its sounds are QUIET_DB quieter,
 # easing back over QUIET_EASE metres more, so whoever works it still hears the Minder come; and while the count is spoken
 # they make room for it as the floor's waking toys do. As long as that count lasts F is offered at none of them.
 extends "res://client/dangers/kind_view.gd"
@@ -72,23 +76,31 @@ const STOREY := Rules.Move.LEVEL_HEIGHT
 const QUIET_EASE := 2.0
 const QUIET_DB := 12.0
 
-## Cue -> [file, category, trim, pitch].
+## Cue -> [file, category, trim, pitch, unit size, how far heard (m)]. The trim holds beside the toy too (max_db). At LOUD
+## a sound can be told from the room to some 16 m, the noise's own reach (Rules.SHOWN), and through a wall to some 10.
+const OWN := "dangers/playthings/playthings_"
+const LOUD := [6.0, 30.0]
 const SOUNDS := {
-	"wind": ["shop/toy_wind.ogg", &"effect", 0.0, 0.8],
-	"turn": ["recreation/payroll/stop.wav", &"item", -4.0, 1.2],
-	"lever": ["recreation/payroll/lever.wav", &"effect", -3.0, 1.0],
-	"tick": ["search/drop_1.ogg", &"effect", -5.0, 1.5],
-	"clatter": ["search/drop_2.ogg", &"effect", 0.0, 0.8],
-	"bell": ["prison/teller_ding.ogg", &"effect", 0.0, 0.75],
-	"note0": ["playroom/xylo_note.ogg", &"effect", 0.0, 0.5],
-	"note1": ["playroom/xylo_note.ogg", &"effect", 0.0, 0.595],
-	"note2": ["playroom/xylo_note.ogg", &"effect", 0.0, 0.707],
-	"note3": ["playroom/xylo_note.ogg", &"effect", 0.0, 0.841],
-	"wrong": ["dangers/grabber/clang.wav", &"effect", -6.0, 0.7],
-	"stage": ["recreation/payroll/pay.wav", &"effect", 0.0, 1.0],
-	"done": ["recreation/payroll/top.wav", &"effect", 0.0, 1.0],
-	"paid": ["prison/teller_ding.ogg", &"ui", -4.0, 1.0],
+	"wind": [OWN + "wind.ogg", &"effect", 0.0, 0.8, LOUD[0], LOUD[1]],
+	"let_go": [OWN + "let_go.ogg", &"effect", 0.0, 1.0, 3.0, 16.0],
+	"turn": ["recreation/payroll/stop.wav", &"item", -4.0, 1.2, 1.5, 8.0],
+	"lever": ["recreation/payroll/lever.wav", &"effect", 0.0, 1.0, 3.0, 20.0],
+	"tick": [OWN + "tick.ogg", &"effect", 0.0, 1.0, 3.0, 16.0],
+	"clatter": [OWN + "clatter.ogg", &"effect", 0.0, 1.0, LOUD[0], LOUD[1]],
+	"bell": [OWN + "bell.ogg", &"effect", 0.0, 1.0, 4.0, 26.0],
+	"note0": [OWN + "bar.ogg", &"effect", 0.0, 0.5, 2.0, 14.0],
+	"note1": [OWN + "bar.ogg", &"effect", 0.0, 0.595, 2.0, 14.0],
+	"note2": [OWN + "bar.ogg", &"effect", 0.0, 0.707, 2.0, 14.0],
+	"note3": [OWN + "bar.ogg", &"effect", 0.0, 0.841, 2.0, 14.0],
+	"wrong": [OWN + "wrong.ogg", &"effect", 0.0, 1.0, LOUD[0], LOUD[1]],
+	"stage": ["recreation/payroll/pay.wav", &"effect", 0.0, 1.0, 3.0, 30.0],
+	"done": ["recreation/payroll/top.wav", &"effect", -2.0, 1.0, 3.0, 30.0],
+	"paid": ["prison/teller_ding.ogg", &"ui", 0.0, 1.0, 3.0, 30.0],
 }
+## The key's pitch as a stage fills (from the "wind" row's), and how fast it gets there; the marble's at each piece on.
+const WOUND_PITCH := 1.1
+const PITCH_SPEED := 0.6
+const PIECE_PITCH := 0.12
 
 static var _streams := {}
 static var _meshes := {}
@@ -484,10 +496,18 @@ func _at() -> Vector3:
 func _play(cue: String) -> AudioStreamPlayer3D:
 	var row: Array = SOUNDS[cue]
 	var p := play_cue(stream(row[0]), _at(), row[1], row[2])
+	_place(p, row)
+	return p
+
+## A row's own pitch, reach and trim on a player just begun. The trim and the quiet are taken off the most it may play at
+## as well (max_db): close by, a sound stands at that, and lowering its level alone took next to nothing off it there.
+func _place(p: AudioStreamPlayer3D, row: Array) -> void:
 	p.pitch_scale = row[3]
+	p.unit_size = row[4]
+	p.max_distance = row[5]
+	p.max_db = float(row[2]) - quiet
 	p.volume_db -= quiet
 	_players.append([p, quiet])
-	return p
 
 static func stream(file: String, loop := false) -> AudioStream:
 	var k := file + (":loop" if loop else "")
@@ -528,7 +548,9 @@ func _hush(delta: float) -> void:
 	var kept: Array = []
 	for row: Array in _players:
 		if is_instance_valid(row[0]) and not (row[0] as Node).is_queued_for_deletion():
-			(row[0] as AudioStreamPlayer3D).volume_db -= quiet - float(row[1])
+			var p := row[0] as AudioStreamPlayer3D
+			p.volume_db -= quiet - float(row[1])
+			p.max_db -= quiet - float(row[1])
 			row[1] = quiet
 			kept.append(row)
 	_players = kept
@@ -569,16 +591,23 @@ func _wind(rec: Dictionary, delta: float) -> void:
 	key.rotation.z = want if absf(want - key.rotation.z) > TAU else move_toward(key.rotation.z, want, KEY_SPEED * delta)
 	var on := int(rec["n"][3]) == 1
 	if on == (winding != null):
+		if on:
+			winding.pitch_scale = move_toward(winding.pitch_scale, wind_pitch(rec), PITCH_SPEED * delta)
 		return
 	if on:
 		var row: Array = SOUNDS["wind"]
 		winding = play_loop(stream(row[0], true), _at(), row[1], row[2])
-		winding.pitch_scale = row[3]
-		winding.volume_db -= quiet
-		_players.append([winding, quiet])
+		_place(winding, row)
+		winding.pitch_scale = wind_pitch(rec)
 	else:
 		winding.queue_free()
 		winding = null
+		if int(rec["n"][2]) > 0:
+			_play("let_go")
+
+## The winding's pitch: higher the nearer this stage is to its end.
+static func wind_pitch(rec: Dictionary) -> float:
+	return lerpf(float(SOUNDS["wind"][3]), WOUND_PITCH, int((rec["n"] as Array)[2]) / 100.0)
 
 func _roll(rec: Dictionary, ht: float, delta: float) -> void:
 	var n: Array = rec["n"]
@@ -602,7 +631,7 @@ func _roll(rec: Dictionary, ht: float, delta: float) -> void:
 		var j := mini(int((t - Rules.RUN_IN) / Rules.RUN_STEP), 3) if t >= Rules.RUN_IN else -1
 		if j > _ticked and j <= to:
 			_ticked = j
-			_play("tick")
+			_play("tick").pitch_scale += PIECE_PITCH * j
 	lever.rotation.x = LEVER_BACK * clampf(1.0 - (ht - _lever_at) / 0.4, 0.0, 1.0)
 
 static var _on: ShaderMaterial = null
@@ -629,7 +658,7 @@ static func prompt_of(i: int) -> String:
 func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	var i := -1
 	if not look.is_empty() and int(look["level"]) == int(rec["level"]) and not (base != null and base.get("counting") == true):
-		i = Rules.aimed(rec, look["at"], float(look["yaw"]), float(look["pitch"]), plan)
+		i = Rules.aimed(rec, look["at"], float(look["yaw"]), float(look["pitch"]), plan, aimed_at)
 	var by := AIMED if i < Rules.BAR else (PLAIN if str(rec["state"]) == "tune" else AIMED_BAR)
 	if i != aimed_at or by != _aim_light:
 		_brighten(aimed_at, KNOB if aimed_at == Rules.LISTEN else PLAIN)

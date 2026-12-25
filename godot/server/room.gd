@@ -128,8 +128,9 @@ class RoomTransport extends Transport.Transport:
 		_room = weakref(room)
 		self_id = "host"
 
-	func push(from: String, data: String) -> void:
-		_inbox.append({"from": from, "data": data})
+	## `read`: what Protocol.decode made of `data`, so that the host does not read it a second time (net/host.gd update).
+	func push(from: String, data: String, read: Dictionary) -> void:
+		_inbox.append({"from": from, "data": data, "read": read})
 
 	func push_peer(e: Dictionary) -> void:
 		_events.append(e)
@@ -740,7 +741,7 @@ func _on_message(id: String, data: String, now: float) -> void:
 		if m == null or not (String(m["type"]) in ACCEPTED):
 			_ws.kick(id, WsServer.CLOSE_PROTOCOL, "bad message")
 			return
-		_transport.push(id, text)
+		_transport.push(id, text, m)
 		return
 	_ws.kick(id, WsServer.CLOSE_PROTOCOL, "bad message")
 

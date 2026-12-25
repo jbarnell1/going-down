@@ -9,6 +9,7 @@ extends RefCounted
 const T = preload("res://tests/t.gd")
 const Arboretum = preload("res://sim/arboretum.gd")
 const Findables = preload("res://sim/findables.gd")
+const Floor = preload("res://sim/floor.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const View = preload("res://client/arboretum_view.gd")
 const SearchView = preload("res://client/search_view.gd")
@@ -121,6 +122,130 @@ func test_the_statue_lies(t: T) -> void:
 	t.check(plinth > 0.95 and plinth < 1.25, "the plinth and what is left on it end at %.2f m" % plinth)
 	t.check(arm > 0.55 and arm < 0.85, "the raised hand ends at %.2f m" % arm)
 	t.check(arm_box.size.x < 0.16 and arm_box.size.z < 0.18, "nothing but an arm is raised (%s)" % arm_box)
+
+# --- POL6: the rose arch is found from across the garden; the aviary's door is ajar -------------------------------------
+
+## What of the arch is painted pale over a head's height (m2 of surface, its picture as the garden shows it), and its box
+## over and under that height.
+static func _arch_top() -> Dictionary:
+	var made := ModelBatch.model(View.MODEL_DIR % "arch")
+	var a: Array = (made[0] as Mesh).surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var img := (made[1] as Texture2D).get_image()
+	if img.is_compressed():
+		img.decompress()
+	var tint := (View.MODEL_TINTS.get("arch", View.TINT_WOOD) as Color).srgb_to_linear()
+	var pale := 0.0
+	var over := 0.0
+	var under := 0.0
+	for i in range(0, ix.size(), 3):
+		var p := [v[ix[i]], v[ix[i + 1]], v[ix[i + 2]]]
+		var mid: Vector3 = (p[0] + p[1] + p[2]) / 3.0
+		if mid.y < 2.2:
+			under = maxf(under, absf(mid.x))
+			continue
+		over = maxf(over, absf(mid.x))
+		var at := (uv[ix[i]] + uv[ix[i + 1]] + uv[ix[i + 2]]) / 3.0
+		var c := img.get_pixel(clampi(int(at.x * img.get_width()), 0, img.get_width() - 1), clampi(int(at.y * img.get_height()), 0, img.get_height() - 1))
+		if (c.srgb_to_linear() * tint).get_luminance() > 0.12:
+			pale += (p[1] - p[0]).cross(p[2] - p[0]).length() * 0.5
+	return {"pale": pale, "over": over, "under": under}
+
+func test_the_rose_arch_is_known_by_its_top(t: T) -> void:
+	var d := _arch_top()
+	t.check(d["over"] > 1.0 and d["under"] < 0.76, "it is wide at the top and narrow below (%.2f and %.2f m to a side)" % [d["over"], d["under"]])
+	t.check(d["pale"] > 1.0, "its top carries pale roses (%.2f m2 of them)" % d["pale"])
+	t.note("pale over a head's height: %.2f m2" % d["pale"])
+	var f := _of("arch")
+	var shut := 0
+	for x: float in [-0.25, 0.0, 0.25]:
+		for y: float in [1.6, 1.8, 2.0, 2.2]:
+			shut += int(Models._hit(f, Vector3(x, y, 1.0), Vector3(0, 0, -1)) < 2.0)
+	t.check(shut <= 1, "between its gates and its round top one sees through it (%d of 12 rays stopped)" % shut)
+
+## The trees off the arch's open sides hang no leaf lower than ARCH_LEAVES, so none of them is before its crown; the trunks are
+## the rules', the same with it and without.
+func test_no_leaves_hang_before_the_rose_arch(t: T) -> void:
+	var met := [0, 0]
+	var rays := 0
+	var gardens := 0
+	for k in (12 if t.quick else 30):
+		var plan := Arboretum.generate_arboretum("arch-%d" % k, 5)
+		var arch: Arboretum.Landmark = null
+		for l in Arboretum.garden_of(plan).landmarks:
+			if l.kind == &"arch":
+				arch = l
+		if arch == null:
+			continue
+		gardens += 1
+		var at := Vector3((arch.x + 1) * 2.0, 0, (arch.y + 1) * 2.0)
+		var trunks := ["", ""]
+		for low in 2:
+			View.arch_trees_low = low == 1
+			View.recording = true
+			var level := Level.new()
+			level.build(PlanDump.dump(plan, Run.car_geometry(plan)), plan.seed, plan)
+			View.recording = false
+			View.arch_trees_low = false
+			var leaves := PackedVector3Array()
+			var feet := PackedStringArray()
+			var hung := 0
+			for r: Array in (level.get_meta(&"arboretum") as Node).get(&"records"):
+				if String(r[0]) != "":   # (the thicket's own cards and the landmarks' ivy carry their tags)
+					continue
+				var least := minf(r[2].y, minf(r[3].y, r[4].y))
+				if r[1] == "bark" and least < 2.0:
+					feet.append("%s%s%s" % [r[2], r[3], r[4]])
+				if r[1] != "leaf" and r[1] != "thicket":
+					continue
+				for c in 3:
+					leaves.append(r[2 + c])
+				if least < View.ARCH_LEAVES - 0.01:
+					var d: Vector3 = (r[2] + r[3] + r[4]) / 3.0 - at
+					hung += int(Vector2(d.x, d.z).length() < 6.5 and absf(d.z) > absf(d.x))
+			trunks[low] = "".join(feet).md5_text()
+			if low == 0:
+				t.eq(hung, 0, "arch-%d: no tree's leaves hang before it" % k)
+			if leaves.is_empty():
+				level.free()
+				continue
+			var tm := TriangleMesh.new()
+			tm.create_from_faces(leaves)
+			for y in Arboretum.H:
+				for x in Arboretum.W:
+					var eye := Vector3(x * 2.0 + 1.0, 1.6, y * 2.0 + 1.0)
+					var d := Vector2(eye.x - at.x, eye.z - at.z)
+					if Floor.cell_at(plan, 0, x, y) == Floor.VOID or d.length() < 6.0 or d.length() > 9.0 or absf(d.y) < absf(d.x):
+						continue
+					for i in 7:
+						for j in 4:
+							rays += low
+							met[low] += int(not tm.intersect_segment(eye, at + Vector3(-1.05 + 0.35 * i, 2.45 + 0.28 * j, 0)).is_empty())
+			level.free()
+		t.eq(trunks[0], trunks[1], "arch-%d: every trunk stands where it stood" % k)
+	t.note("%d gardens: from 6 to 9 m off its open sides the trees' leaves are before %d of %d points of its crown, %d with trees as elsewhere" % [gardens, met[0], rays, met[1]])
+	t.check(gardens >= 5 and met[1] > 100 and met[0] * 4 < met[1], "the leaves are out of the way (%d and %d of %d)" % [met[0], met[1], rays])
+
+## The aviary's door: its free edge hangs 15 to 20 cm off the post it would shut against, outward. (The door is on the model's
+## corner at -x, +z; round the cage every upright stands 0.9 m from the middle, so what is farther out is the door.)
+func test_the_aviarys_door_is_ajar(t: T) -> void:
+	var corner := Vector2(-1, 1).normalized()
+	var side := Vector2(1, 1).normalized()
+	var free_edge := Vector2.ZERO
+	var out := -INF
+	for v in _of("aviary"):
+		var p := Vector2(v.x, v.z)
+		if v.y > 0.6 and v.y < 1.7 and p.dot(corner) > 0.5 and p.dot(corner) > out:
+			out = p.dot(corner)
+			free_edge = p
+	var posts: Array[Vector2] = []
+	for s: float in [-1.0, 1.0]:
+		posts.append(corner.rotated(s * deg_to_rad(18.0)) * 0.9)
+	# It is hinged on the farther post.
+	var gap := minf(free_edge.distance_to(posts[0]), free_edge.distance_to(posts[1]))
+	t.check(gap > 0.15 and gap < 0.21 and free_edge.length() > 0.93, "it stands %.3f m ajar (its edge at %s, %.2f along)" % [gap, free_edge, free_edge.dot(side)])
 
 func _storage() -> Dictionary:
 	var out := {}

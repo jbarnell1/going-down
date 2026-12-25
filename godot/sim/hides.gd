@@ -90,15 +90,20 @@ static func ward_home_hides(furniture: Array) -> Array[Dictionary]:
 	return out
 
 ## Every hiding place on the floor, in id order. `floor_seed` "" means plan.seed.
+## The Clinic's and the Annex's are worked out once a plan and seed and kept on the plan (a plan is never edited once
+## made, and a copy of it starts with nothing kept): the run, the furniture, the searches and the dangers all ask. The
+## list is the caller's own; the hides in it are everybody's and are never edited.
 static func hides_for(plan: Floor.FloorPlan, floor_seed: String = "") -> Array[Playroom.Hide]:
 	var sd := floor_seed if floor_seed != "" else plan.seed
 	match plan.place:
 		&"playroom":
 			return Playroom.hides(plan, sd)
-		&"clinic":
-			return _clinic(plan, sd)
-		&"annex":
-			return _annex(plan)
+		&"clinic", &"annex":
+			if test_break != "":
+				return _clinic(plan, sd) if plan.place == &"clinic" else _annex(plan)
+			if not plan._hides.has(sd):
+				plan._hides[sd] = _clinic(plan, sd) if plan.place == &"clinic" else _annex(plan)
+			return (plan._hides[sd] as Array[Playroom.Hide]).duplicate()
 		&"arboretum":
 			# The garden's own: sheds, benches, the bandstand's underside, hollow logs (sim/arboretum.gd).
 			return Arboretum.hides(plan)
@@ -117,8 +122,15 @@ class Ctx:
 	var landing_dist: PackedInt32Array
 	## Top-ups made (cabinets added by the rules for both places).
 	var top_ups := 0
-	## The fixed Annex perimeter slots, reused across top-ups in this solve. Ctx.used still changes.
-	var annex_wall_slots := {}
+	## Each room's fixed perimeter slots (room id -> Array[Vector3i]), made once a solve. Ctx.used still changes.
+	var wall_slots := {}
+	## The same as one list, in room and slot order, of those a hide may ever stand at: [room, slot]; and by cell
+	## (pos_index) the first of them there, or -1. Made with the first cabinet _top_up_near adds.
+	var stands: Array = []
+	var stand_at := PackedInt32Array()
+	## Steps to the nearest hide's front (pos_index), of the first `near_of` hides in `out`: -1 past REACH_STEPS.
+	var near_dist := PackedInt32Array()
+	var near_of := 0
 
 static func _ctx(plan: Floor.FloorPlan) -> Ctx:
 	var c := Ctx.new()
@@ -131,7 +143,7 @@ static func _ctx(plan: Floor.FloorPlan) -> Ctx:
 static func _cell_ok(c: Ctx, room: Floor.Room, x: int, y: int) -> bool:
 	if NO_HIDES.has(room.kind):
 		return false
-	var k := Floor.pos_index(c.plan, Floor.Pos.make(room.level, x, y))
+	var k := (room.level * c.plan.height + y) * c.plan.width + x
 	if c.doors.has(k) or c.used.has(k):
 		return false
 	if Floor.room_id_at(c.plan, room.level, x, y) != room.id:
@@ -173,7 +185,7 @@ static func _adjacent_used(c: Ctx, room: Floor.Room, x: int, y: int) -> bool:
 		var ny := y + st.y
 		if nx < room.x or ny < room.y or nx >= room.x + room.w or ny >= room.y + room.h:
 			continue
-		if c.used.has(Floor.pos_index(c.plan, Floor.Pos.make(room.level, nx, ny))):
+		if c.used.has((room.level * c.plan.height + ny) * c.plan.width + nx):
 			return true
 	return false
 
@@ -202,7 +214,7 @@ static func _clinic(plan: Floor.FloorPlan, floor_seed: String) -> Array[Playroom
 	for room in plan.rooms:
 		var rr := root.fork("room:%d" % room.id)
 		var slots: Array = []
-		for s in Playroom._slots(plan, room, c.doors):
+		for s in _top_up_slots(c, room):
 			slots.append(s)
 		match room.kind:
 			&"ward":
@@ -247,6 +259,8 @@ class Shape:
 	var cw := 0
 	var ch := 0
 	var opens: Array[Vector2i] = []
+	## _canon_slots, once it has been asked for.
+	var slots: Array = []
 
 ## Canonical cm to room-local cm (x from the west wall, y from the north wall), symmetry k: bit 0 flips
 ## across, bit 1 flips down, bit 2 swaps the axes (client/annex_view.gd canon_to_local).
@@ -266,7 +280,16 @@ static func local_to_canon(k: int, wcm: int, hcm: int, a: Vector2i) -> Vector2i:
 	var vv := a.x if swap else a.y
 	return Vector2i(cwm - uu if (k & 1) != 0 else uu, chm - vv if (k & 2) != 0 else vv)
 
+## Kept on the plan by the room's id, as hides_for keeps its lists.
 static func shape_of(plan: Floor.FloorPlan, room: Floor.Room) -> Shape:
+	var kept: Variant = plan._shapes.get(room.id)
+	if kept != null and is_same(kept[0], room):
+		return kept[1]
+	var sh := _shape_of(plan, room)
+	plan._shapes[room.id] = [room, sh]
+	return sh
+
+static func _shape_of(plan: Floor.FloorPlan, room: Floor.Room) -> Shape:
 	var wcm := room.w * CM
 	var hcm := room.h * CM
 	var local: Array = []  # [Vector2i m, kind String, cell bool]
@@ -315,6 +338,11 @@ static func _round_m(cm: int) -> int:
 ## from the north-west corner clockwise), as [cell (canonical, cells), outward normal]. Slots at an
 ## opening are left out.
 static func _canon_slots(sh: Shape) -> Array:
+	if sh.slots.is_empty():
+		sh.slots = _find_canon_slots(sh)
+	return sh.slots
+
+static func _find_canon_slots(sh: Shape) -> Array:
 	var order: Array = []
 	var idx := 0
 	var cwc := sh.cw / CM
@@ -454,11 +482,13 @@ static func _rules(c: Ctx, rng: Rng) -> void:
 				break
 	if test_break == "no_top_up":
 		return
+	# A cabinet only ever brings a hide nearer, so what was near enough stays so and the look goes on from the last one.
+	var bad := 0
 	for _i in MAX_TOP_UPS:
-		var bad := first_far_corridor(plan, c.out)
+		bad = _next_far_corridor(c, bad)
 		if bad < 0:
 			return
-		if not _top_up_near(c, Floor.pos_from_index(plan, bad)):
+		if not _top_up_near(c, bad):
 			push_error("hides %s/%d: no room near corridor cell %d for a cabinet" % [plan.seed, plan.depth, bad])
 			return
 
@@ -472,7 +502,7 @@ static func _top_up_level(c: Ctx, level: int, rng: Rng) -> bool:
 		rooms = _shuffled(rng, rooms)
 	for room: Floor.Room in rooms:
 		var slots: Array = []
-		for s in Playroom._slots(c.plan, room, c.doors):
+		for s in _top_up_slots(c, room):
 			slots.append(s)
 		if _fill(c, &"cabinet", room, slots, 1) == 1:
 			c.top_ups += 1
@@ -480,31 +510,52 @@ static func _top_up_level(c: Ctx, level: int, rng: Rng) -> bool:
 	return false
 
 static func _top_up_slots(c: Ctx, room: Floor.Room) -> Array[Vector3i]:
-	if c.plan.place != &"annex":
-		return Playroom._slots(c.plan, room, c.doors)
-	if not c.annex_wall_slots.has(room.id):
-		c.annex_wall_slots[room.id] = Playroom._slots(c.plan, room, c.doors)
-	return c.annex_wall_slots[room.id]
+	if not c.wall_slots.has(room.id):
+		c.wall_slots[room.id] = Playroom._slots(c.plan, room, c.doors)
+	return c.wall_slots[room.id]
 
-## A cabinet on the nearest free wall slot within reach. Ties keep the original room and slot order.
-static func _top_up_near(c: Ctx, from: Floor.Pos) -> bool:
+## Every wall slot a cabinet could stand at if nothing else stood there, and the first of them on each cell.
+static func _find_stands(c: Ctx) -> void:
 	var plan := c.plan
-	var dist := Floor.distances_from(plan, from)
-	var best := Vector3i(-1, -1, -1)
-	var best_room: Floor.Room = null
-	# Slots farther away could never supply this cabinet. Check distance before the live occupancy.
-	var best_d := REACH_STEPS + 1
+	c.stand_at.resize(2 * plan.width * plan.height)
+	c.stand_at.fill(-1)
+	var used := c.used
+	c.used = {}
 	for room in plan.rooms:
 		if NO_HIDES.has(room.kind):
 			continue
 		var row_base := room.level * plan.width * plan.height
 		for slot in _top_up_slots(c, room):
-			var d := dist[row_base + slot.y * plan.width + slot.x]
-			if d >= 0 and d < best_d and _cell_ok(c, room, slot.x, slot.y):
-				best_d = d
-				best = slot
-				best_room = room
-	if best_room != null and best_d <= REACH_STEPS and c.plan.place == &"annex":
+			var k := row_base + slot.y * plan.width + slot.x
+			if c.stand_at[k] < 0 and _cell_ok(c, room, slot.x, slot.y):
+				c.stand_at[k] = c.stands.size()
+				c.stands.append([room, slot])
+	c.used = used
+
+## A cabinet on the nearest free wall slot within reach. Ties keep the original room and slot order.
+static func _top_up_near(c: Ctx, from: int) -> bool:
+	var plan := c.plan
+	if c.stand_at.is_empty():
+		_find_stands(c)
+	# The cells within reach, nearest first, and the steps to each: nothing further away is ever looked at.
+	var dist := PackedInt32Array()
+	dist.resize(2 * plan.width * plan.height)
+	dist.fill(-1)
+	dist[from] = 0
+	var cells := _spread(plan, dist, PackedInt32Array([from]))
+	var best := -1
+	var best_d := REACH_STEPS + 1
+	for k in cells:
+		var d := dist[k]
+		if d > best_d:
+			break
+		var stand := c.stand_at[k]
+		if stand >= 0 and (d < best_d or stand < best) and not c.used.has(k):
+			best_d = d
+			best = stand
+	var best_room: Floor.Room = c.stands[best][0] if best >= 0 else null
+	var best_slot: Vector3i = c.stands[best][1] if best >= 0 else Vector3i(-1, -1, -1)
+	if best_room != null and c.plan.place == &"annex":
 		# The Annex: by shape. In the nearest room, its best canonical free slot within reach; and the same
 		# slot in every room of that shape on the floor, so repeated rooms stay identical.
 		var sh := shape_of(plan, best_room)
@@ -524,8 +575,8 @@ static func _top_up_near(c: Ctx, from: Floor.Pos) -> bool:
 					_add_at(c, &"cabinet", room, b.x, b.y, Playroom.DIRS[b.z])
 					c.top_ups += 1
 			return true
-	if best_room != null and best_d <= REACH_STEPS:
-		_add_at(c, &"cabinet", best_room, best.x, best.y, Playroom.DIRS[best.z])
+	if best_room != null:
+		_add_at(c, &"cabinet", best_room, best_slot.x, best_slot.y, Playroom.DIRS[best_slot.z])
 		c.top_ups += 1
 		return true
 	# No room's wall is near enough (a gallery or a corridor past rooms with no wall to spare): a cupboard
@@ -534,9 +585,11 @@ static func _top_up_near(c: Ctx, from: Floor.Pos) -> bool:
 	var best_k := -1
 	var best_wall := -1
 	best_d = 1 << 30
-	for k in 2 * n:
+	for k in cells:
 		var d := dist[k]
-		if d < 0 or d >= best_d or d > REACH_STEPS:
+		if d > best_d:
+			break
+		if d == best_d and k > best_k:
 			continue
 		var level := 1 if k >= n else 0
 		var x := (k - level * n) % plan.width
@@ -576,55 +629,58 @@ static func _solid_side(plan: Floor.FloorPlan, level: int, x: int, y: int) -> in
 		return 3
 	return -1
 
-## Steps from every position to the nearest hide's front cell (-1: none reached), walking backwards from
-## the fronts over Floor.can_step_xy.
+## Steps from every position to the nearest hide's front cell (-1: none reached). Steps are the same both ways on a
+## plan (Floor.can_step_xy), so this walks out from the fronts.
 static func steps_to_hides(plan: Floor.FloorPlan, list: Array[Playroom.Hide]) -> PackedInt32Array:
-	var w := plan.width
-	var n := plan.width * plan.height
 	var dist := PackedInt32Array()
-	dist.resize(2 * n)
+	dist.resize(2 * plan.width * plan.height)
 	dist.fill(-1)
-	var queue := PackedInt32Array()
-	queue.resize(2 * n)
-	var tail := 0
-	for h in list:
-		var k := h.level * n + (h.front.y / CM) * w + h.front.x / CM
-		if dist[k] == -1:
-			dist[k] = 0
-			queue[tail] = k
-			tail += 1
-	var head := 0
-	while head < tail:
-		var ci := queue[head]
-		head += 1
-		var cl := 1 if ci >= n else 0
-		var rest := ci - cl * n
-		var cx := rest % w
-		var cy := rest / w
-		for level: int in [cl, 1 - cl]:
-			for d in Floor.STEPS:
-				var nx := cx + d.x
-				var ny := cy + d.y
-				if nx < 0 or ny < 0 or nx >= w or ny >= plan.height:
-					continue
-				var key := level * n + ny * w + nx
-				if dist[key] != -1 or not Floor.can_step_xy(plan, level, nx, ny, cl, cx, cy):
-					continue
-				dist[key] = dist[ci] + 1
-				queue[tail] = key
-				tail += 1
+	_spread(plan, dist, _fronts(plan, dist, list, 0), 1 << 30)
 	return dist
 
-## The first corridor cell (pos_index order) more than REACH_STEPS from every hide, or -1.
-static func first_far_corridor(plan: Floor.FloorPlan, list: Array[Playroom.Hide]) -> int:
-	var dist := steps_to_hides(plan, list)
+## The front cells of the hides from number `first` on, each once, now at 0 steps in `dist`.
+static func _fronts(plan: Floor.FloorPlan, dist: PackedInt32Array, list: Array[Playroom.Hide], first: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for i in range(first, list.size()):
+		var h := list[i]
+		var k := (h.level * plan.height + h.front.y / CM) * plan.width + h.front.x / CM
+		if dist[k] != 0:
+			dist[k] = 0
+			out.append(k)
+	return out
+
+## Walks out from `cells` (at 0 steps in `dist`) for `most` steps, writing every shorter way into `dist` (-1: none known).
+## Returns the cells written, nearest first, `cells` among them.
+static func _spread(plan: Floor.FloorPlan, dist: PackedInt32Array, cells: PackedInt32Array, most := REACH_STEPS) -> PackedInt32Array:
+	var adj := Floor.adjacency_of(plan)
+	var start := adj.start
+	var list := adj.list
+	var queue := cells.duplicate()
+	var head := 0
+	while head < queue.size():
+		var k := queue[head]
+		head += 1
+		var d := dist[k] + 1
+		if d > most:
+			break
+		for i in range(start[k], start[k + 1]):
+			var q := list[i]
+			if dist[q] == -1 or dist[q] > d:
+				dist[q] = d
+				queue.append(q)
+	return queue
+
+## The first corridor cell (pos_index order, from `from` on) more than REACH_STEPS from every hide so far, or -1.
+static func _next_far_corridor(c: Ctx, from: int) -> int:
+	var plan := c.plan
 	var n := plan.width * plan.height
-	for k in 2 * n:
-		var level := 1 if k >= n else 0
-		var rest := k - level * n
-		if plan.cells[level][rest] != Floor.CORRIDOR:
-			continue
-		if dist[k] < 0 or dist[k] > REACH_STEPS:
+	if c.near_dist.is_empty():
+		c.near_dist.resize(2 * n)
+		c.near_dist.fill(-1)
+	_spread(plan, c.near_dist, _fronts(plan, c.near_dist, c.out, c.near_of))
+	c.near_of = c.out.size()
+	for k in range(from, 2 * n):
+		if c.near_dist[k] < 0 and plan.cells[k / n][k % n] == Floor.CORRIDOR:
 			return k
 	return -1
 

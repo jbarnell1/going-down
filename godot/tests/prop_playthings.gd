@@ -32,6 +32,8 @@ const Toys = preload("res://sim/dangers/playthings.gd")
 const Api = preload("res://sim/dangers/api.gd")
 const Cut = preload("res://tests/prop_breakers.gd")
 const CR = preload("res://tests/prop_count_run.gd")
+const Reach = preload("res://tests/prop_reach.gd")
+const Walls = preload("res://sim/walls.gd")
 
 const Me = preload("res://tests/prop_playthings.gd")
 
@@ -504,10 +506,11 @@ func test_hands_off_what_is_out_of_reach(t: T) -> void:
 	rig.tap("p0", Toys.BAR)
 	t.eq(int(rig.rec(1)["n"][2]), was, "nor by another toy's number")
 
-## Everywhere a body can stand within three metres of a toy, on its own storey and on the other, and with a wall between: the
-## toy's things it cannot see. [body, yaw, pitch, thing] of each.
+## Everywhere a body can stand within three metres of a toy, on its own storey and on the other, and with a wall between, told
+## from the walls a body walks into (tests/prop_reach.gd between). [body, yaw, pitch, thing] of each.
 static func behind_walls(plan: Floor.FloorPlan, r: Dictionary, solids: Move.Solids) -> Array:
 	var out: Array = []
+	var cs := float(plan.cell_size)
 	for level in 2:
 		for gx in range(-12, 13):
 			for gz in range(-12, 13):
@@ -516,9 +519,10 @@ static func behind_walls(plan: Floor.FloorPlan, r: Dictionary, solids: Move.Soli
 				if not Move.clear_at(plan, solids, level, x, z, 0.3):
 					continue
 				var y := float(r["y"]) + (level - int(r["level"])) * Move.LEVEL_HEIGHT
+				var segs := Walls.segments_near(plan, level, int(floor(x / cs)), int(floor(z / cs)))
 				for i in Toys.open_things(r):
 					var at := Toys.thing_at(r, i)
-					if level == int(r["level"]) and Sight.has_line_of_sight(plan, Sight.Point3.make(x, y + 1.0, z, level), Sight.Point3.make(at.x, y + 1.0, at.z, level)):
+					if level == int(r["level"]) and Reach.between(segs, Vector2(x, z), Vector2(at.x, at.z)) != Reach.WALL:
 						continue
 					var d := at - Vector3(x, y + EYE, z)
 					out.append([Move.Body.make(x, z, level, y), atan2(-d.x, -d.z), atan2(d.y, Vector2(d.x, d.z).length()), i])
@@ -533,21 +537,22 @@ func test_nobody_works_one_through_a_wall(t: T) -> void:
 	for k in (10 if t.quick else 40):
 		var s := _floor_of("pz5-wall-%d" % k, _ids(8))
 		var solids := Run.solids_in(s)
+		var here := Reach._tick_of(s)
 		for r in _records(s):
 			for b: Array in behind_walls(s.plan, r, solids):
 				tried += 1
 				w.body = b[0]
 				w.yaw = b[1]
 				# How often it would be so with no look at the walls.
-				would += 1 if Toys.may_work(r, b[3], w, null) else 0
-				if Toys.may_work(r, b[3], w, s.plan):
+				would += 1 if Toys.may_work(r, b[3], w, Api.Tick.new()) else 0
+				if Toys.may_work(r, b[3], w, here):
 					through += 1
 			# And from where one stands to work it nothing is refused.
 			for i in Toys.open_things(r):
 				var from := _before(r, i, 0.45)
 				w.body = from[0]
 				w.yaw = from[1]
-				t.check(Toys.may_work(r, i, w, s.plan) and Toys.aimed(r, Vector3(w.body.x, w.body.y + EYE, w.body.z), from[1], from[2], s.plan) == i, "%s: thing %d worked from before it" % [s.seed, i])
+				t.check(Toys.may_work(r, i, w, here) and Toys.aimed(r, Vector3(w.body.x, w.body.y + EYE, w.body.z), from[1], from[2], s.plan) == i, "%s: thing %d worked from before it" % [s.seed, i])
 	t.eq(through, 0, "nothing is worked from behind a wall or from the other storey")
 	t.check(would > 0, "(and it would be, but for the walls: %d of %d)" % [would, tried])
 	t.note("%d places behind a wall or on the other storey, %d of them near enough" % [tried, would])
@@ -558,7 +563,7 @@ func test_nobody_works_one_through_a_wall(t: T) -> void:
 			for b: Array in behind_walls(rig.s.plan, r, Run.solids_in(rig.s)):
 				w.body = b[0]
 				w.yaw = b[1]
-				if int(b[3]) in [Toys.BAR, Toys.LISTEN, Toys.LEVER] or not Toys.may_work(r, b[3], w, null):
+				if int(b[3]) in [Toys.BAR, Toys.LISTEN, Toys.LEVER] or not Toys.may_work(r, b[3], w, Api.Tick.new()):
 					continue
 				rig.at["p0"] = [b[0], b[1], b[2]]
 				rig.held["p0"] = true
@@ -569,6 +574,54 @@ func test_nobody_works_one_through_a_wall(t: T) -> void:
 						t.eq(o["n"], r["n"], "%s: F through a wall leaves toy %d as it was" % [rig.s.seed, int(r["id"])])
 				return
 	t.check(false, "(nowhere to try it)")
+
+## Where a wall's or a doorway's edge begins to hide a toy's thing from an eye a metre and a half away: [thing, the last place
+## it is offered from, a place a hair further on where it is not] of each.
+static func edges_of(plan: Floor.FloorPlan, r: Dictionary) -> Array:
+	var out: Array = []
+	for i in Toys.open_things(r):
+		var at := Toys.thing_at(r, i)
+		var offered := func(eye: Vector3) -> bool:
+			var look := Reach.looking(eye, at)
+			return Toys.aimed(r, eye, look["yaw"], look["pitch"], plan) == i
+		for n in 32:
+			var by := Vector2.from_angle(TAU * n / 32) * 1.5
+			# From the open into the wall's shade, sideways.
+			var seen := Vector3(at.x + by.x, float(r["y"]) + EYE, at.z + by.y)
+			var shade := seen + Vector3(-by.y, 0, by.x).normalized() * 0.5
+			if not offered.call(seen) or offered.call(shade) or not Toys._before(r, at, shade) or shade.distance_to(at) > Toys.REACH:
+				continue
+			for _n in 8:
+				var mid := (seen + shade) * 0.5
+				if offered.call(mid):
+					seen = mid
+				else:
+					shade = mid
+			out.append([i, seen, shade])
+	return out
+
+## Who has a hand on it keeps it: just past the last place it is offered from, the rules go on offering it to them and to
+## nobody else, and the host takes it.
+func test_a_hand_on_it_is_not_lost_at_an_edge(t: T) -> void:
+	var edges := 0
+	var w := Api.Who.new()
+	w.up = true
+	for k in (10 if t.quick else 40):
+		var s := _floor_of("pz5-wall-%d" % k, _ids(8))
+		var here := Reach._tick_of(s)
+		for r in _records(s):
+			for e: Array in edges_of(s.plan, r):
+				var i: int = e[0]
+				var shade: Vector3 = e[2]
+				var look := Reach.looking(shade, Toys.thing_at(r, i))
+				edges += 1
+				w.body = Move.Body.make(shade.x, shade.z, int(r["level"]), float(r["y"]))
+				w.yaw = look["yaw"]
+				if Toys.aimed(r, shade, look["yaw"], look["pitch"], s.plan, i) != i or not Toys.may_work(r, i, w, here):
+					t.check(false, "%s: thing %d of toy %d is lost at (%.2f, %.2f)" % [s.seed, i, int(r["id"]), shade.x, shade.z])
+					return
+	t.check(edges > 0, "(%d edges)" % edges)
+	t.note("%d edges" % edges)
 
 # --- 4. the Minder -------------------------------------------------------------------------------------------------
 

@@ -85,6 +85,11 @@ const FLOOR_FILES: Array[String] = [
 	"assets/sfx/dangers/standpipes/standpipe_whistle_high.ogg", "assets/sfx/dangers/standpipes/standpipe_shriek_0.ogg",
 	"assets/sfx/dangers/standpipes/standpipe_shriek_1.ogg", "assets/sfx/dangers/standpipes/standpipe_shriek_2.ogg",
 	"assets/sfx/dangers/standpipes/standpipe_knock.ogg", "assets/sfx/dangers/standpipes/standpipe_run.ogg",
+	# SND1: the toys' sounds (client/dangers/playthings_view.gd loads them by name).
+	"assets/sfx/dangers/playthings/playthings_wind.ogg", "assets/sfx/dangers/playthings/playthings_let_go.ogg",
+	"assets/sfx/dangers/playthings/playthings_bar.ogg", "assets/sfx/dangers/playthings/playthings_wrong.ogg",
+	"assets/sfx/dangers/playthings/playthings_tick.ogg", "assets/sfx/dangers/playthings/playthings_clatter.ogg",
+	"assets/sfx/dangers/playthings/playthings_bell.ogg",
 	# PR1: the Playroom's two Meshy pieces (client/playroom_view.gd loads them by name) and their colour maps.
 	"assets/playroom/slide.glb", "assets/playroom/slide_Image_0.webp", "assets/playroom/frame.glb", "assets/playroom/frame_Image_0.webp",
 ]

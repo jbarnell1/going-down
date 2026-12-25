@@ -287,6 +287,17 @@ class Solids:
 				l.append(i)
 				cells[k] = l
 
+	## Begins this empty model with all of `base`'s boxes, as adding them one by one would (`base` stays as it is).
+	func take(base: Solids) -> void:
+		if base.cell_size != cell_size:
+			for level in 2:
+				var b: PackedFloat64Array = base.boxes[level]
+				for i in b.size() / 4:
+					add(level, b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3])
+			return
+		boxes = base.boxes.duplicate(true)
+		near = base.near.duplicate(true)
+
 	## The boxes near a point, by number.
 	func around(level: int, x: float, z: float) -> PackedInt32Array:
 		var cells: Dictionary = near[level]

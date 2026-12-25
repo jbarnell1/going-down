@@ -38,7 +38,7 @@ const Floor = preload("res://sim/floor.gd")
 const Move = preload("res://sim/move.gd")
 const Settings = preload("res://sim/settings.gd")
 const Playroom = preload("res://sim/playroom.gd")
-const Sight = preload("res://sim/sight.gd")
+const Reach = preload("res://sim/dangers/reach.gd")
 
 const WINDUP := 0
 const MARBLE := 1
@@ -340,14 +340,9 @@ static func thing_at(rec: Dictionary, i: int) -> Vector3:
 static func _before(rec: Dictionary, at: Vector3, from: Vector3) -> bool:
 	return (Basis(Vector3.UP, float(rec["yaw"])).inverse() * (from - at)).z > 0.0
 
-## Whether no wall stands between (x, z) on the toy's own floor and the thing at `at`. Without a plan nothing does.
-static func _no_wall(plan: Floor.FloorPlan, rec: Dictionary, x: float, z: float, at: Vector3) -> bool:
-	var y := float(rec["y"]) + 1.0
-	return plan == null or Sight.has_line_of_sight(plan, Sight.Point3.make(x, y, z, int(rec["level"])), Sight.Point3.make(at.x, y, at.z, int(rec["level"])))
-
-## The thing a player looking from `eye` would work, or -1: of those in reach and view and not behind a wall of `plan`,
-## the one nearest the middle of it.
-static func aimed(rec: Dictionary, eye: Vector3, yaw: float, pitch: float, plan: Floor.FloorPlan) -> int:
+## The thing a player looking from `eye` would work, or -1: of those in reach and view and not behind a wall of `plan`
+## (sim/dangers/reach.gd), the one nearest the middle of it. `held`: the one they had last frame, or -1.
+static func aimed(rec: Dictionary, eye: Vector3, yaw: float, pitch: float, plan: Floor.FloorPlan, held := -1) -> int:
 	var best := -1
 	var best_off := INF
 	for i in open_things(rec):
@@ -357,7 +352,7 @@ static func aimed(rec: Dictionary, eye: Vector3, yaw: float, pitch: float, plan:
 			continue
 		var across := rad_to_deg(absf(angle_difference(yaw, atan2(-d.x, -d.z))))
 		var up := rad_to_deg(absf(atan2(d.y, Vector2(d.x, d.z).length()) - pitch))
-		if across > VIEW_ACROSS or up > VIEW_UP or not _no_wall(plan, rec, eye.x, eye.z, at):
+		if across > VIEW_ACROSS or up > VIEW_UP or Reach.walled(plan, [], at, eye, i == held):
 			continue
 		# The pieces stand over one another, so there up and down count as much as across.
 		var off := Vector2(across, up if int(rec["n"][0]) == MARBLE else up / 3.0).length()
@@ -367,14 +362,14 @@ static func aimed(rec: Dictionary, eye: Vector3, yaw: float, pitch: float, plan:
 	return best
 
 ## Whether the host takes an ask for thing `i` from this player: it is there, and they are up, before it, in reach
-## (REACH_SLACK more than their screen asked) and about facing it, with no wall of `plan` between.
-static func may_work(rec: Dictionary, i: int, w: Api.Who, plan: Floor.FloorPlan) -> bool:
+## (REACH_SLACK more than their screen asked) and about facing it, with no wall between.
+static func may_work(rec: Dictionary, i: int, w: Api.Who, k: Api.Tick) -> bool:
 	if not _by_it(rec, i, w):
 		return false
 	var at := thing_at(rec, i)
 	if absf(angle_difference(w.yaw, atan2(-(at.x - w.body.x), -(at.z - w.body.z)))) > deg_to_rad(75.0):
 		return false
-	return _before(rec, at, Vector3(w.body.x, at.y, w.body.z)) and _no_wall(plan, rec, w.body.x, w.body.z, at)
+	return _before(rec, at, Vector3(w.body.x, at.y, w.body.z)) and not Reach.refused(k, at, w.body)
 
 ## Whether they are up and in reach of thing `i`, wherever they look.
 static func _by_it(rec: Dictionary, i: int, w: Api.Who) -> bool:
@@ -391,7 +386,7 @@ func step(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 		var b := box_of(rec)
 		own["solid"] = ask.solid(rec, 0, int(rec["level"]), b.position.x, b.position.y, b.end.x, b.end.y)
 	for w in k.players:
-		if not k.counting and w.press >= 0 and may_work(rec, w.press, w, k.plan):
+		if not k.counting and w.press >= 0 and may_work(rec, w.press, w, k):
 			_press(rec, w, k, ask)
 	match int(rec["n"][0]):
 		WINDUP:
@@ -467,7 +462,7 @@ func _wind(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 			var gone := k.t - float(own["hands"][w.id])
 			if not _by_it(rec, KEY, w) or gone > LET_GO + 1e-9:
 				own["hands"].erase(w.id)
-			elif by == "" and not k.counting and gone <= SLACK + 1e-9 and may_work(rec, KEY, w, k.plan):
+			elif by == "" and not k.counting and gone <= SLACK + 1e-9 and may_work(rec, KEY, w, k):
 				by = w.id
 	for id: String in (own["hands"] as Dictionary).keys():
 		if k.who(id) == null:

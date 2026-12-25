@@ -67,6 +67,9 @@ const SND_OPEN := preload("res://assets/sfx/prison/cell_door.ogg")
 const SND_PAPER := preload("res://assets/sfx/search/paper.ogg")
 const SND_DING := preload("res://assets/sfx/prison/teller_ding.ogg")
 const SND_CARTON := preload("res://assets/sfx/search/carton.ogg")
+## How far the handle and the door are heard when it opens (m): told from the Clinic's hum to some 14 m. That scrape is a
+## quieter noise than a wrong pull's buzz (Rules.SCRAPE_LOUD), and was heard as far.
+const OPEN_FAR := 18.0
 
 var drums: Array[Node3D] = []
 var handle: Node3D = null
@@ -232,11 +235,12 @@ func event(e: Dictionary, _ht: float) -> void:
 		return
 	match str(e.get("type", "")):
 		"dangerCue":
-			play_cue(SND_LEVER, handle.global_position, &"effect")
+			var pull := play_cue(SND_LEVER, handle.global_position, &"effect")
 			if str(e["cue"]) == "wrong":
 				play_cue(SND_WRONG, handle.global_position, &"effect")
 			else:
-				play_cue(SND_OPEN, slats[0].global_position, &"effect")
+				pull.max_distance = OPEN_FAR
+				play_cue(SND_OPEN, slats[0].global_position, &"effect").max_distance = OPEN_FAR
 		"dangerFound":
 			play_cue(SND_PAPER, envelope.global_position, &"effect")
 			if str(e.get("playerId", "")) == my_id():

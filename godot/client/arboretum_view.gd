@@ -430,10 +430,10 @@ func _quad(mat: String, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vecto
 		st.set_uv(uv_origin + uv[i])
 		st.add_vertex(pts[i])
 
-func _triangle(mat: String, a: Vector3, b: Vector3, c: Vector3, n: Vector3, col: Color, uvs := PackedVector2Array()) -> void:
+func _triangle(mat: String, a: Vector3, b: Vector3, c: Vector3, n: Vector3, col: Color) -> void:
 	var st := _tool(mat, (a + b + c) / 3.0)
 	var pts := [a, b, c]
-	var uv: Array = Array(uvs) if uvs.size() == 3 else [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN]
+	var uv: Array[Vector2] = [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN]
 	if recording:
 		records.append([record_tag, mat, a, b, c, col])
 	for i in 3:
@@ -684,7 +684,9 @@ static var _model_mean := {}
 ## and its only light but the lamps is blue, so all of them are held down, and wood is kept brown.
 const TINT_WOOD := Color(0.76, 0.63, 0.50)
 const MODEL_TINTS := {"statue": Color(0.64, 0.62, 0.58), "fountain": Color(0.70, 0.68, 0.64), "sundial": Color(0.70, 0.68, 0.64),
-	"bin": Color(0.56, 0.55, 0.52), "bin_open": Color(0.56, 0.55, 0.52), "log": Color(0.86, 0.76, 0.64)}
+	"bin": Color(0.56, 0.55, 0.52), "bin_open": Color(0.56, 0.55, 0.52), "log": Color(0.86, 0.76, 0.64),
+	# (The arch is told by its pale crown in blue dusk: a neutral tint, where wood's swallows the blue.)
+	"arch": Color(0.72, 0.68, 0.63)}
 
 ## A garden model's material: its own picture, lit like every other thing. One for every copy on every floor.
 static var _model_mats := {}
@@ -762,6 +764,25 @@ func _pieces() -> void:
 				if p.kind == &"shed":
 					_dr.shed_roof(at, f, p.id)
 
+## POL6: the rose arch is a landmark, so the trees off its two open sides carry their leaves higher: none hangs below
+## ARCH_LEAVES (m) within ARCH_VIEW of it, so its crown of roses is seen between the trunks. The trunks stand where the rules
+## have them.
+const ARCH_VIEW := 10.0
+const ARCH_LEAVES := 3.7
+## Tests only: trees as they are everywhere else.
+static var arch_trees_low := false
+
+## How low a tree at `at` may hang its leaves (0: as it likes).
+func _leaves_from(at: Vector3) -> float:
+	if arch_trees_low or g == null:
+		return 0.0
+	for l in g.landmarks:
+		if l.kind == &"arch":
+			var d := Vector2(at.x - (l.x + 1) * S, at.z - (l.y + 1) * S)
+			# 2.8: as far as a tree's leaves reach from its trunk, and a little.
+			return ARCH_LEAVES if d.length() < ARCH_VIEW and absf(d.x) < absf(d.y) + 2.8 else 0.0
+	return 0.0
+
 func _tree(at: Vector3, x: int, z: int, r: float, dead: bool) -> void:
 	var a := TAU * r
 	var along := Vector3(cos(a), 0, sin(a))
@@ -769,6 +790,7 @@ func _tree(at: Vector3, x: int, z: int, r: float, dead: bool) -> void:
 	var shoulder := at + Vector3.UP * 2.14
 	var fork := shoulder.lerp(at + Vector3.UP * tall, 0.36) + along * (0.13 + 0.26 * r)
 	var tip := at + Vector3.UP * tall + along * (0.3 + 0.55 * r)
+	var low := 0.0 if dead else _leaves_from(at)
 	var col := (C_DEAD if dead else C_BARK) * (0.79 + 0.40 * r)
 	var root := 0.24 if dead else 0.15
 	var waist := root * (0.70 + 0.16 * _hash01(x, z, 6))
@@ -785,13 +807,16 @@ func _tree(at: Vector3, x: int, z: int, r: float, dead: bool) -> void:
 			_limb(bend, bend + (spread + Vector3.UP * 1.9) * 0.35, 0.032, col)
 		else:
 			var across := Vector3(-spread.z, 0.30, spread.x)
+			var lift := low - (end.y + 0.13 - absf(0.45 - 0.63 * r) - 0.2)
+			if low > 0.0 and lift > 0.0:
+				end.y += lift
 			var lc := Color(0.095, 0.15, 0.07) * (0.82 + 0.45 * _hash01(x, z, 7))
 			_leaf_card(end + Vector3.UP * 0.13, spread * 1.08 + Vector3.UP * (0.45 - 0.63 * r), across * 0.66, lc)
 	if not dead and Arboretum.is_conifer(x, z):
 		for tier in 3:
-			var y := tall * (0.39 + 0.16 * tier)
+			var y := maxf(tall * (0.39 + 0.16 * tier), low + 0.45 * tier if low > 0.0 else 0.0)
 			var width := 1.36 - 0.24 * tier
-			_taper("thicket", PackedVector3Array([at + Vector3.UP * y, at + Vector3.UP * (y + tall * 0.27)]),
+			_taper("thicket", PackedVector3Array([at + Vector3.UP * y, at + Vector3.UP * (y + minf(tall * 0.27, maxf(0.8, tall + 0.1 - y)))]),
 				PackedFloat32Array([width, 0.03]), Vector3.UP, a, Color(0.07, 0.13, 0.076), 6)
 	if not dead:
 		_leaf_card(fork.lerp(tip, 0.45), along * 1.52 + Vector3.UP * 0.24,

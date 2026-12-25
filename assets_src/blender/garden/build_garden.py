@@ -76,6 +76,9 @@ kit.PAINTS.update({
     "glove": ("#8f7a4c", 0.12, 0.0, "#8f7a4c", 0.40),
     "steel": ("#7d8484", 0.12, 0.45, "#7a4a30", 0.30),
     "brick": ("#8a4a35", 0.10, 0.0, "#8a4a35", 0.65, {"brick": ("#6b3a2c", "#9a9080"), "moss": (MOSS, 0.30)}),
+    # The lodge's dressed stone and its brick: weathered in blotches, with no streaks, or they read as planed boards.
+    "ashlar": ("#a19e92", 0.13, 0.55, "#c4c1b4", 0.70, {"moss": (MOSS, 0.55), "runs": (1.1, 1.1, 1.3)}),
+    "brick_old": ("#834732", 0.12, 0.0, "#834732", 0.90, {"brick": ("#643729", "#8d8474"), "moss": (MOSS, 0.55), "runs": (0.8, 0.8, 0.6)}),
     "ironwork": ("#3f5147", 0.08, 0.70, "#7c5236", 0.35),
     "lead": ("#66716f", 0.12, 0.30, "#8b9592", 0.50, {"moss": (MOSS, 0.35)}),
     "ceiling": ("#8d846a", 0.10, 0.40, "#a99878", 0.30, {"grain": ALONG}),
@@ -85,6 +88,9 @@ kit.PAINTS.update({
     "ivy": ("#5a7a45", 0.22, 0.0, "#5a7a45", 0.0),
     "ivy_b": ("#788f52", 0.22, 0.0, "#788f52", 0.0),
     "rose": ("#c23a48", 0.16, 0.0, "#c23a48", 0.0),
+    "rose_pale": ("#eee5cf", 0.07, 0.0, "#eee5cf", 0.0),
+    "rose_heart": ("#c9a184", 0.10, 0.0, "#c9a184", 0.0),
+    "whited": ("#bdb9a6", 0.08, 0.75, "#5d4030", 0.35),
     "rose_dry": ("#8f5540", 0.20, 0.0, "#8f5540", 0.0),
     "feather": ("#b9b4a4", 0.08, 0.0, "#b9b4a4", 0.0),
     "grip": ("#8b4b33", 0.08, 0.40, "#b8966a", 0.20),
@@ -1123,9 +1129,9 @@ def bandstand():
 
 def sash(p, q, lit_side=1):
     """A sash window on a wall face at y = 0 looking along -Y, its sill at 0.86."""
-    p.slab((-0.285, -0.075, 0.850), (0.285, 0.020, 0.900), "stone", 0.008, 1, q)
-    p.slab((-0.265, -0.020, 1.860), (0.265, 0.020, 1.985), "stone", 0.008, 1, q)
-    upright(p, [(-0.040, 1.850), (0.040, 1.850), (0.056, 2.010), (-0.056, 2.010)], -0.034, 0.010, "stone", q)
+    p.slab((-0.285, -0.075, 0.850), (0.285, 0.020, 0.900), "ashlar", 0.008, 1, q)
+    p.slab((-0.265, -0.020, 1.860), (0.265, 0.020, 1.985), "ashlar", 0.008, 1, q)
+    upright(p, [(-0.040, 1.850), (0.040, 1.850), (0.056, 2.010), (-0.056, 2.010)], -0.034, 0.010, "ashlar", q)
     p.slab((-0.252, -0.006, 0.898), (0.252, 0.012, 1.862), "pane", 0.0, 1, q)
     for x in (-0.236, 0.236):
         p.slab((x - 0.018, -0.030, 0.898), (x + 0.018, 0.010, 1.862), "cream", 0.004, 1, q)
@@ -1161,14 +1167,14 @@ def lodge():
     rnd = random.Random("lodge")
     p.loft([[(s[0] * h, s[1] * h, z) for s in ((1, 1), (-1, 1), (-1, -1), (1, -1))] for h, z in ((1.022, 0.0), (1.022, 0.250), (0.992, 0.292), (0.980, 0.292))], "stone_old", False)
     w, rise = 0.985, 0.840
-    prism(p, [(-w, 0.270), (w, 0.270), (w, 2.400), (0.0, 2.400 + rise), (-w, 2.400)], -w, w, "brick", R(90, "Z") @ R(90, "X"))
+    prism(p, [(-w, 0.270), (w, 0.270), (w, 2.400), (0.0, 2.400 + rise), (-w, 2.400)], -w, w, "brick_old", R(90, "Z") @ R(90, "X"))
     for sx in (-1, 1):
         for sy in (-1, 1):
             for k in range(7):
                 z = 0.300 + k * 0.297
                 lx, ly = (0.340, 0.190) if k % 2 == 0 else (0.190, 0.340)
                 e = 1.004 + rnd.uniform(-0.002, 0.003)
-                p.slab((sx * (e - lx), sy * (e - ly), z), (sx * e, sy * e, z + 0.285), "stone", 0.012)
+                p.slab((sx * (e - lx), sy * (e - ly), z), (sx * e, sy * e, z + 0.285), "ashlar", 0.012)
     # The roof.
     out, ridge, eave = 1.200, 3.300, 2.320
     down = math.hypot(out, ridge - eave)
@@ -1203,9 +1209,9 @@ def lodge():
         p.lathe([(0.0, 2.980), (0.024, 3.010), (0.034, 3.050), (0.020, 3.080), (0.026, 3.120), (0.026, 3.330), (0.042, 3.350), (0.020, 3.385), (0.034, 3.430), (0.012, 3.500), (0.0, 3.580)], "cream", 8, T(s * 1.212, 0, 0))
     # The chimney.
     cx, cy = 0.740, 0.420
-    p.slab((cx - 0.215, cy - 0.205, 2.550), (cx + 0.215, cy + 0.205, 3.850), "brick")
+    p.slab((cx - 0.215, cy - 0.205, 2.550), (cx + 0.215, cy + 0.205, 3.850), "brick_old")
     for i, e in enumerate((0.025, 0.050, 0.075)):
-        p.slab((cx - 0.215 - e, cy - 0.205 - e, 3.700 + 0.075 * i), (cx + 0.215 + e, cy + 0.205 + e, 3.775 + 0.075 * i), "brick")
+        p.slab((cx - 0.215 - e, cy - 0.205 - e, 3.700 + 0.075 * i), (cx + 0.215 + e, cy + 0.205 + e, 3.775 + 0.075 * i), "brick_old")
     p.slab((cx - 0.255, cy - 0.245, 3.920), (cx + 0.255, cy + 0.245, 3.985), "stone_old", 0.014)
     p.lathe([(0.105, 3.975), (0.112, 4.010), (0.088, 4.040), (0.078, 4.260), (0.100, 4.290), (0.100, 4.320), (0.066, 4.322), (0.062, 4.200), (0.0, 4.200)], "terracotta", 11, T(cx - 0.100, cy, 0))
     p.lathe([(0.100, 3.975), (0.106, 4.005), (0.086, 4.030), (0.084, 4.095), (0.060, 4.080), (0.0, 4.040)], "terracotta", 9, T(cx + 0.120, cy + 0.030, 0))
@@ -1224,10 +1230,10 @@ def lodge():
             p.tube([(sx * 0.0735, -1.070 + sy * 0.0735, 1.802), (sx * 0.0735, -1.070 + sy * 0.0735, 1.998)], 0.0045, "iron", 5)
     # The door, on the other side, boarded over.
     q = R(-90, "Z") @ T(0.100, -w, 0)
-    p.slab((-0.460, -0.140, 0.0), (0.460, 0.0, 0.110), "stone", 0.014, 1, q)
+    p.slab((-0.460, -0.140, 0.0), (0.460, 0.0, 0.110), "ashlar", 0.014, 1, q)
     for x in (-0.405, 0.405):
-        p.slab((x - 0.050, -0.045, 0.100), (x + 0.050, 0.020, 1.985), "stone", 0.008, 1, q)
-    p.slab((-0.480, -0.050, 1.970), (0.480, 0.020, 2.105), "stone", 0.008, 1, q)
+        p.slab((x - 0.050, -0.045, 0.100), (x + 0.050, 0.020, 1.985), "ashlar", 0.008, 1, q)
+    p.slab((-0.480, -0.050, 1.970), (0.480, 0.020, 2.105), "ashlar", 0.008, 1, q)
     for i in range(5):
         x = -0.284 + 0.142 * i
         p.slab((x - 0.0695, -0.018 - 0.003 * (i % 2), 0.118 + 0.007 * ((i * 3) % 4)), (x + 0.0695, 0.012, 1.972), "door", 0.006, 1, q)
@@ -1265,9 +1271,12 @@ def lodge():
     return done(p)
 
 
+AJAR = 19.0
+
+
 def aviary():
     """The aviary: a round cage on a stone base, its bars gathered into a dome with an iron bird on top. Its door stands
-    open on a corner; inside are a dead tree with a nest box, a swing, a dish, and feathers. No birds."""
+    a hand ajar on a corner; inside are a dead tree with a nest box, a swing, a dish, and feathers. No birds."""
     p = Piece("aviary")
     rnd = random.Random("aviary")
     p.slab((-0.985, -0.985, 0.0), (0.985, 0.985, 0.215), "stone_old", 0.018)
@@ -1300,11 +1309,11 @@ def aviary():
     for m in range(N):
         c = bar(m + 0.5, 2.430, rr)
         p.ring(c, (c.x, c.y, 0), 0.056, 0.0080, "ironwork", 11, 4)
-    # The doorway: a pointed head, and the leaf standing open.
+    # The doorway: a pointed head, and the leaf ajar: its free edge 17 cm off its post (AJAR degrees), no way in.
     j0, j1 = bar(-1, 0), bar(1, 0)
     p.tube([j0 + Vector((0, 0, door_top - 0.09)), bar(-0.6, door_top + 0.030), bar(0, door_top + 0.130), bar(0.6, door_top + 0.030), j1 + Vector((0, 0, door_top - 0.09))], 0.0150, "ironwork", 5)
     away = Vector((math.cos(math.radians(225)), math.sin(math.radians(225)), 0))
-    way = max((Matrix.Rotation(math.radians(s * 48), 3, "Z") @ (j1 - j0) for s in (-1, 1)), key=lambda v: v.dot(away)) * 0.930
+    way = max((Matrix.Rotation(math.radians(s * AJAR), 3, "Z") @ (j1 - j0) for s in (-1, 1)), key=lambda v: v.dot(away)) * 0.930
     up = Vector((0, 0, 1))
     lo, hi = 0.375, door_top - 0.110
     near, far = j0 + way * 0.030, j0 + way
@@ -1351,14 +1360,15 @@ def aviary():
 
 
 def arch():
-    """The rose arch: an iron arch on a stone sill, grown through by roses nobody has cut back, and a pair of iron gates
-    under it, chained shut."""
+    """The rose arch: an iron arch, once white, on a stone sill, and a pair of iron gates under it, chained shut. The roses
+    nobody has cut back have climbed out of its top: a broad crown of them, pale, hangs over both sides. That crown is what a
+    player knows it by from across the garden: nothing else there is wide at the top, narrow below and open in the middle."""
     p = Piece("arch")
     rnd = random.Random("arch")
     for i in range(3):
         x = -0.620 + 0.4134 * i
         p.slab((x + 0.002, -0.220, 0.0), (x + 0.4114, 0.220, 0.092 + rnd.uniform(-0.004, 0.003)), "stone_old", 0.014)
-    H, A = 1.900, 0.510
+    H, A = 2.080, 0.510
 
     def way(t, r=A):
         """Along the arch, 0 at one foot, 1 at the top, 2 at the other foot."""
@@ -1373,18 +1383,17 @@ def arch():
         return Vector((-r * math.cos(a), 0, H + r * math.sin(a)))
     hoop = [(-A, 0.080)] + [(-A * math.cos(PI * i / 12), H + A * math.sin(PI * i / 12)) for i in range(13)] + [(A, 0.080)]
     for y in (-0.150, 0.150):
-        p.tube([(x, y, z) for x, z in hoop], 0.0205, "ironwork", 6)
+        p.tube([(x, y, z) for x, z in hoop], 0.0250, "whited", 6)
         for s in (-1, 1):
-            p.lathe([(0.042, 0.080), (0.042, 0.110), (0.024, 0.130)], "ironwork", 8, T(s * A, y, 0))
-    for i in range(23):
-        c = way(0.10 + 1.80 * i / 22)
-        p.tube([(c.x, -0.150, c.z), (c.x, 0.150, c.z)], 0.0095, "ironwork", 5)
+            p.lathe([(0.046, 0.080), (0.046, 0.110), (0.028, 0.130)], "whited", 8, T(s * A, y, 0))
+    for i in range(19):
+        c = way(0.10 + 1.80 * i / 18)
+        p.tube([(c.x, -0.150, c.z), (c.x, 0.150, c.z)], 0.0100, "whited", 4)
     for s in (-1, 1):
         for k in range(4):
-            z0, z1 = 0.250 + 0.410 * k, 0.660 + 0.410 * k
+            z0, z1 = 0.250 + 0.450 * k, 0.700 + 0.450 * k
             p.tube([(s * A, -0.150, z0), (s * A, 0.150, z1)], 0.0075, "ironwork", 4)
             p.tube([(s * A, 0.150, z0), (s * A, -0.150, z1)], 0.0075, "ironwork", 4)
-    p.lathe([(0.030, H + A), (0.044, H + A + 0.030), (0.018, H + A + 0.060), (0.040, H + A + 0.110), (0.0, H + A + 0.200)], "ironwork", 8)
     # The gates.
     for s in (-1, 1):
         inner, outer = s * 0.020, s * 0.455
@@ -1400,20 +1409,20 @@ def arch():
             x = inner + (outer - inner) * (i + 1) / 5
             p.tube([(x, 0, 0.170), (x, 0, top(x) + 0.060)], 0.0090, "ironwork", 5)
             p.lathe([(0.0, 0.0), (0.021, 0.022), (0.0, 0.085)], "ironwork", 6, T(x, 0, top(x) + 0.045))
-            p.ring((x, 0, 0.630), (0, 1, 0), 0.040, 0.0075, "ironwork", 11, 4)
+            p.ring((x, 0, 0.630), (0, 1, 0), 0.040, 0.0075, "ironwork", 9, 4)
         for z in (0.300, 1.050):
             p.tube([(outer, 0, z), (s * A, 0, z)], 0.0110, "iron", 5)
             p.tube([(s * A, -0.150, z), (s * A, 0.150, z)], 0.0120, "iron", 5)
     # The chain round the two inner stiles, and its padlock.
     for k in range(12):
         a = TAU * k / 12
-        p.ring((0.058 * math.cos(a), 0.040 * math.sin(a), 0.960 - 0.020 * math.sin(a)), (math.cos(a), math.sin(a) * 1.4, 0.9 if k % 2 else -0.9), 0.0165, 0.0050, "steel", 9, 4)
+        p.ring((0.058 * math.cos(a), 0.040 * math.sin(a), 0.960 - 0.020 * math.sin(a)), (math.cos(a), math.sin(a) * 1.4, 0.9 if k % 2 else -0.9), 0.0165, 0.0052, "steel", 8, 3)
     for k in range(3):
-        p.ring((0.004 * k, -0.052, 0.948 - 0.026 * k), (1, 0, 0) if k % 2 else (0, 1, 0), 0.0165, 0.0050, "steel", 9, 4)
+        p.ring((0.004 * k, -0.052, 0.948 - 0.026 * k), (1, 0, 0) if k % 2 else (0, 1, 0), 0.0165, 0.0052, "steel", 8, 3)
     p.tube([(-0.018, -0.056, 0.838), (-0.018, -0.056, 0.890), (0.026, -0.056, 0.890), (0.026, -0.056, 0.838)], 0.0060, "steel", 6, 0.02, 3)
     p.box((0.004, -0.056, 0.808), (0.074, 0.032, 0.070), "brass", 0.008, 2)
     p.lathe([(0.008, 0.0), (0.008, 0.002)], "dark", 8, T(0.004, -0.072, 0.806) @ R(90, "X"))
-    # The roses: old canes from both feet, twisted up the sides and meeting over the top, and what they carry.
+    # The roses: old canes from both feet, twisted up the sides, and what they carry: a few red ones low down, pale above.
     spots, heads = [], []
 
     def cane(start, end, r0, phase, swing, wide, leafy, blooms, n=20):
@@ -1424,39 +1433,76 @@ def arch():
             path.append(Vector((c.x + 0.020 * math.sin(9 * t + phase), swing * math.sin(5.2 * t + phase), max(0.060, c.z))))
         p.tube(path, [r0 * (1 - 0.70 * i / n) for i in range(n + 1)], "bark", 6)
         for i in range(leafy):
-            t = rnd.uniform(0.10, 1.0) ** 0.8 * n * 0.999
+            t = rnd.uniform(0.08, 0.92) * n * 0.999
             c = path[int(t)].lerp(path[int(t) + 1], t % 1.0)
-            out = Vector((c.x, rnd.uniform(-0.35, 0.35), max(0.0, c.z - H) + 0.10))
             c = c + Vector((rnd.uniform(-wide, wide), rnd.uniform(-wide, wide) * 1.1, rnd.uniform(-wide, wide)))
-            c.x, c.y = max(-0.740, min(0.740, c.x)), max(-0.330, min(0.330, c.y))
-            spots.append((c, out.normalized() + Vector((rnd.uniform(-0.7, 0.7), rnd.uniform(-0.9, 0.9), rnd.uniform(-0.3, 0.8))), rnd.uniform(0.050, 0.094)))
+            c.x, c.y = max(-0.730, min(0.730, c.x)), max(-0.325, min(0.325, c.y))
+            spots.append((c, Vector((c.x, 0, 0)).normalized() + Vector((rnd.uniform(-0.7, 0.7), rnd.uniform(-0.9, 0.9), rnd.uniform(-0.3, 0.8))), rnd.uniform(0.050, 0.090)))
         for i in range(blooms):
-            t = rnd.uniform(0.25, 1.0) * n * 0.999
+            t = (0.30 + 0.62 * (i + rnd.uniform(0.2, 0.8)) / blooms) * n * 0.999
             c = path[int(t)].lerp(path[int(t) + 1], t % 1.0)
-            side = rnd.choice((-1, 1))
-            heads.append((Vector((max(-0.70, min(0.70, c.x * rnd.uniform(0.92, 1.14))), max(-0.31, min(0.31, c.y + side * rnd.uniform(0.08, 0.17))), c.z + rnd.uniform(-0.05, 0.08))), side))
-    cane(0.02, 1.25, 0.030, 0.0, 0.110, 0.120, 150, 7)
-    cane(1.98, 0.80, 0.028, 1.9, 0.120, 0.120, 150, 7)
-    cane(0.03, 0.95, 0.021, 3.4, 0.140, 0.115, 105, 4)
-    cane(1.97, 1.10, 0.022, 5.0, 0.130, 0.115, 105, 4)
+            side = -1 if (i + int(phase)) % 2 else 1
+            heads.append((Vector((max(-0.68, min(0.68, c.x * 1.06)), max(-0.285, min(0.285, c.y + side * 0.13)), c.z)), Vector((c.x * 0.5, side, 0.25)), 0.058, "rose" if c.z < 1.35 else "rose_pale"))
+    cane(0.02, 1.00, 0.030, 0.0, 0.110, 0.115, 58, 5)
+    cane(1.98, 1.00, 0.028, 1.9, 0.120, 0.115, 58, 5)
+    cane(0.03, 0.95, 0.021, 3.4, 0.140, 0.110, 44, 3)
+    cane(1.97, 1.05, 0.022, 5.0, 0.130, 0.110, 44, 3)
+
+    # The crown: a thick roll of them along the arch's round top, heaviest on its shoulders, all of it over a head's height;
+    # the opening under it keeps its round.
+    def crown(a, b, out=1.0):
+        """A place on the roll: a along the arch (0 one shoulder, PI the other), b round the roll (0 its outer side, PI its
+        inner), out from its middle (0) to its skin (1)."""
+        thick = 0.235 + 0.075 * abs(math.cos(a)) ** 1.5 + 0.030 * math.sin(3.0 * a + 0.6) + 0.018 * math.sin(7.0 * a)
+        mid = A + 0.020 + thick * 0.90
+        rr = mid + out * thick * math.cos(b) * (1.0 if math.cos(b) > 0 else 0.90)
+        wide = 0.300 + 0.090 * abs(math.cos(a)) + 0.035 * math.sin(4.0 * a + 2.0)
+        x, z = -rr * math.cos(a) * 1.02, H + 0.060 + rr * math.sin(a)
+        return Vector((x, out * wide * math.sin(b), max(z, 2.372 + 0.080 * math.sin(b * 2.0 + a))))
+
+    def off(a, b):
+        return (crown(a, b, 1.05) - crown(a, b, 0.55)).normalized()
+    for i in range(262):
+        a, b = PI * (0.055 + 0.890 * ((i * 0.754878) % 1.0)), TAU * (i * 0.569840 % 1.0)
+        spots.append((crown(a, b, rnd.uniform(0.62, 1.0)), off(a, b) + Vector((rnd.uniform(-0.6, 0.6), rnd.uniform(-0.6, 0.6), rnd.uniform(-0.5, 0.5))), rnd.uniform(0.095, 0.150)))
+    for i in range(44):
+        # In loose clusters of three, more to the open sides than to the top, none looking down.
+        a = PI * (0.07 + 0.86 * (((i // 3) * 0.61803 + 0.21) % 1.0)) + (i % 3 - 1) * 0.105
+        b = (0.95 if (i // 3) % 2 else -0.95) + 0.62 * math.sin(2.6 * (i // 3)) + (0.0, 0.42, -0.36)[i % 3]
+        n = off(a, b)
+        heads.append((crown(a, b, 1.0) + n * 0.030, n + Vector((0, 0, 0.12)), (0.106, 0.088, 0.072)[i % 3] * rnd.uniform(0.92, 1.08), "rose_pale"))
+    # Long shoots that have got away from it, each with its bloom.
+    for a, side, reach, lift in ((0.55, -1, 0.28, 0.10), (0.95, 1, 0.28, 0.24), (1.85, -1, 0.24, 0.30), (2.45, 1, 0.30, 0.16), (2.75, -1, 0.24, 0.02)):
+        o = crown(a, 0.5 * side, 0.7)
+        d = Vector((-math.cos(a), 0.25 * side, 0)).normalized()
+        path = [o, o + d * reach * 0.45 + Vector((0, 0, lift + 0.10)), o + d * reach * 0.85 + Vector((0, 0, lift + 0.06)), o + d * reach + Vector((0, 0, lift - 0.05))]
+        p.tube(path, [0.012, 0.010, 0.008, 0.005], "bark", 4, 0.10, 2)
+        heads.append((path[-1] + Vector((0, 0, 0.010)), d + Vector((0, 0.5 * side, 0.5)), 0.074, "rose_pale"))
+        for t in (0.35, 0.65, 0.85):
+            c = path[1].lerp(path[2], t) if t > 0.5 else path[0].lerp(path[1], 0.8)
+            spots.append((c, d + Vector((0, side, rnd.uniform(-0.2, 0.8))), 0.080))
     # Runners that found the gates.
     for pts in (((-0.520, -0.030, 0.100), (-0.340, -0.040, 0.420), (-0.200, 0.035, 0.760), (-0.080, -0.045, 1.020), (0.060, 0.030, 1.330)),
                 ((0.530, 0.040, 0.100), (0.360, 0.040, 0.300), (0.230, -0.040, 0.520), (0.110, 0.040, 0.640), (-0.060, -0.030, 0.560)),
                 ((0.500, -0.020, 0.900), (0.330, -0.045, 1.040), (0.200, 0.035, 1.250))):
         p.tube([Vector(v) for v in pts], [0.013 - 0.0022 * i for i in range(len(pts))], "bark", 5, 0.08, 3)
-        for i in range(26):
+        for i in range(14):
             t = rnd.random() * (len(pts) - 1) * 0.999
             c = Vector(pts[int(t)]).lerp(Vector(pts[int(t) + 1]), t % 1.0) + Vector([rnd.uniform(-0.05, 0.05) for _ in range(3)])
             spots.append((c, (rnd.uniform(-0.5, 0.5), rnd.choice((-1, 1)), rnd.uniform(-0.2, 0.8)), rnd.uniform(0.032, 0.058)))
-        heads.append((Vector(pts[-2]) + Vector((0, -0.045, 0.03)), -1))
+        heads.append((Vector(pts[-2]) + Vector((0, -0.045, 0.03)), Vector((0.0, -1, 0.3)), 0.050, "rose"))
     sprigs(p, spots, ("ivy", "ivy_b", "ivy", "ivy_b", "leaf_c"), rnd)
-    for c, side in heads:
-        q = T(*c) @ Vector((0, 0, 1)).rotation_difference(Vector((c.x * 0.6, side, rnd.uniform(0.0, 0.7))).normalized()).to_matrix().to_4x4()
-        k = rnd.uniform(0.85, 1.25)
-        paint = "rose" if rnd.random() < 0.72 else "rose_dry"
-        p.lathe([(r * k, z * k) for r, z in ((0.0, -0.012), (0.022, -0.004), (0.046, 0.020), (0.050, 0.036), (0.034, 0.030), (0.034, 0.044), (0.020, 0.036), (0.014, 0.046), (0.0, 0.040))], paint, 7, q, False)
-    fallen = [((rnd.uniform(-0.55, 0.55), rnd.uniform(-0.19, 0.19), 0.097), (rnd.uniform(-0.2, 0.2), rnd.uniform(-0.2, 0.2), 1), rnd.uniform(0.012, 0.020)) for _ in range(22)]
-    sprigs(p, fallen, ("rose", "rose_dry"), rnd)
+    for c, way_, r, paint in heads:
+        # A blown rose: the outer petals laid back, a full cup in them, a closed heart in that.
+        q = T(*c) @ Vector((0, 0, 1)).rotation_difference(way_.normalized()).to_matrix().to_4x4() @ R(rnd.uniform(0, 360), "Z")
+        k = rnd.uniform(0.95, 1.08) * r
+        old = "rose_heart" if paint == "rose_pale" else "rose_dry"
+        p.lathe([(0.0, -0.15 * k), (1.00 * k, 0.18 * k), (0.96 * k, 0.26 * k), (0.70 * k, 0.24 * k)], paint, 7, q, False, False)
+        if r > 0.065:
+            p.lathe([(0.66 * k, 0.12 * k), (0.72 * k, 0.56 * k), (0.52 * k, 0.60 * k)], paint, 6, q @ R(25, "Z"), False, False)
+        p.lathe([(0.54 * k, 0.50 * k), (0.34 * k, 0.72 * k), (0.0, 0.62 * k)], old, 5, q, False, False)
+    fallen = [((rnd.uniform(-0.55, 0.55), rnd.uniform(-0.19, 0.19), 0.097), (rnd.uniform(-0.2, 0.2), rnd.uniform(-0.2, 0.2), 1), rnd.uniform(0.012, 0.020)) for _ in range(16)]
+    sprigs(p, fallen, ("rose_pale", "rose_pale", "rose"), rnd)
     leaves(p, [(rnd.uniform(-0.55, 0.55), rnd.uniform(-0.19, 0.19), 0.096, rnd.uniform(0.024, 0.036)) for _ in range(14)], rnd)
     return done(p)
 

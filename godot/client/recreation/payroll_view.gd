@@ -32,6 +32,8 @@ const DRUM_Z := CAB_FRONT_Z + 0.24
 ## The drum window's size.
 const WIN_W := 1.06
 const WIN_H := 0.34
+## How far the steel frame round the window stands out of the case's front (build_recreation.py).
+const FRAME_OUT := 0.018
 ## The result card over the window: its middle's height, width, and the characters a row holds.
 const CARD_Y := 1.66
 const CARD_W := 0.98
@@ -219,7 +221,6 @@ func _build_cabinet() -> void:
 	# MD8: the case is one hand-made piece (assets_src/blender/recreation/build_recreation.py payroll_case): the paint, the
 	# window's surround and the dark box behind it, the card's holder, the tray, the chute, the lever's plate, the lamp's cage.
 	stand("payroll_case", Vector3(CAB_X, 0, CAB_FRONT_Z), null, "Case")
-	var fz := CAB_FRONT_Z - 0.012
 	# G2F (the UX judge): which row counts is plain: the rows above and below the pay line are shaded, a thin red rule
 	# runs across the glass on the line, and a red pointer 4 cm tall stands at each end of it.
 	var ptr := Level.prop_material(STAMP_INK)
@@ -244,13 +245,14 @@ func _build_cabinet() -> void:
 	for sx: float in [-1.0, 1.0]:
 		var tri := MeshInstance3D.new()
 		var pm := PrismMesh.new()
-		pm.size = Vector3(0.04, 0.05, 0.012)
+		pm.size = Vector3(0.04, 0.038, 0.012)
 		tri.mesh = pm
 		tri.material_override = ptr
 		tri.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# The prism's point aims at the window: turned a quarter so it lies across, pointing in.
 		tri.rotation = Vector3(0, 0, sx * PI * 0.5)
-		tri.position = Vector3(CAB_X + sx * (WIN_W * 0.5 + 0.035), DRUM_Y, fz - 0.016)
+		# On the flat of the window's frame, its back half a millimetre in the steel (tests/test_rec_models.gd).
+		tri.position = Vector3(CAB_X + sx * (WIN_W * 0.5 + 0.031), DRUM_Y, CAB_FRONT_Z - FRAME_OUT - 0.0055)
 		tri.name = "PayLinePointerLeft" if sx < 0.0 else "PayLinePointerRight"
 		add_child(tri)
 	var glass := StandardMaterial3D.new()

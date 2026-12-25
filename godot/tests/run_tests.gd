@@ -201,6 +201,8 @@ const FILES: Array[String] = [
 	# END playthings
 	# WALL1: no puzzle is worked through a wall
 	"prop_reach",
+	# SPD1: hides, badge doors and messages worked out faster, to the same end
+	"prop_same_faster",
 	# DANGER roost
 	"test_danger_roost",
 	# END roost
@@ -220,6 +222,8 @@ const FILES: Array[String] = [
 	# DANGER waking_toys
 	"test_danger_waking_toys",
 	# END waking_toys
+	# SND1 the five puzzles' sounds, measured
+	"test_puzzle_sounds",
 	"test_station_walls",
 	"prop_eye", "prop_call_odds",
 	"test_cameras",

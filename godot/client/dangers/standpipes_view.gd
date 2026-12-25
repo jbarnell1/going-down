@@ -23,7 +23,7 @@
 # Words: F  TEST    HOLD F  OPEN at a pipe (its bar fills while the key is kept down), F  TEST
 # while they are jammed, F  OPEN at the chest, F  TAKE at what is in it, and nothing else. Locked, F at the chest is a dull thunk and the padlock jumps.
 # Sounds: the notes, the whistles, the shrieks, the knock and the running water are files made from arithmetic
-# (assets_src/sfx/dangers/standpipes.mjs). A note is an effect heard for a few metres. A whistle and a shriek are heard
+# (assets_src/sfx/dangers/standpipes.mjs). A note is an effect heard for a few metres (NOTE). A whistle and a shriek are heard
 # across the garden, as the Groundskeeper hears them: no thicket muffles them for the crew (FAR); at their strongest,
 # beside the pipe, they are 3.5 dB under the voice (MIX.md; the roost going up is as loud, a scare may be 4 over it).
 # The rest are files the game has: the locked lid and the falling lock search/locker.ogg, the lid
@@ -70,8 +70,11 @@ const DROP_APART := 0.185
 const DROP_EVERY := 0.45
 
 const SFX_DIR := "res://assets/sfx/dangers/standpipes/"
-## [unit size, how far heard (m)]: a whistle and a shriek, as loud as beside the pipe for some eight metres and then
-## falling away slowly, over a garden 68 m a side; a shut pipe's knock, clear at 5 m and gone by 9; an open one's running water.
+## [unit size, how far heard (m)]: a tap's note, clear at 5 m and gone by 12 (to the garden it is a step on moss, and it was
+## heard at 20 m and more); the chest's lid, which counts for as little; a whistle and a shriek, as loud as beside the pipe
+## for some eight metres and then falling away slowly, over a garden 68 m a side; a shut pipe's knock, clear at 5 m and gone by 9; an open one's running water.
+const NOTE := [3.0, 12.0]
+const LID := [2.0, 12.0]
 const FAR := [14.0, 200.0]
 const NEAR := [5.0, 10.0]
 const RUNNING := [1.5, 8.0]
@@ -343,7 +346,9 @@ func event(e: Dictionary, ht: float) -> void:
 				"low", "middle", "high":
 					var i := _pipe_near(e)
 					tested[i] = [["low", "middle", "high"].find(cue), ht + SHOW]
-					play_cue(_sound(cue), _mouth(i), &"effect")
+					var p := play_cue(_sound(cue), _mouth(i), &"effect")
+					p.unit_size = NOTE[0]
+					p.max_distance = NOTE[1]
 				"whistle_low", "whistle_middle", "whistle_high":
 					_far(_sound(cue), _pipe_near(e))
 				"shriek":
@@ -355,7 +360,9 @@ func event(e: Dictionary, ht: float) -> void:
 					play_cue(SND_THUNK, padlock.global_position, &"effect", -6.0)
 					jump_until = ht + 0.25
 				"open":
-					play_cue(SND_OPEN, lid.global_position, &"effect")
+					var p := play_cue(SND_OPEN, lid.global_position, &"effect")
+					p.unit_size = LID[0]
+					p.max_distance = LID[1]
 		"dangerFound":
 			play_cue(SND_PAPER, envelope.global_position, &"effect")
 			if str(e.get("playerId", "")) == my_id():

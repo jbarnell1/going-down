@@ -90,8 +90,9 @@ const SND_PAPER := preload("res://assets/sfx/search/paper.ogg")
 const SND_DING := preload("res://assets/sfx/prison/teller_ding.ogg")
 const SND_FLARE := preload("res://assets/sfx/search/pickup.ogg")
 const SND_CARTON := preload("res://assets/sfx/search/carton.ogg")
-## [unit size, how far heard (m)]: a thud carries to the houses round about, as it does to the Rigger; a creak its own house.
-const FAR := [6.0, 45.0]
+## [unit size, how far heard (m)]: a thud is told from the Ward's hum to some 16 m, about as far as the Rigger
+## hears it (Rules.THUD_LOUD; it was heard at 20 and more); a creak its own house.
+const FAR := [6.0, 24.0]
 const NEAR := [3.0, 20.0]
 
 static var _creak: AudioStreamWAV = null
@@ -261,7 +262,7 @@ func event(e: Dictionary, ht: float) -> void:
 					_play(SND_SLIDE, _plate_at(), NEAR, 0.0)
 					_later.append([ht + SLIDE * 0.8, SND_THUD, _plate_at(), FAR, 0.0])
 				"taut":
-					_creaks(0.0, -3.0, ht)
+					_creaks(0.0, 0.0, ht)
 				"haul":
 					_creaks(0.6, 0.0, ht)
 					_play(SND_PAWL, _bundle_at(), NEAR, 0.0)

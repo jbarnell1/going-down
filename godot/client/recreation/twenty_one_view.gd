@@ -55,7 +55,7 @@ const GANTRY_Z := -0.64
 const CREAM := Color(0.83, 0.79, 0.64)
 const GREEN := Color(0.33, 0.42, 0.37)
 ## The felt's green, as the table's piece is painted (build_recreation.py "felt"): the tiles are checked against it.
-const FELT := Color(0.14, 0.25, 0.18)
+const FELT := Color(0.152, 0.288, 0.205)
 const BRASS := Color(0.72, 0.56, 0.28)
 const INK := Color(0.14, 0.15, 0.13)
 const RED_INK := Color(0.62, 0.02, 0.0)

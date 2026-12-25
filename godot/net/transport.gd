@@ -11,7 +11,8 @@ extends RefCounted
 const Rng = preload("res://sim/rng.gd")
 const M = preload("res://sim/jsmath.gd")
 
-## The interface. receive() returns Dictionaries {from, data} in arrival order; peer_events() returns
+## The interface. receive() returns Dictionaries {from, data} in arrival order (and "read", the message decoded, where the
+## transport had to: server/room.gd); peer_events() returns
 ## Dictionaries {kind: "joined"|"left", peer}.
 class Transport extends RefCounted:
 	var self_id: String = ""

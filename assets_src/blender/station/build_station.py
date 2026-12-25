@@ -58,6 +58,9 @@ kit.PAINTS.update({
     "porcelain": ("#c4c0b2", 0.05, 0.10, "#8d8876", 0.35),
     "wood": ("#7a5532", 0.18, 0.45, "#4b341f", 0.45),
     "wood_dark": ("#573a22", 0.18, 0.45, "#36240f", 0.45),
+    "board_dark": ("#2c211a", 0.14, 0.40, "#4a3524", 0.35),
+    "board_edge": ("#3d2b1d", 0.16, 0.50, "#5b4029", 0.35),
+    "cast": ("#a3a59c", 0.10, 0.45, "#5f4632", 0.30),
     "iron": ("#3a3f3e", 0.10, 0.60, "#6b4530", 0.45),
     "card": ("#cfc7a6", 0.05, 0.0, "#cfc7a6", 0.25),
     "bed": ("#4a5a4e", 0.14, 0.75, "#5f4431", 0.60),
@@ -482,16 +485,31 @@ SLOPE = T(0.0, -DESK_D / 2, (DESK_TOP + DESK_FRONT) / 2) @ R(TILT, "X")
 HALF = math.hypot(DESK_TOP - DESK_FRONT, DESK_D) / 2
 
 
-def desk_body(p):
+def desk_body(p, drawers=False):
+    """A section's case: two louvred doors under the slope, or a stack of drawers beside one plain leaf."""
     hw = DESK_W / 2
     e = [(0.0, 0.0), (0.0, DESK_TOP), (-DESK_D, DESK_FRONT), (-DESK_D, 0.075), (-DESK_D + 0.030, 0.075), (-DESK_D + 0.030, 0.0)]
     v = [(-hw, y, z) for y, z in e] + [(hw, y, z) for y, z in e]
     n = len(e)
     p.add(v, [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(1, n - 1)] + [(0, 5, 4, 3, 2, 1), (6, 7, 8, 9, 10, 11)], "sheet_b")
     p.slab((-hw, -DESK_D + 0.028, 0.0), (hw, -DESK_D + 0.034, 0.075), "plinth")
-    # A nosing along the front edge, a bead along the back, two doors under it.
+    # A nosing along the front edge, a bead along the back.
     p.tube([(-hw, -DESK_D, DESK_FRONT), (hw, -DESK_D, DESK_FRONT)], 0.0085, "frame", 6)
     p.slab((-hw, -0.012, DESK_TOP - 0.004), (hw, 0.0, DESK_TOP + 0.008), "frame", 0.002)
+    if drawers:
+        a, b, y = -hw + 0.020, 0.180, -DESK_D - 0.007
+        for z0, z1 in ((0.115, 0.345), (0.355, 0.545), (0.555, 0.735)):
+            p.slab((a, y - 0.006, z0), (b, -DESK_D + 0.001, z1), "sheet", 0.004)
+            z = z1 - 0.062
+            p.slab(((a + b) / 2 - 0.085, y - 0.0085, z - 0.022), ((a + b) / 2 + 0.085, y - 0.005, z + 0.020), "shade")
+            p.loft([[((a + b) / 2 + x, y - 0.006, z + 0.022), ((a + b) / 2 + x, y - 0.017, z + 0.014), ((a + b) / 2 + x, y - 0.017, z - 0.010), ((a + b) / 2 + x, y - 0.0135, z - 0.010), ((a + b) / 2 + x, y - 0.0135, z + 0.010), ((a + b) / 2 + x, y - 0.006, z + 0.017)] for x in (-0.075, 0.075)], "steel", False)
+        p.slab((b + 0.014, y, 0.115), (hw - 0.020, -DESK_D + 0.001, 0.735), "sheet", 0.003)
+        p.slab((b + 0.070, y - 0.0030, 0.560), (hw - 0.076, y + 0.001, 0.655), "steel", 0.0015)
+        p.slab((b + 0.080, y - 0.0040, 0.570), (hw - 0.086, y, 0.645), "dial_old")
+        for x, z in ((b + 0.034, 0.135), (hw - 0.040, 0.135), (b + 0.034, 0.715), (hw - 0.040, 0.715)):
+            screw(p, x, y, z, 0.007)
+        return
+    # Two doors.
     for s in (-1, 1):
         a, b = (-hw + 0.020, -0.008) if s < 0 else (0.008, hw - 0.020)
         p.slab((a, -DESK_D - 0.007, 0.115), (b, -DESK_D + 0.001, 0.735), "sheet", 0.003)
@@ -543,9 +561,8 @@ def small_dial(p, x, v, r, at):
     p.lathe([(r * 0.13, 0.004), (0.0, 0.0095)], "ink", 6, m, True, False)
 
 
-def desk_run():
+def section_keys(p):
     """The section the machine was run from: two quadrants, three dials, rows of keys."""
-    p = Piece("desk_run")
     desk_body(p)
     for s in (-1, 1):
         lever(p, s * 0.520, 0.0 if s < 0 else 0.35)
@@ -559,7 +576,59 @@ def desk_run():
     for s in (-1, 1):
         knob(p, s * 0.300, 0.065, turn=-30 * s)
         knob(p, s * 0.300, 0.012, turn=60)
-    return done(p)
+
+
+def section_watch(p):
+    """The section somebody watched it from: one large dial, three long meters lying beside it, a plate whose switches have
+    been taken out (its holes capped but two), and drawers under it."""
+    desk_body(p, True)
+    small_dial(p, -0.030, 0.008, 0.086, 0.0)
+    for k in range(3):
+        m = on(-0.375, 0.058 - 0.058 * k)
+        p.box((0, 0, 0.008), (0.330, 0.046, 0.016), "bakelite", 0.004, xf=m)
+        mark(p, m, 0, 0, 0.0164, 0.290, 0.028, "dial_old")
+        for i in range(9):
+            mark(p, m, -0.128 + 0.032 * i, 0.004 if i % 2 else 0.0, 0.0168, 0.0026, 0.010 if i % 2 else 0.018, "ink")
+        mark(p, m, -0.128 + (0.0, 0.0, 0.21)[k], 0.0, 0.0172, 0.0050, 0.026, "ink_red")
+    m = on(0.350, 0.006)
+    p.box((0, 0, 0.002), (0.420, 0.168, 0.004), "sheet", 0.001, xf=m)
+    for i in range(6):
+        for v in (-0.042, 0.042):
+            q = m @ T(-0.165 + 0.066 * i, v, 0.004)
+            if (i, v) in ((2, 0.042), (4, -0.042)):
+                p.lathe([(0.016, 0.0003), (0.0, 0.0003)], "seam", 10, q, False, False)
+                p.tube([(0.004, 0, -0.002), (0.006, 0.004, 0.014), (0.022, 0.010, 0.020), (0.034, 0.004, 0.010)], 0.0026, "wire_red" if v > 0 else "wire_black", 5, 0.006, 2, xf=q)
+            else:
+                p.lathe([(0.019, 0.0), (0.017, 0.004), (0.0, 0.005)], "steel", 10, q, False, False)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            p.lathe([(0.006, 0.0), (0.0, 0.003)], "brass", 6, m @ T(sx * 0.198, sy * 0.072, 0.004), False, False)
+
+
+def face_up(ob, out):
+    """A painted mark is one loose flat face, and which side of it is its front is a guess when a piece is finished: those
+    that lie along `out` are turned to look that way."""
+    bm = kit.bmesh.new()
+    bm.from_mesh(ob.data)
+    turned = [f for f in bm.faces if all(len(e.link_faces) == 1 for e in f.edges) and f.normal.dot(out) < -0.9]
+    kit.bmesh.ops.reverse_faces(bm, faces=turned)
+    bm.to_mesh(ob.data)
+    bm.free()
+    print("turned", len(turned), "marks")
+    return ob
+
+
+def desk_plain():
+    """Both plain sections in one piece and one picture, side by side (keys at x -0.6, watch at x 0.6), so that the game
+    draws the whole row of them at once: client/station_floor_dress.gd takes it apart at x 0."""
+    p = Piece("desk_plain")
+    for s, section in ((-1, section_keys), (1, section_watch)):
+        had = set(p.bm.verts)
+        section(p)
+        for v in p.bm.verts:
+            if v not in had:
+                v.co.x += s * DESK_W / 2
+    return face_up(done(p), SLOPE.to_3x3() @ kit.Vector((0, 0, 1)))
 
 
 def desk_call():
@@ -635,29 +704,42 @@ def cabinet():
             z = 0.42 + 0.055 * k
             p.add([(s * w, -0.29, z), (s * w, -0.07, z), (s * (w + 0.012), -0.07, z + 0.006), (s * (w + 0.012), -0.29, z + 0.006), (s * w, -0.29, z + 0.034), (s * w, -0.07, z + 0.034)],
                   [(0, 1, 2, 3), (3, 2, 5, 4), (0, 3, 4), (1, 5, 2)] if s < 0 else [(3, 2, 1, 0), (4, 5, 2, 3), (4, 3, 0), (2, 5, 1)], "grey_dark")
-    # The cables go up into the wall from a gland on its head.
+    # The cables go up from its head and into a gland box on the wall: each ends inside a collar, none in the air.
+    p.slab((-0.285, -0.020, 1.735), (0.285, 0.0, 1.808), "grey", 0.004, 2)
+    for s in (-1, 1):
+        for z in (1.747, 1.796):
+            screw(p, s * 0.268, -0.020, z, 0.0055)
     for x in (-0.20, 0.0, 0.20):
         p.lathe([(0.040, 1.668), (0.040, 1.680), (0.028, 1.684), (0.028, 1.700)], "steel", 12, T(x, -0.060, 0.0))
-        p.tube([(x, -0.060, 1.690), (x, -0.058, 1.745), (x, -0.004, 1.790)], 0.020, "wire_black", 9, 0.030, 4)
+        p.tube([(x, -0.060, 1.690), (x, -0.060, 1.7715), (x, -0.015, 1.7715)], 0.020, "wire_black", 9, 0.026, 4)
+        p.lathe([(0.033, 0.0), (0.033, 0.010), (0.027, 0.016), (0.0205, 0.016)], "steel", 12, fore(x, -0.0195, 1.7715), True, False)
     return done(p)
 
 
 def hook():
-    """A coat peg on its moulded board, a blank brass tag over it."""
+    """A coat peg on its moulded board, a blank brass tag over it. It is seen from across the landing: the board is dark, and
+    on it a pale cast plate, a long arm and two lower ones spread to the sides, each with a porcelain knob."""
     p = Piece("hook")
-    p.slab((-0.150, -0.020, -0.150), (0.150, 0.0, 0.150), "wood_dark", 0.006)
-    p.slab((-0.122, -0.030, -0.122), (0.122, -0.018, 0.122), "wood", 0.004)
-    p.slab((-0.034, -0.0325, 0.066), (0.034, -0.028, 0.098), "brass")
+    p.slab((-0.150, -0.018, -0.150), (0.150, 0.0, 0.150), "board_edge", 0.006)
+    p.slab((-0.126, -0.026, -0.126), (0.126, -0.016, 0.126), "board_dark", 0.004)
+    p.slab((-0.034, -0.0285, 0.094), (0.034, -0.024, 0.118), "brass")
     for s in (-1, 1):
-        screw(p, s * 0.027, -0.0325, 0.082, 0.0034, "ink")
-        screw(p, s * 0.128, -0.021, 0.128, 0.006)
-        screw(p, s * 0.128, -0.021, -0.128, 0.006)
-    # The peg: a cast plate, an arm out and up to a ball, a small hook under it.
-    p.lathe([(0.026, 0.030), (0.026, 0.035), (0.018, 0.038), (0.0, 0.038)], "iron", 10, T(0, 0, -0.010) @ R(90, "X") @ kit.Matrix.Diagonal((1.0, 1.9, 1.0, 1.0)), False, False)
-    p.tube([(0, -0.034, -0.012), (0, -0.090, -0.018), (0, -0.126, 0.014), (0, -0.130, 0.040)], [0.0105, 0.0085, 0.0075, 0.0070], "iron", 6, 0.030, 3)
-    ball(p, (0, -0.130, 0.043), 0.0125, "iron", seg=8, rows=5)
-    p.tube([(0, -0.034, -0.040), (0, -0.056, -0.062), (0, -0.078, -0.054), (0, -0.084, -0.034)], [0.0085, 0.0070, 0.0062, 0.0060], "iron", 5, 0.014, 2)
-    ball(p, (0, -0.084, -0.032), 0.0092, "iron", seg=6, rows=4)
+        screw(p, s * 0.027, -0.0285, 0.106, 0.0034, "ink")
+        screw(p, s * 0.137, -0.018, 0.137, 0.005)
+        screw(p, s * 0.137, -0.018, -0.137, 0.005)
+    # The cast plate, long and rounded at both ends, two screws in it.
+    p.loft([[(x, y, z - 0.012) for x, z in kit.rounded(w, h, w * 0.49, 4)][::-1] for w, h, y in ((0.056, 0.176, -0.025), (0.056, 0.176, -0.031), (0.042, 0.160, -0.036))], "cast", False)
+    for z in (0.056, -0.080):
+        p.lathe([(0.0065, 0.0), (0.0, 0.0030)], "ink", 6, fore(0, -0.036, z), False, False)
+
+    def knob_on(at, r):
+        ball(p, at, (r, r, r * 0.86), "porcelain", seg=10, rows=6)
+    # The hat's arm, out and up; the coats' arms, down, out to both sides and up.
+    p.tube([(0, -0.032, 0.020), (0, -0.082, 0.006), (0, -0.122, 0.030), (0, -0.123, 0.056)], [0.0125, 0.0105, 0.0090, 0.0080], "cast", 7, 0.030, 3)
+    knob_on((0, -0.123, 0.066), 0.0205)
+    for s in (-1, 1):
+        p.tube([(0, -0.033, -0.040), (s * 0.030, -0.062, -0.074), (s * 0.072, -0.084, -0.066), (s * 0.080, -0.088, -0.034)], [0.0110, 0.0095, 0.0082, 0.0074], "cast", 6, 0.024, 3)
+        knob_on((s * 0.080, -0.088, -0.026), 0.0180)
     return done(p)
 
 
@@ -953,5 +1035,5 @@ def crane():
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     run({"board_gen": (board_gen, 1024), "board_feed": (board_feed, 1024), "board_rec": (board_rec, 1024), "board_relay": (board_relay, 1024), "board_burnt": (board_burnt, 1024), "board_open": (board_open, 1024),
-         "desk_run": (desk_run, 1024), "desk_call": (desk_call, 1024), "cabinet": (cabinet, 1024), "hook": (hook, 256), "card_slot": (card_slot, 256),
+         "desk_plain": (desk_plain, 1024), "desk_call": (desk_call, 1024), "cabinet": (cabinet, 1024), "hook": (hook, 256), "card_slot": (card_slot, 256),
          "table": (table, 512), "turbine": (turbine, 2048), "crane": (crane, 1024)}, OUT)

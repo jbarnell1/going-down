@@ -150,6 +150,8 @@ class FloorPlan:
 	var _field: PackedInt32Array = PackedInt32Array()
 	var _reachable: PackedInt32Array = PackedInt32Array()  # bot.gd reachableCells
 	var _has_reachable := false
+	var _hides := {}  # hides.gd hides_for: seed -> the floor's hides
+	var _shapes := {}  # hides.gd shape_of: room id -> [room, its shape]
 
 	## A shallow copy with fresh caches (TypeScript: { ...plan }). Arrays are copied, items shared.
 	func copy() -> FloorPlan:

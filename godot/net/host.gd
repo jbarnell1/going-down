@@ -493,7 +493,7 @@ func update(now: float) -> void:
 		if pe["kind"] == "left":
 			_leave(pe["peer"])
 	for m in _transport.receive():
-		_on_message(m["from"], m["data"], now)
+		_on_message(m["from"], m["data"], now, m.get("read"))
 	while next_tick_at() <= now + 1e-9:
 		_step(now)
 	# RR1: a piece of the crawling Rigger's graph, between ticks (_prebuild_roam).
@@ -505,7 +505,7 @@ func flush_reports(now: float) -> void:
 	if ended:
 		return
 	for m in _transport.receive():
-		_on_message(m["from"], m["data"], now)
+		_on_message(m["from"], m["data"], now, m.get("read"))
 	if _queue.is_empty():
 		return
 	var extra: Array[Dictionary] = []
@@ -628,8 +628,9 @@ func _log_event(e: Dictionary, at_tick: int) -> void:
 # -------------------------------------------------------------------------------------------
 # Receiving.
 
-func _on_message(from: String, data: String, now: float) -> void:
-	var m: Variant = Protocol.decode(data)
+## `read`: the message already decoded, from a transport that had to (server/room.gd RoomTransport), or null.
+func _on_message(from: String, data: String, now: float, read: Variant = null) -> void:
+	var m: Variant = read if read != null else Protocol.decode(data)
 	if m == null:
 		return
 	var ht := host_time(now)

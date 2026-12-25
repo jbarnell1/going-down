@@ -35,6 +35,10 @@ WIN_Y, WIN_W, WIN_H = 1.12, 1.06, 0.34
 WIN_BACK = 0.44                    # the reels' recess, from the front face
 CARD_Y, CARD_W, CARD_H = 1.66, 0.98, 0.30
 CORNER = 0.055
+# The lever's travel, degrees towards who pulls it from straight up: at rest, and all the way down (payroll_view.gd
+# LEVER_TILT, PULL_ANGLE). TAIL: how far under its pivot the finger is that runs between the plate's two stops.
+REST, DOWN = math.degrees(0.35), math.degrees(0.35 + 1.05)
+TAIL = 0.111
 
 # The card table, as twenty_one_view.gd has it: heights over the floor, y from the cabinet's glass (its z -0.5).
 TW, TH, TDEEP = 1.86, 1.955, 0.47
@@ -49,7 +53,7 @@ SEGS = 24
 DESK_W, DESK_D, DESK_Z, DESK_TILT = 1.9, 0.44, 0.98, 0.75
 
 kit.PAINTS.update({
-    "felt": ("#4f936b", 0.10, 0.0, "#6a9c79", 0.35),
+    "felt": ("#569f75", 0.10, 0.0, "#6a9c79", 0.35),
     "back": ("#2f3f37", 0.08, 0.20, "#1d2622", 0.40),
     "card_back": ("#47594f", 0.05, 0.20, "#d3c9a3", 0.15),
     "rubber": ("#1f2020", 0.08, 0.0, "#4a4742", 0.25),
@@ -205,7 +209,8 @@ def case():
         x = sx * 0.17
         p.loft([[(x - 0.010, 0.002, 0.135), (x - 0.010, 0.002, 0.187), (x - 0.010, -0.150, 0.187), (x - 0.010, -0.145, 0.176)],
                 [(x + 0.010, 0.002, 0.135), (x + 0.010, 0.002, 0.187), (x + 0.010, -0.150, 0.187), (x + 0.010, -0.145, 0.176)]], "steel_dark", False)
-    # The lever's quadrant on the case's side (the left hand of who plays): a cast plate, screwed on.
+    # The lever's quadrant on the case's side (the left hand of who plays): a cast plate, screwed on, with a raised arc
+    # worn bright along the lever's travel and a stop at each end of it, where the lever's finger comes to rest.
     # (Which side that is in the game: payroll_view.gd LEVER_X; here the player's left is -x.)
     sx, y0, z0 = -1, 0.06, 1.10
     q = T(sx * W / 2, y0, z0) @ R(-90, "Y")
@@ -213,6 +218,10 @@ def case():
     p.loft([[(a + 0.01, b + 0.075, -0.002) for a, b in plate], [(a + 0.01, b + 0.075, 0.012) for a, b in plate],
             [((a + 0.01) * 0.97, b * 0.96 + 0.075, 0.018) for a, b in plate]], "steel_dark", False, True, q)
     p.lathe([(0.052, 0.014), (0.052, 0.030), (0.044, 0.036), (0.0, 0.036)], "steel", 16, q, True, False)
+    span = [math.radians(REST - 16.0 + (DOWN - REST + 32.0) * k / 12) for k in range(13)]
+    p.loft([[(-r * math.cos(t), r * math.sin(t), z) for r, z in ((TAIL - 0.013, 0.016), (TAIL + 0.013, 0.016), (TAIL + 0.010, 0.026), (TAIL - 0.010, 0.026))] for t in span], "bare", False, True, q)
+    for t in (REST - 12.0, DOWN + 12.0):
+        p.box((-TAIL, 0, 0.039), (0.030, 0.016, 0.046), "steel_dark", 0.004, 1, q @ R(-t, "Z"))
     for a, b in ((-0.145, 0.0), (0.165, 0.0), (-0.145, 0.15), (0.165, 0.15)):
         screw(p, sx * (W / 2 + 0.018), y0 + b, z0 + a, "l", 0.008, "bare")
     # The duty lamp's foot on the top, its two sockets and its cage (the bulb is the game's: it lies between them).
@@ -233,10 +242,14 @@ def case():
 
 
 def lever():
-    """The arm (0.52 m to the knob's middle), cast at the hub, slim at the neck, a turned brass ball worn by hands."""
+    """The arm (0.52 m to the knob's middle), cast at the hub, slim at the neck, a turned brass ball worn by hands. Its
+    shaft goes into the plate's boss; under the hub a finger with a pin runs along the plate's arc between the stops."""
     p = Piece("payroll_lever")
     side = R(-90, "Y")
     p.lathe([(0.030, -0.034), (0.046, -0.028), (0.046, 0.022), (0.036, 0.034), (0.016, 0.040), (0.0, 0.041)], "steel_dark", 18, side)
+    p.lathe([(0.021, -0.052), (0.021, -0.030)], "bare", 14, side)
+    p.loft([[(a + 0.024, b, z) for a, b in rounded(0.012, d, 0.004, 2)] for z, d in ((-TAIL - 0.010, 0.014), (-0.070, 0.022), (-0.020, 0.036))], "steel_dark", False)
+    p.lathe([(0.0055, -0.050), (0.0070, -0.046), (0.0070, -0.028)], "bare", 8, T(0, 0, -TAIL) @ side)
     p.loft([[(a, b, z) for a, b in rounded(w, d, min(w, d) * 0.45, 3)] for z, w, d in
             ((0.0, 0.034, 0.060), (0.06, 0.030, 0.046), (0.16, 0.024, 0.032), (0.32, 0.020, 0.024), (0.455, 0.019, 0.019))], "steel_lit", True)
     p.lathe([(0.0125, 0.445), (0.019, 0.450), (0.022, 0.458), (0.019, 0.466), (0.013, 0.470), (0.013, 0.480)], "brass", 16)
