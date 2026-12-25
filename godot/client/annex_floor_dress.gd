@@ -234,7 +234,7 @@ func _louvers() -> void:
 		var level: int = spot[0]
 		var pos: Vector3 = spot[1]
 		var along_x: bool = spot[2]
-		var st: SurfaceTool = v.lv._st(level, pos.x, pos.z, "apanel")
+		var st: SurfaceTool = v._glow_st(level, pos, "apanel")
 		var y := pos.y + 0.02 - PANEL_BOTTOM - LOUVER_GAP
 		var half := PANEL_SIZE * 0.5
 		var strips: Array[Rect2] = []
@@ -333,12 +333,17 @@ func _sprinklers() -> void:
 					var st := _st(level, at)
 					var hc := SPRINKLER_HEAD * SPRINKLER_BRIGHT
 					var wu := WHITE_UV
-					for s: Vector3 in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+					# The second layout (sim/annex_wings.gd) has more halls, and so more heads: there it runs to a point.
+					var wings := str(lv.plan.get("skeleton", "")) != ""
+					if wings:
+						_spike(st, at, b, h * 1.4, hc)
+					for s: Vector3 in ([] if wings else [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]):
 						var t := Vector3(s.z, 0, s.x)
 						var f := at + s * h
 						var g := b + s * h
 						AV.quad(st, f - t * h, f + t * h, g + t * h, g - t * h, wu, wu, wu, wu, s, hc)
-					AV.quad(st, b + Vector3(-h, 0, -h), b + Vector3(h, 0, -h), b + Vector3(h, 0, h), b + Vector3(-h, 0, h), wu, wu, wu, wu, Vector3.DOWN, hc)
+					if not wings:
+						AV.quad(st, b + Vector3(-h, 0, -h), b + Vector3(h, 0, -h), b + Vector3(h, 0, h), b + Vector3(-h, 0, h), wu, wu, wu, wu, Vector3.DOWN, hc)
 					var r3 := Vector3(SPRINKLER_R, 0, SPRINKLER_R)
 					_record("sprinkler", level, Vector2i(x, y), at, AABB(b - r3, Vector3(SPRINKLER_R * 2.0, at.y - b.y, SPRINKLER_R * 2.0)))
 
@@ -370,6 +375,20 @@ func _disc(level: int, at: Vector3, face: Vector3, r: float, n: int, col: Color,
 			st.set_color(col)
 			st.set_uv(uvs[k])
 			st.add_vertex(pts[k])
+
+## A sprinkler's head as a point of four sides, from `at` down to `b`, `w` from its middle to a side at the top: four
+## triangles for the stem's ten, and like the stem the same at every quarter turn (nothing here may show a direction).
+func _spike(st: SurfaceTool, at: Vector3, b: Vector3, w: float, col: Color) -> void:
+	for s: Vector3 in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+		var t := Vector3(s.z, 0, -s.x)
+		var pts: Array[Vector3] = [at + (s - t) * w, at + (s + t) * w, b]
+		if (pts[1] - pts[0]).cross(pts[2] - pts[0]).dot(s) > 0.0:
+			pts = [pts[1], pts[0], b]
+		for p in pts:
+			st.set_normal(s)
+			st.set_color(col)
+			st.set_uv(WHITE_UV)
+			st.add_vertex(p)
 
 ## A flat ring between radii `r0` and `r1` round `at`, facing `face`, one plain colour (the atlas's plain spot).
 func _ring(level: int, at: Vector3, face: Vector3, r0: float, r1: float, n: int, col: Color) -> void:

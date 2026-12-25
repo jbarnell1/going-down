@@ -674,7 +674,7 @@ static func _station_threat_map(s: Run.RunState, st: SR.StationFloor, m: Station
 	dist.fill(-1)
 	if st.power == SR.Power.NORMAL:
 		return dist
-	var run_speed := SR.pursuit_speed(s.players.size(), s.tuning)
+	var run_speed := SR.pursuit_speed(Run.crew_there(s.players), s.tuning)
 	var crawl_time := Settings.f(s.tuning, &"reactor.crawl_time", SR.CRAWL_TIME)
 	for i in m.seen.size():
 		var e: Array = m.seen[i]
@@ -1032,7 +1032,7 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 	if goal_cell < 0 or not Floor.is_walkable(plan, 0, goal_cell % plan.width, goal_cell / plan.width):
 		goal_cell = start
 	var threat := _station_near_threat(s, st, m, b)
-	var run_speed := SR.pursuit_speed(s.players.size(), s.tuning)
+	var run_speed := SR.pursuit_speed(Run.crew_there(s.players), s.tuning)
 	var stam: Stamina.Stamina = m.stamina.get(p.id, Stamina.fresh_stamina(Run.sprint_seconds(s, p.id)))
 	# The pace it plans with: a sprint only on a tank at least half full.
 	var speed := Stamina.SPRINT_SPEED if not stam.winded and stam.level > 0.5 else Stamina.WALK_SPEED

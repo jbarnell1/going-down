@@ -943,7 +943,7 @@ func test_stakes_never_past_the_savings(t: T) -> void:
 	b["allow"] = [["p0", 40, 40]]
 	rv.update(lv, rm[1], b, me, "p0", 1.0, 0.016, {}, 300)
 	t.eq(rv.prompt, Recreation.SPENT_TEXT, "spent once it is staked")
-	t.eq(RecView.refused_line({"why": "poor"}, {}, false, false, 3), "YOU HAVE 3 SAVED.", "the refusal names the savings")
+	t.eq(RecView.refused_line({"why": "poor"}, {}, false, false, 3), "YOU HAVE 3 CREDITS.", "the refusal names what the player has")
 	lv.free()
 
 func test_play_numbers_and_the_allowance_are_the_days(t: T) -> void:

@@ -40,7 +40,11 @@ static func on_spine(t: T, test: Callable) -> void:
 static func spine() -> bool:
 	return Clinic.test_skeleton != &""
 
+## Whether only the Annex is asked for (tests/prop_annex_layouts.gd, the Annex's second layout).
+static var annex_only := false
+
 ## The places a test goes through: on the second skeleton, the Clinic alone.
 static func places(all: Array[StringName]) -> Array[StringName]:
 	var clinic: Array[StringName] = [&"clinic"]
-	return clinic if spine() else all
+	var annex: Array[StringName] = [&"annex"]
+	return clinic if spine() else (annex if annex_only else all)

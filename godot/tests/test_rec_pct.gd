@@ -521,7 +521,7 @@ func test_the_reason_fits_the_allowance_line(t: T) -> void:
 	t.eq(RecView.with_no_double("", T21.TableView.NO_DOUBLE_ALLOWANCE), "", "no line outside the room: nothing")
 	# RC1b, the judge's fifth should: plain words, not jargon (the owner asked for less text).
 	t.eq(T21.TableView.NO_DOUBLE_ALLOWANCE, "CANNOT DOUBLE", "the allowance reason in plain words")
-	t.eq(T21.TableView.NO_DOUBLE_SAVINGS, "NO DOUBLE: SAVINGS", "the savings reason as it was")
+	t.eq(T21.TableView.NO_DOUBLE_SAVINGS, "NO DOUBLE: CREDITS", "the other reason, in the one word for money (TX2)")
 	t.eq(RecView.with_no_double("ALLOWANCE LEFT 10 OF 40", T21.TableView.NO_DOUBLE_ALLOWANCE), "ALLOWANCE LEFT 10 OF 40    CANNOT DOUBLE", "the line with it")
 	for reason: String in [T21.TableView.NO_DOUBLE_ALLOWANCE, T21.TableView.NO_DOUBLE_SAVINGS]:
 		for res: Vector2 in [Vector2(640, 360), Vector2(1280, 720)]:

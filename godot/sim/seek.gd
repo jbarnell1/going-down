@@ -262,6 +262,11 @@ class FloorInput:
 	## DG0R4 (sim/dangers.gd ask.lure): lures a danger asked for last tick, each [x, z, level, reach (metres), secs].
 	## Empty unless a danger kind asks for one by name.
 	var lures: Array = []
+	## PZ5 (sim/dangers/playthings.gd): what working a plaything did last tick, each [player id, how much of the anger bar
+	## it fills (0 to 1), how loud it was (0 to 1)]; and the playthings' boxes, which the Minder walks round. Empty and
+	## null unless the run has them.
+	var works: Array = []
+	var solids: Move.Solids = null
 
 # ---------------------------------------------------------------------------------------------
 # The floor's lists, worked out once.
@@ -729,6 +734,7 @@ static func step_seek(prev: SeekState, inputs: Array[SeekInput], dt: float, fl: 
 	_live = tuning
 	if fl == null:
 		fl = FloorInput.new()
+	_round = fl.solids
 	var s := prev.copy()
 	var t := prev.t + dt
 	s.t = t
@@ -910,6 +916,11 @@ static func step_seek(prev: SeekState, inputs: Array[SeekInput], dt: float, fl: 
 		s.lure = [float(lu[0]), float(lu[1]), int(lu[2]), t + float(lu[4])]
 		if m.goal_kind != &"spot" or m.goal_id != LURE_GOAL:
 			m.replan_in = 0.0
+	# PZ5: a plaything worked: its own amount into the tuned bar, by the bar's own rule of when it takes any.
+	for wk: Array in fl.works:
+		if player_of(s, str(wk[0])) != null:
+			_calm_note(calm_gain, str(wk[0]), float(wk[1]), WHY_DANGER)
+			level = maxf(level, float(wk[2]))
 	if not noisy.is_empty():
 		level = NOISE_FULL
 	s.noise = level
@@ -1139,12 +1150,50 @@ static func _occupants(s: SeekState, hide: int) -> int:
 # ---------------------------------------------------------------------------------------------
 # Moving.
 
+## PZ5: the boxes it walks round this tick (FloorInput.solids), or null: then it walks as it always did.
+static var _round: Move.Solids = null
+## How much further than its own radius from a box it goes when it only passes.
+const ROUND_SPARE := 0.08
+
+## PZ5: a point on `level` moved out of the boxes, far enough for the Minder to stand at.
+static func _stand_off(level: int, x: float, z: float, spare: float) -> Vector2:
+	var p := Move._push_boxes(_round, level, x, z, MINDER_RADIUS + spare)
+	return Vector2(p[0], p[1])
+
+## PZ5: Follow.step_path_walk past the boxes: the same walk from cell middle to cell middle, a middle too near a box moved
+## out from it, and the box in the way of every step.
+static func _step_round(plan: Floor.FloorPlan, walk: Follow.PathWalk, body: Move.Body, max_dist: float) -> Move.Body:
+	var s := float(plan.cell_size)
+	var cur := body
+	var budget := max_dist
+	while budget > 1e-9 and walk.next >= 0 and walk.next < walk.path.size():
+		var wp := walk.path[walk.next]
+		var to := _stand_off(wp.level, (wp.x + 0.5) * s, (wp.y + 0.5) * s, ROUND_SPARE)
+		var d := M.hypot2(to.x - cur.x, to.y - cur.z)
+		if d <= Follow.REACHED and Move.cell_of(plan, cur).equals(wp):
+			if walk.next >= walk.path.size() - 1:
+				break
+			walk.next += 1
+			continue
+		var step := minf(budget, d)
+		var moved := Move.move_with_collision(plan, cur, ((to.x - cur.x) / d) * step, ((to.y - cur.z) / d) * step, MINDER_RADIUS, _round)
+		var progress := M.hypot2(moved.x - cur.x, moved.z - cur.z)
+		cur = moved
+		budget -= step
+		if progress < 1e-6:
+			break
+	return cur
+
 ## Walks toward the goal (cell and point) at `speed`. Returns 0 still going, 1 arrived, 2 stuck.
 static func _walk(plan: Floor.FloorPlan, m: MinderState, speed: float, dt: float, face_point: bool) -> int:
 	if m.goal_cell == null:
 		return 2
 	var before := m.body
 	var here := Move.cell_of(plan, before)
+	if _round != null:
+		var off := _stand_off(m.goal_cell.level, m.goal_x, m.goal_z, 0.0)
+		m.goal_x = off.x
+		m.goal_z = off.y
 	if m.replan_in <= EPS or m.path.is_empty():
 		m.replan_in = REPLAN
 		m.path = Floor.find_path(plan, here, m.goal_cell)
@@ -1158,10 +1207,10 @@ static func _walk(plan: Floor.FloorPlan, m: MinderState, speed: float, dt: float
 		var d := M.hypot2(dx, dz)
 		var step := minf(speed * dt, d)
 		if step > 1e-9:
-			m.body = Move.move_with_collision(plan, before, (dx / d) * step, (dz / d) * step, MINDER_RADIUS)
+			m.body = Move.move_with_collision(plan, before, (dx / d) * step, (dz / d) * step, MINDER_RADIUS, _round)
 	else:
 		var walk := Follow.PathWalk.make(m.path, m.path_next)
-		m.body = Follow.step_path_walk(plan, walk, before, speed * dt, MINDER_RADIUS)
+		m.body = Follow.step_path_walk(plan, walk, before, speed * dt, MINDER_RADIUS) if _round == null else _step_round(plan, walk, before, speed * dt)
 		m.path_next = walk.next
 	var mx := m.body.x - before.x
 	var mz := m.body.z - before.z
@@ -1700,7 +1749,7 @@ static func _drag_step(s: SeekState, m: MinderState, t: float, dt: float, events
 	_goal_body(plan, m, &"drag", s.drag_seat, point_body(plan, st.at, st.level))
 	var r := _walk(plan, m, DRAG_SPEED, dt, false)
 	# The player comes along behind it.
-	v.body = Move.move_with_collision(plan, m.body, M.sin_js(m.yaw) * DRAG_BEHIND, M.cos_js(m.yaw) * DRAG_BEHIND, DRAG_RADIUS)
+	v.body = Move.move_with_collision(plan, m.body, M.sin_js(m.yaw) * DRAG_BEHIND, M.cos_js(m.yaw) * DRAG_BEHIND, DRAG_RADIUS, _round)
 	if r != 0 or t - s.drag_t0 >= DRAG_MAX - EPS:
 		_take(s, v, t, events)
 		_drag_end(s, m)
@@ -1958,7 +2007,7 @@ static func _stalk_step(s: SeekState, m: MinderState, input_of: Dictionary, dt: 
 		var f := most / d
 		var fitted := from
 		for _k in 8:
-			var back := Move.move_with_collision(plan, from, dx * f, dz * f, MINDER_RADIUS)
+			var back := Move.move_with_collision(plan, from, dx * f, dz * f, MINDER_RADIUS, _round)
 			var got := M.hypot2(back.x - from.x, back.z - from.z)
 			if got <= most + 1e-12:
 				fitted = back

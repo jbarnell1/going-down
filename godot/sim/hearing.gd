@@ -84,6 +84,8 @@ const FACE_RATE := 9.0
 ## The lean's pay: this at the lean range and beyond, rising to LEAN_PAY_NEAR at its reach.
 const LEAN_PAY_FAR := 1.5
 const LEAN_PAY_NEAR := 3.0
+## Its coming's pay (QB1: the live setting groundskeeper.pay_come; the lean's two are pay_far and pay_near).
+const COME_PAY := 1.0
 ## Its body's radius (a player's: wherever a player stood, it can stand).
 const RADIUS := 0.3
 ## Sampling step of the straight-line test, metres.
@@ -229,11 +231,12 @@ static func acting(k: Keeper) -> bool:
 ## inside it).
 static func lean_pay(k: Keeper, d: float, tuning: Settings.Values = null) -> float:
 	if k.mode != &"lean":
-		return 1.0
+		return Settings.f(tuning, &"groundskeeper.pay_come", COME_PAY * 100.0) / 100.0
 	var near := reach(tuning)
 	var far := maxf(near + 0.01, lean_range(tuning))
 	var w := clampf((far - d) / (far - near), 0.0, 1.0)
-	return LEAN_PAY_FAR + (LEAN_PAY_NEAR - LEAN_PAY_FAR) * w
+	var at_range := Settings.f(tuning, &"groundskeeper.pay_far", LEAN_PAY_FAR * 100.0) / 100.0
+	return at_range + (Settings.f(tuning, &"groundskeeper.pay_near", LEAN_PAY_NEAR * 100.0) / 100.0 - at_range) * w
 
 # ---------------------------------------------------------------------------------------------
 # The step.

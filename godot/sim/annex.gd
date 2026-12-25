@@ -23,11 +23,26 @@
 #
 # Each stage draws from its own named fork of one seed. Whole-number maths only (the only floats are
 # inside Rng and inside the Clinic's entity-start rule); no engine randomness; no sorts.
+#
+# TWO LAYOUTS. All of the above is LATTICE, the layout every stored hash and golden is of. WINGS (sim/annex_wings.gd)
+# is another way round the same offices. layout_for draws a floor's layout from the seed by the weights in
+# data/annex.json; only a deck with the marker Places.ANNEX2 ever asks (sim/places.gd), and without it every floor is the
+# LATTICE it was.
 extends RefCounted
 
 const Rng = preload("res://sim/rng.gd")
 const Floor = preload("res://sim/floor.gd")
 const Clinic = preload("res://sim/clinic.gd")
+const Wings = preload("res://sim/annex_wings.gd")
+
+## The layouts, in the order the draw reads their weights.
+const LATTICE := &"lattice"
+const WINGS := &"wings"
+const LAYOUTS: Array[StringName] = [LATTICE, WINGS]
+const DATA_FILE := "res://data/annex.json"
+
+## Tests only: the layout of every Annex made while it is set (the property tests run once on each).
+static var test_layout: StringName = &""
 
 const CELL_SIZE := 2
 const MARGIN := 1
@@ -573,13 +588,46 @@ static func _lay_out(seed: String, depth: int, W: int, H: int) -> Clinic.Canonic
 
 # ---------------------------------------------------------------------------------------------
 
-## generate_annex(seed, depth): the Annex floor for this seed and depth, at the Clinic's size.
-static func generate_annex(seed: String, depth: int) -> Floor.FloorPlan:
+static var _data := {}
+
+static func data() -> Dictionary:
+	if _data.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA_FILE))
+		if parsed is Dictionary:
+			_data = parsed
+	return _data
+
+## The layout of floor `depth`, from the seed alone: a draw by the weights in data/annex.json.
+static func layout_for(seed: String, depth: int) -> StringName:
+	var weights: Dictionary = data().get("layouts", {})
+	var total := 0
+	for k in LAYOUTS:
+		total += maxi(0, int(weights.get(String(k), 0)))
+	if total <= 0:
+		return LATTICE
+	var n := Rng.make_rng("annex-layout:%s:%d" % [seed, depth]).int_in(0, total - 1)
+	for k in LAYOUTS:
+		n -= maxi(0, int(weights.get(String(k), 0)))
+		if n < 0:
+			return k
+	return LATTICE
+
+## The Annex floor for this seed and depth, at the Clinic's size. `layout`: LATTICE, or WINGS (which says so in the
+## plan's `skeleton` and lists its suites; a floor the wings do not fit is a LATTICE, for every player alike).
+static func generate_annex(seed: String, depth: int, layout: StringName = LATTICE) -> Floor.FloorPlan:
+	if test_layout != &"":
+		layout = test_layout
 	var size := annex_size(depth)
 	var W := size.x
 	var H := size.y
 	var root := Rng.make_rng("annex:%s:%d" % [seed, depth])
-	var canon := _lay_out(seed, depth, W, H)
+	var laid: Wings.Laid = null
+	if layout == WINGS:
+		var other := Rng.make_rng("annex-wings:%s:%d" % [seed, depth])
+		laid = Wings.lay_out(other, depth, W, H)
+		if laid != null:
+			root = other
+	var canon := _lay_out(seed, depth, W, H) if laid == null else laid.canon
 	var pick := root.fork("orient").int_in(0, Clinic._symmetry_count(W, H) - 1)
 	var t := Clinic._transform(canon.b, canon.landing, pick)
 	var b := t.b
@@ -598,6 +646,12 @@ static func generate_annex(seed: String, depth: int) -> Floor.FloorPlan:
 	plan.landing = t.landing
 	plan.entity_start = t.landing
 	plan.sightlines = []
+	if laid != null:
+		plan.skeleton = WINGS
+		for v in laid.suites:
+			var p := Clinic._xf(pick, W, H, v.y, v.z)
+			var q := Clinic._xf(pick, W, H, v.y + BLOCK - 1, v.z + BLOCK - 1)
+			plan.suites.append_array(PackedInt32Array([v.x, mini(p.x, q.x), mini(p.y, q.y)]))
 
 	# Side branches: mark every room in a dead-end group. (Repeated from clinic.gd generate_clinic,
 	# where it is inline.)

@@ -330,7 +330,7 @@ func _on_text(text: String, now: float) -> void:
 					# Back on the Ready-up screen: the server has forgotten everyone's ready.
 					my_ready = false
 				if run_on and epoch > _epoch_joined:
-					_join_run(epoch, now, p.get("garden"), p.get("gardenDense") == true, p.get("orientation") == true, p.get("cycles") == true, p.get("reactorPlace") == true, p.get("recreation") == true, p.get("skeletons") == true)
+					_join_run(epoch, now, p.get("garden"), p.get("gardenDense") == true, p.get("orientation") == true, p.get("cycles") == true, p.get("reactorPlace") == true, p.get("recreation") == true, p.get("skeletons") == true, p.get("annex2") == true)
 					client.orientation_prelude = orientation_active
 				elif not run_on and client != null:
 					client = null
@@ -342,7 +342,7 @@ func _on_text(text: String, now: float) -> void:
 		if bar > 1 and int(text.substr(1, bar - 1)) == _epoch_joined:
 			_pipe.push("host", text.substr(bar + 1))
 
-func _join_run(e: int, now: float, garden: Variant, garden_dense: bool, orientation := false, cycles := false, reactor_place := false, recreation := false, skeletons := false) -> void:
+func _join_run(e: int, now: float, garden: Variant, garden_dense: bool, orientation := false, cycles := false, reactor_place := false, recreation := false, skeletons := false, annex2 := false) -> void:
 	_epoch_joined = e
 	# Weak, so the pipe's callables do not keep this object alive.
 	var me: WeakRef = weakref(self)
@@ -370,6 +370,9 @@ func _join_run(e: int, now: float, garden: Variant, garden_dense: bool, orientat
 		# SK1 (the lobby's "skeletons"): the seed draws each Clinic floor's skeleton (sim/places.gd SKELETONS).
 		if skeletons:
 			client.floor_deck = Places.with_skeletons(client.floor_deck)
+		# SK3 (the lobby's "annex2"): the seed draws each Annex floor's layout (sim/places.gd ANNEX2).
+		if annex2:
+			client.floor_deck = Places.with_annex2(client.floor_deck)
 	# The game (client/main.gd sets the full deck) draws a Stillness resident in the dark too (T20a).
 	client.draw_in_dark = Session.deck == preload("res://sim/places.gd").FULL
 	status = "running"

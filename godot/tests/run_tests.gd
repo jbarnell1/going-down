@@ -20,10 +20,10 @@ const Golden = preload("res://tests/golden.gd")
 const FILES: Array[String] = [
 	"test_scripts_load", "test_export_data", "test_jsmath", "ref_rng", "ref_floors", "ref_move", "ref_sight", "ref_entity", "ref_instrument", "ref_run", "ref_bots", "ref_bridge", "ref_net",
 	"prop_stamina", "prop_clinic", "prop_skeletons", "prop_entity", "prop_instrument", "prop_run", "prop_blackout", "prop_net",
-	"prop_lift", "prop_annex", "prop_prison", "prop_notes", "prop_marks", "test_marks_view", "test_annex_notes_view", "prop_upgrades", "prop_report", "prop_day", "prop_save", "prop_profiles", "prop_face_net",
+	"prop_lift", "prop_annex", "prop_annex_layouts", "prop_prison", "prop_notes", "prop_marks", "test_marks_view", "test_annex_notes_view", "prop_upgrades", "prop_report", "prop_day", "prop_save", "prop_profiles", "prop_face_net",
 	"prop_playroom", "prop_seek", "prop_places", "prop_temp", "prop_day_net", "prop_count_run", "prop_door_shadow", "prop_count_net", "prop_quota_net", "prop_marks_net",
 	"prop_downs", "prop_down_view", "prop_watchers", "prop_relocate", "prop_hides", "prop_owner_0833", "prop_lonely", "prop_annex_drag", "prop_playroom_tuned", "prop_minder_hunt", "prop_minder_hunt_view", "test_minder_v2","prop_party_table",
-	"prop_settings", "prop_settings_net", "prop_tenant", "prop_hints", "prop_tapes", "prop_telemetry", "prop_day_view", "prop_furniture", "prop_ready", "prop_ready_screen", "test_local_bots", "test_solo_diagnostics",
+	"prop_settings", "prop_settings_net", "prop_tenant", "prop_hints", "prop_tapes", "prop_telemetry", "prop_day_view", "prop_furniture", "prop_ready", "prop_ready_screen", "test_local_bots", "test_whole_runs", "test_solo_diagnostics",
 	"prop_orientation", "test_orientation_signs", "prop_flare", "prop_lamp", "prop_nerve", "prop_shaken", "prop_nerve_carton",
 	"test_start_layout",
 	"prop_hearing", "prop_arboretum", "test_arboretum_dress", "prop_garden_cones", "prop_garden_search", "test_garden_recordings", "test_keeper_figure", "prop_ward_net",
@@ -44,6 +44,7 @@ const FILES: Array[String] = [
 	"prop_second_orderly",
 	"prop_cycles",
 	"prop_pressures",
+	"test_pressure_board",
 	"prop_orderly_fix",
 	"test_cycle_entry",
 	"prop_station",
@@ -75,8 +76,12 @@ const FILES: Array[String] = [
 	"prop_late_admit",
 	"prop_leave_net",
 	"prop_drop_save",
+	"test_host_texts",
 	"prop_drop_net",
+	"prop_every_number",
 	"prop_gone",
+	"prop_crew_left",
+	"prop_stair_edge",
 	"prop_host_start_on",
 	"test_prison_deck",
 	"test_intercom",
@@ -188,6 +193,12 @@ const FILES: Array[String] = [
 	# PZ3 standpipes
 	"prop_standpipes", "test_danger_standpipes", "test_standpipes_view",
 	# END standpipes
+	# PZ4 counterweight
+	"prop_counterweight", "test_danger_counterweight", "test_counterweight_view",
+	# END counterweight
+	# PZ5 playthings
+	"prop_playthings", "test_danger_playthings", "test_playthings_view",
+	# END playthings
 	# DANGER roost
 	"test_danger_roost",
 	# END roost
@@ -215,12 +226,14 @@ const FILES: Array[String] = [
 	"prop_host_move",
 	"prop_deal_read", "test_one_voice",
 	"prop_minder_instr",
+	"prop_floor_pay",
 	"test_pola_looks",
 	"test_clinic_models",
 	"test_annex_models",
 	"test_ward_names",
 	"test_station_signs",
 	"test_wall_words",
+	"test_said_once",
 	"test_stale_lines",
 	"test_caption_band",
 	"test_tag_clear",

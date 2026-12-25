@@ -153,13 +153,16 @@ func test_the_controls_card_explains_the_lift_deal(t: T) -> void:
 	t.check(not str(StartScreen.CARD_ROWS).contains("DEAL"), "the start screen's card leaves it to the Esc list")
 
 ## FT1: one word for money: CREDITS, with no other name for the purse beside it.
+## TX2: the skill window and the Recreation Room too; there a result still says where the credits went ("INTO YOUR
+## SAVINGS"), and that is the only other name.
 func test_money_has_one_name(t: T) -> void:
-	for f: String in ["main", "hud", "shop_view", "start_screen"]:
+	for f: String in ["main", "hud", "shop_view", "start_screen", "skills_view", "recreation/rec_view", "recreation/twenty_one_view"]:
 		for line in FileAccess.get_file_as_string("res://client/%s.gd" % f).split("\n"):
 			if line.strip_edges().begins_with("#") or not line.contains("\""):
 				continue
-			for other: String in ["PRACTICE CREDITS", "SPENDABLE", "WALLET", "SAVINGS"]:
-				t.check(not line.contains(other), "client/%s.gd: %s" % [f, line.strip_edges().left(90)])
+			var said := line.replace("INTO YOUR SAVINGS", "").replace("BACK TO SAVINGS", "").replace("NO_DOUBLE_SAVINGS", "")
+			for other: String in ["PRACTICE CREDITS", "SPENDABLE", "WALLET", "SAVINGS"] + ([" SAVED"] if f.begins_with("recreation/") else []):
+				t.check(not said.contains(other), "client/%s.gd: %s" % [f, line.strip_edges().left(90)])
 
 func test_no_hide_line_names_the_ticking_distance(t: T) -> void:
 	t.eq(HideView.ticking_note(true, true, false, false), "", "far from it: nothing")

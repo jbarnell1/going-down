@@ -150,7 +150,7 @@ func test_floors_not_offered_are_refused(t: T) -> void:
 		solo.append(int(d["depth"]))
 	t.eq(offered, solo, "%s: the room offers the solo picker's floors" % tag)
 	t.check(offered.has(6) and offered.has(7), "%s: the Ward and the Reactor among them" % tag)
-	var bad: Array = [99, -5, 9, "6", 2.5, null]
+	var bad: Array = [99, -5, 15, "6", 2.5, null]
 	for v: Variant in bad:
 		_forge(crew[0], {"t": "startOn", "depth": v})
 	var all_refused := net.run(4.0, func() -> bool: return crew[0].start_on_refusals.size() >= bad.size())

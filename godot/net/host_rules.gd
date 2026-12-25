@@ -157,7 +157,7 @@
 #    the layout's options ("stairs": 1), so the block carries it and every screen walks by the same rule.
 #  - DG0, `dangers`, the last parameter, after `ward_stairs`: the enabled danger kinds (sim/dangers.gd), empty by
 #    default, and then nothing changes anywhere. The game's rooms pass data/dangers.json's "enabled" (shipped empty)
-#    or the start argument dangers=<kind,kind|all|0> (dangers_by_arg; lens_lock=1 adds PZ1's lock, breakers=1 PZ2's breakers, standpipes=1 PZ3's standpipes). prepare() gives the run its DangerFloor; step()
+#    or the start argument dangers=<kind,kind|all|0> (dangers_by_arg; lens_lock=1 adds PZ1's lock, breakers=1 PZ2's breakers, standpipes=1 PZ3's standpipes, counterweight=1 PZ4's counterweight). prepare() gives the run its DangerFloor; step()
 #    steps the base after the run's tick, before split reality; on the Hanging Ward net/host.gd calls step_dangers.
 #  - RX3, `reactor_seek`, the last parameter, after `dangers`: off unless asked, and only with `reactor_place`. The
 #    Reactor's four go only where they can walk (a noise or a lost player inside the crawl draws them to its mouth)
@@ -216,10 +216,15 @@
 #    asks for it when started with `skeletons=1` (skeletons_by_arg; the home server is: server/run-on-host.sh), the
 #    room for playing alone with the full deck unless started with `skeletons=0` (skeletons_alone_by_arg). Off: every
 #    floor is the floor it was.
-#  - NF1, `gone_mark`, the last parameter, after `with_skeletons`: off unless asked; the game's rooms ask for it
+#  - NF1, `gone_mark`, the parameter after `with_skeletons_`: off unless asked; the game's rooms ask for it
 #    (`gone_mark=0` switches it off). A player who leaves the game is marked (sim/run.gd with_gone), and the day quota,
 #    the floor quota on the Ward too, the lift's contract and the Rigger's arm count only who is there; somebody who
 #    left and came back has one share of a bank, not two. Off: everybody who was ever in the run counts.
+#  - SK3, `with_annex2`, the last parameter, after `gone_mark_`: off unless asked. The deck carries Places.ANNEX2,
+#    so each Annex floor's seed draws its layout (sim/annex.gd layout_for, the weights in data/annex.json), the same on
+#    the host and every screen (server/room.gd's lobby says so). The server asks for it when started with
+#    `annex2=1` (annex2_by_arg; the home server is: server/run-on-host.sh), the room for playing alone with the full deck
+#    unless started with `annex2=0` (annex2_alone_by_arg). Off: every floor is the floor it was.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -391,8 +396,10 @@ var resume_floors: bool
 var shop_cabinet: bool
 ## SK1: the Clinic's second skeleton (the deck carries Places.SKELETONS).
 var with_skeletons: bool
-## NF1: players who have left the game are marked and not counted (the last parameter; see the header).
+## NF1: players who have left the game are marked and not counted (see the header).
 var gone_mark: bool
+## SK3: the Annex's second layout (the deck carries Places.ANNEX2).
+var with_annex2: bool
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -431,7 +438,7 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		reactor_seek_: bool = false, deal_read_: bool = false, minder_instr_: bool = false, recreation_: bool = false,
 		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false, door_time_: bool = false,
 		clinic_once_: bool = false, rec_pct_: bool = false, resume_floors_: bool = false, shop_cabinet_: bool = false,
-		with_skeletons_: bool = false, gone_mark_: bool = false) -> void:
+		with_skeletons_: bool = false, gone_mark_: bool = false, with_annex2_: bool = false) -> void:
 	gone_mark = gone_mark_
 	# OC1: one Clinic floor per descent.
 	clinic_once = clinic_once_
@@ -519,6 +526,10 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 	with_skeletons = with_skeletons_
 	if with_skeletons:
 		deck = Places.with_skeletons(deck)
+	# SK3: so does the Annex's second layout.
+	with_annex2 = with_annex2_
+	if with_annex2:
+		deck = Places.with_annex2(deck)
 	# G1: only with the day loop (the prison is where the room is).
 	recreation = recreation_ and days_
 	if recreation:
@@ -588,7 +599,7 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	if days and not s.days:
 		s = Run.with_days(s)
 	# The host makes floor 1 before it is told the deck, so a deck that lays floor 1 another way (SK1) makes it again here.
-	if _depth > 1 or deck.has(Places.SKELETONS):
+	if _depth > 1 or deck.has(Places.SKELETONS) or deck.has(Places.ANNEX2):
 		var plan := Places.generate(s.seed, _depth, deck, garden_search and (findables or s.findables))
 		s = s.copy()
 		s.depth = _depth
@@ -608,7 +619,7 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 			np.body = bodies[p.id]
 		players.append(np)
 	s.players = players
-	if _depth > 1 or deck.has(Places.SKELETONS):
+	if _depth > 1 or deck.has(Places.SKELETONS) or deck.has(Places.ANNEX2):
 		var c := s.crew.copy()
 		var members: Array[Instr.CrewMember] = []
 		for m in s.crew.members:
@@ -967,6 +978,14 @@ static func skeletons_alone_by_arg() -> bool:
 static func gone_mark_by_arg() -> bool:
 	return not _arg_off("gone_mark")
 
+## SK3: the Annex's second layout, only when started with `annex2=1` (or `?annex2=1` on the web page).
+static func annex2_by_arg() -> bool:
+	return test_on.has("annex2") or _arg_on("annex2")
+
+## SK3: the room for playing alone (net/local_room.gd) has it unless started with `annex2=0` (or `?annex2=0`).
+static func annex2_alone_by_arg() -> bool:
+	return not _arg_off("annex2")
+
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).
 static func ward_lift_clear_by_arg() -> bool:
@@ -1000,6 +1019,12 @@ static func dangers_by_arg() -> Array[StringName]:
 	# PZ3: `standpipes=1` adds the Arboretum's standpipes the same way (the home server is: server/run-on-host.sh).
 	if _arg_on("standpipes"):
 		asked = str(asked) + ",standpipes"
+	# PZ4: `counterweight=1` adds the Hanging Ward's counterweight the same way (the home server is: server/run-on-host.sh).
+	if _arg_on("counterweight"):
+		asked = str(asked) + ",counterweight"
+	# PZ5: `playthings=1` adds the Playroom's playthings the same way (the home server is: server/run-on-host.sh).
+	if _arg_on("playthings"):
+		asked = str(asked) + ",playthings"
 	return Dangers.resolve(str(asked).split(",", false))
 
 ## PZ2: the room for playing alone (net/local_room.gd) has the breakers unless started with `breakers=0` (or `?breakers=0`).
@@ -1009,6 +1034,24 @@ static func breakers_alone_by_arg() -> bool:
 ## PZ3: and the standpipes unless started with `standpipes=0`.
 static func standpipes_alone_by_arg() -> bool:
 	return not _arg_off("standpipes")
+
+## PZ4: and the counterweight unless started with `counterweight=0`.
+static func counterweight_alone_by_arg() -> bool:
+	return not _arg_off("counterweight")
+
+func add_counterweight() -> void:
+	if not dangers.has(&"counterweight"):
+		dangers.append(&"counterweight")
+		Dangers.sort_names(dangers)
+
+## PZ5: and the Playroom's playthings unless started with `playthings=0`.
+static func playthings_alone_by_arg() -> bool:
+	return not _arg_off("playthings")
+
+func add_playthings() -> void:
+	if not dangers.has(&"playthings"):
+		dangers.append(&"playthings")
+		Dangers.sort_names(dangers)
 
 func add_standpipes() -> void:
 	if not dangers.has(&"standpipes"):

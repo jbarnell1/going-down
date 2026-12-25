@@ -384,8 +384,11 @@ func test_call_refusal_flash_yields_to_the_paid_floor(t: T) -> void:
 	var v := FloorQuota.new()
 	v.flash_text = FloorQuota.refused_text(0, 800)
 	v.flash_until = 2200
-	t.eq(v.update({"earned": 0, "needed": 800}, null, FloorQuota.CALL_PROMPT, 1000), v.flash_text, "early CALL shows the refusal")
-	t.eq(v.update({"earned": 800, "needed": 800}, null, FloorQuota.CALL_PROMPT, 1001), "QUOTA MET. CALL THE CAR.", "paid floor immediately overrides old refusal")
+	# TX2: what the panel says (v.text); the line under the prompt is the Hanging Ward's only (the last argument).
+	t.eq(v.update({"earned": 0, "needed": 800}, null, FloorQuota.CALL_PROMPT, 1000, false), v.flash_text, "early CALL shows the refusal")
+	t.eq(v.text, v.flash_text, "on the panel too")
+	t.eq(v.update({"earned": 800, "needed": 800}, null, FloorQuota.CALL_PROMPT, 1001, false), "QUOTA MET. CALL THE CAR.", "paid floor immediately overrides old refusal")
+	t.eq(v.text, "QUOTA MET. CALL THE CAR.", "on the panel too")
 	t.check(not v.flashing and v.tone == "met", "paid color and gate agree")
 
 func test_quota_prompt_and_refusal_fit_above_a_long_intercom_caption(t: T) -> void:
@@ -463,10 +466,14 @@ func test_every_seat_reads_all_named_loss_odds_before_the_roll(t: T) -> void:
 		lift.show_loss_odds(DayView.loss_rows(local, names))
 		t.eq(lift.loss_rows, expected, "%d owners see the complete named list on the lift monitor" % crew_size)
 		t.check(lift.get_node("LossOddsMonitor").visible, "the fixed monitor displays the odds")
-		for row in lift.loss_rows:
-			t.check(PixelFont.width(row) + 8 <= LiftScript.LOSS_PX.x, "the full name and fraction fit the monitor")
-			t.check(PixelFont.width(row) * 2 + 29 <= 480, "the full line fits the 480-pixel HUD")
-		t.check(4 + 10 * (lift.loss_rows.size() - 1) + 7 <= LiftScript.LOSS_PX.y, "the last owner fits on the monitor")
+		# TX2: the monitor's rows are placed by loss_layout, the heading on two.
+		var plan: Dictionary = LiftScript.loss_layout(lift.loss_rows)
+		var placed: Array = plan["rows"]
+		t.eq(placed.size(), expected.size() + 1, "every row has its place")
+		for row: Array in placed:
+			var end: Vector2i = (row[1] as Vector2i) + Vector2i(PixelFont.width(str(row[0])), 7)
+			t.check(end.x + 2 <= plan["size"].x and end.y + 2 <= plan["size"].y, "\"%s\" fits the monitor" % row[0])
+			t.check(PixelFont.width(str(row[0])) * 2 + 29 <= 480, "the full line fits the 480-pixel HUD (the Hanging Ward's car)")
 	st.quick_fingers = true
 	var trained: Upgrades.UpgradeState = st.wallets["2"]
 	trained.owned.append("quick_fingers")
@@ -518,6 +525,10 @@ func test_call_prompt_exact_code_points_and_quota_line(t: T) -> void:
 		"CALL displays an exact U+25BC down triangle with the original spacing")
 	var quota := FloorQuota.new()
 	var q := {"earned": 0, "needed": 800}
-	t.eq(quota.update(q, null, hud.prompt, 500), "RECORDED 0 OF 800", "the same displayed prompt shows quota")
-	t.eq(quota.update(q, null, "F  CALL", 500), "", "an unrelated prompt does not show quota")
+	# TX2: the words are on the panel over the button, not under the prompt as well; only the Hanging Ward's button, which
+	# has no panel (the last argument), has them there.
+	t.eq(quota.update(q, null, hud.prompt, 500), "", "the prompt does not repeat the panel")
+	t.eq(quota.text, "RECORDED 0 OF 800", "the panel shows the quota")
+	t.eq(quota.update(q, null, hud.prompt, 500, false), "RECORDED 0 OF 800", "without a panel the same displayed prompt shows quota")
+	t.eq(quota.update(q, null, "F  CALL", 500, false), "", "an unrelated prompt does not show quota")
 	hud.free()

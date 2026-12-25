@@ -675,6 +675,18 @@ const EPS := 1e-9
 ## the live setting minder.instr_reach), and what recording it pays of the nearness curve (minder.instr_pay).
 const MINDER_INSTR_REACH := 4.0
 const MINDER_INSTR_PAY := 3.0
+## PZ5: the same with the Playroom's playthings on (danger.playthings.hide_reach, hide_pay): from further off, fading.
+const PLAY_HIDE_REACH := 7.0
+const PLAY_HIDE_FULL := 2.0
+const PLAY_HIDE_PAY := 2.0
+const PLAY_HIDE_CREW := 4.0
+## And one count is good for this much of what the floor asks, shared out among those hidden in it. Each hider's pay sinks as
+## their own part fills: whole to PLAY_HIDE_FROM of it, PLAY_HIDE_REST of it from PLAY_HIDE_TO on. The needle shows none of
+## this: it goes by how close it is (Instr.EntityTick.shown).
+const PLAY_HIDE_MOST := 0.2
+const PLAY_HIDE_REST := 0.05
+const PLAY_HIDE_FROM := 0.5
+const PLAY_HIDE_TO := 1.5
 ## How far onto the landing side of the wall line the doorway channel reaches, beyond a body's radius.
 const DOOR_ZONE_SLACK := 0.01
 
@@ -1468,6 +1480,9 @@ class RunState:
 	## PT4: the counts on this floor in which each player recorded the Minder ({player id: Array of count numbers}),
 	## emptied with every new Playroom. Replaced, never edited.
 	var minder_rec: Dictionary = {}
+	## PZ5, only with the playthings: [the count's number, {player id: what they recorded of it sitting back in that count}].
+	## Replaced, never edited.
+	var play_hid: Array = [-1, {}]
 	## G1, the Recreation Room (sim/recreation.gd RecState), or null with the flag off: then nothing reads it. Only
 	## sim/recreation.gd writes it, after the run's own step (net/host_rules.gd step). Replaced, never edited.
 	var recreation: RefCounted = null
@@ -1479,6 +1494,7 @@ class RunState:
 		s.terminal = terminal
 		s.minder_instr = minder_instr
 		s.minder_rec = minder_rec
+		s.play_hid = play_hid
 		s.last_stand = last_stand
 		s.stand = stand
 		s.orderly_fix = orderly_fix
@@ -1770,6 +1786,7 @@ static func floor_quota(depth: int, crew: int, tuning: Settings.Values = null, m
 		raw *= economy_cycle_mult(depth, tuning)
 	if mult != 1.0:
 		raw *= mult
+	raw *= Settings.f(tuning, &"ward.quota", 100.0) / 100.0 if economy_depth(depth) == 6 else 1.0  # QB1: the Ward's share.
 	return maxi(QUOTA_ROUND, roundi(raw / QUOTA_ROUND) * QUOTA_ROUND)
 
 ## The crew a floor quota is for: everyone in the run who has not left the game (the host marks those
@@ -2191,12 +2208,17 @@ static func stand_up_ids(s: RunState) -> Array[String]:
 static func stand_floor(s: RunState) -> bool:
 	return s.depth >= 1 and not s.orientation and not at_home(s) and s.phase != &"riding" and s.phase != &"ended"
 
+## LS1: how many the spotlight counts as the crew: those who have not left the game, so whoever is the only one still
+## there plays as a crew of one. A spotlight already on stays on when somebody leaves: the bonus shown is the one paid.
+static func _stand_crew(s: RunState) -> int:
+	return s.players.size() if s.stand != null and (s.stand as LastStand.State).id != "" else crew_there(s.players)
+
 ## LS1 after a tick of `s` (step_run's, step_ward's): the spotlight, the last catch, the wipe (sim/last_stand.gd).
 static func _step_last_stand(s: RunState, events: Array[Dictionary], ward: bool) -> void:
 	if not s.last_stand:
 		return
 	var place: StringName = s.plan.place if s.plan != null else &""
-	s.stand = LastStand.after_tick(s.stand, stand_up_ids(s), s.players.size(), stand_floor(s), s.t, "%d:%d" % [s.day_index, s.depth],
+	s.stand = LastStand.after_tick(s.stand, stand_up_ids(s), _stand_crew(s), stand_floor(s), s.t, "%d:%d" % [s.day_index, s.depth],
 		s.depth, s.day_index, LastStand.resident_of(place, ward), s.tuning, events)
 
 # ---------------------------------------------------------------------------------------------
@@ -2283,7 +2305,7 @@ static func _deal_ride(s: RunState, t: float, events: Array[Dictionary]) -> void
 	if s.deal_read:
 		var card := Deal.draw(s.tuning, s.seed, s.day_index, s.depth, s.deck, s.clinic_once)
 		if card != &"":
-			read = Deal.read_time(s.tuning, card, s.players.size())
+			read = Deal.read_time(s.tuning, card, crew_there(s.players))
 			ride = maxf(ride, read + Deal.answer_time(s.tuning))
 	var nd := Deal.open(d, s.tuning, s.seed, s.day_index, s.depth, s.deck, t, ride, read, s.clinic_once)
 	s.deal = nd
@@ -2354,7 +2376,7 @@ static func _terminal_ride(s: RunState, players: Array[RunPlayer], t: float, eve
 	if o == null:
 		return
 	var d: Deal.DealState = s.deal
-	var card_read := Deal.read_time(s.tuning, d.offer.card, s.players.size()) if d != null and d.offer != null else 0.0
+	var card_read := Deal.read_time(s.tuning, d.offer.card, crew_there(players)) if d != null and d.offer != null else 0.0
 	var times := Contract.halt_times(s.tuning, card_read, Contract.read_time(s.tuning, o))
 	if not Contract.fits(times):
 		# The time to answer is never cut: a halt that would pass the ceiling offers no contract this ride.
@@ -3444,6 +3466,7 @@ static func _sync_seek(s: RunState) -> void:
 	s.seek_drops = []
 	s.seek_call_at = -1.0
 	s.minder_rec = {}
+	s.play_hid = [-1, {}]
 
 ## The run's view of a seek player: whether the rules hold their body (in a hide, found, taken, down).
 static func _seek_holds(sp: Seek.SeekPlayer) -> bool:
@@ -3458,6 +3481,8 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 	s.seek_drops = []
 	if s.minder_instr:
 		_note_minder_rec(s, ss)
+		if playthings(s):
+			_note_play_hid(s, ss, dt)
 	var inputs: Array[Seek.SeekInput] = []
 	for p in players:
 		var sp := Seek.player_of(ss, p.id)
@@ -3515,6 +3540,10 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 			fl.noises.append([float(dn[0]), float(dn[2]), int(dn[3]), float(dn[4]), str(dn[5])])
 		# DG0R4: and its lures (only ever a kind's ask.lure).
 		fl.lures = (s.dangers as DangerFx.DangerFloor).lures.duplicate()
+		# PZ5: what working the playthings did to the Minder's bar, and their boxes, which it walks round.
+		if playthings(s):
+			fl.works = (s.dangers as DangerFx.DangerFloor).works.duplicate()
+			fl.solids = DangerFx.own_solids(s.dangers, float(s.plan.cell_size))
 	# The seek runs on the run's own clock: every time in its events and state is host time.
 	var base := ss.copy()
 	base.t = t_prev
@@ -3591,6 +3620,7 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 	# view, or peeking from a hide. Sitting back in a hide, or standing in its view, records nothing.
 	et.acting = Seek.phase_of(ns) == &"seek"
 	var holders := {}
+	var hide_reach := play_hide_reach(s) if playthings(s) else Settings.f(s.tuning, &"minder.instr_reach", MINDER_INSTR_REACH)
 	if et.acting:
 		for p in players:
 			var sp := Seek.player_of(ns, p.id)
@@ -3599,7 +3629,7 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 			if sp.phase == &"inside":
 				if sp.peeking:
 					holders[p.id] = true
-				elif s.minder_instr and _minder_within(sp.body, mm.body, Settings.f(s.tuning, &"minder.instr_reach", MINDER_INSTR_REACH)):
+				elif s.minder_instr and _minder_within(sp.body, mm.body, hide_reach):
 					holders[p.id] = true
 			elif not Seek.in_view(s.plan, mm.body, mm.yaw, sp.body):
 				holders[p.id] = true
@@ -3624,6 +3654,42 @@ static func _step_seek(s: RunState, players: Array[RunPlayer], input_of: Diction
 ## the instrument's own distance), on the same level: a hide holds no line to another level.
 static func _minder_within(hider: Move.Body, minder: Move.Body, reach: float) -> bool:
 	return hider.level == minder.level and Instr.feet_distance(hider, minder) <= reach + EPS
+
+## PZ5: whether this run has the Playroom's playthings (sim/dangers/playthings.gd): then hiding there records from further
+## off and fades, and what the other places' locked chests hold counts toward their floors.
+static func playthings(s: RunState) -> bool:
+	return s.dangers != null and (s.dangers as DangerFx.DangerFloor).kinds.has(&"playthings")
+
+## PZ5: how near the Minder must search for a player sitting back in a hide to record it, in such a run.
+static func play_hide_reach(s: RunState) -> float:
+	return Settings.f(s.tuning, &"danger.playthings.hide_reach", PLAY_HIDE_REACH)
+
+## PZ5: what recording it from a hide pays there of the nearness curve, at `d` metres: in full to PLAY_HIDE_FULL, and from
+## there less and less, to nothing at the reach. It is set for a crew of PLAY_HIDE_CREW and goes with the size of the
+## crew, as what the floor asks does.
+static func play_hide_pay(s: RunState, d: float) -> float:
+	var full := minf(PLAY_HIDE_FULL, play_hide_reach(s) - 0.1)
+	return Settings.f(s.tuning, &"danger.playthings.hide_pay", PLAY_HIDE_PAY * 100.0) / 100.0 * (1.0 - smoothstep(full, play_hide_reach(s), d)) \
+		* float(quota_crew(s.players)) / PLAY_HIDE_CREW
+
+## PZ5: notes, at the start of a Playroom tick, what those sitting back in hides recorded on the tick before.
+static func _note_play_hid(s: RunState, ss: Seek.SeekState, dt: float) -> void:
+	if not ss.counting or s.crew == null:
+		return
+	var got: Dictionary = (s.play_hid[1] as Dictionary).duplicate() if int(s.play_hid[0]) == ss.counts else {}
+	for m in s.crew.members:
+		var sp := Seek.player_of(ss, m.id)
+		if sp != null and sp.phase == &"inside" and not sp.peeking:
+			got[m.id] = float(got.get(m.id, 0.0)) + m.instrument.rate * dt * pay_multiplier(s)
+	s.play_hid = [ss.counts, got]
+
+## PZ5: what is left of hider `id`'s pay in this count, with `hidden` of them sitting back: less and less as their part of
+## what the count is good for fills.
+static func _play_hid_rest(s: RunState, count: int, id: String, hidden: int) -> float:
+	if not s.quota or s.floor_needed <= 0 or int(s.play_hid[0]) != count:
+		return 1.0
+	var part := Settings.f(s.tuning, &"danger.playthings.hide_most", PLAY_HIDE_MOST * 100.0) / 100.0 * s.floor_needed / maxi(1, hidden)
+	return lerpf(1.0, PLAY_HIDE_REST, smoothstep(PLAY_HIDE_FROM, PLAY_HIDE_TO, float((s.play_hid[1] as Dictionary).get(id, 0.0)) / part))
 
 ## PT4: notes, at the start of a Playroom tick, the count each player's instrument recorded the Minder in on the
 ## tick before (the count's number; nothing outside a count records it).
@@ -3650,12 +3716,22 @@ static func _minder_instr_pay(s: RunState, ns: Seek.SeekState, et: Instr.EntityT
 	et.repeat = false
 	var pay := {}
 	var paid := Settings.f(s.tuning, &"minder.instr_pay", MINDER_INSTR_PAY * 100.0) / 100.0
+	var hidden := 0
+	if playthings(s):
+		et.shown = paid
+		for p in players:
+			var sp := Seek.player_of(ns, p.id)
+			hidden += 1 if not p.gone and sp != null and sp.phase == &"inside" and not sp.peeking else 0
 	for p in players:
 		var earlier := 0
 		for n: int in s.minder_rec.get(p.id, []):
 			if n < ns.counts:
 				earlier += 1
 		pay[p.id] = Instr.repeat_factor(earlier) * paid
+		if playthings(s):
+			var sp := Seek.player_of(ns, p.id)
+			if sp != null and sp.phase == &"inside" and not sp.peeking and sp.body != null:
+				pay[p.id] = Instr.repeat_factor(earlier) * play_hide_pay(s, Instr.feet_distance(sp.body, ns.minder.body)) * _play_hid_rest(s, ns.counts, p.id, hidden)
 	et.pay = pay
 
 # ---------------------------------------------------------------------------------------------
@@ -3927,6 +4003,7 @@ static func _step_station(s: RunState, players: Array[RunPlayer], input_of: Dict
 		sc.soft = s.economy_fix and owns_soft_shoes(s, p.id)
 		# VC1: their voice's reach for the four (sim/station_floor.gd senses_player).
 		sc.voice_r = voice_reach(s, p, inp, &"reactor.voice")
+		sc.gone = p.gone
 		crew.append(sc)
 	var from := events.size()
 	# DG0: a danger's noises of last tick, point noises of their reach.
@@ -6563,7 +6640,9 @@ static func _step_lonely(s: RunState, players: Array[RunPlayer], input_of: Dicti
 		var cs := float(s.plan.cell_size)
 		line_block = func(a: Move.Body, b: Move.Body) -> bool:
 			return a.level == b.level and DangerFx.line_blocked(dfl, a.level, a.x, a.z, b.x, b.z, cs)
-	var er := Lonely.step(s.plan, before, lonely_people(s, players, input_of), views, dt, players.size() <= 1, s.relocation, _tuned_chase(s, players.size() <= 1), _resident_solids(s), line_block)
+	# A crew of one is one player still there, however many began the run (with_gone_mark).
+	var solo := crew_there(players) <= 1
+	var er := Lonely.step(s.plan, before, lonely_people(s, players, input_of), views, dt, solo, s.relocation, _tuned_chase(s, solo), _resident_solids(s), line_block)
 	var next := er.state
 	# Belt and braces: it can never end a tick in (or overlapping) the car.
 	if rect_distance(car.rect, next.body.x, next.body.z) < Entity.ORDERLY_RADIUS - 1e-3 and next.body.level == car.level:

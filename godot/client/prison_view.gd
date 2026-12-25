@@ -44,6 +44,19 @@ const BOARD_LINE := 10
 const BOARD_PAD := 4
 const BOARD_INK := Color(0.72, 1.0, 0.78)
 const BOARD_HEAD := Color(1.0, 0.82, 0.45)
+## TX2: the report board, the one place the day's report is read (the screen no longer copies it), as large as its wall
+## between the corner, the cornice and the remission notice allows: its size, its middle's height, how far its edge stands
+## from the room's corner, and the remission notice's middle from its other edge (m).
+const REPORT_SIZE := Vector2(3.9, 2.45)
+const REPORT_Y := 1.525
+const REPORT_CORNER := 0.15
+const REMISSION_OFF := 0.86
+## The largest dot its letters are drawn with (m), so that a short report is not a poster; characters across, at the
+## fewest and at the most; and the rows' pitch in font dots.
+const REPORT_DOT := 0.02
+const REPORT_COLS := Vector2i(24, 90)
+const REPORT_PITCH := 8
+const REPORT_SHARES := "SHARE  CREDITS"
 
 const FACES := [
 	[Vector3.RIGHT, Vector3.BACK, Vector3.UP], [Vector3.LEFT, Vector3.BACK, Vector3.UP],
@@ -180,6 +193,7 @@ func dress(level: Level) -> void:
 	# DR8: the hall's loudspeakers and overhead services, the bank room's panelling (client/prison_floor_dress.gd).
 	var floor_dress := preload("res://client/prison_floor_dress.gd")
 	floor_dress.build(self)
+	preload("res://client/pressure_board.gd").hang(lv)
 	if lv.shadows:
 		for i in mini(Level.SHADOW_LIGHTS, lv.main_lights.size()):
 			lv.main_lights[i].shadow_enabled = true
@@ -402,18 +416,18 @@ static func _face(mi: Node3D, centre: Vector3, n: Vector3) -> void:
 	mi.rotate_object_local(Vector3.UP, PI)
 
 # A blank board: a frame on the wall and a dark screen in it, ready for text. Returns [mesh, image, texture].
-func _board(name: String, centre: Vector3, n: Vector3, size: Vector2, frame_mat: Material) -> Array:
+func _board(name: String, centre: Vector3, n: Vector3, size: Vector2, frame_mat: Material, printed := false) -> Array:
 	var along := Vector3(-n.z, 0, n.x)
 	_box(frame_mat, centre - n * 0.02, along.abs() * (size.x + 0.1) + n.abs() * 0.04 + Vector3(0, size.y + 0.1, 0))
 	var img := Image.create(192, int(192.0 * size.y / size.x), false, Image.FORMAT_RGBA8)
 	img.fill(SCREEN)
-	var tex := ImageTexture.create_from_image(img)
+	var tex := ImageTexture.create_from_image(PixelFont.sharp(img) if printed else img)
 	var q := QuadMesh.new()
 	q.size = size
 	var mi := MeshInstance3D.new()
 	mi.name = name
 	mi.mesh = q
-	mi.material_override = Level.glow_material(Color.WHITE, 1.0, tex)
+	mi.material_override = Level.text_material(tex, 1.0) if printed else Level.glow_material(Color.WHITE, 1.0, tex)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_face(mi, centre + n * 0.002, n)
 	lv.add_child(mi)
@@ -752,14 +766,15 @@ func _bank_room(r: Dictionary) -> void:
 	back_lamp.light_energy = 0.35
 	back_lamp.omni_range = 5.0
 	lv.add_child(back_lamp)
-	# The report board on the east wall, in front of its stand cell.
-	var rb := lv.cell_center(0, Prison.REPORT_BOARD.x, Prison.REPORT_BOARD.y)
-	var b := _board("ReportBoard", Vector3(x1 - 0.045, 1.62, rb.z), Vector3(-1, 0, 0), Vector2(1.6, 1.0), _brass)
+	# The report board on the east wall, from the corner by its stand cell towards the counter (TX2: this wall is the one
+	# place the report is read, so it is large: REPORT_SIZE).
+	var rb := Vector3(x1, 0.0, int(r.y) * S + T + REPORT_CORNER + REPORT_SIZE.x * 0.5)
+	var b := _board("ReportBoard", Vector3(x1 - 0.045, REPORT_Y, rb.z), Vector3(-1, 0, 0), REPORT_SIZE, _brass, true)
 	report_board = b[0]
 	report_board_image = b[1]
 	report_board_texture = b[2]
-	_plate("ReportBoardTitle", "REPORT", Vector3(x1 - 0.012, 2.27, rb.z), Vector3(-1, 0, 0), 0.14, BRASS, Color(0.12, 0.08, 0.03), 0.15)
-	remission_notice = _plate("RemissionNotice", "REMISSION TABLE", Vector3(x1 - 0.017, 1.65, rb.z + 1.77),
+	_plate("ReportBoardTitle", "REPORT", Vector3(x1 - 0.012, REPORT_Y + REPORT_SIZE.y * 0.5 + 0.15, rb.z), Vector3(-1, 0, 0), 0.14, BRASS, Color(0.12, 0.08, 0.03), 0.15)
+	remission_notice = _plate("RemissionNotice", "REMISSION TABLE", Vector3(x1 - 0.017, 1.65, rb.z + REPORT_SIZE.x * 0.5 + REMISSION_OFF),
 		Vector3(-1, 0, 0), 0.16, Color("#c4b994"), Color("#292316"), 0.15)
 	remission_notice.hide()
 	_strip_light(x0, x1, gz)
@@ -776,7 +791,6 @@ func _rec_room(r: Dictionary) -> void:
 	var side: Vector3 = fr[1]
 	var fwd: Vector3 = fr[2]
 	_doorway(mid, side, fwd, 1.0)
-	var words: Dictionary = (preload("res://sim/recreation.gd").data().get("room", {}) as Dictionary)
 	var cream := Color(0.86, 0.84, 0.74)
 	var ink := Color(0.1, 0.12, 0.1)
 	_rec_hanging_sign(cream, ink)
@@ -850,13 +864,9 @@ func _rec_room(r: Dictionary) -> void:
 	rec_night_lamp.omni_range = 3.6
 	rec_night_lamp.omni_attenuation = 1.1
 	lv.add_child(rec_night_lamp)
-	# On the walls only (nothing stands on the floor to be walked through): the company's clock and a second notice,
-	# east of the door on the north wall.
+	# On the walls only (nothing stands on the floor to be walked through): the company's clock, east of the door on the
+	# north wall.
 	_rec_clock(Vector3(door_x + 2.2, 2.3, z0 + 0.012))
-	# TEXT2: the second notice only when the data has one (the refusal at lights out says it when it matters).
-	var inner := str(words.get("inner", ""))
-	if inner != "":
-		_plate("RecInnerNotice", inner,Vector3(door_x + 2.2, 1.62, z0 + 0.012), Vector3(0, 0, 1), 0.09, cream, ink, 0.1)
 
 ## POL1: the sign hung across the hall just before the Recreation Room's door, so the door is marked from down the
 ## hall (the sign over the door lies flat on the wall and is seen edge on from there). A cream enamel plate in the
@@ -1207,7 +1217,7 @@ static func report_text(result: Variant, names: Dictionary) -> Array[String]:
 	else:
 		for k: Dictionary in taken:
 			out.append("TAKEN: %s %s" % [_name(str(k["player"]), names), str(k.get("name", k["node"])).to_upper()])
-	out.append("SHARE  CREDITS")
+	out.append(REPORT_SHARES)
 	var shares: Dictionary = r.get("shares", {})
 	var credits: Dictionary = r.get("credits", {})
 	var ids: Array = shares.keys()
@@ -1249,11 +1259,136 @@ static func _named(text: String, names: Dictionary) -> String:
 	return t.replace(",", " /")
 
 ## Writes `lines` on the report board (in the bank room).
-func show_report(lines: Array[String], practice_paid := false) -> void:
+func show_report(lines: Array[String]) -> void:
 	if lines == report_lines or report_board_image == null:
 		return
 	report_lines = lines.duplicate()
-	_write(report_board_image, report_board_texture, lines, 1, practice_paid)
+	var plan := report_layout(lines)
+	var px: Vector2i = plan["size"]
+	if report_board_image.get_size() != px:
+		report_board_image = Image.create(px.x, px.y, false, Image.FORMAT_RGBA8)
+	report_board_image.fill(SCREEN)
+	for r: Array in plan["rows"]:
+		PixelFont.blit(report_board_image, str(r[0]), r[1], BOARD_HEAD if int(r[2]) == 0 else BOARD_INK)
+	report_board_texture.set_image(PixelFont.sharp(report_board_image))
+
+## TX2: where the report's rows go: {"size": the picture in font dots, "rows": [text, top-left dot, the line it is from]}.
+## Every line is there whole. A long one goes on in the next row, and so does the award's sentence under the shares
+## (client/recreation/rec_view.gd award_lines hands it over cut for a narrower board); the shares, what the roll took, and the day's
+## short facts, stand side by side when that makes the letters clearly larger (a large crew's lost day).
+static func report_layout(given: Array[String]) -> Dictionary:
+	var lines := _report_joined(given)
+	var best := {"size": Vector2i(195, 113), "rows": []}
+	var most := 0.0
+	var at := 1
+	for side: int in [1, 2, 3]:
+		for cols: int in range(REPORT_COLS.x, REPORT_COLS.y + 1):
+			var rows := _report_rows(lines, cols, side)
+			if rows.is_empty():
+				continue
+			var need := Vector2(BOARD_PAD * 2 + cols * 6 - 1, BOARD_PAD * 2 + (int((rows[-1][1] as Vector2i).y) + 1) * REPORT_PITCH - 1)
+			var dot := minf(REPORT_DOT, minf(REPORT_SIZE.x / need.x, REPORT_SIZE.y / need.y))
+			# Lines side by side only for clearly larger letters; of two ways as large, the one that wraps less.
+			if side > at and dot < most * 1.06 or side == at and (dot < most or dot < most + 0.0002 and rows.size() >= (best["rows"] as Array).size()):
+				continue
+			at = side
+			most = dot
+			# The dots are square: the side with room to spare keeps it.
+			best = {"size": Vector2i(int(REPORT_SIZE.x / dot), int(REPORT_SIZE.y / dot)), "rows": rows}
+	var size: Vector2i = best["size"]
+	var last := int((best["rows"][-1][1] as Vector2i).y) if not (best["rows"] as Array).is_empty() else 0
+	var pitch := clampi((size.y - BOARD_PAD * 2 - 7) / maxi(1, last), REPORT_PITCH, BOARD_LINE)
+	for r: Array in best["rows"]:
+		r[1] = Vector2i(BOARD_PAD + int((r[1] as Vector2i).x) * 6, BOARD_PAD + int((r[1] as Vector2i).y) * pitch)
+	return best
+
+## The report in rows of `cols` characters: [text, its first character's column and row, the line it is from], or [] when
+## a word is longer than a row. Up to `side` shares, or things taken, stand beside each other.
+static func _report_rows(lines: Array[String], cols: int, side: int) -> Array:
+	var out: Array = []
+	var y := 0
+	var i := 0
+	while i < lines.size():
+		# How many lines from here on are of one kind that may stand side by side, and the widest of them.
+		var end := i
+		var wide := 0
+		while end < lines.size() and _report_kind(lines, end) != "" and _report_kind(lines, end) == _report_kind(lines, i):
+			wide = maxi(wide, lines[end].length())
+			end += 1
+		var across := clampi((cols + 3) / (wide + 3), 1, side) if end > i else 1
+		if side > 1 and end > i and _report_kind(lines, i) == "taken":
+			# What the roll took: each beside the first before it that leaves it room.
+			var left: Array[int] = []
+			for k in range(i, end):
+				left.append(k)
+			while not left.is_empty():
+				var x := 0
+				for k: int in left.duplicate():
+					if x == 0 and lines[k].length() > cols:
+						return []
+					if x + lines[k].length() <= cols:
+						out.append([lines[k], Vector2i(x, y), k])
+						x += lines[k].length() + 3
+						left.erase(k)
+				y += 1
+			i = end
+			continue
+		if across > 1:
+			for k in range(i, end):
+				out.append([lines[k], Vector2i(((k - i) % across) * (wide + 3), y + (k - i) / across), k])
+			y += ceili((end - i) / float(across))
+			i = end
+			continue
+		# A short fact goes on in the row of the fact before it.
+		if side > 1 and i > 1 and i < lines.find(REPORT_SHARES) and not out.is_empty():
+			var before: Array = out[-1]
+			var x := int((before[1] as Vector2i).x) + str(before[0]).length() + 3
+			if int(before[2]) == i - 1 and lines[i - 1].length() + x - 3 <= cols and _report_kind(lines, i - 1) == "" and x + lines[i].length() <= cols:
+				out.append([lines[i], Vector2i(x, y - 1), i])
+				i += 1
+				continue
+		# A line that fits is printed as it is: the shares keep their columns.
+		var parts := PackedStringArray([lines[i]]) if lines[i].length() <= cols else _report_wrap(lines[i], cols)
+		for p in parts:
+			if p.length() > cols:
+				return []
+			out.append([p, Vector2i(0, y), i])
+			y += 1
+		i += 1
+	return out
+
+## A long line in rows; a name and its odds stay in one row.
+static func _report_wrap(line: String, cols: int) -> PackedStringArray:
+	const HARD := "\u00a0"
+	const ODDS := "ROLL ODDS "
+	if not line.begins_with(ODDS):
+		return PixelFont.wrap(line, cols)
+	var rows := PixelFont.wrap(ODDS + line.trim_prefix(ODDS).replace(" ", HARD).replace("/" + HARD, "/ "), cols)
+	for i in rows.size():
+		rows[i] = rows[i].replace(HARD, " ")
+	return rows
+
+## The report's lines with the sentence of the award, after its title under the shares, as one line.
+static func _report_joined(given: Array[String]) -> Array[String]:
+	var out := given.duplicate()
+	var title := given.find(REPORT_SHARES) + 1
+	while title > 0 and title < given.size() and _report_kind(given, title) == "share":
+		title += 1
+	if title > 0 and title + 2 < given.size():
+		out.resize(title + 1)
+		out.append(" ".join(PackedStringArray(given.slice(title + 1))))
+	return out
+
+static func _report_kind(lines: Array[String], i: int) -> String:
+	if lines[i].begins_with("TAKEN: "):
+		return "taken"
+	var from := lines.find(REPORT_SHARES)
+	# A player's share: eight characters of name, then two numbers and nothing else.
+	if from >= 0 and i > from and lines[i].length() > 9:
+		var n := lines[i].substr(8).split(" ", false)
+		if n.size() == 2 and n[0].is_valid_int() and n[1].is_valid_int():
+			return "share"
+	return ""
 
 ## Writes `lines` on the day board (in the hall, by the lift).
 func show_day_board(lines: Array[String]) -> void:
@@ -1338,21 +1473,6 @@ func _write_day(img: Image, tex: ImageTexture, lines: Array[String]) -> void:
 	for i in rows.size():
 		var r: Array = rows[i]
 		PixelFont.blit(img, str(r[0]), Vector2i(BOARD_PAD, int(r[2])), BOARD_HEAD if i == 0 else BOARD_INK, Vector2i(int(r[1]), int(r[1])))
-	tex.update(img)
-
-func _write(img: Image, tex: ImageTexture, lines: Array[String], sc := 1, compact := false) -> void:
-	img.fill(SCREEN)
-	var stride := BOARD_LINE * sc
-	var top := BOARD_PAD
-	if compact and lines.size() > 1:
-		var rows := lines.size() - 1
-		stride = clampi(floori(float(img.get_height() - 7 - BOARD_PAD) / rows), 7, stride)
-		top = clampi(img.get_height() - 7 - rows * stride, 0, BOARD_PAD)
-	for i in lines.size():
-		var y := top + i * stride
-		if y + 7 * sc > img.get_height():
-			break
-		PixelFont.blit(img, lines[i], Vector2i(BOARD_PAD, y), BOARD_HEAD if i == 0 else BOARD_INK, Vector2i(sc, sc))
 	tex.update(img)
 
 ## Lights out: the hall's and the bank room's lamps go dark (their lights follow the Level's light

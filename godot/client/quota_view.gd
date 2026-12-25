@@ -5,8 +5,8 @@
 #    "QUOTA MET. CALL THE CAR."; nothing at home (needed 0) or in a run without the quota.
 #  - Pressed too early ("callRefused" for this player): a short buzz and, for FLASH_MS, the panel flashes
 #    "NOT YET: 640 OF 1200" with the event's own numbers.
-#  - In reach of the call button the panel's words are also printed crisp under the prompt (hud.gd
-#    quota_line), since the panel itself is small in the 480x270 picture.
+#  - TX2: the panel is over the button, so its words are not printed on the screen as well. Only on the Hanging Ward,
+#    whose far call button has no panel, do they stand under the prompt (hud.gd quota_line).
 #  - "quotaMet": the announcer's quota line (announcer.gd on_events, moment "quota").
 #  - PY1: a refusal that carries its own words ("line": the Reactor's call without power, sim/run.gd
 #    POWER_REFUSED_LINE) flashes those words, quota or none.
@@ -79,8 +79,9 @@ func on_events(events: Array, my_id: String, sfx: Sfx, now: int) -> void:
 			refusals += 1
 			sfx.play("refused")
 
-## The panel and the line under the prompt for this frame. `q` the host's quota block; `prompt` is the current line shown on the HUD. Returns the line to print under the prompt ("" for none).
-func update(q: Variant, lift: Lift, prompt: String, now: int) -> String:
+## The panel for this frame. `q` the host's quota block; `prompt` is the current line shown on the HUD. Returns the line
+## to print under the prompt: "" for none, and always "" where the panel is there to be read (`panel_there`).
+func update(q: Variant, lift: Lift, prompt: String, now: int, panel_there := true) -> String:
 	var base := panel_text(q)
 	flashing = now < flash_until and (flash_own or (base != "" and not floor_met(q)))
 	text = flash_text if flashing else base
@@ -89,7 +90,7 @@ func update(q: Variant, lift: Lift, prompt: String, now: int) -> String:
 	var lit := not flashing or ((flash_until - now) / BLINK_MS) % 2 == 0
 	if lift != null:
 		lift.show_quota(text, tone, lit)
-	if flashing or (prompt == CALL_PROMPT and base != ""):
+	if not panel_there and (flashing or (prompt == CALL_PROMPT and base != "")):
 		return text
 	return ""
 

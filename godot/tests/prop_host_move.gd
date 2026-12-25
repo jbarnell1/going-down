@@ -105,7 +105,7 @@ func test_only_the_host_moves_the_crew_and_only_in_a_run(t: T) -> void:
 	t.eq(_refusals(room, "a"), ["depth", "depth", "depth", "depth", "depth", "depth", "here"] as Array[String], "a floor not on offer is refused, and so is the floor the crew is on")
 	t.eq(room.host.state.depth, 1, "nothing moved")
 	t.check(wire.kicked.is_empty(), "nobody was disconnected (%s)" % [wire.kicked])
-	t.eq(room.move_destinations(), [1, 2, 3, 4, 5, 6, 7, 8] as Array[int], "the floors on offer: START ON's without the prison")
+	t.eq(room.move_destinations(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as Array[int], "the floors on offer: START ON's without the prison")
 	# Off: every move refused.
 	var off := _room("host-move", false)
 	var n2 := _run(off, 0.0, 0.5)
@@ -337,7 +337,7 @@ func test_the_host_sees_the_floors_and_the_line(t: T) -> void:
 	var deck := Places.with_reactor(Places.with_cycles(Places.BEFORE_ARBORETUM))
 	var choices := Game.move_choices("pick-seed", deck, 3)
 	var ids: Array = choices.map(func(c: Dictionary) -> String: return str(c["id"]))
-	t.eq(ids, ["1", "2", "4", "5", "6", "7", "8"], "every floor but the one the crew is on")
+	t.eq(ids, ["1", "2", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"], "every floor but the one the crew is on")
 	t.eq(str(choices[4]["label"]), "FLOOR 6 - " + Game.playtest_area("ward"), "floor 6 is the Ward")
 	t.eq(str(choices[5]["label"]), "FLOOR 7 - " + Game.playtest_area("reactor"), "floor 7 the Reactor")
 	t.eq(Game.move_label("pick-seed", deck, 2), "FLOOR 2 - " + Game.playtest_area(Places.place_at("pick-seed", 2, deck)), "the others as this run draws them")

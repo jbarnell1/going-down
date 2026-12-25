@@ -21,6 +21,7 @@ const Dangers = preload("res://sim/dangers.gd")
 const Recreation = preload("res://sim/recreation.gd")
 const Contract = preload("res://sim/contract.gd")
 const Clinic = preload("res://sim/clinic.gd")
+const Annex = preload("res://sim/annex.gd")
 
 ## Every data file the rules (sim/, net/, server/) read at run time.
 const FILES: Array[String] = [
@@ -34,6 +35,7 @@ const FILES: Array[String] = [
 	"res://data/recreation.json",  # sim/recreation.gd: the Recreation Room's bays, award and machines' pay tables (G1)
 	"res://data/contracts.json",  # sim/contract.gd: the lift terminal's contracts, their floors and printed rates (K1)
 	"res://data/clinic.json",  # sim/clinic.gd: how often a Clinic floor has each skeleton (SK1)
+	"res://data/annex.json",  # sim/annex.gd: how often an Annex floor has each layout (SK3)
 ]
 
 ## How much of `path` the rules' own loader read: the count of its entries (templates, awards, nodes);
@@ -66,6 +68,8 @@ static func read(path: String) -> int:
 			return (Recreation.data().get("machines", {}) as Dictionary).size() if Recreation.data_bays().size() == 3 and Recreation.stake_pcts_ok() and six else 0
 		"res://data/clinic.json":
 			return (Clinic.data().get("skeletons", {}) as Dictionary).size()
+		"res://data/annex.json":
+			return (Annex.data().get("layouts", {}) as Dictionary).size()
 		"res://data/contracts.json":
 			# Every contract kind with its floors, and for each floor a rate entry in shape for every crew size band
 			# (and cycle, ON THE CLOCK): the count of entries.

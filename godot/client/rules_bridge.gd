@@ -461,7 +461,7 @@ func _snapshot(events: Array, yaw: float, pitch: float, hfov: float, vfov: float
 			down += 1
 	var inst_v: Variant = null
 	if inst != null:
-		inst_v = {"raised": inst.raised, "needle": String(inst.needle), "value": inst.current.value if inst.current != null else 0.0,
+		inst_v = {"raised": inst.raised, "needle": String(inst.needle), "value": inst.current.shown if inst.current != null else 0.0,
 			"rate": inst.rate, "tickHz": inst.tick_hz, "loudness": inst.loudness, "distance": inst.distance}
 	var out := {
 		"t": s.t,

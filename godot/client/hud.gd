@@ -96,13 +96,11 @@ var wheel_sel := -1
 var note := ""
 ## The day loop. The bed count over the cell doors ("IN BED 1 OF 2", the lights-out countdown), drawn
 ## at the top; how far the bunk prompt's hold has got (0..1, or -1 for no bar); a big line in the middle
-## ("LIGHTS OUT", "DAY 2"); black over the picture (0..1: lights out going to sleep); the report board,
-## read crisp beside the picture while standing in the bank room (one string per line, first the title).
+## ("LIGHTS OUT", "DAY 2"); black over the picture (0..1: lights out going to sleep).
 var count_text := ""
 var prompt_fill := -1.0
 var big_note := ""
 var fade := 0.0
-var board_lines: Array = []
 ## The Playroom (client/hide_view.gd): what started the count, under the count line; a line of what you
 ## can do here (F to hide, W to peek, LOWER IT); the health bar (0..100; below 0 not shown) with its
 ## rates printed beside it (North Star: the numbers are always printed).
@@ -119,8 +117,8 @@ var anger_rates := ""
 ## The party table (T15h, client/hide_view.gd party_warning): who is seated and that the lift leaves without
 ## them, on every screen while anyone is ("" none).
 var party_note := ""
-## The floor quota (client/quota_view.gd): the call panel's words, printed under the prompt while the
-## call button is in reach or a refusal flashes; its tone ("count", "met", "refused").
+## The line under the prompt: who the car waits for, how soon its doors close, and on the Hanging Ward, whose call button
+## has no panel, the floor quota's words (client/quota_view.gd); its tone ("count", "met", "refused").
 var quota_line := ""
 var quota_tone := ""
 ## Down first, then out (client/down_view.gd). Down: `down_head` non-empty says you are down (DR1, the owner on 20
@@ -157,6 +155,7 @@ var rec_line := ""
 ## G2F: at a bay of the Recreation Room the prompt sits on the low row (the inventory's note row: _prompt_y), clear of
 ## the drums, the result card and the plate; client/main.gd holds it back while that note shows.
 var prompt_low := false
+## The odds of losing an upgrade: only in the Hanging Ward's car (TX2; every other car has them on its own monitor).
 var loss_rows := PackedStringArray()
 var day_met := false
 ## The Tenant clock (client/tenant_clock.gd, TT1): its line, last in the corner stack under PLAY ("" for none), and
@@ -368,8 +367,6 @@ func _draw_hud() -> void:
 			draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(prompt_fill, 0.0, 1.0), bar.size.y)), Color("#ffd27a"))
 	if quota_line != "" and not black:
 		_draw_quota(px, now)
-	if not board_lines.is_empty() and not black:
-		_draw_board(px)
 	if mark_line != "" and not black:
 		var at := Vector2(maxf(size.x * 0.06, 16.0), maxf(size.y * 0.06, 12.0))
 		draw_rect(Rect2(at - Vector2(4, 3) * px, Vector2(PixelFont.width(mark_line) + 8, 13) * px), Color(0, 0, 0, 0.58))
@@ -772,18 +769,6 @@ func _draw_anger(px: float) -> void:
 	# What fills it, while it can still fill (a full bar is a count: its own lines are under the count line).
 	if anger_rates != "" and anger < 1.0 and display:
 		PixelFont.draw_shadowed(self, anger_rates, Vector2(x, y + 17 * px), px, Color("#d8ddd9"))
-
-## The report board, crisp, down the left of the picture: a dark card, the title amber.
-func _draw_board(px: float) -> void:
-	var w := 10
-	for l: Variant in board_lines:
-		w = maxi(w, PixelFont.width(str(l)))
-	var line := 10
-	var h := board_lines.size() * line + 6
-	var origin := Vector2(maxf(size.x * 0.04, 8.0), floorf(size.y * 0.16))
-	draw_rect(Rect2(origin - Vector2(5, 4) * px, Vector2(w + 10, h + 4) * px), Color(0.02, 0.03, 0.025, 0.82))
-	for i in board_lines.size():
-		PixelFont.draw_shadowed(self, str(board_lines[i]), origin + Vector2(0, i * line) * px, px, Color("#ffd27a") if i == 0 else Color("#d8f0dc"))
 
 func _draw_tags(px: float) -> void:
 	for t: Dictionary in tags:

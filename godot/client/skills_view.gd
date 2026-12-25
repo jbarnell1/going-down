@@ -192,7 +192,7 @@ func _draw() -> void:
 			_row(str(node.drawback).to_upper(), 55 + extra, origin, px, PALE)
 		if node.has("seniority"):
 			_row(str(node.seniority).to_upper(), 65 + extra, origin, px, PALE)
-	var funds := "SPENDABLE CREDITS %d" % credits
+	var funds := "CREDITS %d" % credits
 	if node.has("badge_cost"):
 		funds = "BADGES IN POCKET %d  /  COST %d" % [badges, int(node.badge_cost)]
 	_row(funds, (69 if has_tabs else 52) + extra + description_extra, origin, px, PALE)

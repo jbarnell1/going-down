@@ -1,9 +1,10 @@
 // The announcer's hints in the real game (docs/floors/announcer-hints.md, AH1), headless on the project
 // (no window): PLAY ALONE with the floor quota capped for the test (`auto=1 quota=N`, as play_quota.mjs).
-//   1. at the lift before recording anything, call: refused, and the announcer says hint_call_dead;
-//   2. record until the quota is met, call again: the car comes, and on its arrival the announcer says
-//      hint_board in place of an "arrived" line;
-//   3. the announcer's history never has two lines overlapping in time, and every hint started with
+//   1. the night opens with the welcome, then the job line (hint_job), before any other hint (FT1);
+//   2. at the lift before recording anything, call: refused, and the announcer says hint_call_dead;
+//   3. record until the quota is met, call again: the car comes, and on its arrival the announcer says, in place of an
+//      "arrived" line, what BANK and DOWN are (hint_vote) when the host has BANK open, else hint_board (FT1);
+//   4. the announcer's history never has two lines overlapping in time, and every hint started with
 //      nothing else playing (its own log).
 // The gate keeps hints 30 s apart, so before each press the script waits until 30 s have passed since the
 // last hint started (the gate's rule, not a workaround: a hint asked for sooner is refused by design).
@@ -97,8 +98,7 @@ const quietGate = async () => {
     const log = s.client.hintLog ?? [];
     const lastAsk = [...log].reverse().find((e) => e.what === 'requested');
     const pending = lastAsk && !log.some((e) => e.at >= lastAsk.at && e.moment === lastAsk.moment && (e.what === 'started' || e.what === 'expired'));
-    // hint_job is asked for 6 s after the first doors open: let it come first.
-    if (!playing && !pending && now - startedAt > 9000 && (!lastHint || now - lastHint.at > 31000)) return s;
+    if (!playing && !pending && (!lastHint || now - lastHint.at > 31000)) return s;
     await wait(500);
   }
 };
@@ -119,11 +119,17 @@ await cmd('click');
 const plan = JSON.parse(await cmd('plan'));
 const car = plan.car;
 s = await until((s) => s.phase === 'unloading' && s.client.doors > 0.95, 20000);
-const startedAt = JSON.parse(await cmd('clock')).ms;
 check('the run has the quota on, capped for the test', s.quota?.host?.needed === cap && s.depth === 1, `quota ${JSON.stringify(s.quota?.host)}`);
 check('hints are on in a test run, with no record', s.client.hintsOn === true);
 
-// ---- 1. Out to the landing, then call too early.
+// ---- 1. The job line: asked for as the first doors open, said as soon as the welcome is over.
+s = await until((s) => { collect(s); return starts.some((e) => e.moment === 'hint_job'); }, 25000, 100);
+const jobAt = s.client.history.findIndex((h) => h.id.startsWith('hint_job_'));
+const welcomeAt = s.client.history.findIndex((h) => h.id.startsWith('board_'));
+check('the night opens with the welcome, then the job line, before any other hint', jobAt > 0 && welcomeAt >= 0 && welcomeAt < jobAt && starts[0]?.moment === 'hint_job',
+  `said: ${s.client.history.map((h) => h.id).join(', ') || 'nothing'}; hints started: ${starts.map((e) => e.moment).join(', ') || 'none'}`);
+
+// ---- 2. Out to the landing, then call too early.
 await cmd('move 1 0 0 0');
 s = await until((s) => !s.me.aboard && Math.hypot(s.me.x - car.doorX, s.me.z - car.doorZ) > 1.6, 5000, 50);
 await cmd('stopmove');
@@ -142,7 +148,7 @@ collect(s);
 check('call before the quota: refused, and the announcer says hint_call_dead', spokenAfter(s, t1).some((id) => id.startsWith('hint_call_dead_')),
   `spoken since: ${spokenAfter(s, t1).join(', ') || 'nothing'}; subtitle "${s.client.subtitle}"; log ${JSON.stringify((s.client.hintLog ?? []).slice(-4))}`);
 
-// ---- 2. Record until the quota is met (as play_quota.mjs).
+// ---- 3. Record until the quota is met (as play_quota.mjs).
 const S = 2;
 // Where the Orderly really starts: the rules' body (a seeded cell deep in the dirty part since the Orderly fix, OR2),
 // not the plan's entityStart; the cells to watch it from are tools/orderly_spot.mjs's (the rules say which sees it).
@@ -180,7 +186,8 @@ for (let round = 0; round < 5 && !met; round++) {
 check('recorded: the floor quota is met', met !== null, met ? JSON.stringify(met.quota.host) : 'never met');
 if (!met) await finish();
 
-// ---- 3. Call once met: the car comes; on arrival hint_board in place of "arrived". First past the hide
+// ---- 4. Call once met: the car comes; on arrival the BANK and DOWN line, or hint_board while BANK is locked, in place of
+// "arrived". First past the hide
 // nearest the lift (its prompt says hint_hide now, not while the car comes), then the call, then into it.
 // The hide to wait in is chosen the careful way (tools/careful.mjs: well clear of the Orderly, which is awake and
 // near by now, not the one nearest the lift): in its view the entry gives the hide a reason and it looks in.
@@ -239,10 +246,13 @@ while (s.phase === 'coming' && Date.now() < comeEnd) {
 await cmd('timescale 1');
 check('waiting for the car: still on my feet when it arrives', s.me.status === 'ok' && (s.events.wiped ?? 0) === 0, `status ${s.me.status}, phase ${s.phase}`);
 const arrivedAt = JSON.parse(await cmd('clock')).ms;
-s = await until((s) => spokenAfter(s, arrivedAt - 500).some((id) => id.startsWith('hint_board_') || id.startsWith('arrived_')), 14000, 100);
+// FT1: BANK is explained where it can be chosen; while the day is still owed the line is about boarding.
+const bankOpen = s.dayLock?.host ? s.dayLock.host.locked === false : true;
+const want = bankOpen ? 'hint_vote_' : 'hint_board_';
+s = await until((s) => spokenAfter(s, arrivedAt - 500).some((id) => id.startsWith('hint_vote_') || id.startsWith('hint_board_') || id.startsWith('arrived_')), 14000, 100);
 collect(s);
 const atArrival = spokenAfter(s, arrivedAt - 500);
-check('the car arrives: the announcer says hint_board (after "lights" if the blackout was on), and no arrived line', atArrival.some((id) => id.startsWith('hint_board_')) && !atArrival.some((id) => id.startsWith('arrived_')),
+check(`the car arrives with BANK ${bankOpen ? 'open' : 'locked'}: the announcer says ${want.slice(0, -1)} (after "lights" if the blackout was on), and no arrived line`, atArrival.some((id) => id.startsWith(want)) && !atArrival.some((id) => id.startsWith('arrived_')),
   `spoken at the arrival: ${atArrival.join(', ') || 'nothing'}; log ${JSON.stringify((s.client.hintLog ?? []).slice(-4))}`);
 await finish();
 

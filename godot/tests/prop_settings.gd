@@ -107,6 +107,9 @@ const KEEPER_SIX: Array[StringName] = [&"groundskeeper.speed", &"groundskeeper.d
 const PROOFS := {
 	&"groundskeeper.tilt": "test_garden_state_clock_settings",
 	&"groundskeeper.beat": "test_garden_state_clock_settings",
+	&"groundskeeper.pay_far": "test_groundskeeper_pay",
+	&"groundskeeper.pay_near": "test_groundskeeper_pay",
+	&"ward.quota": "test_ward_quota_share",
 	&"groundskeeper.sweep": "test_garden_state_clock_settings",
 	&"groundskeeper.turn": "test_garden_state_clock_settings",
 	&"noise.creep_loud": "test_garden_noise_table_settings",
@@ -391,6 +394,7 @@ const PROOFS := {
 ## The rows of later pieces wired so far (sim/settings.gd WIRED_IDS), in the registry's order.
 const MORE: Array[StringName] = [
 	&"groundskeeper.tilt", &"groundskeeper.beat", &"groundskeeper.sweep", &"groundskeeper.turn",
+	&"groundskeeper.pay_far", &"groundskeeper.pay_near",
 	&"noise.creep_loud", &"noise.walk_moss", &"noise.walk_litter", &"noise.walk_gravel", &"noise.twig",
 	&"noise.sprint", &"noise.crawl", &"noise.hide", &"noise.drop", &"noise.emote",
 	&"orderly.catch_dance", &"noise.cone", &"noise.search_open", &"noise.search_rush", &"minder.stroll", &"minder.hide_time", &"minder.hide_more", &"minder.last_hide", &"minder.search",
@@ -400,7 +404,7 @@ const MORE: Array[StringName] = [
 	&"shop.price.marker", &"shop.price.glow", &"shop.price.flash", &"shop.price.speed", &"shop.price.toy", &"shop.price.salts", &"shop.glow", &"badge.chance", &"badge.depth_chance",
 	&"tenant.minutes",
 	&"reactor.power_hold", &"reactor.wake_after", &"reactor.wake_gap", &"reactor.crawl_time", &"reactor.crawl_speed", &"reactor.run_speed",
-	&"ward.lift_minutes", &"rigger.call_heard", &"rigger.cut_heard", &"ward.lift_clock", &"ward.carry_time", &"ward.cut_time", &"ward.spread", &"ward.rise",
+	&"ward.lift_minutes", &"rigger.call_heard", &"rigger.cut_heard", &"ward.lift_clock", &"ward.carry_time", &"ward.cut_time", &"ward.spread", &"ward.rise", &"ward.quota",
 	&"rigger.steps_reach", &"rigger.click_reach", &"rigger.open_heard", &"rigger.door_heard", &"rigger.move_on", &"rigger.record_inside", &"rigger.room_warn", &"rigger.probe", &"rigger.arm_speed", &"rigger.alone_arm_speed", &"rigger.arm_back",
 	&"rigger.climb_speed", &"rigger.crawl_speed", &"rigger.lair_speed", &"rigger.linger", &"rigger.opening_time", &"rigger.feel", &"rigger.openings", &"rigger.loud", &"rigger.chase_time", &"rigger.chase_gap", &"rigger.chase_gain", &"rigger.chase_top", &"rigger.reach_pause",
 	&"reactor.alone_scale", &"reactor.pair_scale", &"reactor.crawl_keep", &"reactor.feed", &"reactor.stand_off",
@@ -536,6 +540,10 @@ static func game_values() -> Dictionary:
 		&"groundskeeper.heals": float(Run.KEEPER_HEALS),
 		&"groundskeeper.tilt": Hearing.TILT,
 		&"groundskeeper.beat": Hearing.BEAT,
+		&"groundskeeper.pay_come": Hearing.COME_PAY * 100.0,
+		&"groundskeeper.pay_far": Hearing.LEAN_PAY_FAR * 100.0,
+		&"groundskeeper.pay_near": Hearing.LEAN_PAY_NEAR * 100.0,
+		&"ward.quota": 100.0,
 		&"groundskeeper.sweep": Hearing.SWEEP,
 		&"groundskeeper.turn": Hearing.TURN,
 		&"noise.creep_loud": Noises.CREEP_LOUD,
@@ -768,7 +776,8 @@ func test_registry_rows(t: T) -> void:
 	# ED1 added the deal's nineteen (THE DEAL, its own group before the player speeds).
 	# SR1 added split reality's ten (players).
 	# PY1 added the three cycle rows of pay and quota (earning).
-	t.eq(rows.size(), 279, "rows in the registry (OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time)")
+	# QB1 added the Groundskeeper's three pay rows and the Ward's share of the quota.
+	t.eq(rows.size(), 283, "rows in the registry (OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -816,8 +825,8 @@ func test_registry_rows(t: T) -> void:
 		if TEN.has(s.id) or MORE.has(s.id) or KEEPER_SIX.has(s.id):
 			want.append(s.id)
 	t.check(wired == want and want.size() == TEN.size() + MORE.size() + KEEPER_SIX.size(), "the wired rows are exactly those of LS1 and the groups wired since, in order: %s" % str(wired))
-	t.eq(by_group.get(&"residents", 0), 126, "residents (OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
-	t.eq(by_group.get(&"lift", 0), 20, "the lift and the dark (and the Ward's lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
+	t.eq(by_group.get(&"residents", 0), 129, "residents (QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
+	t.eq(by_group.get(&"lift", 0), 21, "the lift and the dark (and the Ward's quota, QB1, its lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
 	t.eq(by_group.get(&"players", 0), 44, "players (DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
 	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
@@ -3019,6 +3028,36 @@ func test_voice_settings(t: T) -> void:
 	t.eq(WardState.VOICE_REACH, WardState.STEPS_REACH, "his voice reach is his walking reach today")
 	var src := FileAccess.get_file_as_string("res://sim/ward/state.gd")
 	t.check(src.contains("_f(&\"rigger.voice_reach\", VOICE_REACH)"), "the Rigger reads rigger.voice_reach")
+
+## QB1: what recording the Groundskeeper pays, coming and leaning; at today's numbers the very same as untuned.
+func test_groundskeeper_pay(t: T) -> void:
+	var k := Hearing.Keeper.new()
+	for mode: StringName in [&"coming", &"lean"]:
+		k.mode = mode
+		for d: float in [0.5, Hearing.REACH, 2.1, 3.0, 3.7, Hearing.LEAN_RANGE, 9.0]:
+			t.eq(Hearing.lean_pay(k, d, Settings.make({&"groundskeeper.pay_come": 100.0, &"groundskeeper.pay_far": 150.0, &"groundskeeper.pay_near": 300.0})),
+				Hearing.lean_pay(k, d), "%s at %.1f m: today's numbers are the untuned ones" % [mode, d])
+	k.mode = &"coming"
+	for v: float in [0.0, 50.0, 200.0]:
+		t.eq(Hearing.lean_pay(k, 3.0, Settings.make({&"groundskeeper.pay_come": v})), v / 100.0, "its coming at %.0f in 100" % v)
+	t.eq(Hearing.lean_pay(k, 3.0, Settings.make({&"groundskeeper.pay_far": 40.0, &"groundskeeper.pay_near": 80.0})), 1.0, "the lean's two leave its coming alone")
+	k.mode = &"lean"
+	var tun := Settings.make({&"groundskeeper.pay_come": 40.0, &"groundskeeper.pay_far": 100.0, &"groundskeeper.pay_near": 160.0})
+	for row: Array in [[Hearing.REACH, 1.6], [3.0, 1.3], [Hearing.LEAN_RANGE, 1.0], [8.0, 1.0]]:
+		t.check(absf(Hearing.lean_pay(k, row[0], tun) - float(row[1])) < 1e-9, "its lean at %.1f m pays %.2f (%.3f)" % [row[0], row[1], Hearing.lean_pay(k, row[0], tun)])
+
+## QB1: the Ward asks its share of the floor quota, and no other floor does; at 100 it is the very same number.
+func test_ward_quota_share(t: T) -> void:
+	for depth in range(1, 15):
+		for n: int in [1, 2, 4, 8]:
+			for economy: bool in [false, true]:
+				var today := Run.floor_quota(depth, n, null, 1.0, economy)
+				t.eq(Run.floor_quota(depth, n, Settings.make({&"ward.quota": 100.0}), 1.0, economy), today, "floor %d for %d at 100: %d" % [depth, n, today])
+				var half := Run.floor_quota(depth, n, Settings.make({&"ward.quota": 50.0}), 1.0, economy)
+				if depth == 6 or depth == 13:
+					t.check(absf(float(half) - today * 0.5) <= Run.QUOTA_ROUND, "floor %d (a Ward) for %d at 50: %d of %d" % [depth, n, half, today])
+				else:
+					t.eq(half, today, "floor %d (no Ward) for %d at 50 is untouched" % [depth, n])
 
 func test_quota_step(t: T) -> void:
 	for step: float in [1.0, Run.QUOTA_DEPTH_STEP, 2.0]:

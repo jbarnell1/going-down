@@ -117,6 +117,20 @@ static func with_skeletons(deck: Array) -> Array[StringName]:
 		out.append(SKELETONS)
 	return out
 
+## SK3, the Annex's second layout (net/host_rules.gd with_annex2): a deck marker only, never a place, as SKELETONS is
+## for the Clinic. A deck that carries it draws each Annex floor's layout from the seed (sim/annex.gd layout_for) on
+## the host and every screen; without it every floor is exactly what it was.
+const ANNEX2 := &"annex2"
+
+## The deck with the marker of the Annex's second layout (once, at the end; the places keep their order).
+static func with_annex2(deck: Array) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for p: Variant in deck:
+		out.append(StringName(p))
+	if not out.has(ANNEX2):
+		out.append(ANNEX2)
+	return out
+
 ## Whether the deck repeats its floors in cycles.
 static func cycles_in(deck: Array) -> bool:
 	return deck.has(CYCLES)
@@ -208,7 +222,7 @@ static func _deck_or_clinic(deck: Array) -> Array[StringName]:
 	var out: Array[StringName] = []
 	for p: Variant in deck:
 		var sp := StringName(p)
-		if sp != PRISON and sp != CYCLES and sp != REACTOR and sp != RECREATION and sp != SKELETONS and not out.has(sp):
+		if sp != PRISON and sp != CYCLES and sp != REACTOR and sp != RECREATION and sp != SKELETONS and sp != ANNEX2 and not out.has(sp):
 			out.append(sp)
 	if out.is_empty():
 		out.append(CLINIC)
@@ -249,7 +263,7 @@ static func generate(seed: String, depth: int, deck: Array = FULL, garden_dense:
 		PRISON:
 			return Prison.prison_plan(deck.has(RECREATION))
 		ANNEX:
-			return Annex.generate_annex(seed, depth)
+			return Annex.generate_annex(seed, depth, Annex.layout_for(seed, depth) if deck.has(ANNEX2) else Annex.LATTICE)
 		PLAYROOM:
 			return Playroom.generate_playroom(seed, depth)
 		ARBORETUM:

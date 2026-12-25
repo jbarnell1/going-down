@@ -211,9 +211,9 @@ func test_nothing_stands_before_the_odds(t: T) -> void:
 		for ex: float in [-1.0, 0.0, 1.0]:
 			for off: float in [1.0, 2.0, 3.4]:
 				var eye := Vector3(ex, eye_y, -lift.depth + off)
-				# From the foot of the glass to the top of its first row of words (4 pixels under its edge).
+				# From the foot of the glass to the top of its first row of words (3 of its 58 dots under its edge).
 				for u: float in [-0.49, 0.0, 0.49]:
-					for w: float in [-0.48, 0.0, 0.40, 0.5 - 4.0 / Lift.LOSS_PX.y]:
+					for w: float in [-0.48, 0.0, 0.40, 0.5 - 3.0 / 58.0]:
 						var to := strip.position + Vector3(s.x * u, s.y * w, 0.0)
 						for g: Array in faces:
 							var f: PackedVector3Array = g[1]

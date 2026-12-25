@@ -256,6 +256,8 @@ class Crew:
 	## VC1 (sim/run.gd "VC1"): how far their real voice carries to the four this tick (0: silent). Heard like a walk,
 	## through walls, standing or moving; Soft Shoes never shortens it.
 	var voice_r: float = 0.0
+	## They have left the game (sim/run.gd with_gone_mark): not counted in how fast the four go or how many wake.
+	var gone: bool = false
 
 	static func make(id_: String, body_: Move.Body, status_: StringName, gait_: StringName, use_: bool, active_: bool) -> Crew:
 		var c := Crew.new()
@@ -394,7 +396,10 @@ static func step(st: StationFloor, crew: Array[Crew], t: float, dt: float, tunin
 	var caught: Array[String] = []
 	# RX3: who moved since last tick (a walk is heard only while it moves).
 	var moving := {}
-	st.crew_n = crew.size()
+	# How many wake at the cut is settled by then: somebody leaving later never puts a body that is up back to sleep.
+	var there := crew_there(crew)
+	if st.power == Power.NORMAL or there == crew.size():
+		st.crew_n = there
 	st.seq_t = t
 	for c in crew:
 		var prev: Variant = st.moved.get(c.id)
@@ -404,7 +409,7 @@ static func step(st: StationFloor, crew: Array[Crew], t: float, dt: float, tunin
 		return caught
 	var crawl_time := Settings.f(tuning, &"reactor.crawl_time", CRAWL_TIME)
 	var crawl_speed := Settings.f(tuning, &"reactor.crawl_speed", CRAWL_SPEED)
-	var run_speed := pursuit_speed(crew.size(), tuning)
+	var run_speed := pursuit_speed(there, tuning)
 	var keep := Settings.f(tuning, &"reactor.crawl_keep", CRAWL_KEEP)
 	var feed := Settings.f(tuning, &"reactor.feed", FEED) > 0.5
 	var stand_off := Settings.f(tuning, &"reactor.stand_off", STAND_OFF)
@@ -751,7 +756,15 @@ static func _aim(b: Body4, by_id: Dictionary) -> Array[Crew]:
 	out.append(Crew.make("", Move.Body.make(to.x, to.y, b.body.level, 0.0), &"ok", &"walk", false, true))
 	return out
 
-## RX2: the pursuit speed for a crew of `size` (the run's players): reactor.run_speed, times reactor.alone_scale
+## How many of `crew` have not left the game (sim/run.gd with_gone_mark).
+static func crew_there(crew: Array[Crew]) -> int:
+	var n := 0
+	for c in crew:
+		if not c.gone:
+			n += 1
+	return n
+
+## RX2: the pursuit speed for a crew of `size` (the players still there): reactor.run_speed, times reactor.alone_scale
 ## (in 100) alone and reactor.pair_scale in twos, as the Temp chases a lone player slower (sim/lonely.gd).
 static func pursuit_speed(size: int, tuning: Settings.Values) -> float:
 	var full := Settings.f(tuning, &"reactor.run_speed", RUN_SPEED)

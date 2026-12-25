@@ -260,6 +260,15 @@ static func _usable(p: Api.Place, s: Dictionary, from: int) -> bool:
 ## never pruned).
 static func blocks_of(plan: Floor.FloorPlan, taken: Array) -> Array[Block]:
 	var out: Array[Block] = []
+	# The second layout (sim/annex_wings.gd) is no lattice: it says itself where its suites are.
+	for k in range(0, plan.suites.size(), 3):
+		var suite := Block.new()
+		suite.level = plan.suites[k]
+		suite.x = plan.suites[k + 1]
+		suite.y = plan.suites[k + 2]
+		out.append(suite)
+	if not out.is_empty():
+		return _filled(plan, out, taken)
 	var x0 := plan.width
 	var y0 := plan.height
 	var x1 := -1
@@ -282,6 +291,10 @@ static func blocks_of(plan: Floor.FloorPlan, taken: Array) -> Array[Block]:
 				b.x = x0 + PITCH * c + 1
 				b.y = y0 + PITCH * r + 1
 				out.append(b)
+	return _filled(plan, out, taken)
+
+## The blocks with their rooms, and whether a switch may cut each.
+static func _filled(plan: Floor.FloorPlan, out: Array[Block], taken: Array) -> Array[Block]:
 	for room in plan.rooms:
 		for b in out:
 			if b.has(room.level, room.x, room.y):

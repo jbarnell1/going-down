@@ -117,7 +117,7 @@ var _savings := -1
 var say_no_double := false
 ## The words for it.
 const NO_DOUBLE_ALLOWANCE := "CANNOT DOUBLE"
-const NO_DOUBLE_SAVINGS := "NO DOUBLE: SAVINGS"
+const NO_DOUBLE_SAVINGS := "NO DOUBLE: CREDITS"
 ## What this screen shows now (also the tests' and the look script's): the bay's state, since, numbers; the plays.
 var bay_state := "idle"
 var bay_since := 0.0

@@ -5,10 +5,12 @@ extends RefCounted
 const VIEWS := {
 	&"badge_doors": "res://client/dangers/badge_doors_view.gd",
 	&"breakers": "res://client/dangers/breakers_view.gd",
+	&"counterweight": "res://client/dangers/counterweight_view.gd",
 	&"failing_lights": "res://client/dangers/failing_lights_view.gd",
 	&"grabber": "res://client/dangers/grabber_view.gd",
 	&"gusts": "res://client/dangers/gusts_view.gd",
 	&"lens_lock": "res://client/dangers/lens_lock_view.gd",
+	&"playthings": "res://client/dangers/playthings_view.gd",
 	&"roost": "res://client/dangers/roost_view.gd",
 	&"snare": "res://client/dangers/snare_view.gd",
 	&"standpipes": "res://client/dangers/standpipes_view.gd",

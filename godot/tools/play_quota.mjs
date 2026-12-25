@@ -164,7 +164,8 @@ await cmd(`face ${at[0]} ${at[2]} ${at[1]}`);
 s = await until((s) => s.me.canCall === true, 3000, 50);
 await wait(500);
 s = await state();
-check('before recording: the panel and the line under the prompt read RECORDED 0 OF N', s.me.canCall && s.quota.panel === `RECORDED 0 OF ${cap}` && s.quota.tone === 'count' && s.quota.hud === s.quota.panel,
+// TX2: the panel over the button says it, and the screen does not say it again under the prompt.
+check('before recording: the panel reads RECORDED 0 OF N, and nothing under the prompt repeats it', s.me.canCall && s.quota.panel === `RECORDED 0 OF ${cap}` && s.quota.tone === 'count' && s.quota.hud === '',
   `panel "${s.quota.panel}", line "${s.quota.hud}", prompt "${s.client.prompt}"`);
 await shot('1-panel-before-quota');
 
@@ -179,7 +180,7 @@ await shot('2-not-yet-flash');
 s = await state();
 check('call before the quota: refused by the host, the car does not come', (s.events.callRefused ?? 0) === refused0 + 1 && (s.events.called ?? 0) === called0 && s.phase === 'away',
   `refusals ${s.events.callRefused}, called ${s.events.called ?? 0}, phase ${s.phase}`);
-check('the panel and the line flash NOT YET: 0 OF N in red', flashing && s.quota.view.lastFlash === `NOT YET: 0 OF ${cap}` && (s.quota.view.flashing ? s.quota.panel === `NOT YET: 0 OF ${cap}` && s.quota.tone === 'refused' && s.quota.hud === s.quota.panel : true),
+check('the panel flashes NOT YET: 0 OF N in red, and nothing under the prompt repeats it', flashing && s.quota.view.lastFlash === `NOT YET: 0 OF ${cap}` && (s.quota.view.flashing ? s.quota.panel === `NOT YET: 0 OF ${cap}` && s.quota.tone === 'refused' : true) && s.quota.hud === '',
   `flash "${s.quota.view.lastFlash}", panel "${s.quota.panel}" (${s.quota.tone}), line "${s.quota.hud}"`);
 const sounds = JSON.parse(await cmd('sfx state'));
 check('the buzz is heard', sounds.played.some((p) => p.name === 'refused') && buzz > -60, `UI bus peak ${buzz.toFixed(1)} dB`);
@@ -240,7 +241,7 @@ await cmd(`face ${s.quota.at[0]} ${s.quota.at[2]} ${s.quota.at[1]}`);
 s = await until((s) => s.me.canCall === true, 3000, 50);
 await wait(500);
 s = await state();
-check('at the lift once met: the panel and the line under the prompt read QUOTA MET. CALL THE CAR.', s.quota.panel === 'QUOTA MET. CALL THE CAR.' && s.quota.hud === s.quota.panel, `panel "${s.quota.panel}", line "${s.quota.hud}"`);
+check('at the lift once met: the panel reads QUOTA MET. CALL THE CAR., and nothing under the prompt repeats it', s.quota.panel === 'QUOTA MET. CALL THE CAR.' && s.quota.hud === '', `panel "${s.quota.panel}", line "${s.quota.hud}"`);
 await shot('3-panel-quota-met');
 const refused1 = s.events.callRefused ?? 0;
 await cmd('call');

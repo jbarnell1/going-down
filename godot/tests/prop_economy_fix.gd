@@ -327,8 +327,9 @@ func test_reactor_lift_needs_power_and_never_strands(t: T) -> void:
 		# The panel shows them (client/quota_view.gd), where the Reactor asks no quota.
 		var qv := QuotaView.new()
 		qv.on_events(refusals.slice(0, 1), "p0", sfx, 1000)
-		var line := qv.update({"earned": 0, "needed": 0}, null, QuotaView.CALL_PROMPT, 1100)
-		t.eq(line, Run.POWER_REFUSED_LINE if on else "", "%s: the call panel's line after the press" % tag)
+		# TX2: on the panel only, so what is asked is what the panel shows (v.text), not a line under the prompt.
+		t.eq(qv.update({"earned": 0, "needed": 0}, null, QuotaView.CALL_PROMPT, 1100), "", "%s: nothing under the prompt" % tag)
+		t.eq(qv.text, Run.POWER_REFUSED_LINE if on else "", "%s: the call panel's line after the press" % tag)
 		# The power goes out; the holder takes the fuse and leaves the game halfway; the fuse lies where they were; p1
 		# takes it, installs it, and the held car opens: boarding, at the Reactor's own boarding time.
 		var st := (s.station as SR.StationFloor).copy()

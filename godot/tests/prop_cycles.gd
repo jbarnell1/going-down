@@ -141,7 +141,7 @@ func test_the_flag_is_last_off_by_default_and_needs_the_late_floors(t: T) -> voi
 	# RN1 added ward_place_ and reactor_place_ after cycles_, in the order agreed for the three workers.
 	# DF1 added pressures_ after reactor_place_.
 	# PT4-LIFT added deal_read_ after reactor_seek_ (one more at the end).
-	t.eq(names.slice(names.size() - 39, names.size() - 16),["late_floors_", "party_table_", "tenant_timer_", "second_orderly_", "cycles_", "ward_place_", "reactor_place_", "pressures_", "ward_call_", "ward_web_", "rigger_roam_", "ward_layout_", "orderly_fix_", "minder_calm_", "down_ring_", "pn_fixes_", "last_stand_", "deal_", "split_", "economy_fix_", "voice_", "ward_lift_clear_", "ward_homes_"] as Array[String], "the last twenty-three parameters, in the agreed order (WC1 added ward_call_ and ward_web_, RR1 rigger_roam_, WG1 ward_layout_, OR2 orderly_fix_, MA1 minder_calm_, down_ring_ and pn_fixes_, LS1 last_stand_, ED1 deal_, SR1 split_, PY1 economy_fix_, VC1 voice_, RL1 ward_lift_clear_, WH1 ward_homes_; then ST1's ward_stairs_, DG0's dangers_ and RX3's reactor_seek_, checked in tests/prop_ward_stairs.gd)")
+	t.eq(names.slice(names.size() - 40, names.size() - 17),["late_floors_", "party_table_", "tenant_timer_", "second_orderly_", "cycles_", "ward_place_", "reactor_place_", "pressures_", "ward_call_", "ward_web_", "rigger_roam_", "ward_layout_", "orderly_fix_", "minder_calm_", "down_ring_", "pn_fixes_", "last_stand_", "deal_", "split_", "economy_fix_", "voice_", "ward_lift_clear_", "ward_homes_"] as Array[String], "the last twenty-three parameters, in the agreed order (WC1 added ward_call_ and ward_web_, RR1 rigger_roam_, WG1 ward_layout_, OR2 orderly_fix_, MA1 minder_calm_, down_ring_ and pn_fixes_, LS1 last_stand_, ED1 deal_, SR1 split_, PY1 economy_fix_, VC1 voice_, RL1 ward_lift_clear_, WH1 ward_homes_; then ST1's ward_stairs_, DG0's dangers_ and RX3's reactor_seek_, checked in tests/prop_ward_stairs.gd)")
 	var plain := HostRules.new(true, 1, Places.FULL, true)
 	t.check(not plain.cycles and not plain.party_table and not plain.tenant_timer and not plain.second_orderly, "all off by default")
 	t.eq(plain.deck, Places.FULL, "the deck without the flag is the deck given")
@@ -347,7 +347,7 @@ func test_cycle_field_round_trips_and_is_absent_in_cycle_one(t: T) -> void:
 	t.check(Protocol.world_json(w).contains('"cycle":2'), "the field rides in the world's floor extensions")
 	t.check(not Protocol.world_json(one.host.world()).contains('"cycle"'), "and not in cycle 1's")
 
-func test_solo_picker_lists_floor_8_once(t: T) -> void:
+func test_solo_picker_lists_cycle_two_once(t: T) -> void:
 	var original := Session.deck
 	Session.deck = Places.FULL
 	var room := LocalRoom.new()
@@ -355,14 +355,26 @@ func test_solo_picker_lists_floor_8_once(t: T) -> void:
 	room.late_archive_root = ""
 	var list := LocalRoom.playtest_destinations(room.seed, Session.deck)
 	t.check(list.has({"depth": 8, "place": &"clinic"}), "the picker lists floor 8, the Clinic")
-	t.check(not list.any(func(d: Dictionary) -> bool: return int(d["depth"]) > 8), "and nothing deeper")
-	t.eq(list.filter(func(d: Dictionary) -> bool: return int(d["depth"]) == 8).size(), 1, "floor 8 once")
+	t.check(not list.any(func(d: Dictionary) -> bool: return int(d["depth"]) > 14), "and nothing past the second cycle")
+	for depth in range(0, 15):
+		t.eq(list.filter(func(d: Dictionary) -> bool: return int(d["depth"]) == depth).size(), 1, "floor %d once" % depth)
 	t.check(room.start_playtest(8), "floor 8 starts")
 	t.check(room.rules.cycles and Places.cycles_in(room.client.floor_deck), "with cycles, and the solo client draws with the same deck")
 	t.check(room.host.state.depth == 8 and room.host.state.plan.place == Places.CLINIC and room.host.state.cycles_done == 1, "on floor 8, a Clinic, cycle 1 done")
 	for i in 10: room.poll(i * 0.05)
 	t.eq(int(room.client.latest.get("cycle", 0)), 2, "the solo client sees cycle 2")
 	t.eq(Floor.hash_plan(Session.plan_for(str(room.client.seed), 8, room.client.floor_deck)), Floor.hash_plan(room.host.state.plan), "and draws the host's floor 8")
+	var now := 1.0
+	for d in list:
+		var depth := int(d["depth"])
+		if depth <= 8:
+			continue
+		var want := String(d["place"])
+		t.check(room.start_playtest(depth) and room.host.state.depth == depth and room.host.state.cycles_done == 1, "floor %d starts, cycle 1 done" % depth)
+		t.check(room.host.world().has("ward") if want == "ward" else String(room.host.state.plan.place) == want, "floor %d is the %s the picker says (%s)" % [depth, want, room.host.state.plan.place])
+		for i in 10: room.poll(now + i * 0.05)
+		now += 1.0
+		t.check(room.client.latest != null and int(room.client.latest["depth"]) == depth, "floor %d: the screen has it" % depth)
 	room.leave()
 	Session.deck = Places.CLINIC_ONLY
 	t.check(not LocalRoom.playtest_destinations("x", Session.deck).any(func(d: Dictionary) -> bool: return int(d["depth"]) >= 6), "a Clinic-only picker lists no late floor and no floor 8")

@@ -1,10 +1,10 @@
 # DOOR1, all aboard on screen (sim/run.gd "All aboard"). Everything here is the host's newest snapshot: its phase,
 # its bellLeft and held, and each player's status, active and aboard. Nothing is predicted on this screen.
 #  - While the car is boarding and everyone still in the run is aboard (on their feet, playing, in the car; only
-#    those already out for the day, "out" or "leftBehind", do not count), the HUD under the prompt and the call
-#    panel read "ALL ABOARD. DOORS CLOSE IN 4", the seconds rounded up from the host's own time to the bell (so
-#    the short count, the normal time when it was already shorter, or the full time with the rule off: always
-#    the real time left), or "ALL ABOARD. DOORS HELD" while someone aboard holds them.
+#    those already out for the day, "out" or "leftBehind", do not count), the HUD under the prompt reads
+#    "ALL ABOARD. DOORS CLOSE IN 4" (TX2: not the call panel, which is out on the landing), the seconds rounded up
+#    from the host's own time to the bell (so the short count, the normal time when it was already shorter, or the
+#    full time with the rule off: always the real time left), or "ALL ABOARD. DOORS HELD" while someone aboard holds them.
 #  - Anyone outside, down, held or without a connection: "" (nothing new on screen).
 #  - Nothing once the bell has rung and the doors are closing (T6C: bellLeft at or below zero while boarding).
 #  - Not on the orientation car (it waits for BANK) or the Hanging Ward (its own line counts the doors).

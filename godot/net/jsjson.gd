@@ -7,7 +7,8 @@
 # from the same quantised poses the client was sent), and the message sizes and texts should be the
 # ones the TypeScript host wrote. So:
 #   - num(x) is Number.prototype.toString: the shortest digits that read back as x (Burger and Dybvig's
-#     free-format algorithm on exact big integers), laid out as JavaScript lays them out.
+#     free-format algorithm on exact big integers), laid out as JavaScript lays them out. HN1: nearly every number
+#     goes a shorter way to the same digits (_quick, in 64-bit integers); tests/test_host_texts.gd compares the two.
 #   - parse() reads JSON text; every number is read as the double nearest its decimal value (a fast
 #     exact path for up to 15 digits, otherwise an estimate corrected by exact big-integer comparison).
 #   - stringify() writes Arrays, Dictionaries (in insertion order), Strings, bools, null, ints and
@@ -24,12 +25,19 @@ const MAX_DEPTH := 16
 static var _b := PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0])
 ## Exact powers of ten 1e0 .. 1e22 (built by multiplication: every one is a double exactly).
 static var _p10 := PackedFloat64Array()
+## Exact powers of five 5^0 .. 5^22, as integers.
+static var _p5 := PackedInt64Array()
+const LOG10 := 2.302585092994046
 
 static func _static_init() -> void:
 	var p := 1.0
 	for i in 23:
 		_p10.append(p)
 		p *= 10.0
+	var q := 1
+	for i in 23:
+		_p5.append(q)
+		q *= 5
 
 # ---------------------------------------------------------------------------------------------
 # Small non-negative big integers: little-endian limbs of 24 bits.
@@ -162,9 +170,65 @@ static func num(x: float) -> String:
 			if n < 1e15 and n / p == a:
 				var text := _place(str(int(n)), j)
 				return "-" + text if neg else text
-	var r := _shortest(a)
+	var r := _quick(a)
+	if r.is_empty():
+		r = _shortest(a)
 	var text := _layout(r[0], r[1])
 	return "-" + text if neg else text
+
+## HN1: what _shortest gives, for the numbers the game sends, about twenty times sooner; [] where it does not apply
+## (below 0.0001, from 1e15 up, and the powers of two, whose neighbours are not equally far on both sides).
+##
+## x = f * 2^-s. With T = x * 10^j a number of 17 digits, the decimals that read back as x are those within half of x's last
+## place of T. In units of 2^-sh (sh = s - j) that half is 5^j / 2 and T is f * 5^j exactly, too large for 64 bits; but
+## only the small distance from T to a whole number d near it is needed, and that comes out right though both products wrap.
+static func _quick(x: float) -> Array:
+	if x < 1e-4 or x >= 1e15:
+		return []
+	_b.encode_double(0, x)
+	var bits := _b.decode_s64(0)
+	var f := bits & ((1 << 52) - 1)
+	if f == 0:
+		return []
+	f |= 1 << 52
+	var s := 1075 - (bits >> 52)
+	var j := 16 - floori(log(x) / LOG10)
+	if j < 0 or j > 21:
+		return []
+	var d := int(x * _p10[j])
+	if d < 10000000000000000:
+		j += 1
+		d = int(x * _p10[j])
+	var sh := s - j
+	if sh < 0 or sh > 50:
+		return []
+	var five := _p5[j]
+	# T lies r (0 <= r < 1 whole, in units of 2^-sh) below the whole number d.
+	var gap := (d << sh) - f * five
+	d -= gap >> sh
+	var r := gap & ((1 << sh) - 1)
+	# The coarsest step (1, 10, 100, ...) with a multiple close enough, and of two such multiples the nearer, of two
+	# equally near the even one. (None is ever at half the last place exactly: below 1e15 that has 18 digits or more.)
+	var best := 0
+	var zeros := -1
+	var unit := 1
+	while true:
+		var up := (d + unit - 1) / unit * unit
+		var over := up - d
+		var under := unit - over
+		var hi := ((over << sh) + r) * 2 if over < 256 else five + 1
+		var lo := ((under << sh) - r) * 2 if under < 256 else five + 1
+		if hi > five and lo > five:
+			break
+		best = up / unit
+		if hi > five or lo < hi or (lo == hi and best & 1 == 1):
+			best -= 1
+		zeros += 1
+		unit *= 10
+	if zeros < 0:
+		return []
+	var digits := str(best)
+	return [digits, digits.length() + zeros - j]
 
 ## An integer's digits with `j` of them after the point, trailing zeros removed.
 static func _place(digits: String, j: int) -> String:
@@ -334,7 +398,21 @@ static func _cmp_decimal(m: int, e10: int, h: int, f: int) -> int:
 # ---------------------------------------------------------------------------------------------
 # Writing JSON.
 
+## HN1: the same ids and names are written every step: their texts are kept (short ones, the last few hundred).
+static var _quoted := {}
+
 static func quote(s: String) -> String:
+	var kept: Variant = _quoted.get(s)
+	if kept != null:
+		return kept
+	var text := _quote(s)
+	if s.length() <= 64:
+		if _quoted.size() >= 512:
+			_quoted.clear()
+		_quoted[s] = text
+	return text
+
+static func _quote(s: String) -> String:
 	var plain := true
 	for i in s.length():
 		var c := s.unicode_at(i)
@@ -455,7 +533,8 @@ static func _r_value(r: _Reader, depth: int) -> Variant:
 		while not r.err:
 			_r_ws(r)
 			a.append(_r_value(r, depth + 1))
-			_r_ws(r)
+			if r.i < r.n and r.s.unicode_at(r.i) <= 0x20:
+				_r_ws(r)
 			if r.i >= r.n:
 				r.err = true
 				break
@@ -558,23 +637,27 @@ static func _r_string(r: _Reader) -> String:
 	return ""
 
 static func _r_number(r: _Reader) -> float:
+	# Read through locals: a number is most of what a message is, and every step of r costs.
+	var s := r.s
+	var i := r.i
+	var n := r.n
 	var neg := false
-	if r.s.unicode_at(r.i) == 0x2d:
+	if s.unicode_at(i) == 0x2d:
 		neg = true
-		r.i += 1
+		i += 1
 	var m := 0
 	var sig := 0
 	var dropped := 0
 	var frac := 0
-	if r.i >= r.n:
+	if i >= n:
 		r.err = true
 		return 0.0
-	var c := r.s.unicode_at(r.i)
+	var c := s.unicode_at(i)
 	if c == 0x30:
-		r.i += 1
+		i += 1
 	elif c >= 0x31 and c <= 0x39:
-		while r.i < r.n:
-			c = r.s.unicode_at(r.i)
+		while i < n:
+			c = s.unicode_at(i)
 			if c < 0x30 or c > 0x39:
 				break
 			if sig < 18:
@@ -583,15 +666,15 @@ static func _r_number(r: _Reader) -> float:
 					sig += 1
 			else:
 				dropped += 1
-			r.i += 1
+			i += 1
 	else:
 		r.err = true
 		return 0.0
-	if r.i < r.n and r.s.unicode_at(r.i) == 0x2e:
-		r.i += 1
+	if i < n and s.unicode_at(i) == 0x2e:
+		i += 1
 		var any := false
-		while r.i < r.n:
-			c = r.s.unicode_at(r.i)
+		while i < n:
+			c = s.unicode_at(i)
 			if c < 0x30 or c > 0x39:
 				break
 			any = true
@@ -600,30 +683,31 @@ static func _r_number(r: _Reader) -> float:
 				frac += 1
 				if m > 0:
 					sig += 1
-			r.i += 1
+			i += 1
 		if not any:
 			r.err = true
 			return 0.0
 	var ex := 0
-	if r.i < r.n and (r.s.unicode_at(r.i) == 0x65 or r.s.unicode_at(r.i) == 0x45):
-		r.i += 1
+	if i < n and (s.unicode_at(i) == 0x65 or s.unicode_at(i) == 0x45):
+		i += 1
 		var eneg := false
-		if r.i < r.n and (r.s.unicode_at(r.i) == 0x2b or r.s.unicode_at(r.i) == 0x2d):
-			eneg = r.s.unicode_at(r.i) == 0x2d
-			r.i += 1
+		if i < n and (s.unicode_at(i) == 0x2b or s.unicode_at(i) == 0x2d):
+			eneg = s.unicode_at(i) == 0x2d
+			i += 1
 		var any_e := false
-		while r.i < r.n:
-			c = r.s.unicode_at(r.i)
+		while i < n:
+			c = s.unicode_at(i)
 			if c < 0x30 or c > 0x39:
 				break
 			any_e = true
 			if ex < 100000:
 				ex = ex * 10 + (c - 0x30)
-			r.i += 1
+			i += 1
 		if not any_e:
 			r.err = true
 			return 0.0
 		if eneg:
 			ex = -ex
+	r.i = i
 	var v := _from_decimal(m, ex - frac + dropped)
 	return -v if neg else v

@@ -467,7 +467,7 @@ await until((s) => !s.me.aboard, 4000, 30);
 await wait(300);
 await cmd('stopmove');
 s = await walk(0, 7, 9, 6);
-await cmd('face 16 19 1.62');
+await cmd('face 16 19.7 1.62');
 await wait(700);
 s = await state();
 {
@@ -499,10 +499,11 @@ await cmd('face 9 24.3 1.9');
 s = await until((s) => s.client.prompt === 'F  OPEN SKILLS', 4000);
 const otherWindow = JSON.parse(await cmd('shop open'));
 const skillCard = JSON.parse(await cmd('skill f'));
-check('the skill teller opens its own card with the settled balance and report still visible at the window',
+// TX2: the report is on the bank room's wall and the screen no longer copies it: the wall has it whole at the window too.
+check('the skill teller opens its own card with the settled balance, the report still on the wall beside the window',
   s.client.prompt === 'F  OPEN SKILLS' && otherWindow.ok === false && otherWindow.view.open === false
   && skillCard.open === true && skillCard.credits === wage
-  && s.client.board.length > 0 && JSON.stringify(s.client.hudBoard) === JSON.stringify(s.client.board),
+  && s.client.board.length > 0 && JSON.stringify(s.client.reportBoard) === JSON.stringify(s.client.board),
   `"${s.client.prompt}", credits ${skillCard.credits}, host ${wage}, shop open ${otherWindow.view.open}`);
 await shot('skills-window');
 const closedCard = JSON.parse(await cmd('skill f'));

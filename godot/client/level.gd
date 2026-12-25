@@ -164,6 +164,16 @@ static func glow_material(col := Color.WHITE, energy := 1.0, tex: Texture2D = nu
 		m.set_shader_parameter("tex", tex)
 	return m
 
+## TX2: a surface with writing that is read from across a room: `tex` from PixelFont.sharp. A lit screen of `energy`, or
+## with 0 a sheet that the room's lamps light.
+static func text_material(tex: Texture2D, energy := 0.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _shader("res://client/glow_text.gdshader" if energy > 0.0 else "res://client/prop_text.gdshader")
+	m.set_shader_parameter("tex", tex)
+	if energy > 0.0:
+		m.set_shader_parameter("energy", energy)
+	return m
+
 static func _shader(path: String) -> Shader:
 	if not _shared.has(path):
 		_shared[path] = load(path)

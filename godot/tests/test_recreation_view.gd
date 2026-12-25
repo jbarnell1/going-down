@@ -197,7 +197,7 @@ func test_every_stake_ends_with_a_line(t: T) -> void:
 	var early := {"type": "recSettled", "playerId": "p0", "machine": "coin", "stake": 5, "pay": 10, "line": "heads", "how": "paid", "closed": "lights_out"}
 	t.eq(RecView.note_for(early, "p0", names, true, false), "LIGHTS OUT. HEADS. 10 CREDITS INTO YOUR SAVINGS.", "lights out pays what was decided")
 	t.eq(RecView.note_for(won, "p1", names, false, false), "", "nobody else's stake is my line")
-	var cases := [["spent", Recreation.SPENT_TEXT, false, false], ["poor", "NOT ENOUGH CREDITS SAVED.", false, false], ["open", "FINISH THIS PLAY FIRST.", false, false],
+	var cases := [["spent", Recreation.SPENT_TEXT, false, false], ["poor", "NOT ENOUGH CREDITS.", false, false], ["open", "FINISH THIS PLAY FIRST.", false, false],
 		["closed", RecView.CLOSED_NIGHT, true, false], ["closed", RecView.CLOSED_MORNING, false, true], ["closed", RecView.CLOSED_BAY, false, false]]
 	for c: Array in cases:
 		t.eq(RecView.note_for({"type": "recRefused", "playerId": "p0", "why": c[0]}, "p0", names, c[2], c[3]), str(c[1]), "refused %s" % str(c[0]))

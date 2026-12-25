@@ -144,6 +144,7 @@ const Session = preload("res://net/session.gd")
 const Places = preload("res://sim/places.gd")
 const Pose = preload("res://net/pose.gd")
 const JsJson = preload("res://net/jsjson.gd")
+const WorldText = preload("res://net/world_text.gd")
 const Transport = preload("res://net/transport.gd")
 const Day = preload("res://sim/day.gd")
 const Seek = preload("res://sim/seek.gd")
@@ -428,7 +429,7 @@ func _init(transport: Transport.Transport, seed_: String, roster: Array[String],
 		if rp != null:
 			hp.body = rp.body
 			if not _trusted.has(id):
-				hp.place = {"seq": 1, "depth": s.depth, "body": Protocol.q_body(rp.body)}
+				hp.place = {"seq": 1, "depth": s.depth, "body": Protocol.q_body(rp.body, s.plan)}
 				if s.days:
 					hp.place["day"] = s.day_index
 		_players[id] = hp
@@ -497,6 +498,7 @@ func update(now: float) -> void:
 		_step(now)
 	# RR1: a piece of the crawling Rigger's graph, between ticks (_prebuild_roam).
 	_advance_roam_build()
+	_lay_out_floor()
 
 ## Applies the seen reports that have arrived since the last tick now, between ticks.
 func flush_reports(now: float) -> void:
@@ -812,7 +814,8 @@ func _on_input(p: HostPlayer, m: Dictionary, ht: float) -> void:
 	# The body: not until the client has the latest placement; never further than they could go.
 	if p.place != null and int(m["placeAck"]) < int(p.place["seq"]):
 		return
-	var mb: Move.Body = m["body"]
+	# Rounded on the way here: kept on their own side of a stair's top edge (the Ward has its own ground).
+	var mb := Move.on_own_side(state.plan if state != null and _ward_review == null else null, m["body"])
 	if _ward_review != null and _ward_review.phase == &"departed":
 		return
 	# WC1: caught in the web, carried and hung: the rules hold the body (placed where they hang, and where they are cut down).
@@ -1712,7 +1715,7 @@ func _place(id: String, body: Move.Body, depth: int, s: Run.RunState) -> void:
 	if p == null:
 		return
 	var seq: int = (int(p.place["seq"]) if p.place != null else 0) + 1
-	p.place = {"seq": seq, "depth": depth, "body": Protocol.q_body(body)}
+	p.place = {"seq": seq, "depth": depth, "body": Protocol.q_body(body, s.plan if _ward_review == null else null)}
 	if s.days:
 		p.place["day"] = s.day_index
 	p.body = body
@@ -1996,7 +1999,7 @@ func world(full: bool = false) -> Dictionary:
 		for t in m.carrying:
 			carrying.append(_tape(t))
 		crew.append({"id": m.id, "needle": String(m.instrument.needle), "raised": m.instrument.raised,
-			"open": m.instrument.current.value if m.instrument.current != null else 0.0, "rate": m.instrument.rate,
+			"open": m.instrument.current.shown if m.instrument.current != null else 0.0, "rate": m.instrument.rate,
 			"tickHz": m.instrument.tick_hz, "tape": _tape(m.tape), "carrying": carrying})
 	var fl: Array = []
 	for f in s.crew.floor:
@@ -2215,10 +2218,13 @@ func world(full: bool = false) -> Dictionary:
 	return out
 
 ## DF1 (sim/run.gd "Pressures"): the near light every screen draws, the heals left to the crew on this floor (-1: no
-## limit) and who still has a free Field Dressing help here. Null with the pressures off, in cycle 1 and in the prison.
+## limit) and who still has a free Field Dressing help here. Null with the pressures off and in cycle 1. DP1: in the prison
+## it says only that the next descent has them (no near light and no limit there: -1 and -1), for its board.
 static func pressure_block(s: Run.RunState) -> Variant:
-	if not s.pressures or Run.pressure_cycle(s) < 2 or s.depth < 1:
+	if not s.pressures or Run.pressure_cycle(s) < 2:
 		return null
+	if s.depth < 1:
+		return {"light": -1.0, "heals": -1, "free": []}
 	var free: Array = []
 	for p in s.players:
 		if Run.pressure_free_help(s, p.id):
@@ -2257,6 +2263,22 @@ func _advance_roam_build(all := false) -> void:
 		return
 	if _roam_build.call("advance", -1 if all else ROAM_BUILD_US, 0, ROAM_BUILD_MIN_WORK):
 		RiggerRoam.keep(_roam_ward, _roam_build)
+
+## HN1: which furniture of a floor can be searched is worked out once a floor, in one go (100 to 300 ms), and the run first
+## asks as the doors open: the crew's first steps out stood still for it. Asked for here while the doors are still shut,
+## not in the update that made the floor, it is ready by then (sim/findables.gd keeps it for the plan). Nothing else changes.
+var _new_plan: Variant = null
+var _laid_out: Variant = null
+
+func _lay_out_floor() -> void:
+	if state == null or state.phase != &"arriving" or state.plan == _laid_out:
+		return
+	if state.plan != _new_plan:
+		_new_plan = state.plan
+		return
+	_laid_out = state.plan
+	if Run.finds_here(state):
+		Findables.spots_for(state.plan, state.plan.seed, state.depth, state.garden_search)
 
 func _finish_roam_build() -> void:
 	_advance_roam_build(true)
@@ -2313,15 +2335,21 @@ func tenant_block() -> Variant:
 ## Nerve is an owner's private floor reading. The shared world never carries the crew's values.
 ## SR1 (sim/split.gd): so is exposure, and a false sight goes only to the player who sees it ("split").
 func _world_for(shared: Dictionary, peer: HostPlayer) -> Dictionary:
-	if not peer.in_run:
-		return shared
-	var nerve := Run.shows_nerve(state)
-	var split: Variant = Split.view(state, peer.id)
-	if not nerve and split == null:
+	var blocks := _own_blocks(peer)
+	if blocks.is_empty():
 		return shared
 	var own := shared.duplicate()
-	if nerve:
+	own.merge(blocks, true)
+	return own
+
+## HN1: only what is this player's own ({} for someone not in the run); net/world_text.gd puts it into the shared text.
+func _own_blocks(peer: HostPlayer) -> Dictionary:
+	var own := {}
+	if not peer.in_run:
+		return own
+	if Run.shows_nerve(state):
 		own["nerve"] = Run.Nerve.view(Run.nerve_of(state, peer.id))
+	var split: Variant = Split.view(state, peer.id)
 	if split != null:
 		own["split"] = split
 	return own
@@ -2520,8 +2548,8 @@ func _send_snapshots(ht: float) -> void:
 	if tune_rev > 0 and (state.t <= _tune_full_until + 1e-9 or state.t - _tune_last_full >= 1.0 - 1e-9):
 		_tune_list_due = true
 		_tune_last_full = state.t
-	var w := world()
-	var text := Protocol.world_json(w)
+	# HN1: what is the same for everybody is written once, and each player's own blocks are put into it.
+	var texts := WorldText.new(world())
 	var in_run := state.players.size()
 	for p: HostPlayer in _players.values():
 		if not p.connected or p.left or not p.joined:
@@ -2542,8 +2570,7 @@ func _send_snapshots(ht: float) -> void:
 		var place: Variant = p.place if (p.place != null and int(p.place["seq"]) > p.place_ack) else null
 		var head := {"st": ht, "ackIn": p.last_seq, "echo": [p.echo[0], ht - float(p.echo[1])] if p.echo != null else null,
 			"ackSeen": p.ack_seen, "evFrom": p.ack_event + 1, "place": place, "stamina": p.stamina if p.in_run else null}
-		var own := _world_for(w, p)
-		var data := Protocol.snapshot_text(head, evs, text if is_same(own, w) else Protocol.world_json(own))
+		var data := Protocol.snapshot_text(head, evs, texts.text(_own_blocks(p)))
 		_transport.send(p.peer, data)
 		stats.snapshots += 1
 		stats.snapshot_bytes += data.length()

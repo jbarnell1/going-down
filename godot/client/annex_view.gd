@@ -105,6 +105,7 @@ var mat_ceiling: ShaderMaterial
 var mat_props: ShaderMaterial
 var mat_stair: ShaderMaterial
 var mat_decal: ShaderMaterial
+var mat_paint: ShaderMaterial
 var mat_panel: ShaderMaterial
 var mat_exit: ShaderMaterial
 
@@ -132,7 +133,7 @@ static func dress(level: Level, source_plan: FloorLib.FloorPlan = null, source_h
 	v._panels_and_lights()
 	v._signs()
 	if source_plan == null:
-		source_plan = AnnexPlan.generate_annex(str(level.plan.seed), int(level.plan.depth))
+		source_plan = AnnexPlan.generate_annex(str(level.plan.seed), int(level.plan.depth), StringName(level.plan.get("skeleton", "")))
 	if source_hides.is_empty():
 		source_hides = Hides.hides_for(source_plan, str(level.plan.seed))
 	v.hides = source_hides
@@ -397,6 +398,7 @@ func _materials() -> void:
 			m.set_shader_parameter("carpet_tex", carpet_tex())
 			m.set_shader_parameter("carpet", 1.0)
 	mat_decal = _shade(atlas_tex(), 0.5 * FLAT)
+	mat_paint = _shade(load("res://assets/props/annex/painting.webp"), 0.5 * FLAT)
 	mat_panel = _glow(PANEL_COL, null, HAZE)
 	lv.panels.append({"mat": mat_panel, "dead": false, "k": 1.0})
 	mat_exit = _glow(Color(1.4, 1.4, 1.4), atlas_tex(), Color.BLACK)
@@ -429,6 +431,7 @@ func _commit() -> void:
 			"aprops": mi.material_override = mat_props
 			"astair": mi.material_override = mat_stair
 			"adecal": mi.material_override = mat_decal
+			"apaint": mi.material_override = mat_paint
 			"apanel":
 				mi.material_override = mat_panel
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -614,7 +617,7 @@ func _signs() -> void:
 			for side: float in [-0.36, 0.36]:
 				box(st, xf, Vector3(0.02, LH - 2.68, 0.02), Vector3(side, (LH - 2.68) * 0.5 + 0.23, 0), rod_col)
 			picture(lv._st(level, at.x, at.z, "adecal"), at + face * 0.022, face, 0.88, 0.44, atlas_uv(ATLAS["lift_" + name]))
-			picture(lv._st(level, at.x, at.z, "aexit"), at + face * 0.022 - Vector3(0, 0.32, 0), face, 0.6, 0.2, atlas_uv(ATLAS["exit_" + name]))
+			picture(_glow_st(level, at, "aexit"), at + face * 0.022 - Vector3(0, 0.32, 0), face, 0.6, 0.2, atlas_uv(ATLAS["exit_" + name]))
 			signs.append({"level": level, "pos": at + face * 0.022, "facing": face, "arrow": name})
 		# Battery spotlights for the blackout: a hard pool on every junction.
 		var spot := SpotLight3D.new()
@@ -644,7 +647,7 @@ func _signs() -> void:
 		var n := Vector3(corr.x - other.x, 0, corr.y - other.y)
 		var mid := (lv.cell_center(level, a.x, a.y) + lv.cell_center(level, b.x, b.y)) * 0.5 + n * (WALL_T * 0.5 + 0.012)
 		var along := (-n).cross(Vector3.UP)
-		picture(lv._st(level, mid.x, mid.z, "aexit"), mid + Vector3(0, DOOR_H + 0.17, 0), n, 0.5, 0.25, atlas_uv(ATLAS["exit_man"]))
+		picture(_glow_st(level, mid, "aexit"), mid + Vector3(0, DOOR_H + 0.17, 0), n, 0.5, 0.25, atlas_uv(ATLAS["exit_man"]))
 		var rid: int = lv.room_at[level][other.y * W + other.x]
 		if rid >= 0 and str(lv.plan.rooms[rid].kind) != "lobby":
 			var sh: Shape = shapes[rid]
@@ -654,7 +657,16 @@ func _signs() -> void:
 	var v := lv._dir_vec(lv.lift_dir)
 	var lc := lv.cell_center(lv.landing.x, lv.landing.y, lv.landing.z)
 	var wall := lc + Vector3(v.x, 0, v.y) * (S * 0.5 - WALL_T * 0.5 - 0.012)
-	picture(lv._st(lv.landing.x, wall.x, wall.z, "aexit"), wall + Vector3(0, Level.LIFT_H + 0.2, 0), -Vector3(v.x, 0, v.y), 0.6, 0.3, atlas_uv(ATLAS["exit_man"]))
+	picture(_glow_st(lv.landing.x, wall, "aexit"), wall + Vector3(0, Level.LIFT_H + 0.2, 0), -Vector3(v.x, 0, v.y), 0.6, 0.3, atlas_uv(ATLAS["exit_man"]))
+
+## The mesh a blackout sign ("aexit") or a ceiling fitting ("apanel") is drawn into. On the second layout
+## (sim/annex_wings.gd, more junctions and doors) one for every GLOW_PATCH metres square, not for every chunk: both glow by
+## themselves, so no lamp counts for them.
+const GLOW_PATCH := 16.0
+func _glow_st(level: int, at: Vector3, what: String) -> SurfaceTool:
+	if str(lv.plan.get("skeleton", "")) == "":
+		return lv._st(level, at.x, at.z, what)
+	return lv._st(level, floorf(at.x / GLOW_PATCH) * GLOW_PATCH, floorf(at.z / GLOW_PATCH) * GLOW_PATCH, what)
 
 # --- panels and lights ------------------------------------------------------------------------------
 
@@ -668,7 +680,7 @@ static func spread(length: float, spacing: float) -> Array[float]:
 	return out
 
 func _panel(level: int, pos: Vector3, along_x: bool) -> void:
-	var st := lv._st(level, pos.x, pos.z, "apanel")
+	var st := _glow_st(level, pos, "apanel")
 	box(st, Transform3D.IDENTITY, Vector3(1.2, 0.03, 0.6) if along_x else Vector3(0.6, 0.03, 1.2), pos, Color.WHITE)
 	panel_spots.append([level, pos, along_x])
 
@@ -747,6 +759,7 @@ func _panels_and_lights() -> void:
 					var n := 0
 					while _is_corridor(level, c + d * n) and _through(level, c + d * n):
 						n += 1
+					if n <= 3 and str(lv.plan.get("skeleton", "")) != "": continue  # SK3: the second layout's many short halls are lit by the lamps round them
 					var a := lv.cell_center(level, c.x, c.y) - Vector3(d.x, 0, d.y) * (S * 0.5)
 					for t: float in spread(n * S, CORRIDOR_SPACING):
 						var p := a + Vector3(d.x, 0, d.y) * t
@@ -1343,6 +1356,8 @@ const MODEL_TINT := Color(1.2, 1.2, 1.2)
 ## Pieces of a kind that stand within the same square of this many metres are one draw (a MultiMesh): near five hundred
 ## pieces stand on a floor. Not wider: a mesh is lit by 40 lamps at most (project.godot max_lights_per_object).
 const BATCH := 16.0
+## On the second layout (sim/annex_wings.gd), whose pieces stand further apart.
+const BATCH_WINGS := 19.0
 static var _models := {}
 var _model_mats := {}
 ## The batches being gathered: {key: {name, mirror, level, ids, xfs}}, drawn by _commit_models.
@@ -1391,7 +1406,8 @@ func _draw_model(type: String, id: int, level: int, xf: Transform3D) -> bool:
 		return false
 	var name: String = MODELS[type]
 	var mirror := xf.basis.determinant() < 0.0
-	var key := "%s:%s:%d:%d:%d" % [name, mirror, level, floori(xf.origin.x / BATCH), floori(xf.origin.z / BATCH)]
+	var side := BATCH if str(lv.plan.get("skeleton", "")) == "" else BATCH_WINGS
+	var key := "%s:%s:%d:%d:%d" % [name, mirror, level, floori(xf.origin.x / side), floori(xf.origin.z / side)]
 	if not _batches.has(key):
 		_batches[key] = {"name": name, "mirror": mirror, "level": level, "ids": [], "xfs": []}
 	(_batches[key].ids as Array).append(id)

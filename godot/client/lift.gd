@@ -87,8 +87,9 @@ const NOTICE_Y := 1.45
 const NOTICE_GLYPH_M := 7.0 * NOTICE_W / float(NOTICE_COLS * 6 + 4)
 const NOTICE_PAPER := Color("#e9e2cc")
 const NOTICE_INK := Color("#2a2620")
-const LOSS_PX := Vector2i(286, 94)
-const LOSS_SIZE := Vector2(2.8, 2.8 * LOSS_PX.y / LOSS_PX.x)
+## The odds monitor's glass: as wide as the day monitor over it, down to the floor (its case is a model's:
+## assets_src/blender/lift/build_lift.py).
+const LOSS_SIZE := Vector2(2.8, 2.8 * 94.0 / 286.0)
 
 ## The car as the rules give it (plan.car): half its width, its depth, half its door.
 var half := 2.0
@@ -142,6 +143,8 @@ var _day_img: Image
 var _day_tex: ImageTexture
 var _day_key := "-"
 var _day_scroll := 0.0
+## DP1: what the next floor demands, in place of the day's rows (show_pressures); [] and the day's rows are drawn.
+var pressure_lines := PackedStringArray()
 var loss_rows := PackedStringArray()
 var _loss_monitor: MeshInstance3D
 var _loss_image: Image
@@ -224,7 +227,7 @@ func _print_sheet(i: int, rows: PackedStringArray, heading: bool) -> void:
 	for r in rows.size():
 		var ink := Color("#8a1c12") if heading and r == 0 else NOTICE_INK
 		PixelFont.blit(img, rows[r], Vector2i(2, 2 + r * 10), ink)
-	(_sheets[i][2] as ImageTexture).update(img)
+	(_sheets[i][2] as ImageTexture).update(PixelFont.sharp(img))
 
 func _build_notice() -> void:
 	# The notice on the right-hand wall toward the back, the first rate sheet beside it toward the doors (both facing
@@ -238,13 +241,13 @@ func _build_notice() -> void:
 	for s: Array in spots:
 		var img := Image.create(NOTICE_PX.x, NOTICE_PX.y, false, Image.FORMAT_RGBA8)
 		img.fill(NOTICE_PAPER)
-		var tex := ImageTexture.create_from_image(img)
+		var tex := ImageTexture.create_from_image(PixelFont.sharp(img))
 		var q := QuadMesh.new()
 		q.size = NOTICE_SIZE
 		var mi := MeshInstance3D.new()
 		mi.name = str(s[2])
 		mi.mesh = q
-		mi.material_override = Level.prop_material(Color.WHITE, tex)
+		mi.material_override = Level.text_material(tex)
 		mi.position = s[0]
 		mi.rotation = Vector3(0, float(s[1]), 0)
 		mi.visible = false
@@ -353,26 +356,27 @@ func build(car: Dictionary, left_wall := false) -> void:
 	# The day monitor, a strip under the faces (FD3).
 	_day_img = Image.create(DAY_PX.x, DAY_PX.y, false, Image.FORMAT_RGB8)
 	_day_img.fill(MON_BG)
-	_day_tex = ImageTexture.create_from_image(_day_img)
+	_day_tex = ImageTexture.create_from_image(PixelFont.sharp(_day_img))
 	_box(Vector3(0, DAY_Y, -depth + 0.015), Vector3(DAY_SIZE.x + 0.08, DAY_SIZE.y + 0.06, 0.03), dark)
 	var dq := QuadMesh.new()
 	dq.size = DAY_SIZE
 	var dm := MeshInstance3D.new()
 	dm.name = "DayMonitor"
 	dm.mesh = dq
-	dm.material_override = Level.glow_material(Color.WHITE, 0.95, _day_tex)
+	dm.material_override = Level.text_material(_day_tex, 0.95)
 	dm.position = Vector3(0, DAY_Y, -depth + 0.032)
 	add_child(dm)
 	show_day(PackedStringArray())
 	# Fixed rows below the day monitor keep the odds available without waiting for the ticker.
-	_loss_image = Image.create(LOSS_PX.x, LOSS_PX.y, false, Image.FORMAT_RGB8)
-	_loss_texture = ImageTexture.create_from_image(_loss_image)
+	_loss_image = Image.create(DAY_PX.x, 58, false, Image.FORMAT_RGB8)
+	_loss_image.fill(MON_BG)
+	_loss_texture = ImageTexture.create_from_image(PixelFont.sharp(_loss_image))
 	var odds_quad := QuadMesh.new()
 	odds_quad.size = LOSS_SIZE
 	_loss_monitor = MeshInstance3D.new()
 	_loss_monitor.name = "LossOddsMonitor"
 	_loss_monitor.mesh = odds_quad
-	_loss_monitor.material_override = Level.glow_material(Color.WHITE, 0.95, _loss_texture)
+	_loss_monitor.material_override = Level.text_material(_loss_texture, 0.95)
 	_loss_monitor.position = Vector3(0, DAY_Y - (DAY_SIZE.y + LOSS_SIZE.y) * 0.5 - 0.04, -depth + 0.032)
 	_loss_monitor.hide()
 	add_child(_loss_monitor)
@@ -1036,6 +1040,14 @@ func show_day(rows: PackedStringArray) -> void:
 	_day_scroll = 0.0
 	_draw_day()
 
+## DP1 (client/pressure_board.gd ride_lines): `lines` stand on the day monitor in place of the day's rows, still, one a
+## row; [] gives the monitor back to the day.
+func show_pressures(lines: PackedStringArray) -> void:
+	if lines == pressure_lines or _day_img == null:
+		return
+	pressure_lines = lines.duplicate()
+	_draw_day()
+
 func show_loss_odds(rows: PackedStringArray) -> void:
 	if _loss_monitor == null or rows == loss_rows:
 		return
@@ -1043,13 +1055,57 @@ func show_loss_odds(rows: PackedStringArray) -> void:
 	_loss_monitor.visible = not rows.is_empty()
 	if rows.is_empty():
 		return
+	var plan := loss_layout(rows)
+	_loss_image = Image.create(plan["size"].x, plan["size"].y, false, Image.FORMAT_RGB8)
 	_loss_image.fill(MON_BG)
-	for i in rows.size():
-		PixelFont.blit(_loss_image, rows[i], Vector2i(4, 4 + 10 * i), Color("#ffd27a") if i == 0 else Color("#d8ddd9"))
-	_loss_texture.update(_loss_image)
+	for r: Array in plan["rows"]:
+		PixelFont.blit(_loss_image, str(r[0]), r[1], Color("#ffd27a") if int(r[2]) == 0 else Color("#d8ddd9"))
+	_loss_texture.set_image(PixelFont.sharp(_loss_image))
+
+## TX2: where the odds' rows go on their monitor: {"size": its picture in font dots, "rows": [text, top-left dot, the row
+## it is from]}. This is the one place the odds are read before BANK or DOWN is chosen, and a number without the heading
+## says nothing: the heading stands on two rows, the owners under it in one column or in two, whichever makes the
+## smallest dot of the letters larger. Heading and owners are of one size; the dots need not be square.
+const LOSS_HEAD := 17
+const LOSS_PAD := 3
+const LOSS_GAP := 12
+static func loss_layout(rows: PackedStringArray) -> Dictionary:
+	var best := {"size": Vector2i(DAY_PX.x, 58), "rows": []}
+	if rows.is_empty():
+		return best
+	var head := PixelFont.wrap(rows[0], LOSS_HEAD)
+	var owners := rows.size() - 1
+	var most := 0.0
+	for columns: int in [1, 2]:
+		var tall := ceili(owners / float(columns))
+		var placed: Array = []
+		var lines := head.size() + tall
+		# No larger than the letters of the day monitor over it.
+		var pitch := 9 if lines <= 6 else 8
+		var h := LOSS_PAD * 2 + maxi(lines, 6) * pitch - (pitch - 7)
+		var w := 0
+		for i in head.size():
+			placed.append([head[i], Vector2i(LOSS_PAD, LOSS_PAD + i * pitch), 0])
+			w = maxi(w, PixelFont.width(head[i]))
+		var x := LOSS_PAD
+		for c: int in columns:
+			var wide := 0
+			for i in range(c * tall, mini(owners, (c + 1) * tall)):
+				placed.append([rows[i + 1], Vector2i(x, LOSS_PAD + (head.size() + i - c * tall) * pitch), i + 1])
+				wide = maxi(wide, PixelFont.width(rows[i + 1]))
+			w = maxi(w, x - LOSS_PAD + wide)
+			x += wide + LOSS_GAP
+		var size := Vector2i(maxi(w + LOSS_PAD * 2, DAY_PX.x), h)
+		var dot := minf(LOSS_SIZE.x / size.x, LOSS_SIZE.y / size.y)
+		if dot > most:
+			most = dot
+			best = {"size": size, "rows": placed}
+	return best
 
 ## The lines the day monitor draws now: rows 1 and 2 wrapped, then row 3's window of DAY_COLS characters.
 func day_lines() -> PackedStringArray:
+	if not pressure_lines.is_empty():
+		return pressure_lines
 	var out := PackedStringArray()
 	for i in mini(day_rows.size(), 2):
 		out.append_array(PixelFont.wrap(day_rows[i], DAY_COLS))
@@ -1061,6 +1117,12 @@ func day_lines() -> PackedStringArray:
 
 func _draw_day() -> void:
 	_day_img.fill(MON_BG)
+	if not pressure_lines.is_empty():
+		var top := (DAY_PX.y - (pressure_lines.size() * 10 - 3)) / 2
+		for i in pressure_lines.size():
+			PixelFont.blit(_day_img, pressure_lines[i], Vector2i(2, top + i * 10), Color("#ffb02a"))
+		_day_tex.update(PixelFont.sharp(_day_img))
+		return
 	var lines := day_lines()
 	var row2 := PixelFont.wrap(day_rows[0], DAY_COLS).size() if not day_rows.is_empty() else 0
 	var row3 := row2 + (PixelFont.wrap(day_rows[1], DAY_COLS).size() if day_rows.size() > 1 else 0)
@@ -1073,7 +1135,7 @@ func _draw_day() -> void:
 			ink = Color("#8dff9e") if day_rows[1].begins_with("BANK OPEN") else Color("#ffb02a")
 		PixelFont.blit(_day_img, lines[i], Vector2i(2, y), ink)
 		y += 10
-	_day_tex.update(_day_img)
+	_day_tex.update(PixelFont.sharp(_day_img))
 
 ## The BANK half's paint: hatched grey and LOCKED, or its amber.
 func set_bank_locked(on: bool) -> void:

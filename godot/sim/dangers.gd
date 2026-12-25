@@ -29,13 +29,19 @@
 #  - end_dark / flare (PZ2): a record's own dark ends now; a flare into the asking player's bag, as a find goes in.
 #    danger.dark_max is for the dangers: a kind that is not one keeps the time it asks for.
 #
-# PZ1, a kind that is not a danger (data/dangers.json "extra": true; today lens_lock, the two-view lock, breakers and standpipes): it rides on this
+# PZ1, a kind that is not a danger (data/dangers.json "extra": true; today lens_lock, the two-view lock, breakers, standpipes and counterweight): it rides on this
 # base for its place, its records, its wire and its noises, but it is never one of the floor's dangers. It is not drawn
 # with them, does not count to danger.per_floor, is not in `all`, and is placed after them, so with it on every danger
 # is the danger it was, id for id. A run gets it once ("once" in sim/dangers/effects.gd): on the first floor of its
 # places where place() finds a spot; a game over begins a new run for this ("needs_lamp": only in a run with carried
 # lamps, lamp=1). Off (the shipped list has none) unless
-# asked by name: dangers=lens_lock, or lens_lock=1 (PZ2: breakers=1; PZ3: standpipes=1) beside whatever dangers are on.
+# asked by name: dangers=lens_lock, or lens_lock=1 (PZ2: breakers=1; PZ3: standpipes=1; PZ4: counterweight=1) beside whatever dangers are on.
+#
+# PZ5, the Playroom's playthings (sim/dangers/playthings.gd), an extra on EVERY floor of its place ("every": true), and
+# two asks of its own: work (its noise: so much of the Minder's anger, blamed on who made it) and earn (a share of the
+# floor's quota, onto the floor's amount, the day's and the tape of who earned it). Nobody works one while a count runs
+# (Api.Tick counting). In a run with this kind on, what
+# `found` pays (the locked chests of the other places) counts toward the floor's amount too.
 extends RefCounted
 
 const Run = preload("res://sim/run.gd")
@@ -55,10 +61,12 @@ const DangerFloor = Effects.DangerFloor
 const KINDS := {
 	&"badge_doors": "res://sim/dangers/badge_doors.gd",
 	&"breakers": "res://sim/dangers/breakers.gd",
+	&"counterweight": "res://sim/dangers/counterweight.gd",
 	&"failing_lights": "res://sim/dangers/failing_lights.gd",
 	&"grabber": "res://sim/dangers/grabber.gd",
 	&"gusts": "res://sim/dangers/gusts.gd",
 	&"lens_lock": "res://sim/dangers/lens_lock.gd",
+	&"playthings": "res://sim/dangers/playthings.gd",
 	&"roost": "res://sim/dangers/roost.gd",
 	&"snare": "res://sim/dangers/snare.gd",
 	&"standpipes": "res://sim/dangers/standpipes.gd",
@@ -89,6 +97,9 @@ const PUSH_MAX := 2.0
 const PLAYER_RADIUS := 0.3
 ## PZ1: the "piece" number of a found reading that came from a record (no furniture list is this long).
 const FOUND_PIECE := 100000
+## PZ5: people at work at once fill the Minder's bar as the loudest of them does, not all together: of the noise made in a
+## spell of so many seconds only the one who made the most counts. Whoever works alone fills it with all of theirs.
+const WORK_SPELL := 8.0
 const EPS := 1e-9
 
 static var _data: Dictionary = {}
@@ -212,6 +223,7 @@ static func step(s: Run.RunState, inputs: Array[Run.PlayerInput], dt: float, eve
 	# The noises of the last step were heard by this tick's run.
 	d.heard = []
 	d.lures = []
+	d.works = []
 	d.prompts = []
 	var c := Ctx.new()
 	c.s = s
@@ -331,6 +343,7 @@ static func _new_floor(c: Ctx, key: String) -> void:
 			p.pieces = _floor_pieces(s)
 			p.hides = _floor_hides(s)
 			p.flares = _flares(s)
+			p.crew = Run.quota_crew(s.players)
 		var placed: Array[Dictionary] = kind_of(k).place(p)
 		var first: StringName = kind_of(k).states()[0]
 		if extras.has(k) and not placed.is_empty():
@@ -379,7 +392,7 @@ static func _may_place_extra(s: Run.RunState, d: DangerFloor, k: StringName, key
 	# lock, rather than one nobody can read.
 	if bool(info(k).get("needs_lamp", false)) and not s.lamp:
 		return false
-	if not d.once.has(String(k)):
+	if bool(info(k).get("every", false)) or not d.once.has(String(k)):
 		return true
 	var had: Array = d.once[String(k)]
 	return str(had[0]) == key or (s.day_index > int(had[1]) and _day_number(s) <= int(had[2]))
@@ -496,6 +509,7 @@ static func _tick(c: Ctx, inputs: Array[Run.PlayerInput], dt: float) -> Api.Tick
 	k.tuning = s.tuning
 	k.floor_t = c.t - d.opened_at if d.opened_at >= 0.0 else -1.0
 	k.events = c.events
+	k.counting = s.seek != null and s.seek.counting
 	# Its feet only (level, x, z; y kept so the body is whole), never its mode, target or anything else.
 	k._resident = Move.Body.make(s.orderly.body.x, s.orderly.body.z, s.orderly.body.level, s.orderly.body.y) if s.orderly != null and s.orderly.body != null else null
 	var blink := Run.blinking(s)
@@ -755,6 +769,37 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 				return false
 			Run._add_found(s, str(a[0]), credits, FOUND_PIECE + rid, t)
 			c.events.append({"type": "dangerFound", "t": t, "id": rid, "playerId": str(a[0]), "credits": credits})
+			if d.kinds.has(&"playthings"):
+				_to_floor(s, str(a[0]), credits)
+			return true
+		&"work":
+			# PZ5: [at, by, how much of the bar (0 to 1), how far their own meter shows it (m, 0: not now), how loud (0 to 1)].
+			var at: Move.Body = a[0]
+			if at == null or c.ward != null or s.seek == null:
+				return false
+			var made: Dictionary = {} if t - float(d.spell[0]) >= WORK_SPELL - EPS else (d.spell[1] as Dictionary).duplicate()
+			var most := 0.0 if made.is_empty() else float(d.spell[2])
+			made[str(a[1])] = float(made.get(str(a[1]), 0.0)) + float(a[2])
+			var now := maxf(most, float(made[str(a[1])]))
+			d.spell = [t if made.size() == 1 and most == 0.0 else float(d.spell[0]), made, now]
+			d.works.append([str(a[1]), now - most, float(a[4])])
+			if float(a[3]) > 0.0:
+				c.events.append({"type": "dangerNoise", "t": t, "id": rid, "kind": String(c.kind), "x": at.x, "y": at.y, "z": at.z,
+					"level": at.level, "loud": float(a[3]), "by": str(a[1])})
+			return true
+		&"earn":
+			# PZ5: [player id, one part in so many of the floor's quota, which part of this record's]. The parts are rounded
+			# up, so that many of them always fill it. Someone who is no longer up earns it for the floor and the day alone.
+			var credits := ceili(float(s.floor_needed if s.quota and s.floor_needed > 0 else Run.find_base(s, c.players)) / maxf(1.0, float(a[1])))
+			if credits <= 0:
+				return false
+			var k := _index_of(c.players, str(a[0]))
+			if k >= 0 and c.players[k].status == &"ok":
+				Run._add_found(s, str(a[0]), credits, FOUND_PIECE + rid * 10 + int(a[2]), t)
+			elif s.day_lock:
+				s.day_earned += float(credits)
+			_to_floor(s, str(a[0]), credits)
+			c.events.append({"type": "dangerFound", "t": t, "id": rid, "playerId": str(a[0]), "credits": credits})
 			return true
 		&"carton":
 			# PZ1: one juice carton, as a search finds it. A full bag leaves it where it is (and says so as a pickup would).
@@ -795,6 +840,15 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 			c.events.append({"type": "dangerFlare", "t": t, "id": rid, "playerId": id})
 			return true
 	return false
+
+## PZ5: credits onto the floor's amount, as a reading's are (sim/run.gd says the quota is met on its next tick).
+static func _to_floor(s: Run.RunState, id: String, credits: int) -> void:
+	if not s.quota:
+		return
+	s.floor_earned += float(credits)
+	var by := s.floor_by.duplicate()
+	by[id] = float(by.get(id, 0.0)) + float(credits)
+	s.floor_by = by
 
 ## PZ2: whether this run's players carry flares, so one can be given.
 static func _flares(s: Run.RunState) -> bool:

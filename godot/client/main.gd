@@ -117,6 +117,7 @@ const LastStandView = preload("res://client/last_stand_view.gd")
 const WipeScene = preload("res://client/wipe_scene.gd")
 const HintCues = preload("res://client/hint_cues.gd")
 const DayView = preload("res://client/day_view.gd")
+const PressureBoard = preload("res://client/pressure_board.gd")
 const CallReach = preload("res://client/call_reach.gd")
 # Findables on screen (FD10): client/search_view.gd (the prompt, the bar, what is open) and client/note_reader.gd.
 const SearchView = preload("res://client/search_view.gd")
@@ -228,9 +229,6 @@ const NEAR_LIGHT_ENERGY := 1.1
 const NEAR_LIGHT_REACH := 4.0
 ## DG0D: the near light in a danger's dark region: as strong as at the blink's first dark (1 - its 0.07 light).
 const DANGER_DARK_NEAR := 0.93
-## DF1: the line on the first floor of cycle 2 (no recorded voice line fits; a HUD line only), and how long it shows.
-const PRESSURE_NOTICE := "CONTINUANCE: LOWER LEVELS ARE LESS STABLE."
-const PRESSURE_NOTICE_MS := 6000
 var world: Node3D
 var level: Level
 var lift: Lift
@@ -1189,11 +1187,11 @@ var _move_note_until := 0
 
 ## The floors the host can send the crew to from `here` (not the floor the crew is on), named as this run draws
 ## them: its deck and the day's seed. Floors 6 and 7 are the late floors (the Ward, the Reactor) when the run has
-## them; floor 8 the first of cycle two when it has cycles. Each {"id", "label"} for the picker.
+## them; from floor 8 all of cycle two when it has cycles. Each {"id", "label"} for the picker.
 static func move_choices(seed_: String, deck: Array, here: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var late := deck.has(Places.REACTOR)
-	var last := (Places.CYCLE_FLOORS + 1 if Places.cycles_in(deck) else Places.CYCLE_FLOORS) if late else Places.FIXED.size() - 1
+	var last := (LocalRoom.LAST_CYCLE_FLOOR if Places.cycles_in(deck) else Places.CYCLE_FLOORS) if late else Places.FIXED.size() - 1
 	for depth in range(1, last + 1):
 		if depth != here:
 			out.append({"id": str(depth), "label": move_label(seed_, deck, depth)})
@@ -3651,7 +3649,8 @@ func _ward_frame(_dt: float) -> void:
 	# WN2: with no Ward line of its own, a tape or an item in reach keeps the main game's prompt (F takes it).
 	var own_prompt := hud.prompt
 	hud.prompt = _ward_floor.prompt_line
-	if hud.prompt == "" and own_prompt != "" and (own_prompt == inv_view.prompt or own_prompt == "F  PICK UP" or own_prompt == QuotaView.CALL_PROMPT):
+	if hud.prompt == "" and own_prompt != "" and (own_prompt == inv_view.prompt or own_prompt == "F  PICK UP" or own_prompt == QuotaView.CALL_PROMPT \
+			or (dangers_view != null and is_instance_valid(dangers_view) and dangers_view.press >= 0 and own_prompt == dangers_view.press_prompt)):   # PZ4
 		hud.prompt = own_prompt
 	if _ward_floor.cut_fill >= 0.0:
 		hud.prompt_fill = _ward_floor.cut_fill
@@ -3804,8 +3803,9 @@ func _leave_ward_floor() -> void:
 		lift.visible = true
 	print("FLOOR NATIVE ward left")
 
-## The floor quota (client/quota_view.gd): the call panel shows the host's quota block, and its words go
-## under the prompt while the call button is in reach or a refused press flashes.
+## The floor quota (client/quota_view.gd): the call panel shows the host's quota block. TX2: its words are not said again
+## on the screen of a player who stands at it; the Hanging Ward's far button has no panel, so there they go under the
+## prompt while it is in reach or a refused press flashes.
 func _show_quota(s: Dictionary, now: int) -> void:
 	var c := link.client()
 	var q: Variant = c.quota() if c != null else null
@@ -3816,19 +3816,21 @@ func _show_quota(s: Dictionary, now: int) -> void:
 	# UX1: the goal stays up on the practice floor, and on a run's first floor until its first credit lands.
 	var first := c != null and first_steps.is_first_floor(c.day_index, depth)
 	hud.floor_quota_keep = practice or (first and q is Dictionary and int((q as Dictionary).get("earned", 0)) <= 0)
-	hud.quota_line = quota_view.update(q, lift, hud.prompt, now)
+	hud.quota_line = quota_view.update(q, lift, hud.prompt, now, _ward_floor == null)
 	hud.quota_tone = quota_view.tone
-	# The car waits (FD4): standing open on arrival for whoever is still aboard, the panel says who.
+	# The car waits (FD4): standing open on arrival for whoever is still aboard, the panel says who, and the screen of
+	# whoever is not at the panel.
 	car_waiting = car_waiting_shown(car_waiting_text(c.latest if c != null else null, link.names(), now), c.latest if c != null else null)
 	if car_waiting != "":
 		lift.show_quota(car_waiting, "count", true)
-		hud.quota_line = car_waiting
-		hud.quota_tone = "count"
-	# DOOR1 (client/all_aboard_view.gd): everyone still in the run aboard the boarding car, the panel and the HUD say
-	# how soon the doors close, from the host's own time to the bell. Not on the Ward (its own line counts them).
+		if not CallReach.at_panel(s, link.car, _ward_floor != null):
+			hud.quota_line = car_waiting
+			hud.quota_tone = "count"
+	# DOOR1 (client/all_aboard_view.gd): everyone still in the run aboard the boarding car, the HUD says how soon the
+	# doors close, from the host's own time to the bell (TX2: not the panel, which nobody aboard can see). Not on the Ward
+	# (its own line counts them).
 	var aboard_text := AllAboardView.text(c.latest if c != null else null, _resident_kind == "orientation") if _ward_floor == null else ""
 	if aboard_text != "":
-		lift.show_quota(aboard_text, "count", true)
 		hud.quota_line = aboard_text
 		hud.quota_tone = "count"
 	# Home for the night (FD3): the shut car's panel says so, with no voice.
@@ -3849,8 +3851,8 @@ func _show_day_lock(s: Dictionary) -> void:
 		var day: Variant = s.get("day")
 		if day is Dictionary and day.has("lossOdds"):
 			loss_rows = DayView.loss_rows(day, link.names())
-		# OD1: aboard (the host's word too) or at the call, wherever the call is (the Ward's station): client/call_reach.gd.
-		if CallReach.odds_on_hud(s, dc.latest if dc != null else null, link.car, link.call_spot):
+		# TX2: the car's own monitor has them (below); the screen lists them only in the Ward's car, which has none.
+		if CallReach.odds_on_hud(s, dc.latest if dc != null else null, _ward_floor != null):
 			hud.loss_rows = loss_rows
 	if lift != null:
 		lift.show_loss_odds(loss_rows)
@@ -3858,6 +3860,20 @@ func _show_day_lock(s: Dictionary) -> void:
 		day_view.rows = _ride_rows(s, day_view.rows)
 		lift.show_day(day_view.rows)
 		lift.set_bank_locked(day_view.locked)
+	_show_pressures()
+
+## DP1 (client/pressure_board.gd): what the floors below demand, on the prison's sheet and on the lift's day monitor.
+## Worked out once a snapshot, not once a frame.
+var _pressure_tick := -1
+func _show_pressures() -> void:
+	var c := link.client()
+	if c == null or _day_view_tick == _pressure_tick:
+		return
+	_pressure_tick = _day_view_tick
+	if lift != null:
+		lift.show_pressures(PressureBoard.ride_lines(c.latest, c.floor_deck, c.tuning))
+	if level != null and level.has_meta(&"pressure_board"):
+		(level.get_meta(&"pressure_board") as PressureBoard).show_lines(PressureBoard.board_lines(c.latest, c.floor_deck, c.tuning))
 
 ## The car waits (FD4; sim/run.gd car_waits): once the arrival doors have stood open CAR_WAIT_SHOW_MS, the
 ## words for the call panel and the HUD, "CAR WAITING FOR: DAVE" (everyone active still aboard, by name),
@@ -3998,7 +4014,8 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 			return
 		dangers_view = DangersView.new()
 		host.add_child(dangers_view)
-		dangers_view.setup({"plan": link.plan, "place": "ward" if on_ward else str(link.plan_dict.get("place", "")), "depth": int(s.get("depth", 0)),
+		# PZ4: the Ward has no floor plan of its own; the hidden one's walls muffled its sounds.
+		dangers_view.setup({"plan": null if on_ward else link.plan, "place": "ward" if on_ward else str(link.plan_dict.get("place", "")), "depth": int(s.get("depth", 0)),
 			"level": level, "floor_seed": str(link.plan_dict.get("seed", "")), "ward": _ward_floor.model if on_ward else null,
 			"ward_node": _ward_floor if on_ward else null})
 	dangers_view.me = link.my_id()
@@ -4015,6 +4032,8 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 	dangers_view.lamps = lamp_view.beams
 	dangers_view.holding = t_use if t_use != null else (mode == "game" and Input.is_action_pressed("use"))
 	dangers_view.flares = flare_view.lights
+	dangers_view.resident = (s.get("orderly", {}) as Dictionary).get("pose") if s.get("orderly") is Dictionary else null   # PZ5
+	dangers_view.counting = hide_view != null and hide_view.count_phase in ["hide", "seek"]   # PZ5
 	dangers_view.update(dg, float(s.get("hostNow", 0.0)), feet, dt)
 
 ## DG0: the down screen's words for a danger's pinned player (sim/dangers.gd pins): the helper's prompt says cut down
@@ -4385,10 +4404,6 @@ func _present(events: Array, now: int) -> void:
 			"doorsOpened", "doorsClosed":
 				if not (ty == "doorsClosed" and _doors_rang):
 					sfx.play("doors")
-				# DF1: the first floor of cycle 2 with the pressures on says, once on arrival, that the floors below are harder.
-				if ty == "doorsOpened" and str(e.get("reason", "")) == "arrival" and int(e.get("depth", 0)) == Places.cycle_start(1) and _pressure() != null:
-					inv_view.say(PRESSURE_NOTICE, now)
-					inv_view.message_until = now + PRESSURE_NOTICE_MS
 			"carLeft":
 				if str(e["reason"]) == "ride" or str(e["reason"]) == "up":
 					ride_started = now
@@ -4666,14 +4681,13 @@ func _update_remission_notice(s: Dictionary) -> void:
 
 ## The day loop on screen (a run with days; prison.md sections 3 and 6): the ride up's headline; at home
 ## the bed count, the lights-out countdown and lights out, the day board by the lift and the report board
-## in the bank room (read crisp on the screen while standing in the bank room); the morning's note. Every
+## in the bank room; the morning's note. Every
 ## number is the host's (the day block), and every time is host time against the host clock.
 func _show_day(s: Dictionary, now: int) -> void:
 	hud.rec_line = ""
 	hud.count_text = ""
 	hud.big_note = ""
 	hud.fade = 0.0
-	hud.board_lines = []
 	var dv: Variant = s.get("day")
 	if not dv is Dictionary:
 		return
@@ -4702,8 +4716,7 @@ func _show_day(s: Dictionary, now: int) -> void:
 		left = "LIGHTS OUT %d" % ceili(maxf(0.0, float(lo) - hn))
 	hud.count_text = count + ("  " + left if left != "" and not _lights_out else "")
 	_board = PrisonView.report_text(result, link.names())
-	var practice_paid := result is Dictionary and int(result.get("day", 0)) == 1 and link.rc.orientation_paid > 0
-	if practice_paid:
+	if result is Dictionary and int(result.get("day", 0)) == 1 and link.rc.orientation_paid > 0:
 		_board.insert(2, "PRACTICE PAID %d TO CREW" % link.rc.orientation_paid)
 	# G1: the Recreation Room (the host's rec block): its machines, the allowance on the HUD in the room, the award.
 	var rc_client := link.client()
@@ -4715,17 +4728,11 @@ func _show_day(s: Dictionary, now: int) -> void:
 	# The award has its own heading: with no report yet it stands alone, never under NO REPORT YET.
 	_board = RecView.board_with_award(_board, RecView.award_lines(rb, link.names()), result is Dictionary)
 	if pv != null:
-		pv.call("show_report", _board, practice_paid)
+		pv.call("show_report", _board)
 		var lines := PrisonView.day_text(day, count)
 		if left != "":
 			lines.append(left)
 		pv.call("show_day_board", lines)
-	var me: Dictionary = s["me"]
-	var cell := Vector2i(floori(float(me["x"]) / Prison.CELL_SIZE), floori(float(me["z"]) / Prison.CELL_SIZE))
-	# Anywhere in the bank room but right in front of the board itself (there the board is read on the wall).
-	if int(me["level"]) == 0 and Prison.BANK_ROOM.has_point(cell) and cell != Prison.REPORT_BOARD and not _lights_out \
-			and not _remission_readable and note_reader.open_id != REMISSION_NOTE_ID:
-		hud.board_lines = _board
 
 ## G1: the bay's request for a key (&"use", &"alt", &"hold"), sent as the inventory's op; false when the player is not
 ## at a bay or the machine asks nothing for it.
@@ -6105,7 +6112,8 @@ func _test_state() -> Dictionary:
 			"wheel": wheel_open, "wheelSel": hud.wheel_sel, "note": hud.note, "tags": hud.tags.map(func(t: Dictionary) -> String: return str(t["text"])), "tagRange": TAG_RANGE,
 			"camY": cam.position.y, "board": _board, "count": hud.count_text, "bigNote": hud.big_note,
 			"fade": hud.fade, "lightsOut": _lights_out, "goingUp": s.get("goingUp", false), "centerNote": hud.center_note,
-			"hudBoard": hud.board_lines, "dayBoard": _prison_lines("day"), "reportBoard": _prison_lines("report"), "residentDrawn": orderly.visible},
+			"dayBoard": _prison_lines("day"), "reportBoard": _prison_lines("report"),
+			"pressureBoard": Array((level.get_meta(&"pressure_board") as PressureBoard).shown) if level != null and level.has_meta(&"pressure_board") else [], "residentDrawn": orderly.visible},
 		# Findables (FD10): the host's block, what this screen shows, the reader, the day monitor's rows.
 		"find": {"host": s.get("find"), "view": search_view.describe(), "reader": note_reader.describe(), "hudPrompt": hud.prompt,
 			"fill": hud.prompt_fill, "monitor": lift.day_rows if lift != null else []},
@@ -6122,7 +6130,7 @@ func _test_state() -> Dictionary:
 		"quota": {"host": link.client().quota() if link.client() != null else null, "panel": lift.quota_text, "tone": lift.quota_tone,
 			"hud": hud.quota_line, "floorHud": hud.floor_quota_line, "floorMet": hud.floor_quota_met, "carWaiting": car_waiting, "view": quota_view.describe(), "at": [lift.quota_point().x, lift.quota_point().y, lift.quota_point().z]},
 		"dayLock": {"host": link.client().day_lock() if link.client() != null else null, "tick": int((link.client().latest as Dictionary)["tick"]) if link.client() != null and link.client().latest is Dictionary else -1,
-			"view": day_view.describe(), "viewTick": _day_view_tick, "hudLine": hud.day_line, "hudMet": hud.day_met, "monitor": lift.day_rows, "notice": Array(lift.notice_lines),"bankLocked": lift.bank_locked,
+			"view": day_view.describe(), "viewTick": _day_view_tick, "hudLine": hud.day_line, "hudMet": hud.day_met, "monitor": lift.day_rows, "pressures": Array(lift.pressure_lines), "notice": Array(lift.notice_lines),"bankLocked": lift.bank_locked,
 			"monitorAt": [lift.day_point().x, lift.day_point().y, lift.day_point().z], "subtitle": announcer.shown(link.client().quota() if link.client() != null else null),
 			"said": announcer.history.filter(func(h: Dictionary) -> bool: return str(h.moment) in ["bank_refused", "day_met", "ride", "hint_day", "hint_bank_locked", "hint_floor_not_day", "hint_stakes"])},
 		"watch": crew_watch.describe(),

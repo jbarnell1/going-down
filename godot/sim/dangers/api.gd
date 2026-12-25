@@ -34,6 +34,8 @@ class Place:
 	var hides: Array = []
 	## PZ2: whether a flare can be given in this run (else a carton).
 	var flares := false
+	## PZ5: how many players the floor's quota is set for.
+	var crew := 1
 
 	## Whether a disc of radius r at (level, x, z) touches none of keep_clear.
 	func clear(level: int, x: float, z: float, r: float) -> bool:
@@ -89,6 +91,8 @@ class Tick:
 	var tuning: Settings.Values = null
 	## Seconds since this floor's doors opened (-1 before).
 	var floor_t: float = -1.0
+	## PZ5: whether a count runs in the Playroom, the counting aloud and the search: as long as the lights are out.
+	var counting := false
 	var players: Array[Who] = []
 	## This tick's run events (read-only).
 	var events: Array[Dictionary] = []
@@ -196,3 +200,12 @@ class Asks:
 	## It gives the lure up after `secs`, or when the count ends. It finds and takes only by its own rule.
 	func lure(rec: Dictionary, at: Move.Body, reach: float, secs: float) -> bool:
 		return _do.call(&"lure", rec, [at, reach, secs])
+
+	## PZ5, the Playroom only: working this record made a noise: player `by` fills `amount` (0 to 1) of the Minder's bar, by
+	## its own rule of when that counts. `loud`: how loud it is (0 to 1); `shown`: metres on their own meter (0: not now).
+	func work(rec: Dictionary, at: Move.Body, by: String, amount: float, shown: float, loud := 1.0) -> bool:
+		return _do.call(&"work", rec, [at, by, amount, shown, loud])
+
+	## PZ5: the `of`th part of the floor's quota, for part `which` of this record, to player `id`.
+	func earn(rec: Dictionary, id: String, of: int, which: int) -> bool:
+		return _do.call(&"earn", rec, [id, of, which])

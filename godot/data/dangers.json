@@ -3,10 +3,12 @@
   "kinds": {
     "badge_doors": {"places": ["annex"], "active": false, "test_only": false},
     "breakers": {"places": ["annex"], "active": false, "test_only": false, "extra": true},
+    "counterweight": {"places": ["ward"], "active": false, "test_only": false, "extra": true},
     "failing_lights": {"places": ["clinic"], "active": false, "test_only": false},
     "grabber": {"places": ["clinic", "annex", "reactor"], "active": true, "test_only": false},
     "gusts": {"places": ["ward"], "active": false, "test_only": false},
     "lens_lock": {"places": ["clinic"], "active": false, "test_only": false, "extra": true, "needs_lamp": true},
+    "playthings": {"places": ["playroom"], "active": false, "test_only": false, "extra": true, "every": true},
     "roost": {"places": ["arboretum"], "active": false, "test_only": false},
     "snare": {"places": ["arboretum"], "active": true, "test_only": false},
     "standpipes": {"places": ["arboretum"], "active": false, "test_only": false, "extra": true},

@@ -112,6 +112,8 @@ const SECTIONS: Array = [
 	[&"danger_lens_lock", &"dangers", "THE TWO-VIEW LOCK (THE CLINIC)"],
 	[&"danger_breakers", &"dangers", "THE BREAKERS (THE ANNEX)"],
 	[&"danger_standpipes", &"dangers", "THE STANDPIPES (THE ARBORETUM)"],
+	[&"danger_counterweight", &"dangers", "THE COUNTERWEIGHT (THE WARD)"],
+	[&"danger_playthings", &"dangers", "THE PLAYTHINGS (THE PLAYROOM)"],
 	[&"danger_roost", &"dangers", "ROOSTS (THE ARBORETUM)"],
 	[&"danger_snare", &"dangers", "SNARES (THE ARBORETUM)"],
 	[&"danger_steam", &"dangers", "STEAM (THE REACTOR)"],
@@ -209,6 +211,10 @@ const ROWS: Array = [
 	[&"groundskeeper.beat", &"groundskeeper", "THE BEAT AFTER A LEAN", "it holds the pose this long when it takes nobody", "s", 0.5, 0.0, 2.0, 0.1, &"next", &"AR", F],
 	[&"groundskeeper.sweep", &"groundskeeper", "THE SWEEP LASTS", "the shears through an empty place", "s", 2.0, 0.5, 5.0, 0.5, &"next", &"AR", F],
 	[&"groundskeeper.turn", &"groundskeeper", "LISTENING TURN", "how fast its head turns while it listens", "deg/s", 30.0, 10.0, 90.0, 5.0, &"now", &"AR", F],
+	# QB1: what recording it pays (sim/hearing.gd lean_pay), of the nearness curve.
+	[&"groundskeeper.pay_come", &"groundskeeper", "ITS COMING PAYS", "in 100 of the usual pay, for recording it on its way to a noise", "in 100", 100.0, 0.0, 300.0, 5.0, &"now", &"QB1", W],
+	[&"groundskeeper.pay_far", &"groundskeeper", "ITS LEAN PAYS, FROM AFAR", "in 100 of the usual pay, at the lean's range and beyond", "in 100", 150.0, 0.0, 300.0, 5.0, &"now", &"QB1", W],
+	[&"groundskeeper.pay_near", &"groundskeeper", "ITS LEAN PAYS, AT ITS REACH", "in 100 of the usual pay, as near as it can take you", "in 100", 300.0, 0.0, 400.0, 5.0, &"now", &"QB1", W],
 	[&"noise.creep_loud", &"groundskeeper", "HEARS A CREEP ON LITTER WITHIN", "a creep on litter or gravel (on moss it is silent)", "m", 2.5, 1.0, 5.0, 0.5, &"now", &"AR", F],
 	[&"noise.walk_moss", &"groundskeeper", "HEARS A WALK ON MOSS WITHIN", "a walk on moss or worn path", "m", 3.0, 1.0, 6.0, 0.5, &"now", &"AR", F],
 	[&"noise.walk_litter", &"groundskeeper", "HEARS A WALK ON LITTER WITHIN", "a walk on leaf litter", "m", 8.0, 4.0, 14.0, 0.5, &"now", &"AR", F],
@@ -327,6 +333,8 @@ const ROWS: Array = [
 	# seed's draws are the same whatever they say. Today's are sim/ward/layout.gd SPREAD and RISE.
 	[&"ward.spread", &"ward", "HOUSES HANG APART", "times the Ward's spacing between neighbouring houses (longer walkways)", "times", 1.1, 1.0, 1.6, 0.05, &"floor", &"WG1", F],
 	[&"ward.rise", &"ward", "HOUSES HANG WITHIN", "metres above or below the lift's cottage; walkways never steeper than 1 in 5.5", "m", 1.5, 0.0, 3.0, 0.1, &"floor", &"WG1", F],
+	# QB1: the Ward's share of what its depth would ask (sim/run.gd floor_quota).
+	[&"ward.quota", &"ward", "THE WARD ASKS", "in 100 of the floor quota its depth would ask", "in 100", 100.0, 25.0, 150.0, 5.0, &"floor", &"QB1", W],
 	# Players: stamina.
 	[&"stamina.tank", &"stamina", "A FULL TANK SPRINTS FOR", "seconds of sprinting in a full tank", "s", 7.0, 3.0, 15.0, 0.5, &"now", &"LS5", F],
 	[&"stamina.refill_walk", &"stamina", "REFILL, WALKING", "empty to full", "s", 8.0, 3.0, 20.0, 0.5, &"now", &"LS5", F],
@@ -568,6 +576,25 @@ const ROWS: Array = [
 	[&"danger.standpipes.walk", &"danger_standpipes", "ALONE, THE WORST WALK", "from the lift to every pipe, back to each in order and to the chest, by the shortest open way, walking", "s", 90.0, 40.0, 240.0, 5.0, &"floor", &"DG", F],
 	[&"danger.standpipes.jam", &"danger_standpipes", "A WRONG VALVE JAMS THEM ALL", "no valve turns for this long after the three shriek; the taps can still be tested", "s", 15.0, 2.0, 60.0, 1.0, &"now", &"DG", F],
 	# END standpipes rows
+	# DANGER counterweight rows (PZ4, an extra: not one of the floor's dangers)
+	[&"danger.counterweight.hold", &"danger_counterweight", "SANDBAGS STAY ON", "after the last one was thrown; then the plate tips and all of them slide back", "s", 45.0, 10.0, 120.0, 1.0, &"now", &"DG", F],
+	[&"danger.counterweight.thud_loud", &"danger_counterweight", "A SANDBAG'S THUD CARRIES", "the Rigger hears it when it is this near the house he is at; so are the bags sliding back", "m", 15.0, 0.0, 80.0, 1.0, &"now", &"DG", F],
+	[&"danger.counterweight.creak_loud", &"danger_counterweight", "THE PLATE'S CREAK CARRIES", "the same, for somebody stepping on or off it (a walked step is 9)", "m", 9.0, 0.0, 80.0, 1.0, &"now", &"DG", F],
+	[&"danger.counterweight.pay", &"danger_counterweight", "THE ENVELOPE PAYS", "in drawers: what one drawer with credits holds on that floor, this many times over", "drawers", 3.0, 0.5, 10.0, 0.5, &"now", &"DG", F],
+	[&"danger.counterweight.walk_min", &"danger_counterweight", "PLATE TO THE BUNDLE, AT LEAST", "this long on foot, walking, without the drawbridge", "s", 8.0, 4.0, 30.0, 1.0, &"floor", &"DG", F],
+	[&"danger.counterweight.walk_max", &"danger_counterweight", "PLATE TO THE BUNDLE, AT MOST", "the same; never less than the least", "s", 20.0, 8.0, 40.0, 1.0, &"floor", &"DG", F],
+	# END counterweight rows
+	# DANGER playthings rows (PZ5, an extra: not one of the floor's dangers)
+	[&"danger.playthings.wind", &"danger_playthings", "WINDING FILLS THE BAR IN", "seconds of winding the big wind-up that fill the Minder's empty bar", "s", 22.0, 3.0, 60.0, 1.0, &"now", &"DG", F],
+	[&"danger.playthings.stage", &"danger_playthings", "ONE STAGE IS WOUND IN", "seconds of winding a third of the big wind-up takes", "s", 9.0, 2.0, 20.0, 0.5, &"now", &"DG", F],
+	[&"danger.playthings.drop", &"danger_playthings", "A DROPPED BALL ADDS", "to the Minder's bar, in 100, as the marble lands, wherever it does", "in 100", 26.0, 0.0, 100.0, 1.0, &"now", &"DG", F],
+	[&"danger.playthings.note", &"danger_playthings", "A RIGHT CHIME ADDS", "to the Minder's bar, in 100", "in 100", 5.0, 0.0, 100.0, 1.0, &"now", &"DG", F],
+	[&"danger.playthings.wrong", &"danger_playthings", "A WRONG CHIME ADDS", "to the Minder's bar, in 100", "in 100", 12.0, 0.0, 100.0, 1.0, &"now", &"DG", F],
+	[&"danger.playthings.tune", &"danger_playthings", "A NOTE OF THE TUNE ADDS", "to the Minder's bar, in 100, for each note the chimes play by themselves", "in 100", 1.0, 0.0, 100.0, 1.0, &"now", &"DG", F],
+	[&"danger.playthings.hide_reach", &"danger_playthings", "HIDERS RECORD IT WITHIN", "with the playthings on: a player sitting back in a hide records its search this near, less the further it is", "m", 7.0, 1.5, 9.0, 0.5, &"now", &"DG", F],
+	[&"danger.playthings.hide_pay", &"danger_playthings", "ITS SEARCH PAYS A HIDER", "with the playthings on, in 100 of the usual pay, close by, for a crew of four (more or less with the size of the crew)", "in 100", 200.0, 50.0, 600.0, 5.0, &"now", &"DG", W],
+	[&"danger.playthings.hide_most", &"danger_playthings", "ONE COUNT PAYS HIDERS", "with the playthings on, of what the floor asks, shared out among those hidden; as a hider's part fills, it pays less and less, to next to nothing", "in 100", 20.0, 5.0, 100.0, 0.1, &"now", &"DG", W],
+	# END playthings rows
 	# DANGER roost rows
 	[&"danger.roost.count", &"danger_roost", "ROOSTS A FLOOR", "trees with a roost of birds on an Arboretum floor (fewer when fewer fit)", "", 4.0, 0.0, 8.0, 1.0, &"floor", &"DG", W],
 	[&"danger.roost.trigger", &"danger_roost", "SETS IT OFF WITHIN", "walking or sprinting this near the tree sends the roost up (the pale ground under it)", "m", 2.5, 1.5, 4.0, 0.1, &"floor", &"DG", F],
@@ -670,6 +697,8 @@ const WIRED_IDS: Array[StringName] = [
 	&"noise.sprint", &"noise.crawl", &"noise.hide", &"noise.drop", &"noise.emote",
 	&"noise.search_open", &"noise.search_rush",
 	&"orderly.catch_dance",
+	# QB1: the lean's pay and the Ward's quota (its coming's pay waits for sim/run.gd to ask while it comes).
+	&"groundskeeper.pay_far", &"groundskeeper.pay_near", &"ward.quota",
 	# LS4: the lift and the dark.
 	&"lift.false_stop", &"lift.board", &"lift.hold", &"lift.ride",
 	# DOOR1: all aboard.
@@ -797,6 +826,13 @@ const WIRED_IDS: Array[StringName] = [
 	# DANGER standpipes wired
 	&"danger.standpipes.whistle_loud", &"danger.standpipes.tap_loud", &"danger.standpipes.pay", &"danger.standpipes.from", &"danger.standpipes.walk", &"danger.standpipes.jam",
 	# END standpipes wired
+	# DANGER counterweight wired
+	&"danger.counterweight.hold", &"danger.counterweight.thud_loud", &"danger.counterweight.creak_loud", &"danger.counterweight.pay",
+	&"danger.counterweight.walk_min", &"danger.counterweight.walk_max",
+	# END counterweight wired
+	# DANGER playthings wired
+	&"danger.playthings.wind", &"danger.playthings.stage", &"danger.playthings.drop", &"danger.playthings.note", &"danger.playthings.wrong", &"danger.playthings.tune", &"danger.playthings.hide_reach", &"danger.playthings.hide_pay", &"danger.playthings.hide_most",
+	# END playthings wired
 	# DANGER roost wired
 	&"danger.roost.count", &"danger.roost.trigger", &"danger.roost.stir", &"danger.roost.walk_floor", &"danger.roost.loud", &"danger.roost.cone", &"danger.roost.burst", &"danger.roost.away", &"danger.roost.settle", &"danger.roost.calm", &"danger.roost.lift_clear", &"danger.roost.spacing",
 	# END roost wired

@@ -43,6 +43,33 @@ static func body_at_cell(plan: Floor.FloorPlan, pos: Floor.Pos) -> Body:
 	var z := (pos.y + 0.5) * plan.cell_size
 	return Body.make(x, z, pos.level, feet_height(plan, pos.level, x, z))
 
+## A place on the wire is whole centimetres (net/protocol.gd q_body), and rounding one can carry a player who stands
+## within half a centimetre of a stair's top edge over it while the level stays: on level 0 past the top of the stair,
+## on level 1 back over the shaft. Nobody can stand in either, and no path leads there.
+const WIRE_STEP := 0.01
+
+## A rounded body on the side of a stair's top edge that its level is on: one that rounding put exactly on the edge, in
+## the cell of the other side, is put one centimetre back. Every other body is returned as it is.
+static func on_own_side(plan: Floor.FloorPlan, b: Body) -> Body:
+	if plan == null:
+		return b
+	var s := float(plan.cell_size)
+	for st in plan.stairs:
+		var vx := Floor.dir_dx(st.dir)
+		var vy := Floor.dir_dy(st.dir)
+		# A cell holds its low edges, not its high ones: a point on the edge is on the far side of a stair that
+		# climbs towards + (wrong for level 0) and on the stair itself when it climbs towards - (wrong for level 1).
+		if b.level != (0 if vx + vy > 0 else 1):
+			continue
+		var ex := st.x + vx * (st.length - 1)
+		var ey := st.y + vy * (st.length - 1)
+		if vx != 0:
+			if b.x == (ex + maxi(vx, 0)) * s and int(floor(b.z / s)) == ey:
+				return Body.make(b.x - WIRE_STEP, b.z, b.level, b.y)
+		elif b.z == (ey + maxi(vy, 0)) * s and int(floor(b.x / s)) == ex:
+			return Body.make(b.x, b.z - WIRE_STEP, b.level, b.y)
+	return b
+
 static func _stair_under(plan: Floor.FloorPlan, cx: int, cy: int) -> Floor.Stair:
 	for s in plan.stairs:
 		var vx := Floor.dir_dx(s.dir)

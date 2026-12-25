@@ -101,6 +101,9 @@ class OpenReading:
 	## Seconds since the last recording tick (0 on a recording tick).
 	var quiet: float
 	var peak_rate: float  # TypeScript: peakRate
+	## PZ5: what the needle and the ticking go by: `value`, or where a resident's pay is cut though it is as near as ever
+	## (EntityTick.shown), what the nearness alone would have made of it.
+	var shown: float
 
 	func copy() -> OpenReading:
 		var o := OpenReading.new()
@@ -110,6 +113,7 @@ class OpenReading:
 		o.duration = duration
 		o.quiet = quiet
 		o.peak_rate = peak_rate
+		o.shown = shown
 		return o
 
 class Instrument:
@@ -165,6 +169,9 @@ class EntityTick:
 	## number}; a holder it does not name is paid as usual), or null for none: the lean pays by closeness to
 	## its reach. Every other resident leaves it null, and the rate is then computed exactly as before.
 	var pay: Variant = null
+	## PZ5 (the Playroom with its playthings): the needle goes by the nearness curve times this, whatever `pay` leaves of it;
+	## 0: by what is paid, as for every other resident.
+	var shown := 0.0
 	## A Ward limb in world space, or empty for the normal body-based distance.
 	var limb := PackedVector3Array()
 	## Whether the crew's repeat factor applies to this entity's readings (true for every resident). PT4 (the
@@ -381,9 +388,11 @@ static func step_instrument(plan: Floor.FloorPlan, prev: Instrument, holder_body
 		if best.pay != null:
 			rate *= float((best.pay as Dictionary).get(holder_id, 1.0))
 		var add := rate * dt
+		var show := rate_at(best_d, tuning) * best.shown * dt if best.shown > 0.0 else add
 		if cur != null:
 			var n := cur.copy()
 			n.value = cur.value + add
+			n.shown = cur.shown + show
 			n.duration = cur.duration + dt
 			n.quiet = 0.0
 			n.peak_rate = maxf(cur.peak_rate, rate)
@@ -393,6 +402,7 @@ static func step_instrument(plan: Floor.FloorPlan, prev: Instrument, holder_body
 			cur.entity_id = best.id
 			cur.trait_name = best.trait_name
 			cur.value = add
+			cur.shown = show
 			cur.duration = dt
 			cur.quiet = 0.0
 			cur.peak_rate = rate
@@ -419,7 +429,7 @@ static func step_instrument(plan: Floor.FloorPlan, prev: Instrument, holder_body
 
 static func _set_ticking(inst: Instrument, live: bool, dt: float) -> void:
 	if inst.current != null:
-		var k := 1.0 - M.exp_js(-inst.current.value / TICK_SCALE)
+		var k := 1.0 - M.exp_js(-inst.current.shown / TICK_SCALE)
 		inst.tick_hz = TICK_MIN_HZ + (TICK_MAX_HZ - TICK_MIN_HZ) * k
 		inst.loudness = LOUDNESS_MIN + (LOUDNESS_MAX - LOUDNESS_MIN) * k
 	elif live:

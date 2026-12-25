@@ -138,6 +138,9 @@ class FloorPlan:
 	var skeleton: StringName = &""
 	## With a skeleton only: the cells (y * width + x, lower storey) of its back passage, a service way and not a street.
 	var passage := PackedInt32Array()
+	## The Annex's second layout only (sim/annex_wings.gd, `skeleton` "wings"): its 6 by 6 suites, three numbers each:
+	## the level and the low corner cell.
+	var suites := PackedInt32Array()
 
 	# Caches (TypeScript keeps these in WeakMaps keyed by the plan object).
 	var _index: PlanIndex = null
@@ -168,6 +171,7 @@ class FloorPlan:
 		p.station = station
 		p.skeleton = skeleton
 		p.passage = passage.duplicate()
+		p.suites = suites.duplicate()
 		return p
 
 class PlanIndex:
@@ -637,6 +641,8 @@ static func plan_to_plain(plan: FloorPlan) -> Dictionary:
 	if plan.skeleton != &"":
 		out["skeleton"] = String(plan.skeleton)
 		out["passage"] = Array(plan.passage)
+	if not plan.suites.is_empty():
+		out["suites"] = Array(plan.suites)
 	return out
 
 static func pos_plain(p: Pos) -> Dictionary:

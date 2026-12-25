@@ -145,7 +145,8 @@ func test_every_junction_is_dressed_like_every_other(t: T) -> void:
 	for v: AV in floors(t):
 		var own := {}
 		for d: Dictionary in v.dressing:
-			if int(d.room) < 0 and str(d.type) != "skirting" and not str(d.type).begins_with("top:"):
+			# The picture belongs to a whole stretch of hall and not to a cell: its own test below asks more of it than this.
+			if int(d.room) < 0 and not str(d.type) in ["skirting", "painting"] and not str(d.type).begins_with("top:"):
 				var key := "%d:%d,%d" % [int(d.level), (d.cell as Vector2i).x, (d.cell as Vector2i).y]
 				if not own.has(key):
 					own[key] = []
@@ -199,6 +200,69 @@ func test_every_junction_is_dressed_like_every_other(t: T) -> void:
 		junctions += int(junction_groups[g])
 	t.check(junctions > 10, "the floors have junctions to compare (%d, %d makes)" % [junctions, junction_groups.size()])
 	t.check(problems.is_empty(), "every corridor cell and junction is dressed like every other of its make (%d of %d differ: %s)" % [problems.size(), cells, "; ".join(problems.slice(0, 3))])
+
+## The picture on the long bare halls says nothing about where one is: always in pairs, face to face; as far from one end
+## of its stretch as from the other; stretches of a length all hung alike; on bare wall only; none on a short one.
+func test_the_picture_never_gives_a_direction(t: T) -> void:
+	var problems: Array[String] = []
+	var hung := 0
+	var by_length := {}
+	for v: AV in floors(t):
+		var left: Array[Dictionary] = []
+		for d: Dictionary in v.dressing:
+			if str(d.type) == "painting":
+				left.append(d)
+		hung += left.size()
+		for level in 2:
+			for ew: bool in [true, false]:
+				var dir := Vector2i(1, 0) if ew else Vector2i(0, 1)
+				var side := Vector2i(0, 1) if ew else Vector2i(1, 0)
+				for y in v.H:
+					for x in v.W:
+						var c := Vector2i(x, y)
+						if not _bare(v, level, c, side) or (_bare(v, level, c - dir, side) and v.edge_kind(level, x, y, -dir) == "open"):
+							continue
+						var cells := 1
+						while _bare(v, level, c + dir * cells, side) and v.edge_kind(level, (c + dir * cells).x, (c + dir * cells).y, -dir) == "open":
+							cells += 1
+						# Where the pictures of this stretch hang, along it, on either wall.
+						var on := {1: [] as Array[float], -1: [] as Array[float]}
+						for i in range(left.size() - 1, -1, -1):
+							var xf: Transform3D = left[i].xf
+							var o := Vector2(xf.origin.x, xf.origin.z) / S - Vector2(c)
+							var u := o.x if ew else o.y
+							var w := o.y if ew else o.x
+							var facing := roundi(xf.basis.z.x * side.x + xf.basis.z.z * side.y)
+							if int(left[i].level) != level or facing == 0 or u < 0.0 or u > cells or w < 0.0 or w > 1.0:
+								continue
+							(on[facing] as Array[float]).append(snappedf(u, 0.001))
+							left.remove_at(i)
+						(on[1] as Array).sort()
+						(on[-1] as Array).sort()
+						var where := "%d:%d,%d, %d cells" % [level, x, y, cells]
+						if on[1] != on[-1]:
+							problems.append("%s: not face to face (%s, %s)" % [where, on[1], on[-1]])
+						for u: float in on[1]:
+							if not (on[1] as Array).any(func(q: float) -> bool: return absf(q - (cells - u)) < 0.002):
+								problems.append("%s: the one at %.2f has none as far from the other end" % [where, u])
+							if u < 0.3 or u > cells - 0.3:
+								problems.append("%s: the one at %.2f runs past the bare wall" % [where, u])
+						if (on[1] as Array).is_empty() != (cells < Dress.PAINTING_FROM):
+							problems.append("%s: %d pairs" % [where, (on[1] as Array).size()])
+						if by_length.get(cells, on[1]) != on[1]:
+							problems.append("%s: hung unlike others of its length" % where)
+						by_length[cells] = on[1]
+		t.check(left.is_empty(), "every picture hangs in a bare stretch of hall (%d do not)" % left.size())
+	t.check(hung > 0, "the floors have pictures (%d)" % hung)
+	t.check(problems.is_empty(), "the pictures give no direction (%d: %s)" % [problems.size(), "; ".join(problems.slice(0, 4))])
+
+static func _bare(v: AV, level: int, c: Vector2i, side: Vector2i) -> bool:
+	if c.x < 0 or c.y < 0 or c.x >= v.W or c.y >= v.H or v.lv.kind(level, c.x, c.y) != "corridor":
+		return false
+	for pc: Furniture.Piece in v.lv.pieces:
+		if pc.room < 0 and pc.level == level and Rect2i(c * 200, Vector2i(200, 200)).intersects(pc.foot):
+			return false
+	return v.edge_kind(level, c.x, c.y, side) == "wall" and v.edge_kind(level, c.x, c.y, -side) == "wall"
 
 # --- 3 and 4 --------------------------------------------------------------------------------------
 

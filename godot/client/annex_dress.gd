@@ -10,7 +10,7 @@
 # Shape, room_xf), from its shape and kind alone, never its position or a random draw, so same-shaped rooms are
 # dressed identically down to the mug; it is recorded in the view's `records`, which same_shape_problems compares.
 # A corridor cell gets only what its own walls decide (skirting, sockets on every fourth straight cell, a planter
-# on a balcony rail), so every junction looks like every other junction of its make (tests/test_annex_dress.gd).
+# on a balcony rail; the picture on long bare stretches, _paintings), so every junction looks like every other junction of its make (tests/test_annex_dress.gd).
 # Wall pieces stand at most PROUD off the wall face where the Temp's sticky notes go (annex_notes_view.gd draws them
 # 1.8 cm off it), so a note always draws in front; crew marks lie on the floor, where only the skirting reaches.
 extends RefCounted
@@ -32,6 +32,12 @@ const SOCKET_Y := 0.3
 const SWITCH_Y := 1.15
 const TRAY_Y := 2.85
 const PLANTER_Y := 2.32
+## The picture on the long bare halls (_paintings): its size, the height of its middle, how long a bare stretch has to be
+## to get one, and how long a stretch one pair is for (cells).
+const PAINTING := Vector2(0.96, 0.66)
+const PAINTING_Y := 1.66
+const PAINTING_FROM := 5
+const PAINTING_EACH := 8
 
 const SKIRT := Color(0.4, 0.34, 0.25)
 const SKIRT_TOP := Color(0.46, 0.4, 0.3)
@@ -67,6 +73,7 @@ static func dress(v: AV) -> void:
 			(v.hide_rects[int(level_of[int(d.piece)])] as Array).append((d.rect as Rect2).grow(0.01))
 	_skirting(v)
 	_corridors(v)
+	_paintings(v)
 	for r: Dictionary in v.lv.plan.rooms:
 		_room(v, r)
 	_balconies(v)
@@ -288,6 +295,69 @@ static func _corridors(v: AV) -> void:
 					var out := Vector3(d.x, 0, d.y)
 					var line := Vector3(cc.x, 0, cc.z) + out * (S * 0.5)
 					plate(v, level, -1, c, "socket", wall_xf(level, line, -out, SOCKET_Y))
+
+## Every stretch of hall with bare wall on both sides: {level, from: its first cell, dir: along it, cells}. Bare is a
+## solid wall and no corridor cupboard; a doorway, an opening or a turn ends the stretch.
+static func bare_stretches(v: AV) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for level in 2:
+		for dir: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
+			var side := Vector2i(dir.y, dir.x)
+			for a in (v.H if dir.x == 1 else v.W):
+				var n := 0
+				for b in (v.W if dir.x == 1 else v.H) + 1:
+					var c := dir * b + side * a
+					if c.x < v.W and c.y < v.H and v.lv.kind(level, c.x, c.y) == "corridor" \
+							and v.edge_kind(level, c.x, c.y, side) == "wall" and v.edge_kind(level, c.x, c.y, -side) == "wall" \
+							and (n == 0 or v.edge_kind(level, c.x, c.y, -dir) == "open") and not _cupboard(v, level, c):
+						n += 1
+						continue
+					if n > 0:
+						out.append({"level": level, "from": c - dir * n, "dir": dir, "cells": n})
+					n = 0
+	return out
+
+static func _cupboard(v: AV, level: int, c: Vector2i) -> bool:
+	for pc: Furniture.Piece in v.lv.pieces:
+		if pc.room < 0 and pc.level == level and Rect2i(c * 200, Vector2i(200, 200)).intersects(pc.foot):
+			return true
+	return false
+
+## The same picture everywhere: a hall like this one, with a door it has not got. On a long bare stretch it hangs on both
+## walls, face to face, evenly spaced from both ends. So every stretch of a length is hung alike and looks the same from
+## either end and from either side: it says how long the hall is, which one sees, and never which way one is walking.
+static func _paintings(v: AV) -> void:
+	for st: Dictionary in bare_stretches(v):
+		var cells := int(st.cells)
+		if cells < PAINTING_FROM:
+			continue
+		var level := int(st.level)
+		var dir: Vector2i = st.dir
+		var along := Vector3(dir.x, 0, dir.y)
+		var side := Vector3(dir.y, 0, dir.x)
+		var first := v.lv.cell_center(level, (st.from as Vector2i).x, (st.from as Vector2i).y)
+		var start := Vector3(first.x, 0, first.z) - along * (S * 0.5)
+		var pairs := maxi(1, roundi(float(cells) / PAINTING_EACH))
+		for i in pairs:
+			var at := start + along * (cells * S * (i + 0.5) / pairs)
+			for out: Vector3 in [side, -side]:
+				_painting(v, level, wall_xf(level, at + out * (S * 0.5), -out, PAINTING_Y))
+
+## One: its face PROUD off the wall, and the frame's four edges back to it (from the picture's own outer pixels).
+static func _painting(v: AV, level: int, xf: Transform3D) -> void:
+	var st := v.lv._st(level, xf.origin.x, xf.origin.z, "apaint")
+	var n := xf.basis.z
+	var x := xf.basis.x * (PAINTING.x * 0.5)
+	var y := xf.basis.y * (PAINTING.y * 0.5)
+	var o := xf.origin + n * PROUD
+	AV.picture(st, o, n, PAINTING.x, PAINTING.y, Rect2(0, 0, 1, 1))
+	for e: Array in [[x, y, Rect2(0.985, 0, 0.01, 1)], [-x, -y, Rect2(0.005, 0, 0.01, 1)], [y, -x, Rect2(0, 0.005, 1, 0.01)], [-y, x, Rect2(0, 0.985, 1, 0.01)]]:
+		var a: Vector3 = o + e[0] + e[1]
+		var b: Vector3 = o + e[0] - e[1]
+		var u: Rect2 = e[2]
+		AV.quad(st, a, a - n * PROUD, b - n * PROUD, b, u.position, u.position, u.end, u.end, (e[0] as Vector3).normalized(), Color.WHITE)
+	v.dressing.append({"level": level, "room": -1, "cell": _cell_of(o), "type": "painting", "xf": xf,
+		"boxes": [[Vector3(PAINTING.x, PAINTING.y, PROUD), Vector3(0, 0, PROUD * 0.5), Color.WHITE]]})
 
 ## One room, in its canonical frame: sockets on every other wall slot, a switch beside each doorway, a
 ## cable tray, and planters high on the atrium's walls.

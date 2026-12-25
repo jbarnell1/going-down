@@ -52,7 +52,8 @@ class GRig:
 	var off := {}
 	var events: Array[Dictionary] = []
 
-	func _init(seed: String, on: bool, tuning: Dictionary = {}) -> void:
+	## `toys`: PZ5, in a run with the Playroom's playthings (sim/dangers/playthings.gd), as the hiding pay reads it.
+	func _init(seed: String, on: bool, tuning: Dictionary = {}, toys := false) -> void:
 		var rules := HostRules.new(true, 4, Places.FULL)
 		rules.quota = true
 		rules.playroom_tuned = true
@@ -61,6 +62,8 @@ class GRig:
 		rules.minder_calm = true
 		rules.economy_fix = true
 		rules.minder_instr = on
+		if toys:
+			rules.add_playthings()
 		st = rules.prepare(Run.create_run(seed, IDS, Places.FULL))
 		if not tuning.is_empty():
 			st = Run.with_tuning(st, tuning)
@@ -141,8 +144,8 @@ class GRig:
 
 ## One hidden player's count: p2 sits in a hide (peeking or not), p0 starts the count from far off and leaves the
 ## floor, the others are off it. Returns {close, min, earned, found, ok} for p2 over that count's search.
-static func one_count(i: int, on: bool, peeking: bool, tuning: Dictionary = {}, t: T = null) -> Dictionary:
-	var r := GRig.new("pt4-instr-%d" % i, on, tuning)
+static func one_count(i: int, on: bool, peeking: bool, tuning: Dictionary = {}, t: T = null, toys := false) -> Dictionary:
+	var r := GRig.new("pt4-instr-%d" % i, on, tuning, toys)
 	r.to_away()
 	r.off["p1"] = true
 	r.off["p3"] = true
@@ -238,6 +241,95 @@ func test_sitting_back_records_a_close_search_only_with_the_flag(t: T) -> void:
 	t.check(three >= needed, "three close searches (median %.0f: %.0f) fill the floor's quota %.0f" % [med, three, needed])
 	t.check(med < needed, "one close search alone (median %.0f) does not fill the quota %.0f" % [med, needed])
 	t.note("%d seeds: %d close searches, median %.0f credits, three %.0f, the floor's quota %.0f (a player's share %.0f)" % [n, on_close.size(), med, three, needed, share])
+
+## PZ5: in a run with the Playroom's playthings who sits back records further off and fading, not to an edge. The toys are
+## that floor's main pay, so three close searches need not fill it: they are good for a part of it, for a crew of any size,
+## and the searches that came near and paid nothing before now pay.
+const PLAY_THREE := 0.7
+## (On the quick set's handful of searches the median says less.)
+const PLAY_THREE_QUICK := 0.5
+func test_with_the_playthings_hiding_pays_from_further_off(t: T) -> void:
+	var r := GRig.new("pt4-instr-0", true, {}, true)
+	t.check(Run.playthings(r.st), "(a run with them)")
+	var last := INF
+	for k in 141:
+		var pay := Run.play_hide_pay(r.st, 0.05 * k)
+		t.check(pay <= last + 1e-9 and last - pay < 0.08 * Run.PLAY_HIDE_PAY or k == 0, "at %.2f m: never more than nearer, never a step down (%.3f after %.3f)" % [0.05 * k, pay, last])
+		last = pay
+	t.check(Run.play_hide_pay(r.st, Run.MINDER_INSTR_REACH + 0.5) > 0.0, "half a metre past the old edge still pays")
+	t.check(last < 1e-6 and Run.play_hide_pay(r.st, Run.PLAY_HIDE_REACH + 1.0) == 0.0, "and nothing past its reach")
+	# As the floor asks more of more people, a search pays them more: the same part of it for one and for eight.
+	var parts := {}
+	for crew: int in [1, 2, 4, 8]:
+		var s := r.st.copy()
+		var people: Array[Run.RunPlayer] = []
+		for k in crew:
+			var p := (r.st.players[0] as Run.RunPlayer).copy()
+			p.id = "q%d" % k
+			people.append(p)
+		s.players = people
+		parts[crew] = Run.play_hide_pay(s, 1.0) / float(Run.floor_quota(s.depth, crew, s.tuning, 1.0, s.economy_fix))
+	for crew: int in [1, 2, 8]:
+		t.check(absf(parts[crew] / parts[4] - 1.0) < 0.05, "crew of %d: the same part of its floor as four get (%.3f)" % [crew, parts[crew] / parts[4]])
+	# The same searches without the playthings and with them.
+	var n := 8 if t.quick else 60
+	var close: Array = []
+	var none := [0, 0]
+	var woken: Array = []
+	var needed := 0.0
+	for i in n:
+		var was := one_count(i, true, false)
+		var got := one_count(i, true, false, {}, null, true)
+		t.check(was["ok"] and got["ok"], "seed %d: a count started" % i)
+		needed = float(got["share"]) * IDS.size()
+		none[0] += 1 if float(was["earned"]) < 1.0 else 0
+		none[1] += 1 if float(got["earned"]) < 1.0 else 0
+		if float(was["earned"]) < 1.0 and float(got["min"]) <= Run.PLAY_HIDE_REACH - 1.0:
+			woken.append(float(got["earned"]))
+		if bool(got["close"]):
+			close.append(float(got["earned"]))
+	t.check(close.size() >= (1 if t.quick else 15), "close searches seen: %d" % close.size())
+	var three := median(close) * SEARCHES / needed
+	t.note("%d searches: paid nothing %d, before %d; %d close, three of them %.2f of the floor; of those that paid nothing before and came within %.0f m %d, median %.0f" % [n, none[1], none[0], close.size(), three, Run.PLAY_HIDE_REACH - 1.0, woken.size(), median(woken)])
+	var least := PLAY_THREE_QUICK if t.quick else PLAY_THREE
+	t.check(three >= least, "three close searches pay %.2f of the floor, %.2f at least" % [three, least])
+	t.check(three < 1.0, "and do not fill it: the toys do")
+	t.check(none[1] < none[0] and not woken.is_empty() and median(woken) > 0.0, "searches that paid nothing before pay: %d of %d still nothing, before %d" % [none[1], n, none[0]])
+
+## The needle and the ticking go by how close it is, whatever is still paid: the same search beside a hider who is paid in
+## full and beside one whose part of the count is long full.
+func test_the_needle_goes_by_nearness_and_not_by_pay(t: T) -> void:
+	var seen := 0
+	for i in (4 if t.quick else 12):
+		var rigs: Array[GRig] = []
+		for full: bool in [false, true]:
+			var r := GRig.new("pt4-instr-%d" % i, true, {}, true)
+			r.to_away()
+			r.off["p1"] = true
+			r.off["p3"] = true
+			r.into("p2", CR.a_hide(r.st.plan, i + 1))
+			if r.provoke("p0"):
+				r.off["p0"] = true
+				rigs.append(r)
+		if rigs.size() < 2:
+			continue
+		var bad := ""
+		var most := [0.0, 0.0]
+		while rigs[0].st.seek.counting and rigs[1].st.seek.counting:
+			rigs[1].st.play_hid = [int(rigs[1].st.seek.counts), {"p2": 1e6}]
+			var got: Array = []
+			for k in 2:
+				rigs[k].step()
+				var inst := rigs[k].mem("p2").instrument
+				got.append([inst.needle, inst.tick_hz, inst.current.shown if inst.current != null else 0.0, inst.ticks])
+				most[k] = maxf(most[k], inst.current.value if inst.current != null else 0.0)
+			if got[0] != got[1] and bad == "":
+				bad = str(got)
+		t.eq(bad, "", "seed %d: the same needle and the same ticking, tick for tick" % i)
+		if most[0] > 50.0:
+			seen += 1
+			t.check(most[1] < most[0] * 0.15, "seed %d: (and paid %.0f and %.0f)" % [i, most[0], most[1]])
+	t.check(seen > 0, "searches that came near were seen: %d" % seen)
 
 # ---------------------------------------------------------------------------------------------
 # 3. Per player and per count.

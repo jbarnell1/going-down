@@ -84,7 +84,7 @@ static func _doorway(lv: Level, level: int, a: Vector2i, b: Vector2i, mid: Vecto
 		if grime.a > 0.0:
 			col = tint.lerp(grime, smoothstep(0.25, 0.9, lv.corruption(level, c.x, c.y)) * 0.8)
 		var centre := mid + n * 0.5
-		var group := GROUP if str(lv.plan.get("skeleton", "")) == "" else GROUP_SPINE
+		var group := GROUP_SPINE if str(lv.plan.get("skeleton", "")) == "spine" else GROUP
 		var key := "%d_%d_%d_dframe" % [level, int(floor(centre.x / (Level.S * group))), int(floor(centre.z / (Level.S * group)))]
 		if not sts.has(key):
 			var st := SurfaceTool.new()

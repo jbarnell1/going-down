@@ -26,6 +26,12 @@ var prompt := ""
 var look := {}
 var lamps := {}
 var flares := {}
+## PZ5: where the floor's resident is drawn from ({x, y, z, level, ...}, or null), set by client/main.gd each frame: the
+## playthings (client/dangers/playthings_view.gd) go quieter as it comes near, so whoever works one still hears it.
+var resident: Variant = null
+## PZ5: whether this screen's count is on, the counting aloud or the search (client/hide_view.gd count_phase; set by
+## client/main.gd each frame): as long as it is, no plaything can be worked.
+var counting := false
 ## PZ1: the thing F would work this frame: its prompt ("" for none) and its number (-1), from a kind's press_of.
 var press_prompt := ""
 var press := -1

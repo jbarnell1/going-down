@@ -341,6 +341,9 @@ func _lobby_text(now: float) -> String:
 	# SK1: the run's deck draws the Clinic's skeletons; the client draws its floors with the same deck.
 	if host != null and rules != null and rules.with_skeletons:
 		lobby["skeletons"] = true
+	# SK3: the run's deck draws the Annex's layouts; likewise.
+	if host != null and rules != null and rules.with_annex2:
+		lobby["annex2"] = true
 	if orientation_review:
 		lobby["orientation"] = true
 	if host != null and host.state.orientation_resume != null:
@@ -625,7 +628,9 @@ func _start(now: float) -> void:
 		# SK1: a second Clinic skeleton (off unless started with skeletons=1).
 		not (ward_review or reactor_review or orientation_review) and HostRules.skeletons_by_arg(),
 		# NF1: who has left the game is not counted (gone_mark=0 switches it off).
-		not (ward_review or reactor_review or orientation_review) and HostRules.gone_mark_by_arg())
+		not (ward_review or reactor_review or orientation_review) and HostRules.gone_mark_by_arg(),
+		# SK3: the Annex's second layout (off unless started with annex2=1).
+		not (ward_review or reactor_review or orientation_review) and HostRules.annex2_by_arg())
 	# RX4: the Reactor's stopped engine is solid when started with engine_solid=1 (the home server is).
 	if not (ward_review or reactor_review or orientation_review) and HostRules.engine_solid_by_arg():
 		rules.add_engine_solid()

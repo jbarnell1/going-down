@@ -303,7 +303,7 @@ const EMOTES: Array[String] = ["wave", "look_behind", "pray", "dance_spin", "dan
 ## 2 or deeper, so cycle 1 and a run without them send exactly what they did before:
 ##  - the world's floor extensions gain "pressure": [near light (metres, the reach every screen draws), heals left to
 ##    the crew on this floor (-1: no limit), [ids of players whose Field Dressing help here is still free]], decoded as
-##    "pressure" {light, heals, free};
+##    "pressure" {light, heals, free}; DP1: in the prison, before a descent with them, [-1, -1, []];
 ##  - the inventory's refusal "invRefused" gains why "noHeals" (smelling salts with no heals left on the floor).
 ## The last one standing and the wipe (sim/last_stand.gd; LS1, North Star B7). Only in a run with it, so a run without it
 ## sends exactly what it did before:
@@ -380,8 +380,9 @@ static func q2(x: float) -> float:
 static func q3(x: float) -> float:
 	return Pose.q3(x)
 
-static func q_body(b: Move.Body) -> Move.Body:
-	return Move.Body.make(q2(b.x), q2(b.z), b.level, q2(b.y))
+## With the floor's `plan` the rounded body stays on its own side of a stair's top edge (sim/move.gd on_own_side).
+static func q_body(b: Move.Body, plan: Move.Floor.FloorPlan = null) -> Move.Body:
+	return Move.on_own_side(plan, Move.Body.make(q2(b.x), q2(b.z), b.level, q2(b.y)))
 
 ## G1: the "rec" block on the wire (see INV_OPS's note).
 static func enc_rec(b: Dictionary) -> Array:
@@ -750,12 +751,7 @@ static func enc_world(w: Dictionary) -> Array:
 			extensions["term"] = Contract.enc(w["terminal"])
 		# SR1 (sim/split.gd view): one player's own exposure, false calm and false sights; only in that player's world.
 		if w.get("split") != null:
-			var sp: Dictionary = w["split"]
-			var rows := []
-			for g: Dictionary in sp["sights"]:
-				rows.append([SPLIT_KINDS.find(str(g["kind"])), int(g["id"]), str(g["who"]), q3(g["x"]), q3(g["y"]), q3(g["z"]),
-					int(g["level"]), q3(g["yaw"]), q3(g["from"]), q3(g["until"]), q3(g["gone"])])
-			extensions["split"] = [q3(sp["e"]), 1 if sp["calm"] else 0, rows]
+			extensions["split"] = enc_own("split", w["split"])
 		if w.get("orderly2") != null:
 			extensions["o2"] = [_enc_orderly(w["orderly2"]), int(w.get("reloc2", 0)), enc_watch(w["watch2"]) if w.get("watch2") != null else 0]
 		if w.get("tenant") != null:
@@ -770,9 +766,7 @@ static func enc_world(w: Dictionary) -> Array:
 			var pr: Dictionary = w["pressure"]
 			extensions["pressure"] = [q3(pr["light"]), int(pr["heals"]), (pr["free"] as Array).duplicate()]
 		if w.get("nerve") != null:
-			var nerve: Array = w["nerve"].duplicate()
-			nerve[0] = q3(nerve[0])
-			extensions["nerve"] = nerve
+			extensions["nerve"] = enc_own("nerve", w["nerve"])
 		if w.get("lamps") != null:
 			var lamps := []
 			for l: Dictionary in w["lamps"]:
@@ -986,7 +980,7 @@ static func dec_tune(c: _V, w: Variant) -> Array:
 	if a.size() == 1:
 		return [rev]
 	var list: Array = []
-	for ew: Variant in _a(c, a[1], 0, 256):
+	for ew: Variant in _a(c, a[1], 0, Settings.ROWS.size()):
 		if not ew is Array or (ew as Array).size() != 2 or not (ew as Array)[0] is String or not _is_num((ew as Array)[1]):
 			continue
 		var id := StringName((ew as Array)[0])
@@ -1229,7 +1223,19 @@ static func dec_day(c: _V, w: Variant) -> Dictionary:
 		out["lossOdds"] = loss_odds
 	return out
 
-## The JSON text of a world snapshot (computed once per tick, shared by every client's snapshot).
+## HN1: a block of the world's extensions that is one player's own (net/host.gd _own_blocks), on the wire.
+static func enc_own(key: String, block: Variant) -> Array:
+	if key == "split":
+		var rows := []
+		for g: Dictionary in block["sights"]:
+			rows.append([SPLIT_KINDS.find(str(g["kind"])), int(g["id"]), str(g["who"]), q3(g["x"]), q3(g["y"]), q3(g["z"]),
+				int(g["level"]), q3(g["yaw"]), q3(g["from"]), q3(g["until"]), q3(g["gone"])])
+		return [q3(block["e"]), 1 if block["calm"] else 0, rows]
+	var nerve: Array = (block as Array).duplicate()
+	nerve[0] = q3(nerve[0])
+	return nerve
+
+## The JSON text of a world snapshot (the host writes one step's worlds with net/world_text.gd: the same text, once).
 static func world_json(w: Dictionary) -> String:
 	return JsJson.stringify(enc_world(w))
 
@@ -1634,6 +1640,7 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 		# Practice pop times, or -1 for a prop the party has not reached. The state survives late entry.
 		if extensions.has("leaps"):
 			if not (_is_num(extensions["leaps"]) and float(extensions["leaps"]) == 1.0):
+				c.bad = true
 				return {}
 			out["leaps"] = true
 		if extensions.has("orientationStandees"):

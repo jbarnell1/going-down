@@ -115,6 +115,15 @@ static func blit(img: Image, text: String, at: Vector2i, col: Color, scale := Ve
 						if p.x >= 0 and p.y >= 0 and p.x < img.get_width() and p.y < img.get_height():
 							img.set_pixelv(p, col)
 
+## TX2: a picture of writing as its texture takes it (Level.text_material): SHARP times as fine, with its mipmaps, so
+## that from afar a stroke grows thin and does not drop out, and from near its edge stays an edge.
+const SHARP := 4
+static func sharp(img: Image) -> Image:
+	var out := img.duplicate() as Image
+	out.resize(img.get_width() * SHARP, img.get_height() * SHARP, Image.INTERPOLATE_NEAREST)
+	out.generate_mipmaps()
+	return out
+
 ## Wraps text into lines of at most `max_chars` characters, on spaces.
 static func wrap(text: String, max_chars: int) -> PackedStringArray:
 	var out := PackedStringArray()

@@ -283,8 +283,8 @@ func late_archive_path(run_seed_: String) -> String:
 
 ## The fixed floors and any additional places available in the seeded deck; with the game's deck, the late floors
 ## too (place &"ward" at HostRules.WARD_DEPTH, &"reactor" at HostRules.REACTOR_DEPTH: overlays on that depth's plan),
-## and the start of cycle 2 (FL2: CYCLE_TWO, floor 8, the Clinic again; floors 9 to 14 are not listed).
-const CYCLE_TWO := {"depth": 8, "place": &"clinic"}
+## and the whole of cycle 2 (FL2: floors 8 to LAST_CYCLE_FLOOR, the same places again, harder).
+const LAST_CYCLE_FLOOR := 2 * Places.CYCLE_FLOORS
 
 static func playtest_destinations(seed_: String, deck: Array[StringName]) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -299,7 +299,9 @@ static func playtest_destinations(seed_: String, deck: Array[StringName]) -> Arr
 	if deck == Places.FULL:
 		out.append({"depth": HostRules.WARD_DEPTH, "place": &"ward"})
 		out.append({"depth": HostRules.REACTOR_DEPTH, "place": &"reactor"})
-		out.append(CYCLE_TWO.duplicate())
+		for depth in range(Places.CYCLE_FLOORS + 1, LAST_CYCLE_FLOOR + 1):
+			var local := depth - Places.CYCLE_FLOORS
+			out.append({"depth": depth, "place": Places.FIXED[local] if local < Places.FIXED.size() else (&"ward" if local == HostRules.WARD_DEPTH else &"reactor")})
 	return out
 
 ## Start a fresh sandbox run at a destination on this machine. Reopening the same floor uses the same seed.
@@ -417,7 +419,9 @@ func start_run() -> void:
 		# SK1: a second Clinic skeleton, the full deck (skeletons=0 switches it off).
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.skeletons_alone_by_arg(),
 		# NF1: who has left the game is not counted, the full deck (gone_mark=0 switches it off).
-		Session.deck == Places.FULL and not _orientation_playtest and HostRules.gone_mark_by_arg())
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.gone_mark_by_arg(),
+		# SK3: the Annex's second layout, the full deck (annex2=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.annex2_alone_by_arg())
 	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
 	if HostRules.hoist_alone_by_arg():
 		rules.add_hoist()
@@ -427,6 +431,12 @@ func start_run() -> void:
 	# PZ3: the Arboretum's standpipes, with the full deck (standpipes=0 takes them out).
 	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.standpipes_alone_by_arg():
 		rules.add_standpipes()
+	# PZ4: the Hanging Ward's counterweight, with the full deck (counterweight=0 takes it out).
+	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.counterweight_alone_by_arg():
+		rules.add_counterweight()
+	# PZ5: the Playroom's playthings, with the full deck (playthings=0 takes them out).
+	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.playthings_alone_by_arg():
+		rules.add_playthings()
 	# RX4: the Reactor's stopped engine is solid, with the full deck (engine_solid=0 takes it out).
 	if Session.deck == Places.FULL and not _orientation_playtest and HostRules.engine_solid_alone_by_arg():
 		rules.add_engine_solid()

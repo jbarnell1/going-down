@@ -8,11 +8,15 @@ const Entity = preload("res://sim/entity.gd")
 const Run = preload("res://sim/run.gd")
 const Bot = preload("res://sim/bot.gd")
 const Clinic = preload("res://sim/clinic.gd")
+const Annex = preload("res://sim/annex.gd")
+const Places = preload("res://sim/places.gd")
 const Rng = preload("res://sim/rng.gd")
 const M = preload("res://sim/jsmath.gd")
 const Stamina = preload("res://sim/stamina.gd")
 
 const WAIT_DT := 0.05
+## Whether the waits are on Annex floors with their own resident (tests/prop_annex_layouts.gd), not on the Clinic.
+static var annex := false
 ## Where the Orderly starts, hunting: this many cells' walk from the landing (drawn per wait).
 const ORDERLY_FROM_CELLS: Array[int] = [6, 14]
 
@@ -41,7 +45,7 @@ static func wait_start(seed: String, depth: int, n: int) -> Run.RunState:
 	for k in n:
 		ids.append("p%d" % k)
 	var base := Run.create_run(seed, ids)
-	var plan := Clinic.generate_clinic(seed, depth)
+	var plan := Annex.generate_annex(seed, depth) if annex else Clinic.generate_clinic(seed, depth)
 	var car := Run.car_geometry(plan)
 	var dist := Floor.distances_from(plan, plan.landing)
 	var cands: Array = []
@@ -53,7 +57,7 @@ static func wait_start(seed: String, depth: int, n: int) -> Run.RunState:
 		if Floor.is_walkable(plan, p.level, p.x, p.y):
 			cands.append(p)
 	var at: Floor.Pos = Rng.make_rng(seed).fork("orderly").pick(cands)
-	var orderly := Entity.create_orderly(plan)
+	var orderly := Places.create_resident(plan) if annex else Entity.create_orderly(plan)
 	orderly.body = Move.body_at_cell(plan, at)
 	orderly.mode = &"hunting"
 	var st := base.copy()

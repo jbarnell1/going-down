@@ -18,17 +18,17 @@ const PrisonView = preload("res://client/prison_view.gd")
 const HOLD_SECONDS := 0.6
 
 ## The bay's prompt for a convict with no credits saved (the allowance is never more than their savings).
-const NO_CREDITS_TEXT := "NOTHING SAVED TO STAKE."
+const NO_CREDITS_TEXT := "NO CREDITS TO STAKE."
 ## G2F: the bay's prompt (and the "poor" refusal) when the savings are under every stake the bay could offer: it names
 ## the savings, so it never reads as a spent allowance or a bug.
-const POOR_TEXT := "YOU HAVE %d SAVED."
+const POOR_TEXT := "YOU HAVE %d CREDITS."
 ## G2F (the UX judge): after the player's own play lands, the stake prompt waits this long, so the landed result and
 ## the machine's card are seen clear of it.
 const HOLD_AFTER := 1.5
 
 ## What a refusal says, by the host's why (the inventory's note style). "closed" is said by when it happened.
 const REFUSED := {
-	"poor": "NOT ENOUGH CREDITS SAVED.",
+	"poor": "NOT ENOUGH CREDITS.",
 	"open": "FINISH THIS PLAY FIRST.",
 	"stake": "NOT THAT STAKE.",
 	"bay": "STAND AT THE BAY TO PLAY.",

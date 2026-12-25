@@ -41,6 +41,11 @@ class DangerFloor:
 	## DG0R4: lures asked on the last danger step (the Playroom's Minder, sim/seek.gd FloorInput.lures):
 	## [x, z, level, reach, secs].
 	var lures: Array = []
+	## PZ5: the noise of the playthings worked on the last danger step, for the Minder's bar on the next run tick
+	## (sim/seek.gd FloorInput.works): [player id, how much of it (0 to 1), how loud (0 to 1)].
+	var works: Array = []
+	## PZ5: the spell of work going on: [when it began, player id -> the noise they made in it, the most of these].
+	var spell: Array = [-INF, {}, 0.0]
 	## Prompts: [record id, text, reach].
 	var prompts: Array = []
 	## Test channel: record id -> state to force at the next step.
@@ -67,6 +72,8 @@ class DangerFloor:
 		d.pins = pins
 		d.heard = heard
 		d.lures = lures
+		d.works = works
+		d.spell = spell
 		d.prompts = prompts
 		d.forced = forced
 		d.last = last
@@ -205,6 +212,22 @@ static func resident_solids_with(d: DangerFloor, plan: Floor.FloorPlan, base: Mo
 		var r: Array = d.solids[key]
 		s.add(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]))
 	return s
+
+## PZ5: the danger boxes alone, for the Minder, which walks round them (its walk knows no furniture); null without any.
+static var _own_of: Array = [null, null]
+static func own_solids(d: DangerFloor, cell_size: float) -> Move.Solids:
+	if d == null or d.solids.is_empty():
+		return null
+	if not is_same(_own_of[0], d.solids):
+		var s := Move.Solids.new()
+		s.cell_size = cell_size
+		var keys: Array = d.solids.keys()
+		keys.sort()
+		for key: String in keys:
+			var r: Array = d.solids[key]
+			s.add(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]))
+		_own_of = [d.solids, s]
+	return _own_of[1]
 
 static func _segment_hits_box(ax: float, az: float, bx: float, bz: float, box: PackedFloat64Array) -> bool:
 	# Liang-Barsky clip of the segment against the box.
