@@ -36,7 +36,9 @@ try {
   const parsed = JSON.parse(status.body);
   const play = await get('/play/?bots=3');
   if (parsed.godotBuild) {
-    expect('Play opens the promoted browser build with companions', play.status === 302 && play.location === '/godot/?bots=3');
+    expect('Play goes to the Windows download', play.status === 302 && play.location === '/godot/?bots=3');
+    const download = await get('/godot/');
+    expect('the Windows download page answers', download.status === 200 && /href="\/godot\/GoingDown[^"]*\.(zip|exe)"/.test(download.body));
   } else {
     expect('Play works before the first promotion', play.status === 200);
   }

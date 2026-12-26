@@ -6,10 +6,12 @@
 //                             of the tests: run it on purpose after changing a rule (godot/tests/README.md).
 //                             `-- ref_run prop_blackout` records only those test files; `-- --full`
 //                             records only the full-size property counts (slow: hours).
-// npm run godot:export -- server -> the dedicated server: godot/export/server/GoingDownServer.x86_64 (Linux, headless)
-// npm run godot:export     -> import the assets, export godot/export/web and godot/export/windows/GoingDown.exe,
-//                             then give the web build its start-up helper (tools/web_ready.mjs) and
-//                             precompress it for the hub (node hub/precompress.mjs)
+// npm run godot:export     -> a release's two builds, from one import with one build id: the Windows game
+//                             (godot/export/windows/GoingDown.exe) and the Linux server
+//                             (godot/export/server/GoingDownServer.x86_64)
+// npm run godot:export -- windows | server | web  -> only the builds named. The browser game is no longer released
+//                             (the owner, 26 Dec 2026); `web` still makes it in godot/export/web, with its start-up
+//                             helper (tools/web_ready.mjs) and compressed copies (hub/precompress.mjs)
 // node godot/tools/godot.mjs golden-diff DIR -> the same summary, comparing the goldens in DIR with godot/tests/golden/
 // node godot/tools/godot.mjs import   -> only the import pass (assets, the global class list)
 // npm run godot:reference  -> HISTORICAL: the TypeScript dumpers that produced the reference the first
@@ -23,6 +25,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BUILD_ID_FILE } from './pack.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..');
@@ -66,7 +69,8 @@ function errorLines(out) {
  * Writes godot/build_id.gd (not in git) for net/build_info.gd: the short commit, plus "-dirty" when godot/
  * has changes not yet committed (the import's own churn of default_bus_layout.tres is not counted, so the
  * game and the server exported from one commit always get the same id). The server refuses a client
- * whose id differs from its own. Returns the id.
+ * whose id differs from its own. The same id goes in godot/build_id.txt, which the exports carry as plain text, so
+ * tools/pack.mjs can read it from a finished build (the script is packed compressed). Returns the id.
  */
 function writeBuildId() {
   const git = (args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
@@ -76,6 +80,7 @@ function writeBuildId() {
   const changes = (st.stdout ?? '').split(/\r?\n/).filter((l) => l.trim() && !l.endsWith('godot/default_bus_layout.tres'));
   if (changes.length > 0) id += '-dirty';
   writeFileSync(join(project, 'build_id.gd'), `# Written by npm run godot:export (tools/godot.mjs); not in git. See net/build_info.gd.\nextends RefCounted\n\nconst BUILD := "${id}"\n`);
+  writeFileSync(join(project, BUILD_ID_FILE), `${id}\n`);
   return id;
 }
 
@@ -138,9 +143,14 @@ if (command === 'reference') {
 } else if (command === 'import') {
   process.exit(importPass() ? 0 : 1);
 } else if (command === 'export') {
-  // Which builds: `web`, `windows`, `server` (the Linux headless server), or web and windows (default).
+  // Which builds: `windows`, `server` (the Linux headless server), `web`; with no name, the two a release needs.
   const which = rest.filter((a) => !a.startsWith('--'));
-  const want = (k) => (which.length === 0 ? k !== 'server' : which.includes(k));
+  const unknown = which.filter((k) => !['windows', 'server', 'web'].includes(k));
+  if (unknown.length > 0) {
+    console.error(`no build named ${unknown.join(', ')}: windows, server or web`);
+    process.exit(2);
+  }
+  const want = (k) => (which.length === 0 ? k !== 'web' : which.includes(k));
   console.log(`build id: ${writeBuildId()}`);
   if (!importPass()) process.exit(1);
   const out = join(project, 'export');

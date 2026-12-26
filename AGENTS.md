@@ -4,7 +4,7 @@ Instructions for any coding agent working in this repository. Read this whole fi
 
 ## What this is
 
-**Going Down** is an original co-op first-person horror game for up to eight players, designed around four. A crew of convicts rides a lift down through a buried city, records the things that live on each floor, and banks the pay. It is built in Godot 4.7.2 with typed GDScript, one codebase. A downloaded Windows exe is the main way to play; a small Linux server at the owner's house runs the rules; a browser build is the backup.
+**Going Down** is an original co-op first-person horror game for up to eight players, designed around four. A crew of convicts rides a lift down through a buried city, records the things that live on each floor, and banks the pay. It is built in Godot 4.7.2 with typed GDScript, one codebase. A downloaded Windows exe is the way to play; a small Linux server at the owner's house runs the rules. The browser build is no longer released (the owner, 26 Dec 2026: "We can drop the browser").
 
 The first game night is **Friday 20 November 2026**. Features freeze on the Thursday evening before it. After that, only fixes.
 
@@ -66,15 +66,15 @@ Set `GODOT` to the console build of the engine. On the owner's PC that is `tools
 npm run godot:test -- --quick        # every test file, small sizes. About 20 minutes. Run by the commit hook.
 npm run godot:test -- prop_ready     # only the named test files
 npm run godot:test                   # everything at default sizes
-npm run godot:export                 # web and Windows builds into godot/export/
-npm run godot:export -- server       # the Linux server build
+npm run godot:export                 # a release's two builds into godot/export/: the Windows game and the Linux server
+npm run godot:export -- windows      # only the one named (windows, server; web still makes the old browser build)
 node godot/tools/godot.mjs import    # the import pass; needed after a merge or a fresh checkout
-node godot/tools/hotfix.mjs "what is new"            # tests, export, playthroughs, promote, package, server export
+node godot/tools/hotfix.mjs "what is new"            # tests, export, playthroughs, promote, package; opens no window
 node godot/tools/hotfix.mjs --dry-run "what is new"  # print the same steps without running them
 node hub/track.mjs show              # the tracker; its commands are listed at the top of hub/track.mjs
 ```
 
-Scripted playthroughs in `godot/tools/` drive the real game: `play_web.mjs`, `play_desktop.mjs`, `play_down.mjs`, `play_day.mjs`, `play_ready.mjs`, `play_settings.mjs`, `play_hide_tuned.mjs`, `net_local.mjs`, `sound_web.mjs`, `mix_check.mjs`. Each prints a line ending in passed and failed counts. Give each its own port; two runs on one port fail in confusing ways.
+Scripted playthroughs in `godot/tools/` drive the real game: `play_desktop.mjs` (the release's gate, with `--headless=1` and again with `--quota=20`), `play_down.mjs`, `play_day.mjs`, `play_ready.mjs`, `play_settings.mjs`, `play_hide_tuned.mjs`, `net_local.mjs`, `mix_check.mjs`. `play_web.mjs` and `sound_web.mjs` work only on a browser build made by name. Each prints a line ending in passed and failed counts. Give each its own port; two runs on one port fail in confusing ways.
 
 To check that one script still parses: `"$GODOT" --headless --path godot --check-only --script res://<file>`.
 
@@ -117,7 +117,7 @@ Claim the build on issue #1 and in the private log before starting the promote c
 
 1. Tests green on the commit.
 2. Export, then the scripted playthroughs on that export.
-3. `node godot/tools/hotfix.mjs "<what is new>"` does all of that and then promotes: it copies the build to `play/`, writes `play/BUILD.txt`, makes the zip for friends, and exports the server.
+3. `node godot/tools/hotfix.mjs "<what is new>"` does all of that and then promotes: it copies the build to `play/`, writes `play/BUILD.txt`, and makes the zip for friends. The export makes the game and the server together, and promote refuses a pair whose build ids differ.
 4. Deploy the server and the exe together. The game refuses to join a server with a different build id.
 5. Test from outside: a real client through the public address.
 

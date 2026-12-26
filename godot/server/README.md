@@ -87,7 +87,7 @@ between the cost line in the log, default 60).
 The Linux build and the container (on the Linux box; this PC cannot run either):
 
 ```sh
-npm run godot:export -- server          # on the PC: godot/export/server/GoingDownServer.x86_64
+npm run godot:export                    # on the PC: the game and godot/export/server/GoingDownServer.x86_64, one build id
 # copy godot/export/server/GoingDownServer.x86_64 and godot/server/Dockerfile to the Linux box, then there:
 docker build -t going-down-server -f Dockerfile .          # in the folder holding both files
 printf 'GD_JOIN_SECRET=%s\n' 'your passphrase here' > ~/going-down.env && chmod 600 ~/going-down.env

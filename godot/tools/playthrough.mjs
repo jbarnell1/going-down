@@ -1,6 +1,6 @@
 // First copied from the client trial on 16 Nov 2026; this file is now edited here (see godot/README.md).
-// The scripted playthrough, the same for the browser build (tools/play_web.mjs) and the Windows
-// build (tools/play_desktop.mjs): step out, the clean side, the corrupted side, the Orderly's corridor,
+// The scripted playthrough of the Windows build (tools/play_desktop.mjs; tools/play_web.mjs still runs it on a browser
+// build made by name): step out, the clean side, the corrupted side, the Orderly's corridor,
 // watch it (it does not move), turn away (it moves), take a reading, call the lift, back off in the blinks,
 // get into a hide at the blackout warning (tools/careful.mjs: alone a catch is the wipe since the owner's
 // 17 Nov changes), come back when the lights return, board on BANK, bank and ride UP to the prison; read the
@@ -10,7 +10,10 @@
 // Minder's grab (North Star A11) and the screen is the held view, with no drop to the floor.
 // Every step is asserted from the rules' state as the bridge reports it; a picture at each step.
 // driver: { cmd(text) -> reply, screenshot(path), wait(ms), close(), consoleLines: [] }
-// opts: { shots (folder), only, report (file name), firstFrameMs, busPeaks (desktop: assert sound by bus) }
+// opts: { shots (folder), only, report (file name), firstFrameMs, busPeaks (desktop: assert sound by bus), noPictures (no
+//   window: nothing is drawn, so no picture is saved or measured), quota (N: the game runs with the floor quota on, capped
+//   at N. The call is refused before a reading and accepted after it, BANK is refused because the day's quota is not met,
+//   and the run ends on the floor below, where the count starts again) }
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chooseHide, getIn, getOut, hideForTheWait, hidesOf, safeHide } from './careful.mjs';
@@ -33,18 +36,21 @@ const NEXT_FLOOR = nextDepth(MORNING);
 mkdirSync(shots, { recursive: true });
 const cmd = driver.cmd;
 let caughtShots = 0;
+const picture = async (file) => {
+  if (opts.noPictures) return;
+  await driver.screenshot(join(shots, file));
+  console.log('  shot', file);
+};
 const state = async () => {
   const s = JSON.parse(await cmd('state'));
   // Being taken is up to the Orderly, not the script: picture it whenever it happens (first time only).
   if (s.client.noise && caughtShots === 0) {
     caughtShots = 1;
     await driver.wait(700); // past the hard cut to black, into the noise
-    await driver.screenshot(join(shots, 'caught-1-noise.png'));
-    console.log('  shot caught-1-noise.png');
+    await picture('caught-1-noise.png');
   } else if (s.client.wentDown && caughtShots === 1) {
     caughtShots = 2;
-    await driver.screenshot(join(shots, 'caught-2-went-down.png'));
-    console.log('  shot caught-2-went-down.png');
+    await picture('caught-2-went-down.png');
   }
   return s;
 };
@@ -54,8 +60,7 @@ const results = [];
 const shot = async (name) => {
   shotN++;
   const file = `${String(shotN).padStart(2, '0')}-${name}.png`;
-  await driver.screenshot(join(shots, file));
-  console.log('  shot', file);
+  await picture(file);
   return file;
 };
 const check = (name, ok, detail = '') => {
@@ -187,6 +192,31 @@ check('corrupted side: far from the lift', corrupt.c > 0.6, `mean corruption ${c
 await shot('corrupted-corridor');
 if (only === 'first') { await finish(); }
 
+// ---- 3b. With the floor quota on: at the lift with nothing recorded, the panel counts from nothing and the call is refused.
+const quotaN = opts.quota ?? 0;
+const refusedCall = async (where, landing) => {
+  await until((s) => s.phase === 'away', 20000, 100);
+  await cmd(`teleport ${landing.level} ${landing.x} ${landing.y}`);
+  await wait(200);
+  let q = await state();
+  await cmd(`face ${q.quota.at[0]} ${q.quota.at[2]} ${q.quota.at[1]}`);
+  q = await until((s) => s.me.canCall === true && s.quota?.panel === `RECORDED 0 OF ${quotaN}`, 3000, 50);
+  check(`${where}, nothing recorded: the host wants ${quotaN}, and the panel reads RECORDED 0 OF ${quotaN}`,
+    q.me.canCall === true && q.quota?.host?.needed === quotaN && q.quota.host.earned === 0 && q.quota.panel === `RECORDED 0 OF ${quotaN}`,
+    `can call ${q.me.canCall}, host ${JSON.stringify(q.quota?.host)}, panel "${q.quota?.panel}"`);
+  const refused = q.events.callRefused ?? 0;
+  const called = q.events.called ?? 0;
+  await cmd('call');
+  q = await until((s) => (s.events.callRefused ?? 0) > refused, 3000, 30);
+  await soundCheck(`${where}: the refusal's buzz is heard`, 'UI', 500);
+  await wait(400);
+  q = await state();
+  check(`${where}: the call is refused, the car does not come, the panel says NOT YET`,
+    (q.events.callRefused ?? 0) === refused + 1 && (q.events.called ?? 0) === called && q.phase === 'away' && q.quota.view.lastFlash === `NOT YET: 0 OF ${quotaN}`,
+    `refusals ${q.events.callRefused ?? 0}, called ${q.events.called ?? 0}, phase ${q.phase}, flash "${q.quota.view.lastFlash}"`);
+};
+if (quotaN) await refusedCall('floor 1', plan.landing);
+
 // ---- 4. The Orderly: stand down its sightline (or, off any listed one, an open line), up to 10 m off, and
 // watch it. The far start is not always on a listed sightline (tools/orderly_spot.mjs); the rules say whether
 // it is seen from a spot, and the first that sees it is used.
@@ -255,6 +285,12 @@ if (s.client.caught) await until((s) => !s.client.noise, 4000);
 await cmd(`face ${plan.car.doorX} ${plan.car.doorZ} 2.0`);
 s = await until((s) => s.me.canCall === true, 3000);
 check('at the lift, the call button is in reach', s.me.canCall === true, `phase ${s.phase}, prompt "${s.client.prompt}", at (${s.me.cell.x},${s.me.cell.y})`);
+if (quotaN) {
+  const said = s.client.spoken.find((id) => id.startsWith('quota_'));
+  check('the reading meets the quota: the host says so once, the announcer too, and the panel reads QUOTA MET. CALL THE CAR.',
+    s.events.quotaMet === 1 && s.quota.host.earned >= quotaN && said !== undefined && s.quota.panel === 'QUOTA MET. CALL THE CAR.',
+    `quotaMet ${s.events.quotaMet ?? 0}, host ${JSON.stringify(s.quota.host)}, spoken ${said ?? 'no quota line'}, panel "${s.quota.panel}"`);
+}
 await cmd('call');
 s = await until((s) => s.phase === 'coming', 3000, 50);
 const calledAt = s.t;
@@ -355,7 +391,9 @@ await shot('blackout-emergency-strips');
 // blackout is still dark: the mean of this blackout frame at the lowest, the default and the highest setting.
 // Measured on the picture as the tape draws it: the crisp layers over it (the display, the hide's dark
 // inside, which the setting does not change) are hidden for these three frames.
-{
+if (opts.noPictures) {
+  console.log('  SKIP the brightness range on the blackout\'s picture: no window, nothing is drawn (the brightness sums are proved by prop_brightness_curve in the quick tests; without --headless=1 this measures the picture)');
+} else {
   const luma = {};
   await cmd('overlays 0');
   for (const [name, level] of [['min', 0], ['max', 20], ['default', 10]]) {
@@ -437,6 +475,29 @@ await cmd(`look ${(Math.atan2(plan.car.inX, plan.car.inZ) * 180) / Math.PI} -55`
 await wait(500);
 await shot('vote-bank');
 await cmd('look ' + ((Math.atan2(plan.car.inX, plan.car.inZ) * 180) / Math.PI) + ' 0');
+
+// ---- 8b. With the quota on, the day's quota is a lock (North Star V30): one reading does not meet it, so BANK is refused, the
+// car goes DOWN and the voice says so. On the next floor the count starts again although the tape is still held. The run
+// ends there: banking, the prison and day 2 are the run without a quota's.
+if (quotaN) {
+  const next = nextDepth(1);
+  await cmd('timescale 4');
+  s = await until((s) => s.depth === next && s.client.built === next && s.doorsOpen, 60000, 100);
+  await cmd('timescale 1');
+  const said = s.client.spoken.find((id) => id.startsWith('bank_refused_'));
+  check(`the day's quota is not met: BANK is refused and said so, and the car goes down to floor ${next}`,
+    s.depth === next && s.client.built === next && s.events.bankRefused === 1 && said !== undefined && s.client.goingUp !== true && s.day?.result == null,
+    `depth ${s.depth}, refusals ${s.events.bankRefused ?? 0}, spoken ${said ?? 'no line'}, owed ${s.day?.quota}, result ${JSON.stringify(s.day?.result ?? null)}`);
+  const held = s.tapes.value;
+  const pn = JSON.parse(await cmd('plan'));
+  await cmd('move 1 0 0 0');
+  await until((s) => !s.me.aboard, 4000, 30);
+  await wait(500);
+  await cmd('stopmove');
+  await refusedCall(`floor ${next}, with the tape from floor 1 (${held.toFixed(1)}) still held`, pn.landing);
+  check('floor 1\'s tape is still held', held > 0, `value ${held.toFixed(1)}`);
+  await finish();
+}
 
 // ---- 9. The bell; banked; the car rides UP to the prison (the game's run is a run of days: no end
 // screen). The numbers on screen are the host's settled day (the snapshot's day block).

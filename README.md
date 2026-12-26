@@ -1,6 +1,6 @@
 # Going Down
 
-A co-op suspense game for Windows, with a browser build as the backup. A crew rides an elevator down through a building that gets worse on every floor, and gets paid for getting close to the things that live there.
+A co-op suspense game for Windows. A crew rides an elevator down through a building that gets worse on every floor, and gets paid for getting close to the things that live there.
 
 The civilisation above never stopped building upward: hospitals on top of TV stations on top of storage halls, each new age laid over the last. You are convicts, sentenced to explore what is underneath. Earn enough down there and you buy your freedom.
 
@@ -55,7 +55,7 @@ npm run godot:test -- --quick
 npm run godot:export
 ```
 
-The Windows build lands in `godot/export/windows/`. Open `godot/project.godot` in the editor to run it from source.
+The Windows game lands in `godot/export/windows/` and the Linux server in `godot/export/server/`. Open `godot/project.godot` in the editor to run it from source.
 
 ## Credits and inspirations
 

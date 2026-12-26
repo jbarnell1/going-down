@@ -3,8 +3,8 @@
 This folder is the game, in Godot 4.7: the rules, ported from `src/sim/*.ts` to typed GDScript and
 proved to behave exactly like the TypeScript rules; the client that draws and plays them (copied in
 from `spikes/godot-client`); the network (`net/`) and the home server (`server/`). It plays with no
-TypeScript and no Node at run time. The Windows build is the main way to play; the browser build is
-the backup. Alone or with friends the game runs the same way: the client talks to a host through the
+TypeScript and no Node at run time. The Windows build is the way to play; the browser
+build is no longer released (26 Dec 2026) and is made only by name. Alone or with friends the game runs the same way: the client talks to a host through the
 network client. Alone, that host is a room inside the game (`net/local_room.gd`); with friends it is
 the server.
 
@@ -34,7 +34,7 @@ godot/
                       desktop checks (playthrough.mjs, play_web.mjs, play_desktop.mjs, sound_web.mjs,
                       measure_web.mjs, serve.mjs; careful.mjs: waiting for the car in a hide, as a
                       careful player does now that a catch alone is the wipe); the network checks (net_local.mjs, play_net.mjs); the
-                      mix (mix_check.gd + mix_check.mjs, sfx_levels.gd)
+                      mix (mix_check.gd + mix_check.mjs, sfx_levels.gd); pack.mjs (what is inside a finished build)
   export/             the builds and the playthroughs' pictures (ignored by git)
 ```
 
@@ -50,14 +50,14 @@ npm run godot:test -- --quick --shards=auto  # the same in several engines at on
 npm run godot:test -- ref_rng prop_clinic  # only these test files
 npm run godot:test -- --full             # property tests at the Vitest sizes (slow: see Timing)
 npm run godot:reference                  # regenerate tests/reference/ from src/ (needs Node; installs tsx here)
-npm run godot:export                     # import, export export/web and export/windows/GoingDown.exe, precompress
-npm run godot:export -- server           # the Linux headless server: export/server/GoingDownServer.x86_64
+npm run godot:export                     # a release's two builds: export/windows/GoingDown.exe and export/server/GoingDownServer.x86_64
+npm run godot:export -- server           # only the Linux headless server (or: windows, web)
 node godot/tools/net_local.mjs 4451      # the network end to end on this PC (server + 3 players + probes, ~2 min)
 node godot/tools/play_net.mjs --port=4460  # two game windows and a browser on one server (see Playing together)
 node godot/tools/godot.mjs import        # only the import pass (assets, the client's class names)
 node godot/tools/sync_client.mjs         # copy the client in again from spikes/godot-client
 node godot/tools/night_logs.mjs --ssh USER@HOST  # game night: fetch the server's log over ssh, save it, summarise it
-node godot/tools/hotfix.mjs "the fix"    # game night: tests, export, playthroughs, promote, package, server; prints the deploy
+node godot/tools/hotfix.mjs "the fix"    # a release: tests, export, playthroughs with no window, promote, package; prints the deploy
 node godot/tools/hotfix.mjs --dry-run "the fix"  # the same steps and deploy commands, nothing run
 ```
 
@@ -66,7 +66,8 @@ Game night's logs (server/README.md "The night's log"): every game keeps its own
 a heartbeat, its error lines and F9 reports to the server, which prints them as JSON lines with its own
 (joins, leaves, runs, catches, tick cost). F9 in the game sends a report ("Report sent, thank you").
 `npm run godot:export` writes the build id (the commit) into the builds; the server refuses a game of
-another build with "Your game is out of date".
+another build with "Your game is out of date". The builds also carry it as plain text (`build_id.txt`), which
+`npm run godot:promote` reads: a game and a server with different ids are not promoted.
 
 The runner itself, without npm:
 
@@ -138,9 +139,8 @@ then `npm run godot:test`. The reference files are small enough to commit (about
 ## Playing it
 
 ```sh
-npm run godot:export                                    # both builds (about 2 minutes, most of it compressing the wasm)
-node godot/tools/serve.mjs godot/export/web 4440 &      # then open http://127.0.0.1:4440/ ; stop the server afterwards
-godot/export/windows/GoingDown.exe                      # the main build: nothing else needed beside it
+npm run godot:export                                    # the Windows game and the Linux server (under a minute)
+godot/export/windows/GoingDown.exe                      # nothing else needed beside it
 ```
 
 The game opens on the start screen: PLAY ALONE (in the middle of the screen) starts a run in a room
@@ -205,22 +205,25 @@ new ones. One switch decides it for every view (`client/figures.gd`); a view who
 draws its old figure. Only the picture changes: where the rules put a resident, its reach, its timings and
 its sounds are the same with either.
 
-`npm run godot:export -- web` or `-- windows` builds one. URL parameters and desktop
+`npm run godot:export -- windows`, `-- server` or `-- web` builds one. URL parameters and desktop
 arguments (`seed=`, `quality=`, `entity=0`, `auto=1`, `testport=`, `--bench=`) are the client's,
-unchanged: see `spikes/godot-client/README.md`. After the web export `godot:export` runs
-`node hub/precompress.mjs godot/export/web` (the hub serves the compressed copies only when they are
-newer than the files).
+unchanged: see `spikes/godot-client/README.md`. The browser build is not part of a
+release and the hub does not serve it: `-- web` makes it with its start-up helper (`tools/web_ready.mjs`, whose own
+test is `web_ready.test.mjs`) and compressed copies, which takes about 10 minutes; then
+`node godot/tools/serve.mjs godot/export/web 4440` serves it at http://127.0.0.1:4440/.
 
 Checks (start `powershell -NoProfile -ExecutionPolicy Bypass -File .local/guard-mouse.ps1 -Minutes 9 &`
 beside any of them; the game never captures the mouse under `auto=1` or `navigator.webdriver`):
 
 ```sh
-node godot/tools/play_web.mjs 4440         # browser playthrough; set GD_BROWSER_CHANNEL=msedge to use installed Edge
+node godot/tools/play_desktop.mjs --headless=1             # the release's gate: the Windows build with no window (no guard needed)
+node godot/tools/play_desktop.mjs --headless=1 --quota=20  # the same with the floor quota on
+node godot/tools/play_desktop.mjs          # the same playthrough in a 960x540 window, with pictures and the brightness of the blackout measured
+node godot/tools/play_web.mjs 4440         # a browser build made by name; set GD_BROWSER_CHANNEL=msedge to use installed Edge
 node godot/tools/sound_web.mjs 4440        # browser sound after a real click, then each recording against the rules
                                            # (trolley only while it moves unseen, hum gone in the dark): must PASS;
                                            # with --query=&mute=1 must FAIL
 node godot/tools/mix_check.mjs             # headless busy minute, every bus measured against the voice (GODOT set)
-node godot/tools/play_desktop.mjs          # Windows build in a 960x540 window, 33 checks incl. bus peaks
 node godot/tools/measure_web.mjs 4440      # sizes, cold first frame, frame times and the cost of playing alone
 node godot/tools/play_net.mjs --port=4460  # multiplayer: 27 checks, pictures in godot/export/shots/net/
 ```

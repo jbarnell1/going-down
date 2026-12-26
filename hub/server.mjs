@@ -1,11 +1,12 @@
 // The hub: one small always-on server for checking in on the game.
 //   /            links and the current build
-//   /play/       the promoted browser game; falls back to .live/ before the first promotion
+//   /godot/      the promoted Windows game to download
+//   /play/       goes to /godot/; before the first promotion, the first browser version from .live/
 //   /status      the loop's progress file and the newest screenshots and renders
 //   /questions   open questions for the owner to answer; answers are saved to .local/answers.json
 // No dependencies. Binds to localhost only; put it behind a private reverse proxy to reach it remotely.
 import http from 'node:http';
-import { promises as fs, createReadStream, existsSync } from 'node:fs';
+import { promises as fs, createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,41 +53,15 @@ async function readJson(file, fallback) {
   try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return fallback; }
 }
 
-async function serveFile(res, file) {
+async function serveFile(res, file, extra = {}) {
   try {
     const st = await fs.stat(file);
     if (!st.isFile()) return false;
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Content-Length': st.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      'Content-Length': st.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra,
     });
     createReadStream(file).pipe(res);
-    return true;
-  } catch { return false; }
-}
-
-// A game build's file: sent compressed when a precompressed copy at least as new sits beside it
-// (hub/precompress.mjs writes them), and checked by ETag so a returning player does not download
-// the engine again while a new build still shows up at once.
-async function serveBuild(req, res, file) {
-  try {
-    const st = await fs.stat(file);
-    if (!st.isFile()) return false;
-    const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
-    const head = {
-      'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Cache-Control': 'no-cache', ETag: etag, Vary: 'Accept-Encoding', 'X-Content-Type-Options': 'nosniff',
-    };
-    if (req.headers['if-none-match'] === etag) { res.writeHead(304, head); res.end(); return true; }
-    const accepts = String(req.headers['accept-encoding'] ?? '');
-    let body = file, size = st.size;
-    for (const [enc, ext] of [['br', '.br'], ['gzip', '.gz']]) {
-      if (!new RegExp(`\\b${enc}\\b`).test(accepts)) continue;
-      const cs = await fs.stat(file + ext).catch(() => null);
-      if (cs && cs.isFile() && cs.mtimeMs >= st.mtimeMs) { body = file + ext; size = cs.size; head['Content-Encoding'] = enc; break; }
-    }
-    res.writeHead(200, { ...head, 'Content-Length': size });
-    createReadStream(body).pipe(res);
     return true;
   } catch { return false; }
 }
@@ -114,9 +89,27 @@ async function promotedBuild() {
   const dir = path.join(ROOT, 'play');
   const build = await readJson(path.join(dir, 'build.json'), null);
   if (typeof build?.commit !== 'string' || !build.commit.trim()) return null;
-  const required = ['index.html', 'index.js', 'index.wasm', 'index.pck'];
-  const files = await Promise.all(required.map((name) => fs.stat(path.join(dir, 'web', name)).catch(() => null)));
-  return files.every((file) => file?.isFile() && file.size > 0) ? build : null;
+  const game = await fs.stat(path.join(dir, 'GoingDown.exe')).catch(() => null);
+  return game?.isFile() && game.size > 0 ? build : null;
+}
+
+// What a visitor downloads: the zip made for this build (scripts/package-godot.mjs names it in build.json), or the game
+// itself while there is none. Never an older build's zip.
+async function windowsDownload(build) {
+  const named = typeof build.zip === 'string' && /^GoingDown-[0-9-]+\.zip$/.test(build.zip) ? build.zip : null;
+  for (const name of [named, 'GoingDown.exe']) {
+    const st = name && (await fs.stat(path.join(ROOT, 'play', name)).catch(() => null));
+    if (st?.isFile() && st.size > 0) return { name, file: path.join(ROOT, 'play', name), size: st.size };
+  }
+  return null;
+}
+
+async function downloadPage(build) {
+  const d = await windowsDownload(build);
+  return page('Going Down for Windows', `<h1>Going Down for Windows</h1>
+<p>Build <strong>${esc(build.commit)}</strong>, ready ${esc(build.promotedAt || build.builtAt || '')}.<br>${esc(build.note || '')}</p>
+<div class="tiles"><a class="tile" href="/godot/${esc(d.name)}"><strong>Download</strong><span>${esc(d.name)}, ${Math.round(d.size / 1048576)} MB</span></a></div>
+<p>${d.name.endsWith('.zip') ? 'Unzip it on a Windows PC and run GoingDown.exe.' : 'Run it on a Windows PC.'} The game is no longer played in the browser.</p>`);
 }
 
 async function apiStatus() {
@@ -139,7 +132,8 @@ const page = (title, body, refresh = '') => `<!doctype html><html lang="en"><hea
 ${body}</main></body></html>`;
 
 async function home() {
-  const v = await promotedBuild() ?? await readJson(path.join(LIVE, 'version.json'), null);
+  const promoted = await promotedBuild();
+  const v = promoted ?? await readJson(path.join(LIVE, 'version.json'), null);
   const qs = await readJson(QUESTIONS, { questions: [] });
   const ans = await readJson(ANSWERS, {});
   const open = qs.questions.filter((q) => !ans[q.id]).length;
@@ -148,7 +142,9 @@ async function home() {
     : '<p>No build has been deployed yet. The first one appears here after the loop finishes project setup.</p>';
   return page('Going Down hub', `<h1>Going Down</h1>${build}
 <div class="tiles">
-<a class="tile" href="/play/"><strong>Play</strong><span>The last known-good build. Add <code>?bots=3</code> to fill the crew with bots.</span></a>
+${promoted
+    ? '<a class="tile" href="/godot/"><strong>Play</strong><span>Download the last known-good build for Windows.</span></a>'
+    : '<a class="tile" href="/play/"><strong>Play</strong><span>The last known-good build. Add <code>?bots=3</code> to fill the crew with bots.</span></a>'}
 <a class="tile" href="/status"><strong>Progress</strong><span>The roadmap, what is being built right now, and every new picture and asset as it lands.</span></a>
 <a class="tile" href="/questions"><strong>Questions</strong><span>${open} waiting for you. The loop carries on with defaults until you answer.</span></a>
 </div>`);
@@ -227,17 +223,16 @@ const server = http.createServer(async (req, res) => {
       const file = ok ? inside(ROOT, rel) : null;
       return (file && (await serveFile(res, file))) || send(res, 404, 'Not found', 'text/plain');
     }
-    // The Godot browser build kept on this PC (builds are not in git).
+    // The promoted Windows game. An old browser build left on this PC is never served.
     if (p === '/godot') return send(res, 302, '', 'text/plain', { Location: '/godot/' });
     if (p.startsWith('/godot/')) {
-      let rel = p.slice('/godot/'.length) || 'index.html';
-      if (rel.endsWith('/')) rel += 'index.html';
-      // The checked build first (npm run godot:promote), then the newest export, then the older trial builds.
-      const dir = [['play', 'web'], ['godot', 'export', 'web'], ['spikes', 'godot-client', 'export', 'web'], ['spikes', 'godot-trial', 'export', 'web']]
-        .map((p) => path.join(ROOT, ...p)).find((d) => existsSync(path.join(d, 'index.html'))) ?? path.join(ROOT, 'godot', 'export', 'web');
-      const file = inside(dir, rel);
-      const hidden = /\.(br|gz)$/i.test(rel);
-      return (file && !hidden && (await serveBuild(req, res, file))) || send(res, 404, 'No Godot build on this machine', 'text/plain');
+      const build = await promotedBuild();
+      const rel = p.slice('/godot/'.length);
+      if (!build) return send(res, 404, page('No build yet', '<h1>No Windows build yet</h1><p>Check <a href="/status">Progress</a>.</p>'));
+      if (rel === '' || rel === 'index.html') return send(res, 200, await downloadPage(build));
+      const d = await windowsDownload(build);
+      const asked = d && rel === d.name;
+      return (asked && (await serveFile(res, d.file, { 'Content-Disposition': `attachment; filename="${d.name}"` }))) || send(res, 404, 'Not found', 'text/plain');
     }
     if (p === '/play' || p === '/play/' || p === '/play/index.html') {
       if (await promotedBuild()) return send(res, 302, '', 'text/plain', { Location: '/godot/' + url.search });

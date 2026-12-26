@@ -4,25 +4,31 @@
 // Steps:
 //   clean      godot/ and scripts/ have nothing uncommitted (the build id is the commit: net/build_info.gd)
 //   tests      the quick test set in several engines (npm run godot:test -- --quick --shards=auto), skipped when
-//              the commit hook's green stamp names HEAD's tree; then the sharded runner's and the night log
-//              summary's own tests
-//   export     npm run godot:export (writes the build id, imports, exports the web build and GoingDown.exe)
-//   play_web   the browser playthrough on the new web build (a local static server, headless Chromium)
+//              the commit hook's green stamp names HEAD's tree; then the sharded runner's, the night log
+//              summary's and this release chain's own tests
+//   export     npm run godot:export (writes the build id, imports, exports the two builds of a release:
+//              godot/export/windows/GoingDown.exe and godot/export/server/GoingDownServer.x86_64)
+//   exported   node godot/tools/exported_server_check.mjs: the EXPORTED builds, not the project folder: the
+//              Windows exe as a server from a folder holding only the exe (it must read its data, take a
+//              player and post the Annex's sticky notes), every data file inside the Linux server's pack, and
+//              the same build id in both
+//   play_desktop  the scripted playthrough on the new GoingDown.exe, with no window (--headless=1): a day alone, the
+//              prison, day 2 and the ride to the next floor
+//   play_desktop_quota  the same with the floor quota on (--quota=20): the call refused until enough is recorded, BANK
+//              refused while the day's quota is not met, and the count starting again on the next floor
 //   play_down  the down-then-out check, two game processes, no windows (--headless=1)
 //   net_local  the network end to end: the server, three players, the probes, the night's log
 //   play_late  floors 6 and 7 with two players on the real server, quick (node godot/tools/play_late.mjs --quick=1): the Ward
 //              and the Reactor, then the old Ward room's fallback; passes when the screens and the host agree.
 //              Needs no floor packs: everything those floors use ships in the game (IP1, PL3)
-//   promote    npm run godot:promote -- "<note>"   (play/GoingDown.exe, play/web/)
+//   promote    npm run godot:promote -- "<note>"   (play/GoingDown.exe; refuses a game and a server of different builds)
 //   package    npm run godot:package               (play/GoingDown-<time>.zip for the friends)
-//   server     node godot/tools/godot.mjs export server  (godot/export/server/GoingDownServer.x86_64)
-//   exported   node godot/tools/exported_server_check.mjs: the EXPORTED builds, not the project folder: the
-//              Windows exe as a server from a folder holding only the exe (it must read its data, take a
-//              player and post the Annex's sticky notes), and every data file inside the Linux server's pack
+// The browser game is not made, checked or published (the owner, 26 Dec 2026: "We can drop the browser"). It can still
+// be made by name: node godot/tools/godot.mjs export web, then serve.mjs and play_web.mjs. No step opens a window.
 // Then it PRINTS the commands that put the new server on the lab box. It never runs them: deploying is
 // done by hand. The box is named by the environment variable GD_LAB_SSH (USER@HOST) and the folder there
 // by GD_LAB_DIR (default going-down); neither is ever written into the repository.
-// Options: --web-port=4440 --down-port=4466 --net-port=4451 --late-port=4770 --exported-port=4492 (the playthroughs' ports;
+// Options: --desktop-port=4441 (play_desktop_quota takes the next one) --down-port=4466 --net-port=4451 --late-port=4770 --exported-port=4492 (the playthroughs' ports;
 // play_late takes the ten from --late-port), --skip=a,b (leave
 // steps out, said loudly), and for checking this script itself: --stub=a,b|all (a step prints instead of
 // running), --fail-at=STEP (that stub fails).
@@ -44,7 +50,7 @@ const list = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).f
 const stubs = list(flag('stub', ''));
 const skips = list(flag('skip', ''));
 const failAt = flag('fail-at', '');
-const webPort = Number(flag('web-port', 4440));
+const desktopPort = Number(flag('desktop-port', 4441));
 const downPort = Number(flag('down-port', 4466));
 const netPort = Number(flag('net-port', 4451));
 const exportedPort = Number(flag('exported-port', 4492));
@@ -69,15 +75,9 @@ function run(cmd, args, opts = {}) {
   });
 }
 
-/** The browser playthrough needs the web build served: a static server for the length of the check. */
-async function playWeb() {
-  const srv = spawn(node, [join(here, 'serve.mjs'), join('godot', 'export', 'web'), String(webPort)], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
-  await new Promise((res) => { srv.stdout.on('data', (d) => { if (String(d).includes('serving')) res(); }); srv.on('exit', res); setTimeout(res, 5000); });
-  try {
-    return await run(node, [join(here, 'play_web.mjs'), String(webPort)]);
-  } finally {
-    srv.kill();
-  }
+/** The playthrough on the exported Windows game, with no window. */
+function playDesktop(args) {
+  return run(node, [join(here, 'play_desktop.mjs'), '--headless=1', ...args]);
 }
 
 /** PL2: floors 6 and 7 over the network, quick. PL3: on every checkout (no floor packs; nothing is skipped). */
@@ -124,24 +124,24 @@ const steps = [
     console.log(`at ${head.stdout.trim()}`);
     return 0;
   }],
-  ['tests', 'npm run godot:test -- --quick --shards=auto (unless the commit hook passed this tree); node godot/tools/test_shards.test.mjs; node godot/tools/web_ready.test.mjs; node godot/tools/night_logs.test.mjs', async () => {
+  ['tests', 'npm run godot:test -- --quick --shards=auto (unless the commit hook passed this tree); node godot/tools/test_shards.test.mjs; node godot/tools/night_logs.test.mjs; node --test scripts/promote-godot.test.mjs', async () => {
     const green = greenStamp();
     let code = 0;
     if (green) console.log(`tests: already green for this tree (stamp ${green.file}, tree ${green.tree}, ${green.when})`);
     else code = await run(node, [join(here, 'godot.mjs'), 'test', '--quick', '--shards=auto']);
     if (code === 0) code = await run(node, [join(here, 'test_shards.test.mjs')]);
-    if (code === 0) code = await run(node, [join(here, 'web_ready.test.mjs')]);
-    return code !== 0 ? code : run(node, [join(here, 'night_logs.test.mjs')]);
+    if (code === 0) code = await run(node, [join(here, 'night_logs.test.mjs')]);
+    return code !== 0 ? code : run(node, ['--test', join(root, 'scripts', 'promote-godot.test.mjs')]);
   }],
-  ['export', 'npm run godot:export', () => run(node, [join(here, 'godot.mjs'), 'export'])],
-  ['play_web', `node godot/tools/serve.mjs godot/export/web ${webPort} & node godot/tools/play_web.mjs ${webPort}`, playWeb],
+  ['export', 'npm run godot:export (the Windows game and the Linux server)', () => run(node, [join(here, 'godot.mjs'), 'export'])],
+  ['exported', `node godot/tools/exported_server_check.mjs --port=${exportedPort}`, () => run(node, [join(here, 'exported_server_check.mjs'), `--port=${exportedPort}`])],
+  ['play_desktop', `node godot/tools/play_desktop.mjs --headless=1 --port=${desktopPort}`, () => playDesktop([`--port=${desktopPort}`])],
+  ['play_desktop_quota', `node godot/tools/play_desktop.mjs --headless=1 --quota=20 --port=${desktopPort + 1}`, () => playDesktop(['--quota=20', `--port=${desktopPort + 1}`])],
   ['play_down', `node godot/tools/play_down.mjs --headless=1 --port=${downPort}`, () => run(node, [join(here, 'play_down.mjs'), '--headless=1', `--port=${downPort}`])],
   ['net_local', `node godot/tools/net_local.mjs ${netPort}`, () => run(node, [join(here, 'net_local.mjs'), String(netPort)])],
   ['play_late', `node godot/tools/play_late.mjs --quick=1 --port=${latePort}`, playLate],
   ['promote', `npm run godot:promote -- "${note}"`, () => run(node, [join(root, 'scripts', 'promote-godot.mjs'), note])],
   ['package', 'npm run godot:package', () => run(node, [join(root, 'scripts', 'package-godot.mjs')])],
-  ['server', 'node godot/tools/godot.mjs export server', () => run(node, [join(here, 'godot.mjs'), 'export', 'server'])],
-  ['exported', `node godot/tools/exported_server_check.mjs --port=${exportedPort}`, () => run(node, [join(here, 'exported_server_check.mjs'), `--port=${exportedPort}`])],
 ];
 for (const s of [...stubs, ...skips, ...(failAt ? [failAt] : [])]) {
   if (s !== 'all' && !steps.some(([name]) => name === s)) {
@@ -174,7 +174,7 @@ function deployText() {
     `       scp ${files.join(' ')} ${sshTarget}:${boxDir}/`,
     '  3. Build the image and restart the server there (players in a run are dropped; they rejoin):',
     `       ssh ${sshTarget} "cd ${boxDir} && sh build-on-host.sh && sh run-on-host.sh"`,
-    '  4. Check it is the new build:',
+    `  4. Check it is the new build (it must say build ${buildId()}):`,
     `       ssh ${sshTarget} "docker logs going-down 2>&1 | grep -m1 listening"`,
     `  5. Send the friends ${newestZip()}: an old GoingDown.exe is now refused with "Your game is out of date".`,
   ].join('\n');

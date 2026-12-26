@@ -172,7 +172,7 @@ function render(d) {
   const chips = [];
   if (s.ci) chips.push(el('span', { class: 'chip ' + (s.ci.status === 'passed' ? 'ok' : 'warn'), text: `Checks on GitHub: ${s.ci.status}` }));
   const playable = d.godotBuild || d.live;
-  chips.push(el('a', { class: 'chip ok', href: '/play/', text: playable ? `Play the live build (${playable.commit}${playable.uncommittedChanges ? '+' : ''})` : 'No live build yet' }));
+  chips.push(el('a', { class: 'chip ok', href: '/play/', text: playable ? `${d.godotBuild ? 'Download the Windows build' : 'Play the live build'} (${playable.commit}${playable.uncommittedChanges ? '+' : ''})` : 'No live build yet' }));
   chips.push(el('a', { class: 'chip ' + (d.questionsOpen ? 'warn' : ''), href: '/questions', text: `${d.questionsOpen} question${d.questionsOpen === 1 ? '' : 's'} waiting for you` }));
   const blocked = s.tasks.filter((t) => t.status === 'blocked').length;
   if (blocked) chips.push(el('span', { class: 'chip warn', text: `${blocked} step${blocked === 1 ? '' : 's'} blocked` }));

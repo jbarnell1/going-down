@@ -1,11 +1,15 @@
 // First copied from the client trial on 16 Nov 2026; this file is now edited here (see godot/README.md).
-// The scripted playthrough (tools/playthrough.mjs) on the Windows build. Starts
-// export/windows/GoingDown.exe in a small window with `auto=1` (it never captures the mouse) and a
-// test channel on 127.0.0.1, sends the same commands the browser hook takes, saves pictures through the
-// game's own `shot` command (the window as drawn), and also asserts sound by measuring the audio buses
-// (Master, Voice, Entity, Scare, Effects, Ambience, UI peaks). Closes the game at the end.
-// Usage: node play_desktop.mjs [--port=4461] [--quality=full] [--only=first]
-// Start .local/guard-mouse.ps1 beside it.
+// The scripted playthrough (tools/playthrough.mjs) on the Windows build: the release's gate (tools/hotfix.mjs). Starts
+// export/windows/GoingDown.exe with `auto=1` (it never captures the mouse) and a test channel on 127.0.0.1, sends
+// commands over it, and also asserts sound by measuring the audio buses (Master, Voice, Entity, Scare, Effects,
+// Ambience, UI peaks). Closes the game at the end.
+// Usage: node play_desktop.mjs [--headless=1] [--quota=20] [--port=4441] [--quality=full] [--only=first]
+//   --headless=1  no window (Godot's --headless; the release uses this). Nothing is drawn, so no pictures are saved and
+//                 the one check that measures the picture is skipped, by name.
+//   --quota=N     the floor quota on, capped at N credits: the refused call, the met quota, BANK refused, the next floor.
+//                 Without it there is none, so one reading is enough to call the lift, and the run goes on to day 2.
+// Without --headless=1 it opens a small window and saves pictures through the game's own `shot` command: start
+// .local/guard-mouse.ps1 beside it.
 import { spawn } from 'node:child_process';
 import { connect } from 'node:net';
 import { dirname, resolve } from 'node:path';
@@ -17,17 +21,26 @@ const arg = (k, d) => (process.argv.find((a) => a.startsWith(`--${k}=`)) ?? `--$
 const port = Number(arg('port', 4441));
 const quality = arg('quality', 'full');
 const only = arg('only', '');
+const headless = arg('headless', '0') === '1';
+const quota = Number(arg('quota', 0));
 const dir = resolve(here, '../export/windows');
 
 const consoleLines = [];
 const t0 = Date.now();
-// quota=0 (with auto=1): no floor quota, so the playthrough's one reading is enough to call the lift.
-const game = spawn(resolve(dir, 'GoingDown.exe'), ['--resolution', '960x540', '--position', '40,40', '--', 'auto=1', 'quota=0', `quality=${quality}`, `testport=${port}`], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+const game = spawn(resolve(dir, 'GoingDown.exe'), [...(headless ? ['--headless'] : ['--resolution', '960x540', '--position', '40,40']), '--', 'auto=1', `quota=${quota}`, `quality=${quality}`, `testport=${port}`], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
 const keep = (b) => { for (const l of b.toString().split(/\r?\n/)) if (l.trim()) consoleLines.push(l); };
 game.stdout.on('data', keep);
 game.stderr.on('data', keep);
 let exited = false;
-game.on('exit', () => { exited = true; });
+let closing = false;
+game.on('error', (e) => { console.log(`FAIL the game did not start: ${e.message}`); process.exit(1); });
+game.on('exit', (code) => {
+  exited = true;
+  if (closing) return;
+  console.log(`FAIL the game stopped by itself (exit ${code})`, consoleLines.slice(-10));
+  process.exit(1);
+});
+process.on('exit', () => { if (!exited) game.kill(); });
 
 // The test channel: one command per line, one reply per line.
 let sock = null;
@@ -39,12 +52,12 @@ for (let i = 0; i < 200 && !sock && !exited; i++) {
   if (!sock) await new Promise((r) => setTimeout(r, 150));
 }
 if (!sock) {
-  console.log('could not reach the game\'s test channel', consoleLines.slice(-10));
-  game.kill();
+  console.log('FAIL could not reach the game\'s test channel', consoleLines.slice(-10));
   process.exit(1);
 }
 let buf = '';
 const waiting = [];
+sock.on('error', () => { /* the game's exit is reported above */ });
 sock.on('data', (d) => {
   buf += d.toString();
   let i;
@@ -74,7 +87,7 @@ for (let i = 0; i < 200 && !ready; i++) {
   if (!ready) await new Promise((r) => setTimeout(r, 100));
 }
 const firstFrameMs = Date.now() - t0;
-console.log(`desktop ready ${firstFrameMs} ms after launch (quality ${quality})`);
+console.log(`desktop ready ${firstFrameMs} ms after launch (quality ${quality}, ${headless ? 'no window' : 'in a window'}, ${quota ? `the floor quota on, capped at ${quota}` : 'no floor quota'})`);
 await cmd('click');
 
 await playthrough(
@@ -83,6 +96,7 @@ await playthrough(
     screenshot: (path) => cmd(`shot ${path}`),
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     close: async () => {
+      closing = true;
       sock.write('quit\n');
       await new Promise((r) => setTimeout(r, 800));
       if (!exited) game.kill();
@@ -90,5 +104,5 @@ await playthrough(
     },
     consoleLines,
   },
-  { shots: resolve(here, '../export/shots/desktop'), only, report: 'playthrough-desktop.json', firstFrameMs, busPeaks: true },
+  { shots: resolve(here, '../export/shots/desktop'), only, report: `playthrough-desktop${quota ? '-quota' : ''}.json`, firstFrameMs, busPeaks: true, noPictures: headless, quota },
 );

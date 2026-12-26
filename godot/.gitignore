@@ -9,3 +9,5 @@ export/
 # The build id npm run godot:export writes (net/build_info.gd), and the uid Godot gives it.
 /build_id.gd
 /build_id.gd.uid
+# The same id as plain text, which the exports carry (tools/pack.mjs).
+/build_id.txt

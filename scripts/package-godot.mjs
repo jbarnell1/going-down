@@ -1,7 +1,8 @@
 // Packages the Windows build in play/ into a zip to hand to friends.
 //   npm run godot:package
 // Run npm run godot:promote first. Writes play/GoingDown-<YYYY-MM-DD-HHMM>.zip (local time of the build)
-// holding GoingDown.exe and READ ME FIRST.txt (made from scripts/friends-readme.txt).
+// holding GoingDown.exe and READ ME FIRST.txt (made from scripts/friends-readme.txt), and names it in play/build.json,
+// so the hub offers this zip and never an older one.
 // GD_PLAY_DIR overrides the folder to read and write (default: play).
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -52,4 +53,5 @@ try {
 } finally {
   rmSync(stage, { recursive: true, force: true });
 }
+writeFileSync(infoFile, JSON.stringify({ ...info, zip: path.basename(zip) }, null, 2) + '\n');
 console.log(`${zip}\n${(statSync(zip).size / 1048576).toFixed(1)} MB`);
