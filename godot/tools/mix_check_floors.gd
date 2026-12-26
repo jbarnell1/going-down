@@ -314,7 +314,7 @@ func _far() -> void:
 	# What the player hears in the game, with the trolley sounding and without, every half metre in.
 	for i in range(80, 3, -1):
 		var dm := i * 0.5
-		curve.append([dm, Sfx.breath_db(dm, false), Sfx.breath_db(dm, true), Sfx.breath_db(dm, true, "rattle")])
+		curve.append([dm, Sfx.breath_db(dm, 0.0), Sfx.breath_db(dm, 1.0), Sfx.breath_db(dm, 1.0, "rattle")])
 	Sfx.old_falloff = false
 
 ## The prison and the lift (the rest of the 17 Nov list): the block's night, the voice, the call panel

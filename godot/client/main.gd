@@ -241,6 +241,7 @@ var orderly: Node3D
 var orderly2: OrderlyView = null
 var _orderly2_plan: Variant = null
 var _orderly2_tpl: Run.Entity.OrderlyState = null
+var _ahead2 := AirSound.Ahead.new()
 var _turn_to2 := false
 var _resident_kind := "orderly"
 var others: OthersView
@@ -405,6 +406,12 @@ var _client_seen: Object = null
 var t_move: Array = []     # [f, r, sprint, creep]
 ## LAMP1 (test channel): a steady turn in radians a second (`spin`), and the per-frame lamp trace (`lamptrace`).
 var t_spin := 0.0
+# AV7F (test channel `film`, tools/film.mjs): the clock counts frames, and after `wait N` the game holds for the script.
+var _film_fps := 0.0
+var _film_t := 0.0
+var _film_due := 0
+var _film_wait := 0
+var _film_peer: StreamPeerTCP = null
 var _lamp_trace: Array = []
 var _lamp_trace_on := false
 ## LOAD1 (test channel): every frame's time while `frametrace` is on, with what happened in it (a floor built, a phase).
@@ -1106,6 +1113,8 @@ func _build_view() -> void:
 		terminal_view.voice = announcer
 
 func _now() -> float:
+	if _film_fps > 0.0:
+		return _film_t
 	return (Time.get_ticks_usec() - _t0_us) / 1000000.0
 
 # --- the start screen and the room ----------------------------------------------------------------
@@ -2818,10 +2827,32 @@ func _poll_test() -> void:
 		while _test_bufs[i].contains("\n"):
 			var line := _test_bufs[i].get_slice("\n", 0)
 			_test_bufs[i] = _test_bufs[i].substr(line.length() + 1)
+			if _film_fps > 0.0 and line.begins_with("wait "):
+				_film_wait = maxi(1, int(line.substr(5)))
+				_film_peer = peer
+				break
 			var reply := _command(line.strip_edges())
 			peer.put_data((reply + "\n").to_utf8_buffer())
 
+## AV7F: once the frames of `wait N` have run, answers with the frame number and serves the script until its next wait.
+func _film_step() -> void:
+	_film_wait -= 1
+	if _film_wait > 0:
+		return
+	var peer := _film_peer
+	_film_peer = null
+	peer.put_data(("%d\n" % Engine.get_process_frames()).to_utf8_buffer())
+	var t0 := Time.get_ticks_msec()
+	while _film_peer == null and peer.get_status() == StreamPeerTCP.STATUS_CONNECTED and Time.get_ticks_msec() - t0 < 10000:
+		OS.delay_usec(200)
+		_poll_test()
+
 func _process(delta: float) -> void:
+	if _film_fps > 0.0:
+		# A frame is held to real time, so what reads the wall clock keeps step with the recording.
+		_film_due = maxi(_film_due + int(1000000.0 / _film_fps), Time.get_ticks_usec() - 200000)
+		OS.delay_usec(maxi(0, _film_due - Time.get_ticks_usec()))
+		_film_t += 1.0 / _film_fps
 	if _frame_trace_on and _frame_trace.size() < 30000:
 		_frame_trace_row(delta)
 	if _perf_on and _perf_rows.size() < 60000:
@@ -2848,6 +2879,8 @@ func _frame(delta: float) -> void:
 	_bright_when_free()
 	_sync_esc_menu()
 	_poll_test()
+	if _film_peer != null:
+		_film_step()
 	_music_frame()
 	if mic_hud != null:
 		mic_hud.voice_on = mode == "game" and _mic_list() != null
@@ -4894,6 +4927,7 @@ func _show_second(s: Dictionary, dt: float, first_seen: bool) -> void:
 		sub.add_child(orderly2)
 		# The owner (19 Nov): the second looks slightly different (OrderlyView.use_second_look).
 		orderly2.use_second_look()
+		sfx.wheels.pair(orderly2.wheels)
 	if _orderly2_plan != link.plan:
 		orderly2.reset()
 		orderly2.set_floor(link.plan, level.pieces)
@@ -4914,7 +4948,7 @@ func _show_second(s: Dictionary, dt: float, first_seen: bool) -> void:
 		drawn.body = Move.Body.make(float(pd["x"]), float(pd["z"]), int(pd["level"]), float(pd["y"]))
 		drawn.moving = true
 		var a := AirSound.audibility(link.plan, drawn, link.view_body(), float((s["me"] as Dictionary)["eye"]))
-		squeak = {"gain": a.gain, "muffled": a.muffled}
+		squeak = {"gain": a.gain, "muffled": a.muffled, "ahead": a.muffled and _ahead2.look(link.plan, drawn, link.view_body(), float((s["me"] as Dictionary)["eye"]))}
 	orderly2.voice(dt, {"pose": pd, "held": held, "taken": f.taken, "mode": str(lo.get("mode", "")), "speed": float(lo.get("speed", 0.0)),
 		"squeak": squeak}, cam.global_position)
 	if f.seeing2 and not first_seen:
@@ -5332,6 +5366,11 @@ func _command(c: String) -> String:
 				"stairs": lift.stairs_state() if lift != null and is_instance_valid(lift) else {}})
 		"stopmove":
 			t_move = []
+		"film":
+			# AV7F: `film <fps>`, with the engine's --fixed-fps the same.
+			_film_t = _now()
+			_film_fps = float(p[1])
+			return JSON.stringify({"fps": _film_fps})
 		"spin":
 			# LAMP1: turn steadily, degrees a second (spin 0 stops), applied every drawn frame as a mouse would.
 			t_spin = deg_to_rad(float(p[1])) if p.size() > 1 else 0.0

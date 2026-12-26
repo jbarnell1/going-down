@@ -26,6 +26,7 @@ const Homes = preload("res://tests/test_ward_homes_view.gd")
 const KindView = preload("res://client/dangers/kind_view.gd")
 const Noises = preload("res://sim/noise.gd")
 const TempView = preload("res://client/temp_view.gd")
+const Trolley = preload("res://client/trolley_sound.gd")
 const MinderView = preload("res://client/minder_view.gd")
 const WardView = preload("res://client/ward/view.gd")
 const WakingToys = preload("res://client/dangers/waking_toys_view.gd")
@@ -464,7 +465,9 @@ static func _resident(room: String, d: float) -> Array:
 		"annex":
 			return ["annex/staple_1", minf(3.0, linear_to_db(pow(1.0 - d / TempView.HEAR_RANGE, 2.0)) + Sfx.BASE_DB + TempView.CLICK_REC_DB) + linear_to_db(1.0 - d / TempView.HEAR_RANGE)]
 		"clinic":
-			return ["orderly/trolley_squeak", Sfx.BASE_DB + Sfx.trolley_db(pow(1.0 - d / 34.0, 2.0), false) + linear_to_db(1.0 - d / 40.0)]
+			# In a cue: between them it is meant not to be told (client/trolley_sound.gd), so its roll stands here for the
+			# whole time, as loud as at the top of a swell.
+			return [Trolley.ROLL, Sfx.BASE_DB + Sfx.trolley_db(pow(1.0 - d / 34.0, 2.0), false) + Trolley.ROLL_DB + linear_to_db(1.0 - d / 40.0)]
 		"garden":
 			return ["arboretum/badge_1", minf(0.0, Sfx.BASE_DB + 6.0 + linear_to_db(5.0 / d)) + linear_to_db(1.0 - d / 34.0)]
 	return ["playroom/net_flap", minf(0.0, Sfx.BASE_DB + linear_to_db(WardView.WARNING_UNIT / d)) + linear_to_db(1.0 - d / 42.0)]

@@ -168,6 +168,7 @@ var _auto_stuck := 0.0
 var _auto_pace := 0.0
 var _auto_gait: StringName = &"walk"
 var _orderly_tpl: Entity.OrderlyState = null
+var _sight_ahead := AirSound.Ahead.new()
 var _prev_seeing := false
 var _prev_pose: Variant = null
 ## The bunk prompt's fill: seconds F has been held on a bunk (display only: the host decides), and
@@ -825,7 +826,7 @@ func _snapshot(c: Client, f: Client.Frame, latest: Dictionary, me_row: Variant, 
 			drawn.body = Pose.pose_body(pd)
 			drawn.moving = true
 			var a := AirSound.audibility(plan, drawn, vb, eye)
-			squeak = {"gain": a.gain, "muffled": a.muffled}
+			squeak = {"gain": a.gain, "muffled": a.muffled, "ahead": a.muffled and _sight_ahead.look(plan, drawn, vb, eye)}
 	var distance := M.hypot2(vb.x - ox, vb.z - oz)
 	# The instrument and the tapes.
 	var mem: Variant = c.me()

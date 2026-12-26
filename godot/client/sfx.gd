@@ -40,6 +40,8 @@
 class_name Sfx
 extends Node
 
+const TrolleySound = preload("res://client/trolley_sound.gd")
+
 const RATE := 22050
 const DIR := "res://assets/sfx/"
 ## The voice's own volume (announcer.gd): every sound plays relative to it.
@@ -200,12 +202,13 @@ static func far_db(curve: String, d: float) -> float:
 const BREATH_DUCK_FULL := 2.0
 const RATTLE_DUCK_FULL := 6.0
 const RATTLE_UNDER_TROLLEY_DB := -5.0
-static func breath_db(d: float, trolley: bool, curve := "breath") -> float:
+## `under`: how far it steps back, 0 (no trolley to hear) to 1 (the top of a cue: trolley_sound.gd `duck`).
+static func breath_db(d: float, under: float, curve := "breath") -> float:
 	var db := far_db(curve, d)
 	var rattle := curve == "rattle"
 	var far_m := RATTLE_FAR if rattle else BREATH_FAR
-	if trolley and not old_falloff and db > -80.0:
-		db += (RATTLE_UNDER_TROLLEY_DB if rattle else BREATH_UNDER_TROLLEY_DB) * clampf((far_m - d) / (far_m - (RATTLE_DUCK_FULL if rattle else BREATH_DUCK_FULL)), 0.0, 1.0)
+	if under > 0.0 and not old_falloff and db > -80.0:
+		db += under * (RATTLE_UNDER_TROLLEY_DB if rattle else BREATH_UNDER_TROLLEY_DB) * clampf((far_m - d) / (far_m - (RATTLE_DUCK_FULL if rattle else BREATH_DUCK_FULL)), 0.0, 1.0)
 	return db
 
 ## Far sounds lose their top: a low-pass from open at 8 m to 2.5 kHz at 60 m and beyond.
@@ -292,8 +295,9 @@ var _orderly_shriek: AudioStreamPlayer3D
 var _shriek_gain_db := 0.0
 var _shots3d: Array[AudioStreamPlayer3D] = []
 var _shot3d_next := 0
-var squeak: AudioStreamPlayer3D   # the trolley's squeaky wheel (or the stand-in)
+var squeak: AudioStreamPlayer3D   # the trolley's squeaky wheel, one squeak at a time (or the stand-in)
 var roll: AudioStreamPlayer3D     # the trolley rolling over the tiles (recording only)
+var wheels := TrolleySound.new()  # when the two sound, and how loud against each other
 var orderly_breath: AudioStreamPlayer3D
 var machinery: AudioStreamPlayer3D
 var breath: AudioStreamPlayer
@@ -401,11 +405,12 @@ func setup(world_parent: Node3D) -> void:
 		_shots3d.append(p3)
 	# The wheels have a separate wall filter before they reach Entity, where the breath also plays.
 	var wheel_bus := "Trolley" if _trolley_bus >= 0 else "Entity"
-	squeak = _player3d(world_parent, _rec("orderly/trolley_squeak", true), wheel_bus, 6.0, 40.0)
-	if squeak.stream == null:
-		squeak.stream = _wav(_squeak(), true)
+	squeak = _player3d(world_parent, null, wheel_bus, 6.0, 40.0)
 	squeak.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
-	roll = _player3d(world_parent, _rec("orderly/trolley_roll", true), wheel_bus, 6.0, 40.0)
+	roll = _player3d(world_parent, null, wheel_bus, 6.0, 40.0)
+	wheels.dress(roll, squeak, DIR)
+	if squeak.stream == null:
+		squeak.stream = _wav(_squeak(), false)
 	roll.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
 	# No air absorption: walls and distance are in the rules' gain and the Trolley bus' low-pass, and
 	# the engine's distance filter took the squeal out of a far trolley entirely.
@@ -648,7 +653,7 @@ func play_at(name: String, pos: Vector3, gain_db := 0.0) -> AudioStreamPlayer3D:
 		p.attenuation_filter_cutoff_hz = maxf(HORN_CUTOFF_MIN, _far_cutoff(hd))
 	elif curve != "":
 		var d := _ear_distance(pos)
-		var fd := far_db(curve, d) if curve == "scare" else breath_db(d, squeak != null and squeak.playing, curve)
+		var fd := far_db(curve, d) if curve == "scare" else breath_db(d, wheels.duck, curve)
 		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
 		p.max_distance = 0.0
 		p.volume_db += fd
@@ -670,6 +675,8 @@ func update(delta: float, sq: Dictionary, pose: Variant, tick_hz: float, loudnes
 	var g := clampf(float(sq.get("gain", 0.0)), 0.0, 1.0)
 	var wheels_on := g > 0.0 and pose != null
 	var muffled := wheels_on and bool(sq.get("muffled", false))
+	wheels.step(delta, wheels_on, g, speed, not muffled, bool(sq.get("ahead", false)))
+	var db := BASE_DB
 	if _trolley_bus >= 0 and AudioServer.is_bus_effect_enabled(_trolley_bus, 0) != muffled:
 		AudioServer.set_bus_effect_enabled(_trolley_bus, 0, muffled)
 	if wheels_on:
@@ -677,18 +684,14 @@ func update(delta: float, sq: Dictionary, pose: Variant, tick_hz: float, loudnes
 		squeak.global_position = at
 		roll.global_position = at
 		# It is only ever heard unseen, so mostly from behind or round a corner, where the panning takes
-		# about 7 dB: +APPROACH_DB brings it back to the voice -3 LU right behind you, falling 3 dB to the edge
-		# of hearing; through a wall the low-pass takes more and MUFFLED_DB gives it back. Measured by
-		# tools/mix_check.mjs: never so quiet that it is not heard before it is seen (MIX.md).
-		var db := BASE_DB + trolley_db(g, muffled)
+		# about 7 dB: +APPROACH_DB gives it back; through a wall the low-pass takes more and MUFFLED_DB gives
+		# that back. The roll and the squeaks lie under this level, and far under it between the cues
+		# (trolley_sound.gd). Measured by tools/mix_check.mjs and tools/trolley_mix.mjs (MIX.md).
+		db += trolley_db(wheels.gain_now(g), muffled)
 		var pitch := clampf(0.75 + 0.25 * speed / HUNT_SPEED, 0.8, 1.05)
 		squeak.pitch_scale = pitch
 		roll.pitch_scale = pitch
-		_loop(squeak, "approach", true, db + (float(SYNTH_DB["squeak"]) if squeak.stream is AudioStreamWAV else 0.0))
-		_loop(roll, "approach", true, db - 4.0)
-	else:
-		_loop(squeak, "approach", false, 0.0)
-		_loop(roll, "approach", false, 0.0)
+	wheels.sound(roll, squeak, wheels_on and _ok("approach"), db, muffled, float(SYNTH_DB["squeak"]) if squeak.stream is AudioStreamWAV else 0.0)
 	# Ticking: tickHz ticks a second at the given loudness.
 	if tick_hz > 0.0:
 		_tick_phase += tick_hz * delta
@@ -758,6 +761,7 @@ func set_floor(plan: Dictionary, seed_text: String) -> void:
 	_depth = int(plan.get("depth", 0))
 	_place = str(plan.get("place", "clinic"))
 	_clinic = _place == "clinic"
+	wheels.reset(_seed, _depth, 0)
 	# The bed in the hum's place: the office on the Annex, the play centre on the Playroom.
 	var bed: AudioStream = _hum_by_place.get(_place, _hum_by_place.get("", hum.stream))
 	if hum.stream != bed:
@@ -977,9 +981,9 @@ func _orderly(delta: float, o: Dictionary) -> void:
 	if at != null and not through_floor:
 		orderly_breath.global_position = at
 		var bd := _ear_distance(at)
-		# Under the trolley (it is coming) the breath steps back close in, so the two together stay under
-		# the voice; it still builds as it nears (breath_db).
-		bdb = breath_db(bd, squeak.playing)
+		# Under a cue of the trolley the breath steps back close in, so the two together stay under the voice,
+		# and comes up again as the roll sinks; it still builds as it nears (breath_db).
+		bdb = breath_db(bd, wheels.duck)
 		orderly_breath.attenuation_filter_cutoff_hz = _far_cutoff(bd)
 	_loop(orderly_breath, "orderly", at != null and not held and not bool(o.get("taken", false)) and bdb > SILENT_DB, BASE_DB + bdb)
 	if at == null:

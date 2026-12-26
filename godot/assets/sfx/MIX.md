@@ -13,6 +13,7 @@ The 54 elevator voice files average **V = -16.1 LUFS** integrated (each -16.0 to
 | Category | Target | Why |
 |---|---|---|
 | Orderly approach (trolley roll, squeak) | I = V-3 | The thing you must hear first. It is only heard unseen (behind you, round a corner), where 3D panning costs about 7 dB, so it plays 7 dB up and falls 3 dB with the rules' audibility; through a wall the Entity low-pass takes more and 5 dB is given back. Measured: about V-5 close behind you, V-11 at the edge of the rules' hearing range (34 m), never lower than V-12 (checked). |
+| Orderly approach since 26 Dec | a cue about 8 LU under the row above, then a lull 22 dB lower | See *The quiet trolley* below. The row above is what the recordings were made to; the distance curve and the wall make-up are still its. |
 | Orderly near (slow breathing, rattle) | I = V-3 | Close, quiet, but plain when it is right there. Slow breath reaches 8 m, throat rattle reaches 26 m. |
 | Orderly small (quick breath, gown, tray, thud, chewing) | I = V-6 | Detail under the approach. |
 | Scares (roar, shrieks) | short-term max = V+3 | The owner: louder than the voice, not by much. Ceiling V+4 (checked), TP -1.5 on the file, -1 after the Master limiter. Nothing else may pass the voice. |
@@ -313,3 +314,14 @@ Careful openings play 10 dB below the usual Effects gain, for the searcher alone
 ## Method
 
 Each WAV is decoded to mono 44.1 kHz with a 30 Hz high-pass, cut to its best part, silence trimmed, faded (4 ms in, 40-400 ms out), loops made seamless with an equal-power crossfade of their tail into their head, then normalised: files of 3 s and more by two-pass `loudnorm` (pass 1 measures; pass 2 with the measured values, `linear=true`, TP -1.5), shorter ones by the same linear gain from `ebur128` (loudnorm cannot gate them). Where the gain would push peaks past -1.5 dBTP a sample-peak limiter takes them down first. Encoded Ogg Vorbis q3; any encoder overshoot past -1.5 dBTP is taken off. Where loudnorm refused to stay linear, plain gain was used instead (never its dynamic mode).
+
+## The quiet trolley (26 Dec)
+
+The trolley was two loops, both with squeaks in them, for as long as it moved: it told exactly how near the Orderly was. Now (client/trolley_sound.gd, the same for the first Orderly, the second and the one that is not there) a cue is a 3 s swell of a roll without squeaks and one short squeak in it. The first comes as an approach begins, one falls about 2 s before it could first be seen, and between cues the roll lies 22 dB down for 22 to 52 m rolled (6 to 14 s). Between the cues the instrument tells more than the ear.
+
+| File | From | How |
+|---|---|---|
+| orderly/trolley_roll_soft.ogg | trolley_roll.ogg | low-pass, two poles at 1250 Hz, seamless as before (I -21.5) |
+| orderly/trolley_squeak_1.ogg, _2, _3 | trolley_squeak.ogg | single squeaks at 1.50, 4.48 and 7.60 s, 0.30, 0.42 and 0.22 s long, high-pass at 900 Hz |
+
+assets_src/sfx/orderly/make_wheels.sh makes them. The two whole recordings are not played any more; they stay as its source. The roll plays at the trolley's level -4 dB as before, a squeak at -7 dB; through a wall the roll gives back 2 of the 5 dB made up there, as the filter takes little of it. The slow breath and the rattle step back with the swell (`duck`, at most 2.5 of its depth a second) and not whenever the wheels move. A cue before any sight is never fainter than at the rules' gain 0.08, so it can be told from the hum however far the view is. Measured by tools/trolley_mix.mjs (Entity bus, behind the listener); tools/mix_check.mjs wants each cue within 15 LU of the voice.

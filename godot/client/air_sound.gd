@@ -84,3 +84,55 @@ static func audibility(plan: Floor.FloorPlan, state: Entity.OrderlyState, listen
 		g *= CROSS_STOREY
 	# Never louder than the rules' own number (its muffling through a wall stays).
 	return Entity.Audibility.make(minf(g * (Entity.MUFFLED_GAIN if a.muffled else 1.0), a.gain), a.muffled or other)
+
+# --- About to come into sight (OA1) -----------------------------------------------------------------------------
+# The trolley is quiet for long stretches (client/trolley_sound.gd), so a cue has to fall before its Orderly can first
+# be seen. The screen has the floor and both places, so it can tell: a few cells on along the shortest way to the
+# listener, would anything of the figure be in the open? It says so whichever way the listener is looking.
+
+const Me = preload("res://client/air_sound.gd")
+## So many cells on (8 m: 2.2 s at the Orderly's 3.7 m/s).
+const AHEAD_CELLS := 4
+
+static func sight_ahead(plan: Floor.FloorPlan, state: Entity.OrderlyState, listener: Move.Body, eye: float) -> bool:
+	var ear := _ear_cell(plan, listener)
+	var at := _ear_cell(plan, state.body)
+	if ear == null or at == null:
+		return false
+	var field := field_from(plan, ear)
+	var left := field[Floor.pos_index(plan, at)]
+	var ring: Array[Floor.Pos] = [at]
+	var there := state.copy()
+	there.moving = true
+	for i in mini(AHEAD_CELLS, left):
+		left -= 1
+		# Every cell a shortest way could take next: it may pick any of them.
+		var next: Array[Floor.Pos] = []
+		var seen := {}
+		for c in ring:
+			for n in Floor.neighbours(plan, c):
+				var index := Floor.pos_index(plan, n)
+				if field[index] != left or seen.has(index):
+					continue
+				seen[index] = true
+				next.append(n)
+				there.body = Move.body_at_cell(plan, n)
+				var a := Entity.audibility(plan, there, listener, eye)
+				if a.gain > 0.0 and not a.muffled:
+					return true
+		ring = next
+	return false
+
+## sight_ahead() for one Orderly, worked out again only when it or the listener is on another cell.
+class Ahead extends RefCounted:
+	var _plan: Floor.FloorPlan = null
+	var _cells := Vector2i(-1, -1)
+	var _is := false
+
+	func look(plan: Floor.FloorPlan, state: Entity.OrderlyState, listener: Move.Body, eye: float) -> bool:
+		var cells := Vector2i(Floor.pos_index(plan, Move.cell_of(plan, state.body)), Floor.pos_index(plan, Move.cell_of(plan, listener)))
+		if plan != _plan or cells != _cells:
+			_plan = plan
+			_cells = cells
+			_is = Me.sight_ahead(plan, state, listener, eye)
+		return _is

@@ -4,7 +4,9 @@
 //   - no bus but Scare goes above V short-term (nothing but a scare is louder than the voice); a scare
 //     (the roar, the shrieks) no more than V + 4 LU (they are made to reach about V + 3);
 //   - Master's true peak stays at or under -1 dBTP;
-//   - while the Orderly has been moving unseen within hearing for 3 s, Entity is no more than 12 LU under V;
+//   - the Orderly comes on unseen, and every cue of its trolley (client/trolley_sound.gd) stands out of the beds: Entity at its
+//     loudest in the cue no more than 15 LU under V. (It was "never more than 12 LU under V while it moves" when the
+//     trolley was a loop; it is quiet between its cues now, on purpose: tools/trolley_mix.mjs measures how long.)
 //   - while the voice has been speaking for 3 s, Ambience is at least 14 LU under V (the beds duck);
 //   - the busy minute really happened (the voice spoke, the Orderly came on unseen, a blink, the blackout);
 //   - every bus was recorded from the same frame (in every run), or the times above do not line up.
@@ -108,9 +110,10 @@ function clinic() {
     return out;
   };
   const coming = held3((r) => r.o && r.o.moving && !r.o.held && !r.o.seeing && r.o.g > 0);
-  const entityLow = coming.map((r) => ({ t: r.t, S: at('Entity', r.t), d: r.o.d })).sort((a, b) => a.S - b.S);
-  check('the Orderly coming on unseen was heard throughout (Entity within 12 LU of the voice)', coming.length > 0 && entityLow[0].S >= V - 12,
-    coming.length ? `${coming.length} moments, quietest ${fmt(entityLow[0].S)} at ${entityLow[0].d.toFixed(1)} m (${(entityLow[0].S - V).toFixed(1)} LU vs V)` : 'it never came on unseen for 3 s');
+  const cues = tl.filter((r, i) => i > 0 && r.cues > tl[i - 1].cues).map((r) => ({ t: r.t, d: r.o?.d ?? 0,
+    M: Math.max(-120, ...meter.Entity.rows.filter((x) => x.t >= r.t + 0.4 && x.t <= r.t + 2.4).map((x) => x.M)) }));
+  check('the Orderly came on unseen, and each cue of its trolley was heard (Entity within 15 LU of the voice)', coming.length > 0 && cues.length > 0 && cues.every((c) => c.M >= V - 15),
+    `${coming.length} moments it came on; cues: ${cues.map((c) => `${c.t.toFixed(1)} s at ${c.d.toFixed(1)} m ${fmt(c.M)} (${(c.M - V).toFixed(1)} LU vs V)`).join(', ') || 'none'}`);
   const speaking = held3((r) => r.voice);
   const ambLoud = speaking.map((r) => ({ t: r.t, S: at('Ambience', r.t) })).sort((a, b) => b.S - a.S);
   check('the beds duck under the voice (Ambience at least 14 LU under V while it speaks)', speaking.length > 0 && ambLoud[0].S <= V - 14,

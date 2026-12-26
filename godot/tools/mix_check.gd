@@ -107,6 +107,7 @@ func _log(t: float) -> void:
 		if bool(d["loops"][k]["playing"]):
 			loops.append(k)
 	row["loops"] = loops
+	row["cues"] = sfx.get("wheels").get("cues")
 	row["duck"] = d["duck"]
 	row["speaking"] = ann.call("speaking")
 	row["amb_db"] = AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Ambience"))

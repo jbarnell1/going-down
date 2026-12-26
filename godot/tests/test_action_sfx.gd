@@ -128,8 +128,13 @@ func test_wheel_wall_filter_cannot_dull_the_near_breath_or_shriek(t: T) -> void:
 	var entity_filter := AudioServer.get_bus_effect(entity_bus, 0) as AudioEffectLowPassFilter
 	var wheel_filter := AudioServer.get_bus_effect(wheel_bus, 0) as AudioEffectLowPassFilter
 	var pose := {"x": 0.0, "y": 0.0, "z": -1.0, "anim": "walk"}
-	sfx.update(0.02, {"gain": 1.0, "muffled": true}, pose, 0.0, 0.0, 0.0, false, 0.0, Vector3.ZERO)
-	sfx._orderly(0.02, {"pose": pose})
+	# Into the first cue, up to its one squeak (the wheels are no loop of squeaks any more: client/trolley_sound.gd).
+	for i in 45:
+		sfx.update(0.02, {"gain": 1.0, "muffled": true}, pose, 0.0, 0.0, 0.0, false, 0.0, Vector3.ZERO)
+		sfx._orderly(0.02, {"pose": pose})
+		if sfx.squeak.playing:
+			break
+	t.check(sfx.orderly_breath.volume_db < sfx.BASE_DB - 5.0, "the breath steps back under the cue")
 	var shriek := sfx.play_at("shriek", Vector3(0.0, 2.2, -1.0))
 	t.check(sfx.squeak.playing and sfx.roll.playing and sfx.squeak.bus == &"Trolley" and sfx.roll.bus == &"Trolley", "both occluded wheels reach their own filter")
 	t.check(AudioServer.get_bus_send(wheel_bus) == &"Entity" and AudioServer.is_bus_effect_enabled(wheel_bus, 0) and wheel_filter.cutoff_hz == 4000.0, "the occupied wheel route remains muffled")
@@ -137,6 +142,11 @@ func test_wheel_wall_filter_cannot_dull_the_near_breath_or_shriek(t: T) -> void:
 	t.check(shriek != null and shriek.bus == &"Scare" and shriek.attenuation_filter_cutoff_hz == 20500.0, "the simultaneous near shriek keeps its open bandwidth")
 	sfx.update(0.02, {"gain": 0.0}, pose, 0.0, 0.0, 0.0, false, 0.0, Vector3.ZERO)
 	sfx._orderly(0.02, {"pose": pose})
+	t.check(not sfx.squeak.playing and not sfx.roll.playing and not AudioServer.is_bus_effect_enabled(wheel_bus, 0), "stopping the wheels silences them and clears the muffle at once")
+	# The breath comes up again smoothly, not in one frame, and all the way.
+	for i in 30:
+		sfx.update(0.02, {"gain": 0.0}, pose, 0.0, 0.0, 0.0, false, 0.0, Vector3.ZERO)
+		sfx._orderly(0.02, {"pose": pose})
 	t.check(not AudioServer.is_bus_effect_enabled(wheel_bus, 0) and sfx.orderly_breath.volume_db == sfx.BASE_DB, "stopping the wheels clears the muffle and the normal breath duck")
 	world.free()
 

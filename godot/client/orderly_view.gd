@@ -16,6 +16,7 @@ extends Node3D
 const Floor = preload("res://sim/floor.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const Move = preload("res://sim/move.gd")
+const TrolleySound = preload("res://client/trolley_sound.gd")
 const TROLLEY = preload("res://assets/props/orderly_trolley.glb")
 ## Covers the cart's horizontal corners and a margin for the drawn wall thickness.
 const TROLLEY_RADIUS := 0.48
@@ -122,6 +123,8 @@ func set_floor(plan: Floor.FloorPlan, pieces: Array[Furniture.Piece]) -> void:
 	floor_plan = plan
 	_trolley_solids = Furniture.solids_from(plan, pieces) if plan != null else null
 	set_wear(ResidentWear.enter(plan))
+	if plan != null:
+		wheels.reset(plan.seed, plan.depth, 1)
 
 ## WEAR5: how far gone it looks (client/resident_wear.gd: 0 as it always was, 1, 2), by the floor's depth alone.
 func set_wear(step: int) -> void:
@@ -476,12 +479,15 @@ func _twist_bone(bone_name: String, axis: Vector3, angle: float) -> void:
 
 # --- A second Orderly's own sounds (T9b) ------------------------------------------------------------------
 # The first Orderly's sounds are client/sfx.gd's. A second Orderly (sim/run.gd second_orderly) carries its own
-# here, on the Entity bus, from the same recordings and on the same curves (Sfx's): the trolley's squeak and roll
+# here, on the Entity bus, from the same recordings and on the same curves (Sfx's): the trolley's squeaks and roll,
+# with the same timing (trolley_sound.gd) but never in step with the first one's,
 # from the rules' audibility (only while it moves unseen; through a wall duller and MUFFLED_DB louder, by its own
 # low-pass rather than the Trolley bus the first one switches), its slow breath and its throat rattle only on the
 # listener's storey and near (breath_db), never while it is held, and the quick breath as a wind-up starts.
 
 var _voice_on := false
+## When its wheels sound (main.gd pairs it with the first Orderly's).
+var wheels := TrolleySound.new()
 var _v_wheel: AudioStreamPlayer3D
 var _v_roll: AudioStreamPlayer3D
 var _v_breath: AudioStreamPlayer3D
@@ -515,24 +521,26 @@ func _voice_loop(p: AudioStreamPlayer3D, on: bool, db: float) -> void:
 	elif p.playing:
 		p.stop()
 
-## Whether the voice's loops are playing now (tests): [wheels, breath].
+## Whether the voice's loops are playing now (tests): [the wheels' roll, breath].
 func voice_playing() -> Array:
-	return [_v_wheel != null and _v_wheel.playing, _v_breath != null and _v_breath.playing]
+	return [_v_roll != null and _v_roll.playing, _v_breath != null and _v_breath.playing]
 
 ## Per frame, for a second Orderly only. `o`: {pose (as drawn, or null), held (frozen or seen on this screen), taken,
-## mode, moving, speed, squeak {gain, muffled}}; `ear`: the camera. An empty `o` silences it.
+## mode, moving, speed, squeak {gain, muffled, ahead}}; `ear`: the camera. An empty `o` silences it.
 func voice(delta: float, o: Dictionary, ear: Vector3) -> void:
 	if not _voice_on:
 		_voice_on = true
-		_v_wheel = _voice_player("orderly/trolley_squeak", true)
-		_v_roll = _voice_player("orderly/trolley_roll", true)
+		_v_wheel = _voice_player("", false)
+		_v_roll = _voice_player("", false)
+		wheels.dress(_v_roll, _v_wheel, Sfx.DIR)
 		_v_breath = _voice_player("orderly/breath_slow", true)
 		_v_rattle = _voice_player("orderly/rattle", false)
 		_v_quick = _voice_player("orderly/breath_quick", false)
 	var pose: Variant = o.get("pose")
 	if pose == null:
-		for p: AudioStreamPlayer3D in [_v_wheel, _v_roll, _v_breath]:
-			_voice_loop(p, false, 0.0)
+		wheels.step(delta, false, 0.0, 0.0, false, false)
+		wheels.sound(_v_roll, _v_wheel, false, 0.0)
+		_voice_loop(_v_breath, false, 0.0)
 		_v_prev_mode = ""
 		return
 	var pd: Dictionary = pose
@@ -540,25 +548,25 @@ func voice(delta: float, o: Dictionary, ear: Vector3) -> void:
 	var held := bool(o.get("held", false)) or bool(o.get("taken", false))
 	var sq: Dictionary = o.get("squeak", {})
 	var g := clampf(float(sq.get("gain", 0.0)), 0.0, 1.0)
-	var wheels := g > 0.0 and not held
-	var muffled := wheels and bool(sq.get("muffled", false))
+	var rolling := g > 0.0 and not held
+	var muffled := rolling and bool(sq.get("muffled", false))
 	var at: Vector3 = trolley_squeak_at() if _squeak_wheel != null and trolley != null and trolley.visible else feet + Vector3(0.0, 0.4, 0.0)
 	_v_wheel.global_position = at
 	_v_roll.global_position = at
 	var cut := 1500.0 if muffled else 20500.0
 	_v_wheel.attenuation_filter_cutoff_hz = cut
 	_v_roll.attenuation_filter_cutoff_hz = cut
-	var wdb := Sfx.BASE_DB + Sfx.trolley_db(g, muffled)
-	var pitch := clampf(0.75 + 0.25 * float(o.get("speed", Sfx.HUNT_SPEED)) / Sfx.HUNT_SPEED, 0.8, 1.05)
+	var speed := float(o.get("speed", Sfx.HUNT_SPEED))
+	var pitch := clampf(0.75 + 0.25 * speed / Sfx.HUNT_SPEED, 0.8, 1.05)
 	_v_wheel.pitch_scale = pitch
 	_v_roll.pitch_scale = pitch
-	_voice_loop(_v_wheel, wheels, wdb)
-	_voice_loop(_v_roll, wheels, wdb - 4.0)
+	wheels.step(delta, rolling, g, speed, not muffled, bool(sq.get("ahead", false)))
+	wheels.sound(_v_roll, _v_wheel, rolling, Sfx.BASE_DB + Sfx.trolley_db(wheels.gain_now(g), muffled), muffled)
 	# Breath and rattle: on the listener's storey only, near, never while held.
 	var head := feet + Vector3(0.0, 2.2, 0.0)
 	var same_storey := Sfx.storey_of_eye(ear.y) == Sfx.storey_of_feet(feet.y)
 	var d := ear.distance_to(head)
-	var bdb := Sfx.breath_db(d, wheels) if same_storey else Sfx.SILENT_DB - 1.0
+	var bdb := Sfx.breath_db(d, wheels.duck) if same_storey else Sfx.SILENT_DB - 1.0
 	_v_breath.global_position = head
 	_v_breath.attenuation_filter_cutoff_hz = Sfx._far_cutoff(d)
 	_voice_loop(_v_breath, not held and bdb > Sfx.SILENT_DB, Sfx.BASE_DB + bdb)
@@ -571,7 +579,7 @@ func voice(delta: float, o: Dictionary, ear: Vector3) -> void:
 	if not held and same_storey and d < Sfx.RATTLE_FAR and _v_rattle.stream != null:
 		_v_rattle_in -= delta
 		if _v_rattle_in <= 0.0:
-			var rdb := Sfx.breath_db(d, wheels, "rattle")
+			var rdb := Sfx.breath_db(d, wheels.duck, "rattle")
 			if rdb > Sfx.SILENT_DB:
 				_v_rattle.global_position = head
 				_v_rattle.volume_db = Sfx.BASE_DB + rdb

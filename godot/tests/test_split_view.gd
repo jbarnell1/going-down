@@ -83,10 +83,18 @@ func test_phantom_heard_first_then_seen_then_revealed(t: T) -> void:
 	var c := r.view.check()
 	t.check(c.drawn.get("heard", false) and not c.drawn.get("seen", true), "before its time: heard, not seen")
 	t.check(not c.figure, "the figure is not drawn yet")
-	t.check(r.view.cue.stream != null, "it makes its own sound")
+	# The Orderly's is a trolley's first cue now, as from a real one, on players of its own (client/trolley_sound.gd).
+	t.check(r.view.trolley_roll.playing and r.view.trolley_roll.stream != null and not r.view.cue.playing, "it makes its own sound")
+	for i in 60:
+		r.frame({"e": 0.8, "calm": false, "sights": [sight("phantom", 10.0)]}, 9.0 + i / 60.0, [], true, 1.0 / 60.0)
+	t.check(r.view.wheels.cues == 1 and r.view.wheels.squeaks == 1 and r.view.wheels.level == 1.0, "one swell with one squeak, whole before it stands there")
+	var at: Vector3 = r.view.trolley_roll.global_position
+	var g := pow(1.0 - Vector3(0, 1.6, 0).distance_to(at) / 34.0, 2.0)
+	t.check(absf(r.view.trolley_roll.volume_db - (Sfx.BASE_DB + Sfx.trolley_db(g, false) + r.view.wheels.ROLL_DB)) < 0.01, "as loud as a real one there")
 	r.frame({"e": 0.8, "calm": false, "sights": [sight("phantom", 10.0)]}, 10.5)
 	c = r.view.check()
 	t.check(c.figure and c.drawn.get("seen", false), "then it stands there, drawn")
+	t.check(not r.view.trolley_roll.playing and not r.view.trolley_squeak.playing and r.view.cue.playing, "its trolley silent, its breath to be heard")
 	t.check(r.view.figure is OrderlyView, "the Clinic's phantom is the Orderly's own figure")
 	t.check(absf(r.view.figure.position.x - 4.0) < 1e-4 and absf(r.view.figure.position.z + 8.0) < 1e-4, "where the host put it")
 	r.frame({"e": 0.8, "calm": false, "sights": [sight("phantom", 10.0, 11.0)]}, 11.02)

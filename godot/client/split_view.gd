@@ -6,7 +6,8 @@
 #     slightly warmer. None of it touches the instrument. False calm: at the top the heartbeat stops, the pulse
 #     goes and the lamp is its own colour again.
 #   - Phantom figure: the floor's own resident figure (the same view, model and clips as the real one), heard first
-#     (its own sound for split.gd HEARD_FIRST seconds as it comes up to the spot), then standing there facing you.
+#     (its own sound for split.gd HEARD_FIRST seconds as it comes up to the spot; an Orderly's trolley is the first cue
+#     of a real one, as loud as a real one there: trolley_sound.gd), then standing there facing you.
 #   - Wrong face: one crewmate's figure is hidden and the floor's resident is drawn where they are, as they move;
 #     their name tag goes (main.gd asks masked()). A breath where they stand.
 #   - Phantom exit: a lift door with a lit car inside on a plain wall, with the lift's bell.
@@ -17,17 +18,19 @@
 extends Node3D
 
 const Split = preload("res://sim/split.gd")
+const Entity = preload("res://sim/entity.gd")
 const Floor = preload("res://sim/floor.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const GroundskeeperView = preload("res://client/groundskeeper_view.gd")
+const TrolleySound = preload("res://client/trolley_sound.gd")
 const SFX_DIR := "res://assets/sfx/"
 const HEART := "shop/low_nerve"
 ## The tells start at this exposure (below it the heart is your own, unheard).
 const TELL_FROM := 0.15
 const WARM := Color(1.0, 0.62, 0.32)
 const WARMEST := 0.28
-## The sound each floor's phantom makes as it comes (looped), and while it stands.
-const COMING := {"orderly": "orderly/trolley_squeak", "temp": "annex/temp_walk", "minder": "playroom/wheeze", "groundskeeper": "arboretum/badges_swing"}
+## The sound each floor's phantom makes as it comes (looped; the Orderly's is _trolley's), and while it stands.
+const COMING := {"temp": "annex/temp_walk", "minder": "playroom/wheeze", "groundskeeper": "arboretum/badges_swing"}
 const STANDING := {"orderly": "orderly/breath_slow", "temp": "annex/staple_soft", "minder": "playroom/huff", "groundskeeper": "arboretum/breath"}
 const BELL := "annex/lift_bell"
 
@@ -41,6 +44,11 @@ var _figure_plan: Floor.FloorPlan = null
 var exit_door: Node3D = null
 var cue: AudioStreamPlayer3D
 var _cue_file := ""
+## The Orderly's phantom as it comes: its roll and squeak, timed as a real trolley's.
+var trolley_roll: AudioStreamPlayer3D
+var trolley_squeak: AudioStreamPlayer3D
+var wheels := TrolleySound.new()
+var _wheels_for := -1
 var _bell_for := -1
 var _anim_t := 0.0
 ## What this screen draws now (check()).
@@ -62,6 +70,9 @@ func setup(hud: Node) -> void:
 	cue.unit_size = 6.0
 	cue.max_distance = 40.0
 	add_child(cue)
+	trolley_roll = _trolley_player("SplitRoll")
+	trolley_squeak = _trolley_player("SplitSqueak")
+	wheels.dress(trolley_roll, trolley_squeak, SFX_DIR)
 	pulse = ColorRect.new()
 	pulse.name = "SplitPulse"
 	pulse.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -93,6 +104,34 @@ static func _stream(path: String, loop: bool) -> AudioStream:
 	st.loop = loop
 	return st
 
+func _trolley_player(called: String) -> AudioStreamPlayer3D:
+	var p := AudioStreamPlayer3D.new()
+	p.name = called
+	p.bus = cue.bus
+	p.max_db = 0.0
+	# Its level is the real trolley's, from the distance (_trolley).
+	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+	p.attenuation_filter_db = 0.0
+	add_child(p)
+	return p
+
+## The phantom Orderly's trolley this frame at `at` (null: silent), for the sight `id`.
+func _trolley(dt: float, at: Variant, id: int, seed: String, ear: Vector3) -> void:
+	if trolley_roll == null:
+		return
+	if at == null:
+		wheels.step(dt, false, 0.0, 0.0, false, false)
+		wheels.sound(trolley_roll, trolley_squeak, false, 0.0)
+		return
+	if id != _wheels_for:
+		_wheels_for = id
+		wheels.reset(seed, id, 2)
+	trolley_roll.global_position = at
+	trolley_squeak.global_position = at
+	var gain := pow(clampf(1.0 - ear.distance_to(at) / Entity.HEAR_RANGE, 0.0, 1.0), 2.0)
+	wheels.step(dt, true, gain, Entity.HUNT_SPEED, true, false)
+	wheels.sound(trolley_roll, trolley_squeak, true, Sfx.BASE_DB + Sfx.trolley_db(gain, false))
+
 func clear() -> void:
 	if figure != null:
 		figure.queue_free()
@@ -103,6 +142,8 @@ func clear() -> void:
 		exit_door.visible = false
 	if cue != null:
 		cue.stop()
+	_trolley(0.0, null, -1, "", Vector3.ZERO)
+	_wheels_for = -1
 	_cue_file = ""
 	masked_id = ""
 	drawn = {}
@@ -136,6 +177,9 @@ func update(dt: float, block: Variant, now: float, kind: String, plan: Floor.Flo
 			"face": face = g
 			"exit": exit = g
 	_anim_t += dt
+	var rolling := kind == "orderly" and not phantom.is_empty() and now < float(phantom.from)
+	if not rolling:
+		_trolley(dt, null, -1, seed, ear)
 	_show_exit(exit, now)
 	var body := phantom if not phantom.is_empty() else face
 	if body.is_empty() or kind in ["", "orientation"]:
@@ -160,6 +204,8 @@ func update(dt: float, block: Variant, now: float, kind: String, plan: Floor.Flo
 			var p := at - back * 2.5 * (1.0 - k)
 			figure.call(&"show_pose", _pose(p, int(phantom.level), yaw, "walk"), false)
 			_cue(p + Vector3(0, 0.6, 0), str(COMING.get(kind, "")))
+			if rolling:
+				_trolley(dt, p + Vector3(0, 0.4, 0), int(phantom.id), seed, ear)
 			drawn = {"kind": "phantom", "id": int(phantom.id), "heard": true, "seen": false}
 		else:
 			figure.call(&"show_pose", _pose(at, int(phantom.level), yaw, "idle"), not flick)

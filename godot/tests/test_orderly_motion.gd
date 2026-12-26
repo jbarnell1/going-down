@@ -278,9 +278,14 @@ func test_the_recorded_trolley_audio_follows_its_wheel_while_unseen(t: T) -> voi
 	view.show_pose(pose, false)
 	var source := view.trolley_squeak_at()
 	t.check(not view.visible and source.distance_to(Vector3(4.0, 0.4, 0.0)) > 0.5, "the unseen cart has a current wheel position off the resident")
-	audio.update(0.016, {"gain": 0.8}, pose, 0.0, 0.0, 0.0, false, 0.0, Vector3.ZERO, 2.0, source)
-	t.eq(audio.squeak.stream.resource_path, "res://assets/sfx/orderly/trolley_squeak.ogg", "the original recorded squeak plays")
-	t.eq(audio.roll.stream.resource_path, "res://assets/sfx/orderly/trolley_roll.ogg", "the original recorded roll plays")
+	# The squeak is one short event in the first cue now and not a loop (client/trolley_sound.gd): up to it, with the
+	# squeak's and the roll's own cuts of the two recordings.
+	for i in 60:
+		audio.update(0.016, {"gain": 0.8}, pose, 0.0, 0.0, 0.0, false, 0.0, Vector3.ZERO, 2.0, source)
+		if audio.squeak.playing:
+			break
+	t.check(audio.squeak.stream.resource_path.begins_with("res://assets/sfx/orderly/trolley_squeak_"), "the original recorded squeak plays")
+	t.eq(audio.roll.stream.resource_path, "res://assets/sfx/orderly/trolley_roll_soft.ogg", "the original recorded roll plays, its squeaks taken off")
 	t.check(audio.squeak is AudioStreamPlayer3D and audio.roll is AudioStreamPlayer3D,
 		"both sounds come from world-space emitters")
 	t.eq(audio.squeak.global_position, source, "the squeak co-locates with the wheel")
@@ -335,9 +340,9 @@ func test_the_arms_and_fingers_keep_their_length_over_many_frames(t: T) -> void:
 ## rattle (the farthest of its breathing sounds) is now silent beyond 10 m; the slow breath beyond 8 m.
 func test_the_orderly_breathing_is_not_heard_from_far_away(t: T) -> void:
 	for d: float in [10.5, 14.0, 20.0, 26.0]:
-		t.eq(Sfx.breath_db(d, false, "rattle"), -80.0, "the rattle is silent at %.1f m" % d)
-		t.eq(Sfx.breath_db(d, false), -80.0, "the slow breath is silent at %.1f m" % d)
-	t.check(Sfx.breath_db(4.0, false, "rattle") > -80.0, "the rattle is still heard close by")
+		t.eq(Sfx.breath_db(d, 0.0, "rattle"), -80.0, "the rattle is silent at %.1f m" % d)
+		t.eq(Sfx.breath_db(d, 0.0), -80.0, "the slow breath is silent at %.1f m" % d)
+	t.check(Sfx.breath_db(4.0, 0.0, "rattle") > -80.0, "the rattle is still heard close by")
 
 ## The owner's playtest, 19 Nov: the Orderly was heard through the floor above. Its breath and rattle
 ## belong to its own storey: standing, creeping or under it, an ear on another storey is a different one.
