@@ -6,32 +6,155 @@
       "title": "AV4 · How quiet should the Orderly get between squeaks?",
       "context": "Keep the same volume for these 12-second previews. These isolate the wheels before the game's distance effects. Both revisions have two short squeaks. The first approach still needs to be audible.",
       "samples": [
-        { "label": "A · Current wheel layers", "src": "AV4/20261226T204135-Orderly-A.wav" },
-        { "label": "B · Quiet rolling between squeaks", "src": "AV4/20261226T204135-Quiet-wheels.wav" },
-        { "label": "C · Long quiet gaps", "src": "AV4/20261226T204135-Gaps.wav" }
+        {
+          "label": "A · Current wheel layers",
+          "src": "AV4/20261226T204135-Orderly-A.wav"
+        },
+        {
+          "label": "B · Quiet rolling between squeaks",
+          "src": "AV4/20261226T204135-Quiet-wheels.wav"
+        },
+        {
+          "label": "C · Long quiet gaps",
+          "src": "AV4/20261226T204135-Gaps.wav"
+        }
       ],
       "type": "single",
       "options": [
-        { "id": "gaps", "label": "C · Let the instrument carry the tension" },
-        { "id": "roll", "label": "B · Keep a soft roll underneath" }
+        {
+          "id": "gaps",
+          "label": "C · Let the instrument carry the tension"
+        },
+        {
+          "id": "roll",
+          "label": "B · Keep a soft roll underneath"
+        }
       ],
-      "default": ["gaps"]
+      "default": [
+        "gaps"
+      ]
     },
     {
       "id": "av4-joint",
       "title": "AV4 · Does the new Rigger stretch sound convincing?",
       "context": "Both clips use the same window timing. The second is an edit of existing recordings. Leave a note about the sound or timing if neither works.",
       "samples": [
-        { "label": "A · Current arm recording", "src": "AV4/20261226T204135-Stretch.wav" },
-        { "label": "B · Earlier, lower joint sound", "src": "AV4/20261226T204135-Flex.wav" }
+        {
+          "label": "A · Current arm recording",
+          "src": "AV4/20261226T204135-Stretch.wav"
+        },
+        {
+          "label": "B · Earlier, lower joint sound",
+          "src": "AV4/20261226T204135-Flex.wav"
+        }
       ],
       "type": "single",
       "options": [
-        { "id": "flex", "label": "B · Develop this version" },
-        { "id": "new", "label": "Find a different recording" },
-        { "id": "original", "label": "Keep A for now" }
+        {
+          "id": "flex",
+          "label": "B · Develop this version"
+        },
+        {
+          "id": "new",
+          "label": "Find a different recording"
+        },
+        {
+          "id": "original",
+          "label": "Keep A for now"
+        }
       ],
-      "default": ["flex"]
+      "default": [
+        "flex"
+      ]
+    },
+    {
+      "id": "df4-bed-count-first",
+      "title": "DF4 · Should the Bed Count be the first required job in the Clinic?",
+      "context": "Count the patients in the deep ward and find the one who is on the list twice. Some are alive: they sit up, hurt you and take a lot of your sanity. The Clinic would need a health bar like the Playroom's. Claude suggests yes.",
+      "type": "single",
+      "options": [
+        {
+          "id": "yes",
+          "label": "Yes, build the Bed Count first"
+        },
+        {
+          "id": "discharge",
+          "label": "Build Discharge first: file the recording at the far nurses' station"
+        },
+        {
+          "id": "wait",
+          "label": "Wait, I want to change something first"
+        }
+      ],
+      "default": []
+    },
+    {
+      "id": "solo-lamp-flares",
+      "title": "Should you get the lamp and the flares when you play alone?",
+      "context": "Today only crews on the server have them. Claude suggests yes.",
+      "type": "single",
+      "options": [
+        {
+          "id": "yes",
+          "label": "Yes, alone too"
+        },
+        {
+          "id": "no",
+          "label": "No, only for crews"
+        }
+      ],
+      "default": []
+    },
+    {
+      "id": "left-early-share",
+      "title": "Should someone who went home early keep getting a share of what the crew banks later?",
+      "context": "It works that way today: they get a share of every later bank in the same run.",
+      "type": "single",
+      "options": [
+        {
+          "id": "keep",
+          "label": "Keep it as it is"
+        },
+        {
+          "id": "stop",
+          "label": "Only a share of what was banked while they were there"
+        }
+      ],
+      "default": []
+    },
+    {
+      "id": "deeper-pays-more",
+      "title": "Should deeper floors always pay more for a reading?",
+      "context": "Floor 8 pays less per reading today than floors 4 to 6. Claude suggests yes.",
+      "type": "single",
+      "options": [
+        {
+          "id": "yes",
+          "label": "Yes, deeper always pays more"
+        },
+        {
+          "id": "no",
+          "label": "No, leave it"
+        }
+      ],
+      "default": []
+    },
+    {
+      "id": "annex-friends-share",
+      "title": "On the Annex, should friends who stay close to the chased player share the pay for the chase?",
+      "context": "Today only the chased player earns from it. Sharing it would be a new rule.",
+      "type": "single",
+      "options": [
+        {
+          "id": "yes",
+          "label": "Yes, share it"
+        },
+        {
+          "id": "no",
+          "label": "No, only the chased player"
+        }
+      ],
+      "default": []
     },
     {
       "id": "voice-pick",
