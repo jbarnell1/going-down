@@ -186,3 +186,81 @@ func test_with_figures_old_nothing_changes(t: T) -> void:
 	var wrist: Vector3 = view.rigger.position + view.rigger.basis * View.RIGGER_WRIST
 	t.check(wrist.distance_to(r.shoulder) < 0.01, "today's wrist is at the house's shoulder (%.3f m off)" % wrist.distance_to(r.shoulder))
 	view.free()
+
+## RA2. In a window the head leads the chest without carrying the extended
+## arm away from its socket. The search around a corner is blind.
+func test_the_head_leads_and_the_wrist_stays_on_the_host_arm(t: T) -> void:
+	var view: View = _searching(1).view
+	var sk := _skeleton(view.rigger)
+	var head := sk.find_bone("head")
+	var chest := sk.find_bone("chest")
+	var wrist := sk.find_bone("hand")
+	var block := {"encounter": "searching", "house": 0, "armPoints": [[0.79, 2.48, 4.96], [2.5, 2.48, 5.3], [2.5, 2.48, 8.0]],
+		"rigger": {"at": [0, 0, 0], "rot": [0, 0, 0, 1], "out": true}}
+	var held := Basis.IDENTITY
+	var error := 0.0
+	var still := 0.0
+	for frame in 49:
+		# Only the far end behind the bend moves. It must not pull his gaze.
+		if frame == 30:
+			block.armPoints[2] = [-2.0, 2.48, 8.0]
+		view._show_roaming(block, 10.0 + frame / 24.0)
+		sk.reset_bone_poses()
+		var before := sk.get_bone_global_pose(wrist)
+		view.watch._process_modification()
+		var after := sk.get_bone_global_pose(wrist)
+		error = maxf(error, before.origin.distance_to(after.origin))
+		var face := sk.get_bone_global_pose(head).basis * sk.get_bone_global_rest(head).basis.inverse()
+		var lean := sk.get_bone_global_pose(chest).basis * sk.get_bone_global_rest(chest).basis.inverse()
+		if frame == 4:
+			t.check(face.z.x > 0.18 and absf(lean.z.x) < 0.001, "the head turns first")
+		if frame == 24:
+			held = face
+			t.check(face.z.x > 0.45 and lean.z.x > 0.05, "the shoulders follow toward the opening")
+		if frame > 29:
+			still = maxf(still, held.z.distance_to(face.z))
+	t.check(still < 0.001, "his face stays on the visible segment after the hand turns a corner")
+	t.check(error < 0.001, "the wrist stays anchored (worst %.6f m)" % error)
+	t.check(view.hand.position.distance_to(Vector3(-2, 2.48, 8)) < 0.001, "the palm stays at the host tip")
+	var skin: PackedVector3Array = view.ribbon.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var end := -INF
+	for vertex in skin:
+		end = maxf(end, (vertex - view.hand.position).dot(view.hand.basis.z))
+	t.check(end > -0.10 and end < -0.06, "the arm ends inside the wrist, clear of the knuckles (%.3f)" % end)
+	block.encounter = "climbing"
+	view._show_roaming(block, 13.0)
+	t.check(not view.watch.active, "the climbing clip takes over again")
+	# The screen's roaming model and Ward hold references to one another.
+	view.walk_model.roam = null
+	view.free()
+
+func test_fingers_close_at_the_probe_inside_the_palm_radius(t: T) -> void:
+	var view: View = _searching(1).view
+	var watch := view.watch
+	var palm := watch.palm
+	var opening := 0.0
+	var reaching := 0.0
+	var probing := 0.0
+	for frame in 61:
+		var points := [[0, 0, 0], [0, 0, minf(1.6, frame / 24.0)]]
+		watch.search(frame / 24.0, Transform3D.IDENTITY, points)
+		if frame == 5:
+			opening = palm.get_blend_shape_value(0)
+		if frame == 30:
+			reaching = palm.get_blend_shape_value(0)
+		if frame == 60:
+			probing = palm.get_blend_shape_value(0)
+	t.check(opening > 0.4 and reaching < 0.05 and probing > 0.8, "unfold at the sill and curl when the palm stops %.2f/%.2f/%.2f" % [opening, reaching, probing])
+	var mesh := palm.mesh as ArrayMesh
+	for s in mesh.get_surface_count():
+		var rest: PackedVector3Array = mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+		var bent: PackedVector3Array = mesh.surface_get_blend_shape_arrays(s)[0][Mesh.ARRAY_VERTEX]
+		var extent := 0.0
+		var motion := 0.0
+		for i in rest.size():
+			extent = maxf(extent, bent[i].length())
+			motion = maxf(motion, rest[i].distance_to(bent[i]))
+		t.check(extent <= 0.149 and motion > 0.04, "surface %d curls inside the original envelope (%.3f m, motion %.3f m)" % [s, extent, motion])
+	watch.clear()
+	t.check(is_zero_approx(palm.get_blend_shape_value(0)), "the next encounter starts open")
+	view.free()

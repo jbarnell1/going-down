@@ -6,6 +6,7 @@ const Move = preload("res://sim/move.gd")
 const Footing = preload("res://sim/ward/footing.gd")
 const House = preload("res://sim/ward/house.gd")
 const Ward = preload("res://sim/ward/state.gd")
+const Watch = preload("res://client/ward/rigger_watch.gd")
 ## WH1d: the homes' hides (sim/hides.gd WARD_SPEC) and how a screen shows them (client/ward/hides_view.gd).
 const Hides = preload("res://sim/hides.gd")
 const HidesView = preload("res://client/ward/hides_view.gd")
@@ -62,6 +63,7 @@ const ARM_RADII_V2 := Vector2(0.13, 0.055)
 const ARM_COLOR_V2 := "#847076"
 ## RR1 stage 2: the crawling Rigger's feet (client/ward/rigger_feet.gd), or null without the new figure.
 var feet: SkeletonModifier3D = null
+var watch: Watch
 ## RR1 stage 2: the light under his belly (figure space: -Y towards the surface), cold and weak.
 var rim_light: OmniLight3D = null
 const RIM_COLOR := "#8fa6c8"
@@ -649,6 +651,8 @@ func _show_rigger(ward: Dictionary, host_now: float) -> void:
 	if ward.has("rigger"):
 		_show_roaming(ward, host_now)
 		return
+	if watch != null and watch.active:
+		watch.clear()
 	_show_loaded_support(ward, host_now)
 	var active: bool = ward.encounter == "climbing" or ward.encounter == "searching"
 	rigger.visible = active
@@ -706,6 +710,8 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 		feet.active = out
 		feet.set("now", host_now)
 	if not out:
+		if watch != null and watch.active:
+			watch.clear()
 		ribbon.clear_surfaces()
 		previous_arm.clear()
 		hand.hide()
@@ -727,6 +733,11 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 			animation.play(want)
 			animation.advance(0.0)
 	var points: Array = ward.armPoints
+	if watch != null:
+		if encounter == "searching":
+			watch.search(host_now, rigger.global_transform, points)
+		elif watch.active:
+			watch.clear()
 	var fixture: House = houses[int(ward.house)].fixture if int(ward.house) >= 0 else houses[0].fixture
 	var packed := PackedVector3Array()
 	if points.size() > 1 and encounter == "searching":
@@ -1780,6 +1791,11 @@ func _build_rigger() -> void:
 	hand.hide()
 	if path == RIGGER_V2_PATH:
 		wear_skin()
+		if feet != null:
+			watch = Watch.new()
+			var sk := skeletons[0] as Skeleton3D
+			sk.add_child(watch)
+			watch.setup(sk, hand)
 		# How he looks the second and the third time the Ward comes. After wear_skin: the paid-out arm keeps its skin.
 		preload("res://client/worn_figure.gd").dress_rigger(rigger, self)
 	rope.mesh = ribbon
@@ -1913,6 +1929,12 @@ func _draw_arm(fixture: House, local_points: PackedVector3Array) -> void:
 	elif figures_new and not final.is_zero_approx():
 		# RW1: straight up the line (his grip while he climbs): the palm faces the house, not a stale way.
 		hand.look_at(hand.position + final, rigger.basis.z, true)
+	# The host reports the palm centre. End the sleeve of skin inside the
+	# wrist, leaving the knuckles visible even as they curl toward the arm.
+	var seam := 0.0
+	if watch != null and watch.active and not final.is_zero_approx():
+		seam = minf(points[-1].distance_to(points[-2]) * 0.6, 0.08)
+		points[-1] += (hand.basis.y * 0.19 - final) * seam
 	var rings: Array[PackedVector3Array] = []
 	var sides := 12 if figures_new else 8
 	for i in points.size():
@@ -1924,7 +1946,10 @@ func _draw_arm(fixture: House, local_points: PackedVector3Array) -> void:
 		var ring := PackedVector3Array()
 		for j in sides:
 			var angle := TAU * j / sides
-			ring.append(points[i] + lerpf(arm_radii.x, arm_radii.y, float(i) / (points.size() - 1)) * (side * cos(angle) + up * sin(angle)))
+			var radius := lerpf(arm_radii.x, arm_radii.y, float(i) / (points.size() - 1))
+			if i == points.size() - 1:
+				radius -= seam * 0.25
+			ring.append(points[i] + radius * (side * cos(angle) + up * sin(angle)))
 		rings.append(ring)
 	ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLES, colors[arm_material])
 	# RW1: with the figure's skin worn (wear_skin), each vertex reads the forearm's patch: round the tube across it,
