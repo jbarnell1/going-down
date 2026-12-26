@@ -18,6 +18,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFil
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { describe } from './windows.mjs';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Always the main checkout, also when run from a worktree, so both agents share one log.
@@ -68,6 +69,22 @@ switch (cmd) {
   case 'read': {
     const me = who(flags.as);
     const all = log(); const s = seen(me);
+    const root = path.dirname(DIR);
+    // Each reader has its own cursor. An alert never marks an answer applied.
+    try {
+      const answers = JSON.parse(readFileSync(path.join(root, 'answers.json'), 'utf8'));
+      const since = s.answersSince ?? Date.now() - 86400000;
+      const recent = Object.entries(answers).filter(([, a]) => Date.parse(a.at) > since);
+      if (recent.length) console.log('New Homelab answers to review in .local/answers.json:', recent.map(([id]) => id).join(', '));
+      s.answersSince = Math.max(since, ...recent.map(([, a]) => Date.parse(a.at)));
+    } catch (err) { if (err.code !== 'ENOENT') console.error('Check Homelab answers manually.'); }
+    for (const agent of Object.keys(NAMES)) {
+      let data;
+      try { data = JSON.parse(readFileSync(path.join(root, 'media', 'VR2', agent + '.txt'), 'utf8')); } catch {}
+      const summary = describe(data);
+      if (!flags.hook || s.windows?.[agent] !== summary) console.log(NAMES[agent], summary);
+      (s.windows ??= {})[agent] = summary;
+    }
     const fresh = all.slice(flags.all ? 0 : s.messages).filter((m) => flags.all || m.from !== me);
     const changed = Object.keys(NAMES).filter((a) => a !== me && existsSync(statusFile(a)) && statSync(statusFile(a)).mtimeMs > (s.status[a] ?? 0));
     if (fresh.length || changed.length) {

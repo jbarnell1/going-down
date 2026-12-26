@@ -79,6 +79,10 @@
 <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="barwrap"><div id="bar"></div></div>
 <div class="meta" id="meta"></div>
 <div class="chips" id="chips"></div>
+<details open>
+  <summary>Agent usage · remaining at last check</summary>
+  <div class="meta" id="windows"></div>
+</details>
 <div id="now"></div>
 <a href="https://github.com/jbarnell1/going-down/issues/1">Shared work board on GitHub</a>
 <h2>Newest pictures and assets</h2>
@@ -147,6 +151,7 @@ function tile(item) {
   return b;
 }
 
+const recentlyStarted = t => t.status === 'doing' && Date.now() - Date.parse(t.doingAt || t.startedAt) < 5 * 3600000;
 function render(d) {
   const s = d.state;
   if (!s) { $('goal').textContent = 'The loop has not written any progress yet.'; return; }
@@ -174,7 +179,7 @@ function render(d) {
   $('chips').replaceChildren(...chips);
 
   // Several steps run at once (parallel agents): list every one, newest start first.
-  const doing = s.tasks.filter((t) => t.status === 'doing')
+  const doing = s.tasks.filter(recentlyStarted)
     .sort((a, b) => (Date.parse(b.doingAt || b.startedAt || '') || 0) - (Date.parse(a.doingAt || a.startedAt || '') || 0));
   $('now').replaceChildren(doing.length
     ? el('div', { class: 'now' },
@@ -185,7 +190,7 @@ function render(d) {
               el('span', { class: 'agent', text: t.agent || 'Agent unreported' }), document.createTextNode(' · '),
               el('strong', { text: t.title }), document.createTextNode(' ' + (t.doingText || t.why || '')),
               el('span', { class: 'nowwhen', text: (t.doingAt || t.startedAt) ? ' · ' + ago(Date.parse(t.doingAt || t.startedAt)) : '' }))))]))
-    : el('div', { class: 'now' }, el('h2', { text: 'Between steps' }), el('p', { text: 'Nothing is in progress this minute. The loop picks the next step when it wakes.' })));
+    : el('div', { class: 'now' }, el('h2', { text: 'Between steps' }), el('p', { text: 'No work reported active in the last five hours.' })));
 
   // Pictures lead. Maps, models and audio are capped per kind so nine floor maps cannot push the pictures off screen.
   const seenPerLabel = {};
@@ -203,6 +208,9 @@ function render(d) {
   const coming = s.tasks.filter((t) => t.status !== 'doing' && t.status !== 'blocked' && t.status !== 'done');
   const agentLabels = new Map([['openai', 'OpenAI Codex'], ['claude', 'Claude']]);
   const step = (list) => (t, i) => {
+    if (t.status === 'doing' && !doing.includes(t)) {
+      t = { ...t, status: 'pending', waiting: 'Fresh progress report from ' + (t.agent || 'the assigned agent') };
+    }
     const mark = { done: '✓', doing: '', blocked: '!', todo: String(i + 1) }[t.status] ?? '';
     const dot = el('div', { class: 'dot' }, t.status === 'doing' ? el('span', { class: 'spin' }) : document.createTextNode(mark));
     const card = el('div', { class: 'scard' });
@@ -213,7 +221,7 @@ function render(d) {
     if (t.status === 'doing') owners.push(el('span', { class: 'agent', text: t.agent ? `In progress with ${t.agent}` : 'In progress, agent unreported' }));
     if (t.status === 'done' && t.agent) owners.push(el('span', { class: 'agent', text: `Completed by ${t.agent}` }));
     if (t.status !== 'done' && reserved) owners.push(el('span', { class: 'reservation', text: `Reserved for ${reserved}` }));
-    if (t.status !== 'doing' && t.status !== 'done' && !reserved) owners.push(el('span', { class: 'reservation', text: 'Free for either agent' }));
+    if (t.status !== 'doing' && t.status !== 'done' && t.status !== 'pending' && !reserved) owners.push(el('span', { class: 'reservation', text: 'Free for either agent' }));
     if (owners.length) card.append(el('div', { class: 'task-owners' }, ...owners));
     if (t.status === 'done' && t.summary) card.append(el('p', { class: 'sum', text: t.summary }));
     else {
@@ -250,11 +258,38 @@ function render(d) {
 }
 
 let lastJson = '';
+async function renderWindows() {
+  const rows = await Promise.all(['codex', 'claude'].map(async agent => {
+    let data;
+    try {
+      const response = await fetch('/media/VR2/' + agent + '.txt', { cache: 'no-store' });
+      if (response.ok) data = await response.json();
+    } catch {}
+    const row = el('div', {}, el('strong', {text: agent === 'codex' ? 'OpenAI Codex' : 'Claude'}));
+    if (!data?.at) { row.append(' · awaiting report'); return row; }
+    row.append(' · ' + ago(data.at));
+    const now = Date.now();
+    const stale = now < data.at || now - data.at >= 3600000;
+    for (const [name, w] of [['5 hours', data.short], ['Week', data.week]]) {
+      const expired = w?.reset != null && w.reset * 1000 <= now;
+      const valid = Number.isFinite(w?.used) && w.used >= 0 && w.used <= 100;
+      const remaining = valid && !expired && !stale ? Math.floor(100 - w.used) : null;
+      const reset = w?.reset && !expired ? ' · resets ' + new Date(w.reset * 1000).toLocaleString([], {
+        weekday:'short', hour:'numeric', minute:'2-digit' }) : '';
+      const label = remaining == null ? (stale || expired ? 'needs update' : 'unknown') : remaining + '% left';
+      row.append(el('div', { class: remaining != null && remaining <= 25 ? 'chip warn' : 'chip', text: name + ' · ' + label + reset }));
+    }
+    return row;
+  }));
+  $('windows').replaceChildren(...rows);
+}
 async function tick() {
+  renderWindows();
   try {
     const r = await fetch('/api/status', { cache: 'no-store' });
     const d = await r.json();
-    const key = JSON.stringify({ s: d.state, l: d.latest, v: d.live, g: d.godotBuild, q: d.questionsOpen });
+    const key = JSON.stringify({ s: d.state, l: d.latest, v: d.live, g: d.godotBuild, q: d.questionsOpen,
+      active: d.state?.tasks.filter(recentlyStarted).map(t => t.id) });
     if (key !== lastJson) { lastJson = key; render(d); fetch('/api/progress.md').then((x) => x.text()).then((t) => { $('raw').textContent = t; }).catch(() => {}); }
   } catch {}
 }
