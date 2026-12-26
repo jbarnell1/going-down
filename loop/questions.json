@@ -89,6 +89,40 @@
       "default": []
     },
     {
+      "id": "df5-first-jobs",
+      "title": "DF5 · Which of these required jobs should we prototype first?",
+      "context": "One for each other floor. Pick as many as you like. If you prefer another job from the list on Progress, write its name in the box. This is separate from the Bed Count.",
+      "type": "multi",
+      "options": [
+        {
+          "id": "A1",
+          "label": "Annex: Two Signatures",
+          "note": "Split up to stamp a form at two desks, then meet again to shake off the Temp."
+        },
+        {
+          "id": "P1",
+          "label": "Playroom: The Missing Piece",
+          "note": "Follow a toy clue upstairs, then finish the job after the count."
+        },
+        {
+          "id": "G1",
+          "label": "Arboretum: Ring Test",
+          "note": "Choose when to strike a tree tag, then wait there for its reply."
+        },
+        {
+          "id": "W1",
+          "label": "Hanging Ward: The Wrong Address",
+          "note": "Trace a moving phone wire between houses to the far call station."
+        },
+        {
+          "id": "R1",
+          "label": "Reactor: Borrowed Light",
+          "note": "Move the emergency lighting ahead of whoever carries the fuse."
+        }
+      ],
+      "default": []
+    },
+    {
       "id": "solo-lamp-flares",
       "title": "Should you get the lamp and the flares when you play alone?",
       "context": "Today only crews on the server have them. Claude suggests yes.",
