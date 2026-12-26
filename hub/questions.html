@@ -37,6 +37,15 @@ function card(q) {
   const badge = el('span', { class: 'badge ' + (a ? 'done' : 'open'), text: a ? 'Answered ' + new Date(a.at).toLocaleString() : 'Waiting' });
   box.append(el('h3', { text: q.title }), badge);
   if (q.context) box.append(el('p', { text: q.context }));
+  for (const clip of q.samples || []) {
+    if (!/^[a-z0-9_-]+\/[a-z0-9_-]+\.(wav|mp3)$/i.test(clip.src)) continue;
+    const audio = el('audio', {controls:'', preload:'none', src:'/media/' + clip.src,
+      'aria-label':clip.label, style:'display:block;width:100%;margin:4px 0 12px'});
+    audio.addEventListener('play', () => {
+      for (const other of list.querySelectorAll('audio')) if (other !== audio) other.pause();
+    });
+    box.append(el('small', {text:clip.label}), audio);
+  }
   const inputs = [];
   for (const o of q.options || []) {
     const input = el('input', { type: q.type === 'single' ? 'radio' : 'checkbox', name: q.id, value: o.id });

@@ -44,6 +44,12 @@ try {
   expect('status api lists latest files', Array.isArray(parsed.latest));
   const qs = JSON.parse((await get('/api/questions')).body);
   expect('questions api has questions', Array.isArray(qs.questions) && qs.questions.length > 0);
+  for (const q of qs.questions) {
+    if (!q.samples) continue;
+    expect('audio options have names and local audio paths', Array.isArray(q.samples) && q.samples.length > 0 &&
+      q.samples.every(s => typeof s.label === 'string' && s.label.trim() &&
+        /^[a-z0-9_-]+\/[a-z0-9_-]+\.(wav|mp3)$/i.test(s.src)), q.id);
+  }
 
   // Nothing outside the allowed folders, however the path is dressed up.
   for (const p of ['/files/../.local/MACHINE.md', '/files/public/assets/../../.local/answers.json', '/media/../MACHINE.md',

@@ -2,6 +2,38 @@
   "about": "Open questions for the owner. type is single, multi or text. The loop adds questions here, proceeds on the default, and reads answers from .local/answers.json.",
   "questions": [
     {
+      "id": "av4-wheel-gaps",
+      "title": "AV4 · How quiet should the Orderly get between squeaks?",
+      "context": "Keep the same volume for these 12-second previews. These isolate the wheels before the game's distance effects. Both revisions have two short squeaks. The first approach still needs to be audible.",
+      "samples": [
+        { "label": "A · Current wheel layers", "src": "AV4/20261226T204135-Orderly-A.wav" },
+        { "label": "B · Quiet rolling between squeaks", "src": "AV4/20261226T204135-Quiet-wheels.wav" },
+        { "label": "C · Long quiet gaps", "src": "AV4/20261226T204135-Gaps.wav" }
+      ],
+      "type": "single",
+      "options": [
+        { "id": "gaps", "label": "C · Let the instrument carry the tension" },
+        { "id": "roll", "label": "B · Keep a soft roll underneath" }
+      ],
+      "default": ["gaps"]
+    },
+    {
+      "id": "av4-joint",
+      "title": "AV4 · Does the new Rigger stretch sound convincing?",
+      "context": "Both clips use the same window timing. The second is an edit of existing recordings. Leave a note about the sound or timing if neither works.",
+      "samples": [
+        { "label": "A · Current arm recording", "src": "AV4/20261226T204135-Stretch.wav" },
+        { "label": "B · Earlier, lower joint sound", "src": "AV4/20261226T204135-Flex.wav" }
+      ],
+      "type": "single",
+      "options": [
+        { "id": "flex", "label": "B · Develop this version" },
+        { "id": "new", "label": "Find a different recording" },
+        { "id": "original", "label": "Keep A for now" }
+      ],
+      "default": ["flex"]
+    },
+    {
       "id": "voice-pick",
       "title": "The elevator voice: which one, and which takes?",
       "context": "Listen on the Audition page (the hub address followed by /audition). Three voices read the same three lines, then the full set is in the first voice with three takes of each line. Nobody has heard any of it: the agent and Claude cannot hear. Listen for a bright, slightly slow read, sincere cheer on bad news, a genuinely flat and cold slip line, and for any take that reads a direction aloud or breaks character. Use the box for takes to swap, lines to rewrite, or a different kind of voice.",
