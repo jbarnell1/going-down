@@ -14,6 +14,11 @@ run/main_scene.server="res://server/server.tscn"
 run/flush_stdout_on_print.server=true
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
+[autoload]
+
+; First of all: the downloaded Windows game starts itself again once (net/one_start.gd).
+OneStart="*res://net/one_start.gd"
+
 [audio]
 ; The Voice, Entity, Scare, Effects, Ambience and UI buses are declared in this file. Never add buses at run time
 ; (AudioServer.add_bus): in the browser's Sample playback mode that silences everything.

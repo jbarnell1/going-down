@@ -173,6 +173,7 @@ const FILES: Array[String] = [
 	"test_station_rooms",
 	# DG0: the dangers. Kinds add their test file only between their own markers.
 	"test_wear_resident_b",  # WEAR6
+	"test_one_start",  # PAD1
 	"test_dangers_base",
 	"test_dangers_net",
 	"test_dangers_dark",  # DG0D
