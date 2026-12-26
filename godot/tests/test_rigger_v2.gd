@@ -264,3 +264,58 @@ func test_fingers_close_at_the_probe_inside_the_palm_radius(t: T) -> void:
 	watch.clear()
 	t.check(is_zero_approx(palm.get_blend_shape_value(0)), "the next encounter starts open")
 	view.free()
+
+func test_tendons_turn_the_corner_and_drop_without_flipping(t: T) -> void:
+	var view: View = _searching(1).view
+	var path := PackedVector3Array([Vector3.ZERO, Vector3.RIGHT * 2, Vector3(2, -2, 0), Vector3(2, -2, 3)])
+	var points := View._sections(View.rounded(path))
+	var along := PackedFloat32Array([0.0])
+	for i in range(1, points.size()):
+		along.append(along[-1] + points[i].distance_to(points[i - 1]))
+	var rings := view._forearm(points, along, 12, 0.08)
+	var knuckle := 0.0
+	var flat := 0.0
+	var turn := 1.0
+	for i in range(1, points.size() - 1):
+		var outward := points[i - 1].direction_to(points[i]) - points[i].direction_to(points[i + 1])
+		for j in 12:
+			var spoke := rings[i][j] - points[i]
+			var prior := rings[i - 1][j] - points[i - 1]
+			turn = minf(turn, prior.normalized().dot(spoke.normalized()))
+			var opposite := points[i].distance_to(rings[i][(j + 6) % 12])
+			if outward.dot(spoke.normalized()) > 0.25:
+				knuckle = maxf(knuckle, spoke.length() - opposite)
+			if outward.is_zero_approx():
+				flat = maxf(flat, spoke.length() - points[i].distance_to(rings[i][(j + 3) % 12]))
+	t.check(turn > 0.65, "no rolled skin through a vertical drop (%.3f)" % turn)
+	t.check(knuckle > 0.024 and flat > 0.018, "outside of bend stands proud and tendons break the circle (%.3f / %.3f)" % [knuckle, flat])
+	t.check(absf(rings[-1][0].distance_to(path[-1]) - 0.035) < 0.001, "wrist seam stays narrow")
+	view.free()
+
+func test_cracks_only_on_fresh_stretch_in_the_room(t: T) -> void:
+	var view: View = _searching(1).view
+	var watch := view.watch
+	var sound := watch.fracture
+	var pose := Transform3D.IDENTITY
+	watch.search(0.0, pose, [])
+	watch.search(0.2, pose, [[0, 0, 0], [0.4, 0, 0]])
+	t.check(sound.stream == null, "quiet at the sill")
+	watch.search(0.3, pose, [[0, 0, 0], [0.6, 0, 0]])
+	t.check(sound.stream == watch.CRACKS[0] and sound.pitch_scale < 0.8, "first fracture on extension")
+	t.check(sound.max_distance <= 14.0 and sound.global_position.distance_to(Vector3(0.42, 0, 0)) < 0.01, "local to the reaching arm")
+	for length: float in [0.6, 0.2, 0.7, 1.3]:
+		watch.search(watch.last_time + 0.2, pose, [[0, 0, 0], [length, 0, 0]])
+	t.eq(watch.cracked_at, 0.3, "no retrigger on hold, retraction or crossing the same stretch again")
+	watch.search(1.4, pose, [[0, 0, 0], [1, 0, 0], [1, 0, 0.8]])
+	t.check(sound.stream == watch.CRACKS[1], "distance follows the corner, not the chord")
+	watch.search(1.8, pose, [[0, 0, 0], [2.6, 0, 0]])
+	watch.search(2.2, pose, [[0, 0, 0], [3.5, 0, 0]])
+	t.check(sound.stream == watch.CRACKS[2], "last fracture")
+	watch.search(8.0, pose, [[0, 0, 0], [4, 0, 0]])
+	t.check(watch.cracked_at < 0.0 and not sound.playing, "a join or long gap is silent")
+	watch.search(8.1, pose, [])
+	watch.search(8.4, pose, [[0, 0, 0], [0.6, 0, 0]])
+	t.eq(watch.cracked_at, 8.4, "fresh reach after full withdrawal")
+	watch.clear()
+	t.check(not sound.playing, "stopped on leaving search")
+	view.free()

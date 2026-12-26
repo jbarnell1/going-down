@@ -2,6 +2,20 @@
 extends SkeletonModifier3D
 
 const Graph = preload("res://sim/ward/rigger_graph.gd")
+const Sfx = preload("res://client/sfx.gd")
+# The crew's recorded snaps, slowed. Trims match the short effects' momentary
+# level after pitching. No simulation noise or target information.
+const CRACKS := [
+	preload("res://assets/sfx/arboretum/twig_1.ogg"),
+	preload("res://assets/sfx/arboretum/twig_2.ogg"),
+	preload("res://assets/sfx/arboretum/twig_3.ogg"),
+]
+const STRETCH := [0.48, 1.70, 3.40]
+const PITCH := [0.62, 0.72, 0.65]
+const TRIM_DB := [-0.9, -0.3, -0.5]
+var fracture := AudioStreamPlayer3D.new()
+var next_crack := 0
+var cracked_at := -INF
 var chest := -1
 var shoulder := -1
 var neck := -1
@@ -19,6 +33,11 @@ var stopped_at := -1.0
 var tension := 0.0
 
 func setup(sk: Skeleton3D, hand: Node3D) -> void:
+	fracture.bus = &"Effects"
+	fracture.max_db = 0.0
+	fracture.unit_size = 3.0
+	fracture.max_distance = 14.0
+	hand.get_parent().add_child(fracture)
 	chest = sk.find_bone("chest")
 	shoulder = sk.find_bone("arm_shoulder")
 	neck = sk.find_bone("neck")
@@ -30,6 +49,9 @@ func setup(sk: Skeleton3D, hand: Node3D) -> void:
 	clear()
 
 func clear() -> void:
+	fracture.stop()
+	next_crack = 0
+	cracked_at = -INF
 	active = false
 	weight = 0.0
 	focus = Vector2.ZERO
@@ -78,6 +100,7 @@ func search(now: float, pose: Transform3D, points: Array) -> void:
 	follow = follow.lerp(focus * lean, 1.0 - exp(-dt * 8.0))
 	if absf(length - previous_length) > 0.005 or opened < 0.0:
 		stopped_at = now
+	_stretch(now, dt, points, length)
 	previous_length = length
 	# The shoulder takes the strain a beat behind the fingers.
 	var probe := smoothstep(0.08, 0.38, now - stopped_at)
@@ -89,6 +112,26 @@ func search(now: float, pose: Transform3D, points: Array) -> void:
 			curl = 0.70 * (1.0 - smoothstep(0.0, 0.58, now - opened)) + 0.93 * probe
 		var old := palm.get_blend_shape_value(0)
 		palm.set_blend_shape_value(0, lerpf(old, minf(1.0, curl), 1.0 - exp(-dt * 15.0)))
+
+func _stretch(now: float, dt: float, points: Array, length: float) -> void:
+	if points.size() < 2:
+		next_crack = 0
+		return
+	var before := next_crack
+	while next_crack < STRETCH.size() and length >= STRETCH[next_crack]:
+		next_crack += 1
+	# Joining mid-search or skipping snapshots must never replay missed sounds.
+	if next_crack == before or dt <= 0.0 or now - cracked_at < 0.5 or length <= previous_length:
+		return
+	var i := next_crack - 1
+	var tip := Vector3(points[-1][0], points[-1][1], points[-1][2])
+	var back := Vector3(points[-2][0], points[-2][1], points[-2][2])
+	fracture.global_position = tip.move_toward(back, 0.18)
+	fracture.stream = CRACKS[i]
+	fracture.pitch_scale = PITCH[i]
+	fracture.volume_db = Sfx.BASE_DB + TRIM_DB[i]
+	fracture.play()
+	cracked_at = now
 
 func _process_modification() -> void:
 	var sk := get_skeleton()

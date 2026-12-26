@@ -1909,6 +1909,53 @@ func reconcile(body: Move.Body, sent_seq := -1, ack_seq := -1, placed := false) 
 func _move(motion: Vector3, delta: float) -> void:
 	player.position = NetWalk.step(walk_model, player.position, Vector2(motion.x, motion.z) * delta)
 
+# Keep the host's rounded corners. Add sections on long straight stretches
+# so a two-point reach can have a forearm and a narrow wrist too.
+static func _sections(path: PackedVector3Array) -> PackedVector3Array:
+	var result := PackedVector3Array([path[0]])
+	for i in range(1, path.size()):
+		var length := path[i - 1].distance_to(path[i])
+		if length < 0.0001:
+			continue
+		var count := mini(96, ceili(length / 0.10))
+		for j in range(1, count):
+			result.append(path[i - 1].lerp(path[i], float(j) / count))
+		result.append(path[i])
+	return result
+
+# Carry the two tendons around a corner without flipping them over when the
+# arm drops vertically. Draw the point of the elbow opposite the inside fold.
+func _forearm(points: PackedVector3Array, along: PackedFloat32Array, sides: int, seam: float) -> Array[PackedVector3Array]:
+	var rings: Array[PackedVector3Array] = []
+	var previous := points[0].direction_to(points[1])
+	var side := previous.cross(Vector3.UP).normalized()
+	if side.is_zero_approx():
+		side = Vector3.RIGHT
+	for i in points.size():
+		var incoming := points[i - 1].direction_to(points[i]) if i > 0 else previous
+		var outgoing := points[i].direction_to(points[i + 1]) if i + 1 < points.size() else incoming
+		var tangent := (incoming + outgoing).normalized()
+		if tangent.is_zero_approx():
+			tangent = incoming
+		side = (Quaternion(previous, tangent) * side).slide(tangent).normalized()
+		previous = tangent
+		var up := tangent.cross(side)
+		var t := along[i] / along[-1]
+		var span := smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.87, 1.0, t))
+		var radius := lerpf(arm_radii.x, arm_radii.y, smoothstep(0.0, 0.78, t))
+		radius -= 0.028 * smoothstep(0.03, 0.21, t) * (1.0 - smoothstep(0.21, 0.40, t))
+		radius -= seam * 0.25 * smoothstep(0.87, 1.0, t)
+		var ring := PackedVector3Array()
+		for j in sides:
+			var angle := TAU * j / sides
+			var radial := side * cos(angle) + up * sin(angle)
+			var outside := clampf(radial.dot(incoming - outgoing) * 2.0, -1.0, 1.0)
+			var tendon := 0.16 * cos(2.0 * angle) + 0.09 * sin(3.0 * angle + 1.4 * t)
+			var relief := 0.32 * outside + 0.20 * pow(maxf(outside, 0.0), 4)
+			ring.append(points[i] + radial * radius * (1.0 + span * (tendon + relief)))
+		rings.append(ring)
+	return rings
+
 func _draw_arm(fixture: House, local_points: PackedVector3Array) -> void:
 	if local_points == previous_arm:
 		return
@@ -1935,35 +1982,52 @@ func _draw_arm(fixture: House, local_points: PackedVector3Array) -> void:
 	if watch != null and watch.active and not final.is_zero_approx():
 		seam = minf(points[-1].distance_to(points[-2]) * 0.6, 0.08)
 		points[-1] += (hand.basis.y * 0.19 - final) * seam
-	var rings: Array[PackedVector3Array] = []
-	var sides := 12 if figures_new else 8
-	for i in points.size():
-		var tangent := (points[mini(i + 1, points.size() - 1)] - points[maxi(0, i - 1)]).normalized()
-		var side := tangent.cross(Vector3.UP).normalized()
-		if side.is_zero_approx():
-			side = Vector3.RIGHT
-		var up := tangent.cross(side).normalized()
-		var ring := PackedVector3Array()
-		for j in sides:
-			var angle := TAU * j / sides
-			var radius := lerpf(arm_radii.x, arm_radii.y, float(i) / (points.size() - 1))
-			if i == points.size() - 1:
-				radius -= seam * 0.25
-			ring.append(points[i] + radius * (side * cos(angle) + up * sin(angle)))
-		rings.append(ring)
-	ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLES, colors[arm_material])
-	# RW1: with the figure's skin worn (wear_skin), each vertex reads the forearm's patch: round the tube across it,
-	# along the tube forth and back over it.
+		points = _sections(points)
+		if points.size() < 2:
+			return
 	var along := PackedFloat32Array([0.0])
 	for i in range(1, points.size()):
 		along.append(along[i - 1] + points[i].distance_to(points[i - 1]))
+	var rings: Array[PackedVector3Array] = []
+	var sides := 12 if figures_new else 8
+	if seam > 0.0:
+		rings = _forearm(points, along, sides, seam)
+	else:
+		for i in points.size():
+			var tangent := (points[mini(i + 1, points.size() - 1)] - points[maxi(0, i - 1)]).normalized()
+			var side := tangent.cross(Vector3.UP).normalized()
+			if side.is_zero_approx():
+				side = Vector3.RIGHT
+			var up := tangent.cross(side).normalized()
+			var ring := PackedVector3Array()
+			for j in sides:
+				var angle := TAU * j / sides
+				var radius := lerpf(arm_radii.x, arm_radii.y, float(i) / (points.size() - 1))
+				ring.append(points[i] + radius * (side * cos(angle) + up * sin(angle)))
+			rings.append(ring)
+	# Light the actual ridges, sharing each normal between the six vertices
+	# emitted for neighbouring triangles. Keep the old round arm unchanged.
+	var normals := PackedVector3Array()
+	for i in rings.size():
+		for j in sides:
+			var normal := (rings[i][j] - points[i]).normalized()
+			if seam > 0.0:
+				var across := rings[i][(j + 1) % sides] - rings[i][j - 1]
+				var down := rings[mini(i + 1, rings.size() - 1)][j] - rings[maxi(i - 1, 0)][j]
+				var relief := across.cross(down).normalized()
+				if relief.dot(normal) > 0.0:
+					normal = relief
+			normals.append(normal)
+	ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLES, colors[arm_material])
+	# RW1: with the figure's skin worn (wear_skin), each vertex reads the forearm's patch: round the tube across it,
+	# along the tube forth and back over it.
 	var worn := arm_material == "arm_v2" and arm_uv_span != Vector2.ZERO
 	for i in range(points.size() - 1):
 		for j in sides:
 			var k := (j + 1) % sides
 			for vertex: Vector2i in [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i, k), Vector2i(i, k), Vector2i(i + 1, j), Vector2i(i + 1, k)]:
 				var surface_point := rings[vertex.x][vertex.y]
-				ribbon.surface_set_normal((surface_point - points[vertex.x]).normalized())
+				ribbon.surface_set_normal(normals[vertex.x * sides + vertex.y])
 				if worn:
 					ribbon.surface_set_uv(arm_uv + arm_uv_span * Vector2(_fold(2.0 * vertex.y / sides) - 0.5,
 						_fold(along[vertex.x] / ARM_PATCH_LENGTH) - 0.5))
