@@ -57,6 +57,11 @@ test('Play leads to the promoted Windows game, and an old browser build is never
     assert.equal(new URL(game.url).pathname, '/godot/');
   }
   assert.match(await (await get('/')).text(), /promoted-2/);
+  for (const route of ['/', '/godot/']) {
+    const text = await (await get(route)).text();
+    assert.doesNotMatch(text, /2026-11-19T10/, 'a build time is shown in plain words, not as a timestamp');
+    assert.match(text, /November 19 at \d+:\d\d.[AP]M/, route);
+  }
   assert.equal((await (await get('/api/status')).json()).godotBuild.commit, 'promoted-2');
   for (const file of ['index.js', 'index.wasm', 'index.pck', 'GoingDown-2026-11-01-0900.zip', '../build.json', '..%2fbuild.json']) {
     assert.equal((await get('/godot/' + file)).status, 404, file);

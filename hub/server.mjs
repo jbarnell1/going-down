@@ -104,10 +104,16 @@ async function windowsDownload(build) {
   return null;
 }
 
+/** A build's time as a person reads it, in this PC's own time: 'Saturday, December 26 at 6:43 PM'. */
+function plainTime(iso) {
+  const t = new Date(iso ?? NaN);
+  return Number.isNaN(t.getTime()) ? 'at an unknown time' : t.toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
 async function downloadPage(build) {
   const d = await windowsDownload(build);
   return page('Going Down for Windows', `<h1>Going Down for Windows</h1>
-<p>Build <strong>${esc(build.commit)}</strong>, ready ${esc(build.promotedAt || build.builtAt || '')}.<br>${esc(build.note || '')}</p>
+<p>Build <strong>${esc(build.commit)}</strong>, ready ${esc(plainTime(build.promotedAt || build.builtAt))}.<br>${esc(build.note || '')}</p>
 <div class="tiles"><a class="tile" href="/godot/${esc(d.name)}"><strong>Download</strong><span>${esc(d.name)}, ${Math.round(d.size / 1048576)} MB</span></a></div>
 <p>${d.name.endsWith('.zip') ? 'Unzip it on a Windows PC and run GoingDown.exe.' : 'Run it on a Windows PC.'} The game is no longer played in the browser.</p>`);
 }
@@ -138,7 +144,7 @@ async function home() {
   const ans = await readJson(ANSWERS, {});
   const open = qs.questions.filter((q) => !ans[q.id]).length;
   const build = v
-    ? `<p>Live build: <strong>${esc(v.commit || 'unknown')}</strong>, deployed ${esc(v.promotedAt || v.deployedAt || '')}.<br>${esc(v.note || '')}</p>`
+    ? `<p>Live build: <strong>${esc(v.commit || 'unknown')}</strong>, deployed ${esc(plainTime(v.promotedAt || v.deployedAt))}.<br>${esc(v.note || '')}</p>`
     : '<p>No build has been deployed yet. The first one appears here after the loop finishes project setup.</p>';
   return page('Going Down hub', `<h1>Going Down</h1>${build}
 <div class="tiles">
