@@ -169,6 +169,35 @@ func update(s: Dictionary, my: String, names: Dictionary, holding: bool, place :
 	if holding and healer == my and rd["healFrom"] != null:
 		fill = clampf((hn - float(rd["healFrom"])) / float(rd.get("healFor", Run.HEAL_TIME)), 0.0, 1.0)
 
+## AV7V: a downed player's clear view along the floor: the yaw (the camera's convention) with the most open floor ahead
+## and none of `bodies` (the standing residents, x and z) in the picture where that can be had. `free` says whether a
+## crawling body may be at a point (x, z). `from`: where the player lies.
+const CLEAR_FAR := 6.0
+const CLEAR_WAYS := 24
+const CLEAR_PITCH := -0.04
+static func clear_look(from: Vector2, bodies: Array[Vector2], free: Callable) -> float:
+	var best := 0.0
+	var top := -INF
+	for k in CLEAR_WAYS:
+		var a := TAU * k / CLEAR_WAYS
+		var way := Vector2(-sin(a), -cos(a))
+		var open := 0.0
+		while open < CLEAR_FAR and bool(free.call(from + way * (open + 0.25))):
+			open += 0.25
+		var score := open
+		for b in bodies:
+			var to := b - from
+			var d := to.length()
+			var off := absf(way.angle_to(to)) if d > 0.01 else 0.0
+			if d < 2.0:   # over the player: his legs and arms reach well past his middle
+				score -= 9.0 * clampf(1.0 - (off - 1.4) / 0.5, 0.0, 1.0) - 0.4 * off
+			elif d < 8.0:
+				score -= 3.0 * (1.0 - d / 8.0) * clampf(1.0 - (off - 0.8) / 0.3, 0.0, 1.0)
+		if score > top + 1e-6:
+			top = score
+			best = a
+	return wrapf(best, -PI, PI)
+
 func _clear_drag() -> void:
 	dragged = false
 	drag_yaw = null

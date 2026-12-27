@@ -41,6 +41,18 @@ const StationCrew = preload("res://client/station_crew_view.gd")
 
 ## How long a scene lasts on screen (ms): within the owner's limit of about 1.2 s before the downed state shows.
 const LENGTH_MS := 1100
+## AV7V: the Minder's smile is in place this long after its scene starts, and then has the picture for SMILE_ALONE: no
+## snow, flash or torn lines, and no word but FOUND under it (client/hud.gd first_beat; client/main.gd _picture_held).
+## SMILE_AT metres from the lens its card is about three quarters of the picture's height.
+const SMILE_AT := 0.28
+const SMILE_IN := 260
+const SMILE_ALONE := 800
+## AV7V: how the scene's light falls with distance, and how much of it is on the Temp's page wherever the page is.
+const LIGHT_FALL := 1.2
+const PAPER_LIGHT := 0.6
+## How dark the page's edge is (times), and how wide (a share of the page), so that it stands off a pale wall.
+const EDGE_DARK := 0.45
+const EDGE_WIDE := 0.022
 ## The kinds that have a scene.
 const KINDS: Array[String] = ["orderly", "temp", "minder", "keeper", "crew"]
 ## The clips each kind plays, the first one its model has.
@@ -89,7 +101,7 @@ func _init() -> void:
 	_light = OmniLight3D.new()
 	_light.name = "CaughtLight"
 	_light.omni_range = 2.2
-	_light.omni_attenuation = 1.2
+	_light.omni_attenuation = LIGHT_FALL
 	_light.shadow_enabled = false
 	_light.visible = false
 	add_child(_light)
@@ -177,6 +189,10 @@ func start(k: String, now_ms: int, for_own := true, ctx: Dictionary = {}) -> boo
 
 func playing(now_ms: int) -> bool:
 	return started >= 0 and now_ms - started < LENGTH_MS
+
+## AV7V: whether the smile has this screen's picture to itself now (see SMILE_ALONE).
+func smile_alone(now_ms: int) -> bool:
+	return own and kind == "minder" and started >= 0 and now_ms - started < SMILE_IN + SMILE_ALONE
 
 func stop() -> void:
 	started = -1
@@ -280,34 +296,37 @@ static func _timeline(k: String, e: float) -> Dictionary:
 			d["clip"] = clampf(e / 600.0, 0.0, 1.0) * 0.6 + 0.4
 			d["bar"] = clampf((e - 380.0) / 430.0, -0.2, 1.2)
 			d["bar_a"] = 0.95 if e >= 380.0 and e < 830.0 else 0.0
-			d["flash"] = 0.35 * _bump(e, 380.0, 520.0) + 0.25 * _bump(e, 0.0, 90.0)
+			d["flash"] = 0.1 * _bump(e, 380.0, 520.0) + 0.25 * _bump(e, 0.0, 90.0)
 			d["tint"] = Color(0.8, 1.0, 0.85)
 			d["snow"] = 0.08 + 0.5 * _bump(e, 170.0, 250.0) + 0.9 * _ramp(e, 940.0, 1100.0)
 			d["glitch"] = 0.3 + 0.5 * _bump(e, 380.0, 820.0) + 0.5 * _ramp(e, 900.0, 1100.0)
 			d["shake"] = 0.012 + 0.012 * _bump(e, 0.0, 250.0)
-			d["light"] = 1.4
+			# AV7V: the light is at the lens and the page comes to a hand's width of it: as much on the page at every
+			# distance, or the ink and the paper's edges burn out just as it arrives.
 			d["light_at"] = Vector3(0.05, 0.1, 0.02)
+			d["light"] = PAPER_LIGHT * pow((d["light_at"] as Vector3).distance_to(Vector3(d["x"], d["y"], -float(d["dist"]))), LIGHT_FALL)
 			d["shown"] = e < 980.0
 		"minder":
 			# The mask drops into frame upside down, overshoots and swings, the long skull above it.
-			var drop := clampf(e / 260.0, 0.0, 1.0)
+			var drop := clampf(e / 200.0, 0.0, 1.0)
 			var swing := 0.0
-			if e >= 260.0:
-				swing = 0.05 * exp(-(e - 260.0) / 260.0) * cos((e - 260.0) / 95.0)
-			d["y"] = lerpf(0.62, 0.0, _ease_in(drop)) - swing
-			d["x"] = 0.02 * sin(e / 210.0)
-			d["dist"] = lerpf(0.5, 0.3, _ramp(e, 300.0, 950.0))
+			if e >= 200.0:
+				swing = 0.02 * exp(-(e - 200.0) / 200.0) * cos((e - 200.0) / 95.0)
+			d["dist"] = lerpf(0.5, SMILE_AT, _ramp(e, 0.0, 260.0)) - 0.02 * _ramp(e, 260.0, 1050.0)
+			d["y"] = lerpf(0.45, 0.0, _ease_in(drop)) - swing
+			d["x"] = 0.006 * sin(e / 210.0)
 			d["roll"] = PI + 0.12 * sin(e / 260.0)
 			d["tilt"] = -0.15
 			d["clip"] = clampf(e / 1100.0, 0.0, 1.0) * 0.5
-			d["flash"] = 0.45 * _bump(e, 230.0, 330.0)
-			d["snow"] = 0.1 + 0.5 * _bump(e, 190.0, 260.0) + 0.4 * _bump(e, 600.0, 680.0) + 0.9 * _ramp(e, 940.0, 1100.0)
-			d["glitch"] = 0.35 + 0.45 * _bump(e, 200.0, 420.0) + 0.5 * _ramp(e, 900.0, 1100.0)
-			d["shake"] = 0.022 * _bump(e, 240.0, 600.0) + 0.006
-			d["light"] = 1.8
-			d["light_at"] = Vector3(0.0, -0.2, 0.05)
+			d["flash"] = 0.45 * _bump(e, 150.0, 250.0)
+			# AV7V: once it is down the picture is left alone until the scene goes.
+			d["snow"] = 0.5 * _bump(e, 130.0, 230.0) + 0.9 * _ramp(e, 1060.0, 1100.0)
+			d["glitch"] = 0.4 * _bump(e, 100.0, 250.0) + 0.6 * _ramp(e, 1060.0, 1100.0)
+			d["shake"] = 0.012 * _bump(e, 180.0, 420.0) + 0.001
+			d["light_at"] = Vector3(0.0, -0.08, 0.05)
+			d["light"] = PAPER_LIGHT * pow((d["light_at"] as Vector3).distance_to(Vector3(d["x"], d["y"], -float(d["dist"]))), LIGHT_FALL)
 			d["light_color"] = Color(1.0, 0.92, 0.8)
-			d["shown"] = e < 1000.0
+			d["shown"] = e < 1090.0
 		"keeper":
 			# Out of the dark it lunges, blind, its face turned square to you, the badges at its throat; it holds a
 			# moment, lit hard and cold from below, then snatches: the picture cuts to black.
@@ -441,7 +460,7 @@ func _build(k: String) -> Dictionary:
 					_paper_mat = StandardMaterial3D.new()
 					_paper_mat.albedo_texture = _ink[0] if not _ink.is_empty() else null
 					_paper_mat.emission_enabled = true
-					_paper_mat.emission = Color(0.18, 0.18, 0.17)
+					_paper_mat.emission = Color(0.01, 0.01, 0.01)   # AV7V: more of it greys the ink
 					_paper_mat.roughness = 0.9
 					mi.set_surface_override_material(i, _paper_mat)
 	root.visible = false
@@ -603,6 +622,12 @@ static func ink_run(page: Image, k: float) -> Image:
 		for fx: float in [0.33, 0.67]:
 			for j in 5:
 				starts.append(Vector2i(int(lerpf(fr.position.x, fr.end.x, fx) * w) + j - 2, int((fr.position.y + fr.size.y * 0.4) * h)))
+	var wide := maxf(1.0, EDGE_WIDE * w)
+	for y in h:
+		for x in w:
+			var edge := float(mini(mini(x, w - 1 - x), mini(y, h - 1 - y)))
+			if edge < wide:
+				img.set_pixel(x, y, img.get_pixel(x, y) * lerpf(EDGE_DARK, 1.0, edge / wide))
 	var ink := Color(0.04, 0.04, 0.06)
 	for s: Vector2i in starts:
 		var length := int(k * rng.randf_range(0.12, 0.42) * h)

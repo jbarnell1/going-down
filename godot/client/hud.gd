@@ -8,6 +8,7 @@ extends Control
 const JUMP_MS := 900
 const JUMP_BLINK_MS := 150
 const Nerve = preload("res://sim/nerve.gd")
+const FirstSteps = preload("res://client/first_steps.gd")
 ## Two-watcher Stillness (docs/floors/traits-and-hiding.md section 1, "What the screen shows"; T19a): the eye
 ## marks at the bottom of the picture. The owner has not yet said whether to show them: false hides them
 ## everywhere, and nothing else changes.
@@ -331,6 +332,13 @@ func _draw_hud() -> void:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(fade, 0.0, 1.0)))
 		if subtitle != "":
 			_draw_subtitle(px)
+		_draw_skip(px)
+		return
+	if beat_on():
+		if osd_on:
+			PixelFont.draw_shadowed(self, "PLAY >", fixed_rects()[0].position + Vector2(2, 2) * px, px, Color("#f4f4ec"))
+		if big_note != "":
+			_draw_big_note(px)
 		return
 	if fade > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(fade, 0.0, 1.0)))
@@ -419,8 +427,7 @@ func _draw_hud() -> void:
 	if EYE_MARKS and not black and not eyes.is_empty() and bool(eyes.get("on", false)):
 		_draw_eyes(px, now)
 	if big_note != "" and not black:
-		var p3 := px * 2.0
-		PixelFont.draw_shadowed(self, big_note, Vector2(floorf((size.x - PixelFont.width(big_note) * p3) * 0.5), floorf(size.y * 0.42)), p3, Color("#f4f4ec"))
+		_draw_big_note(px)
 	if went_down:
 		var t := "YOU WENT DOWN"
 		var p2 := px * 2.0
@@ -438,6 +445,8 @@ func _draw_hud() -> void:
 		PixelFont.draw_shadowed(self, move_note, mr.position + Vector2(3.0, 2.0) * px, px, Color("#ffd27a"))
 	if subtitle != "":
 		_draw_subtitle(px)
+	if not black:
+		_draw_skip(px)
 	if wheel_on and not black:
 		_draw_wheel(px)
 	if click_to_look and not menu_on and not black and end_lines.is_empty():
@@ -498,14 +507,42 @@ func job_rows_at(y: float) -> Array:
 		out.append([job_rows[i], Vector2(floorf(size.x - margin.x - wide * sc), y + pitch * i), sc])
 	return out
 
+## AV7V: the Minder's smile has the picture (client/caught_scene.gd smile_alone, set by client/main.gd each frame): only
+## PLAY and FOUND are drawn with it. Only words wait: every key they name works meanwhile.
+var first_beat := false
+
+func beat_on() -> bool:
+	return first_beat and not black and not menu_on and not letterbox and end_lines.is_empty()
+
+func _draw_big_note(px: float) -> void:
+	PixelFont.draw_shadowed(self, big_note, big_note_rect(px).position, px * 2.0, Color("#f4f4ec"))
+
+## AV7V: with the smile, under it.
+func big_note_rect(px: float) -> Rect2:
+	var p3 := px * 2.0
+	var w := PixelFont.width(big_note) * p3
+	return Rect2(floorf((size.x - w) * 0.5), floorf(size.y * (0.9 if beat_on() else 0.42)), w, 7.0 * p3)
+
 ## The call panel's words under the prompt: amber while counting, green once met, red (blinking) when a
 ## press was refused.
 ## POL-C: a prompt for an action never moves for a caption (the caption moves: _subtitle_layout).
 func _prompt_y(px: float) -> float:
-	if prompt_low:
+	if is_low():
 		# G2F: the inventory's note row (client/inventory_view.gd: its row's top less 16 font pixels).
-		return floorf(size.y - 21.0 * px) - 16.0 * px
+		# AV7V: a key line one higher, off the notch over the slot in the hand.
+		return floorf(size.y - 21.0 * px) - (16.0 if prompt_low else 17.0) * px
 	return size.y * 0.62
+
+## AV7V: whether the prompt sits on the low row: a bay of the Recreation Room (prompt_low), or a new player's one-time
+## key line (client/first_steps.gd is_step), on every floor, so that the middle of the picture is left to what comes.
+func is_low() -> bool:
+	return prompt_low or FirstSteps.is_step(prompt)
+
+## The call panel's line: under the prompt; at the prompts' own place while the prompt is on the low row.
+func _quota_y(px: float) -> float:
+	if is_low():
+		return floorf(size.y * 0.62)
+	return floorf(_prompt_y(px)) + (15 * px if prompt != "" else 0.0)
 
 ## G2F: where the Recreation allowance line is drawn (its text's top left): centred, under the bed count's two rows.
 func rec_line_at(px: float) -> Vector2:
@@ -514,7 +551,7 @@ func rec_line_at(px: float) -> Vector2:
 ## The call panel's words under the prompt: amber while counting, green once met, red (blinking) for a refusal.
 func _draw_quota(px: float, now: int) -> void:
 	var qw := PixelFont.width(quota_line) * px
-	var qp := Vector2(floorf((size.x - qw) * 0.5), floorf(_prompt_y(px)) + (15 * px if prompt != "" else 0.0))
+	var qp := Vector2(floorf((size.x - qw) * 0.5), _quota_y(px))
 	draw_rect(Rect2(qp - Vector2(4, 3) * px, Vector2(qw + 8 * px, 13 * px)), Color(0, 0, 0, 0.55))
 	var ink := Color("#ffd27a")
 	if quota_tone == "met":
@@ -898,6 +935,11 @@ func fixed_rects() -> Array[Rect2]:
 	var px := _scale()
 	var out: Array[Rect2] = []
 	var margin := Vector2(maxf(size.x * 0.06, 16.0), maxf(size.y * 0.06, 12.0))
+	if beat_on():
+		if osd_on:
+			var play := PixelFont.width("PLAY >") * px
+			out.append(Rect2(size.x - margin.x - play - 2.0 * px, margin.y - 2.0 * px, play + 4.0 * px, 11.0 * px))
+		return out
 	var centred := func(text: String, y: float) -> void:
 		if text != "":
 			var tw := PixelFont.width(text) * px
@@ -931,12 +973,14 @@ func fixed_rects() -> Array[Rect2]:
 		out.append(move_note_rect())
 	if subtitle != "":
 		out.append(subtitle_rect())
+	if skip_line != "":
+		out.append(skip_rect())
 	# The prompts, each as wide as it is drawn (the caption's band is the whole width; a tag beside a prompt is fine).
 	if prompt != "" and not black and not menu_on:
 		var pw := PixelFont.width(prompt) * px
 		out.append(Rect2((size.x - pw) * 0.5 - 4.0 * px, _prompt_y(px) - 3.0 * px, pw + 8.0 * px, 16.0 * px))
 	if quota_line != "" and not black:
-		centred.call(quota_line, floorf(_prompt_y(px)) + (15 * px if prompt != "" else 0.0))
+		centred.call(quota_line, _quota_y(px))
 	if seek_note != "" and not black and prompt == "":
 		centred.call(seek_note, floorf(size.y * 0.66))
 	if down_head != "" and not black:
@@ -1173,9 +1217,37 @@ func subtitle_rect() -> Rect2:
 	var h := (int(l["rows"]) * 10 + 4) * sc
 	return Rect2((size.x - int(l["w"]) * sc) * 0.5, float(l["bottom"]) - h, int(l["w"]) * sc, h)
 
-## Where the subtitle box's bottom edge sits in the bottom band (window pixels).
+## Where the subtitle box's bottom edge sits in the bottom band (window pixels). AV7V: just above a prompt on the low row.
 func _subtitle_bottom() -> float:
-	return minf(size.y * (0.87 if quota_line != "" else 0.91), slot_row_top() - 2.0 * _scale())
+	var px := _scale()
+	var y := minf(size.y * (0.87 if quota_line != "" else 0.91), slot_row_top() - 2.0 * px)
+	if letterbox:
+		return minf(y, size.y - floorf(size.y * 0.12) - 4.0 * px)   # clear of the lower bar, which is the skip line's
+	if is_low() and prompt != "" and not black and not menu_on:
+		y = minf(y, _prompt_y(px) - 6.0 * px)
+	if skip_line != "":
+		y = minf(y, skip_rect().position.y - 5.0 * px)
+	return y
+
+## AV7V: SPACE TO SKIP and its votes, while a reel may be skipped: a line of its own, in the wipe scene's lower bar, else
+## on the low row (over a key line that is there); captions keep above it.
+var skip_line := ""
+
+func skip_rect() -> Rect2:
+	var px := _scale()
+	var w := PixelFont.width(skip_line) * px
+	var y := size.y - floorf(size.y * 0.06) - 4.0 * px
+	if not letterbox:
+		y = floorf(size.y - 38.0 * px) - (16.0 * px if is_low() and prompt != "" else 0.0)
+	return Rect2(floorf((size.x - w) * 0.5) - 4.0 * px, y - 2.0 * px, w + 8.0 * px, 12.0 * px)
+
+func _draw_skip(px: float) -> void:
+	if skip_line == "":
+		return
+	var r := skip_rect()
+	if not letterbox:
+		draw_rect(r, Color(0, 0, 0, 0.55))
+	PixelFont.draw_shadowed(self, skip_line, r.position + Vector2(4, 2) * px, px, Color("#f4f4ec"))
 
 ## UX1: the top of the inventory's slot row with its hand notch (client/inventory_view.gd _draw: squares of 18 font
 ## pixels, 3 above the bottom edge; the notch 4 over them). Captions keep above it at every size.
@@ -1227,11 +1299,11 @@ func prompt_band() -> Rect2:
 	var band := Rect2()
 	var any := false
 	var parts: Array[Rect2] = []
-	if prompt != "" and not black and not menu_on:
+	if prompt != "" and not black and not menu_on and not is_low():   # the low row: _subtitle_bottom
 		var py := _prompt_y(px)
 		parts.append(Rect2(0.0, py - 3.0 * px, size.x, 16.0 * px))
 	if quota_line != "" and not black:
-		var qy := floorf(_prompt_y(px)) + (15 * px if prompt != "" else 0.0)
+		var qy := _quota_y(px)
 		parts.append(Rect2(0.0, qy - 3.0 * px, size.x, 13.0 * px))
 	if seek_note != "" and not black and prompt == "":
 		parts.append(Rect2(0.0, floorf(size.y * 0.66) - 3.0 * px, size.x, 13.0 * px))

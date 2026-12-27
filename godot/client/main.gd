@@ -297,7 +297,7 @@ var wipe_scene: WipeScene = null
 var _wipe_at := -1.0
 var wipe_on := false
 ## DV1: since when (msec) the native Ward has had this player on its caught list, or -1.
-var _ward_caught_ms := -1
+var _ward_caught_at := -1.0   # by _now, in seconds
 ## Findables (FD10): the search's prompt, bar and open pieces, and the reader over the HUD; the test's F for a
 ## search (null: the keyboard; "careful", "fast" or "off"); a find block has been seen in this run.
 var search_view := SearchView.new()
@@ -625,7 +625,7 @@ func _enter_floor(into: String, room: Variant) -> void:
 
 func _show_floor_media_line() -> void:
 	hud.note = floor_media_line(_floor_media_missing)
-	_note_until = Time.get_ticks_msec() + 1000
+	_note_until = _ticks() + 1000
 
 func _review_pack_path(review: Dictionary) -> String:
 	var dir := pack_dir
@@ -1123,6 +1123,17 @@ func _now() -> float:
 		return _film_t
 	return (Time.get_ticks_usec() - _t0_us) / 1000000.0
 
+## This screen's clock in ms for what is shown for a while (notes, a catch's scene). AV7V: filmed (`film` on the test
+## channel) it goes by the film's frames, as _now does: a scene of a second is a second of the film, however slowly the
+## engine writes it.
+func _ticks() -> int:
+	if _film_fps > 0.0:
+		return _film_ms0 + roundi((_film_t - _film_from) * 1000.0)
+	return Time.get_ticks_msec()
+
+var _film_ms0 := 0
+var _film_from := 0.0
+
 # --- the start screen and the room ----------------------------------------------------------------
 
 func _show_start(which: String) -> void:
@@ -1165,7 +1176,7 @@ func _host_keys_notice() -> void:
 	var line := _host_keys_line()
 	if not line.is_empty():
 		hud.note = line
-		_note_until = Time.get_ticks_msec() + HOST_KEYS_MS
+		_note_until = _ticks() + HOST_KEYS_MS
 
 ## The controls card's F6 and F8 rows follow where they work (client/hud.gd menu_rows).
 func _host_tools_hud() -> void:
@@ -1183,7 +1194,7 @@ func _f6_pressed() -> void:
 			_open_move_picker()
 			return
 		hud.note = F6_IN_ROOM if mode != "game" else F6_GUEST
-		_note_until = Time.get_ticks_msec() + 4000
+		_note_until = _ticks() + 4000
 		return
 	_open_playtest()
 
@@ -1260,7 +1271,7 @@ static func host_moved_line(where: String, mine: bool) -> String:
 ## Every frame in a shared room: the host's refusals, and the move's event read straight from the run's client (the
 ## frame that carries a new floor is not presented while the floor is built, so the line never waits on it).
 func _host_move_tick() -> void:
-	if hud.move_note != "" and Time.get_ticks_msec() > _move_note_until:
+	if hud.move_note != "" and _ticks() > _move_note_until:
 		hud.move_note = ""
 	if link == null or link.local or link.rc.get("move_refusals") == null:
 		return
@@ -1268,7 +1279,7 @@ func _host_move_tick() -> void:
 	if refusals.size() > _move_refusals_seen:
 		_move_refusals_seen = refusals.size()
 		hud.note = str(MOVE_REFUSED.get(str(refusals[-1]["why"]), "THE CREW CANNOT BE MOVED THERE NOW"))
-		_note_until = Time.get_ticks_msec() + 4000
+		_note_until = _ticks() + 4000
 	var lc := link.client()
 	if lc == null:
 		return
@@ -1279,7 +1290,7 @@ func _host_move_tick() -> void:
 		var e: Dictionary = lc.events[_move_seen]
 		_move_seen += 1
 		if str(e.get("type", "")) == "hostMoved":
-			_host_moved_note(e, Time.get_ticks_msec())
+			_host_moved_note(e, _ticks())
 # ---- end of PT4-HOST ---------------------------------------------------------------------------------------
 
 func _open_playtest() -> void:
@@ -1381,7 +1392,7 @@ func _select_playtest(id: String) -> void:
 	_enter_game()
 	if practice:
 		hud.note = "CONTINUANCE PRACTICE"
-		_note_until = Time.get_ticks_msec() + 4000
+		_note_until = _ticks() + 4000
 
 func _configure_campaign_trades(lr: LocalRoom) -> void:
 	var full_deck := Session.deck == Places.FULL
@@ -1625,7 +1636,7 @@ func _clear_world() -> void:
 	down_view.reset()
 	crew_watch.clear()
 	cam_feed.reset()
-	_ward_caught_ms = -1
+	_ward_caught_at = -1.0
 	_stop_caught_scene()
 	search_view.reset()
 	note_reader.close()
@@ -1675,7 +1686,7 @@ func _on_new_run() -> void:
 	down_view.reset()
 	crew_watch.clear()
 	cam_feed.reset()
-	_ward_caught_ms = -1
+	_ward_caught_at = -1.0
 	search_view.reset()
 	note_reader.close()
 	inv_view.reset()
@@ -2243,7 +2254,7 @@ func _input(event: InputEvent) -> void:
 			wheel_open = false
 			_esc_menu = true
 			esc_menu.open_menu()
-		elif not hud.end_lines.is_empty() and Time.get_ticks_msec() - end_shown_at > 1200:
+		elif not hud.end_lines.is_empty() and _ticks() - end_shown_at > 1200:
 			if _playtest_orientation:
 				_back_to_title()
 			else:
@@ -2275,7 +2286,7 @@ func _input(event: InputEvent) -> void:
 		elif k.physical_keycode == KEY_F and inv_key("f"):
 			pass
 		elif k.physical_keycode == KEY_F and hud.prompt == MarkPeel.PROMPT and peel_target >= 0:
-			mark_peel.begin(peel_target, Time.get_ticks_msec())
+			mark_peel.begin(peel_target, _ticks())
 		elif k.physical_keycode == KEY_F:
 			pending_call = true
 			pending_pick = true
@@ -2492,7 +2503,7 @@ func inv_key(key: String) -> bool:
 		"f":
 			# G1: at a bay of the Recreation Room, F is the machine's: a tap or a hold, decided as F is let go or held.
 			if rec_view.prompt != "" and hud.prompt == rec_view.prompt:
-				_rec_f_at = Time.get_ticks_msec() / 1000.0
+				_rec_f_at = _ticks() / 1000.0
 				_rec_f_sent = false
 				return true
 			if inv_view.prompt == "" or hud.prompt != inv_view.prompt:
@@ -2547,7 +2558,7 @@ func _music_frame() -> void:
 	var ended := in_game and (not hud.end_lines.is_empty() or str(snap.get("phase", "")) == "ended")
 	var prison := level != null and is_instance_valid(level) and level.has_meta(&"prison")
 	var st := Music.state_of(in_game, str(snap.get("phase", "")) if in_game else "", prison, ended)
-	var catch := in_game and (_noise_on() or Music.catch_recent(sfx.played, Time.get_ticks_msec()))
+	var catch := in_game and (_noise_on() or Music.catch_recent(sfx.played, _ticks()))
 	var duck := Music.duck_wanted(announcer.speaking(), catch, in_game and announcer.hold_chatter)
 	# LS1: the music cuts for the last one standing and for the wipe's scene (the Playroom's tune too, client/sfx.gd).
 	var quiet := in_game and LastStandView.music_quiet(snap, float(snap.get("hostNow", 0.0)))
@@ -2578,7 +2589,7 @@ func _set_hints(on: bool) -> void:
 	announcer.set_hints_on(on)
 	hud.hints_on = on
 	hud.note = "HINTS ON" if on else "HINTS OFF"
-	_note_until = Time.get_ticks_msec() + 1500
+	_note_until = _ticks() + 1500
 
 func _wheel_open() -> void:
 	if mode != "game" or snap.is_empty() or snap.has("waiting"):
@@ -2611,7 +2622,7 @@ func _send_emote(which: String) -> void:
 		return
 	link.client().emote(which)
 	hud.note = "> " + EMOTE_LABELS[Protocol.EMOTES.find(which)]
-	_note_until = Time.get_ticks_msec() + 1500
+	_note_until = _ticks() + 1500
 
 ## The shop's and the cabinet's cards (S2): keys and clicks while one is open. True when the event was the card's.
 ## The card closes with F or Esc; the host decides every move (sent as the inventory's requests).
@@ -2716,10 +2727,10 @@ func _kiosk_changed(code: String) -> void:
 	if link != null:
 		link.rc.set_face(code)
 	hud.note = "> FACE CHANGED"
-	_note_until = Time.get_ticks_msec() + 1500
+	_note_until = _ticks() + 1500
 
 func _noise_on() -> bool:
-	var now := Time.get_ticks_msec()
+	var now := _ticks()
 	return caught_at >= 0 and now - caught_at < catch_window_ms(_catch_scene, _catch_downs)
 
 ## CS1: starts `kind`'s caught scene now; `mine` for this screen's own player (else a crewmate watched through their
@@ -2745,11 +2756,40 @@ func _start_caught_scene(kind: String, now: int, mine: bool, op: Variant) -> voi
 		return
 	if mine:
 		_catch_scene = true
-	if bool(caught_scene.call(&"snaps")) and at is Vector3:
+	if mine and kind == "crew":
+		# AV7V: the one who struck stands over you from then on: your view goes along the open floor instead of up at
+		# his legs, once, and is yours from the next frame. SOFT turns there gently, until you look round yourself.
+		_clear_yaw = _clear_floor_yaw()
+		_clear_last = Vector2(yaw, pitch)
+		if bool(caught_scene.call(&"snaps")):
+			yaw = float(_clear_yaw)
+			pitch = DownView.CLEAR_PITCH
+			_clear_yaw = null
+			cam.rotation = Vector3(pitch, yaw, 0.0)
+	elif bool(caught_scene.call(&"snaps")) and at is Vector3:
 		var lv: Vector3 = at
 		yaw = atan2(-(lv.x - cam.position.x), -(lv.z - cam.position.z))
 		pitch = clampf(atan2(lv.y - cam.position.y, Vector2(lv.x - cam.position.x, lv.z - cam.position.z).length()), -MAX_PITCH, MAX_PITCH)
 		cam.rotation = Vector3(pitch, yaw, 0.0)
+
+## AV7V: SOFT's gentle turn along the floor (null: none under way) and the view it last left; any other view is the
+## player's own, and ends it.
+var _clear_yaw: Variant = null
+var _clear_last := Vector2.ZERO
+
+func _clear_floor_yaw() -> float:
+	var me: Dictionary = snap.get("me", {})
+	var level_i := int(me.get("level", 0))
+	var bodies: Array[Vector2] = []
+	var four: Node = level.find_child("StationCrew", true, false) if level != null else null
+	if four != null:
+		for i in (four.get(&"figures") as Array).size():
+			if str(four.get(&"states")[i]) != "lying":
+				var p: Vector3 = four.get(&"_last")[i]
+				bodies.append(Vector2(p.x, p.z))
+	var solids: Variant = link.floor_solids()
+	return DownView.clear_look(Vector2(cam.position.x, cam.position.z), bodies,
+		func(q: Vector2) -> bool: return Move.clear_at(link.plan, solids, level_i, q.x, q.y, PlayLink.PLAYER_RADIUS))
 
 func _stop_caught_scene() -> void:
 	_catch_scene = false
@@ -2763,20 +2803,42 @@ func _stop_caught_scene() -> void:
 	if hide_view != null:
 		hide_view.scene_mask = false
 
-## CS1, each frame after the camera is placed: the Minder's take starts its scene; the scene's figure, its overlay, the
-## tape's noise pushed and the camera's shove (FULL).
+## CS1: the Minder's take starts its scene. AV7V: before anything of the frame is drawn, so that neither its flat card
+## mask nor a security camera has the picture for that one frame.
+func _minder_comes(s: Dictionary, now: int) -> void:
+	if caught_scene == null or CaughtScene.kind_for(str(link.plan_dict.get("place", ""))) != "minder":
+		return
+	if minder_takes_now(s) and not _minder_scene_shown:
+		_minder_scene_shown = true
+		_smile_at = now
+		_start_caught_scene("minder", now, true, (s.get("orderly", {}) as Dictionary).get("pose"))
+	elif not minder_takes_now(s) and str(((s.get("mySeek", {}) if s.get("mySeek") is Dictionary else {}) as Dictionary).get("status", "")) != "found":
+		_minder_scene_shown = false
+	# Its flat card mask is not drawn once the figure itself has come for you.
+	hide_view.scene_mask = _minder_scene_shown
+
+## AV7V: the player the Minder takes is out by the rules at once, and alone the run is over at once: this screen holds
+## the player's own view, with the smile in it, until its scene is over (and, alone, until the wipe's scene comes on).
+## The rules and what the keys do go on meanwhile; the watched camera chosen under it is there when the picture is.
+var _smile_at := -1
+
+func _picture_held(now: int) -> bool:
+	if _smile_at < 0 or not _minder_scene_shown or now - _smile_at > CATCH_KEEP_MS + 200:
+		return false
+	if bool(caught_scene.call(&"playing", now)):
+		return true
+	return snap.get("wipe") is Dictionary and not wipe_on
+
+## CS1, each frame after the camera is placed: the scene's figure, its overlay, the tape's noise pushed and the camera's
+## shove (FULL).
 func _step_caught_scene(s: Dictionary, now: int) -> void:
 	if caught_scene == null:
 		return
-	if CaughtScene.kind_for(str(link.plan_dict.get("place", ""))) == "minder":
-		if minder_takes_now(s) and not _minder_scene_shown:
-			_minder_scene_shown = true
-			_start_caught_scene("minder", now, true, (s.get("orderly", {}) as Dictionary).get("pose"))
-		elif not minder_takes_now(s) and str(((s.get("mySeek", {}) if s.get("mySeek") is Dictionary else {}) as Dictionary).get("status", "")) != "found":
-			_minder_scene_shown = false
-		# Its flat card mask is not drawn once the figure itself has come for you.
-		hide_view.scene_mask = _minder_scene_shown
 	var r: Dictionary = caught_scene.call(&"step", now, cam)
+	hud.first_beat = _picture_held(now)
+	if hud.first_beat:
+		# The floor's own Minder stands right here, its head in the lens: only the scene's is drawn.
+		orderly.visible = false
 	if bool(r.get("on", false)):
 		# The scene sets the picture noise itself (its own build-up; SOFT halves it), over the catch's flat noise.
 		tape_mat.set_shader_parameter("snow", float(r["snow"]))
@@ -2962,7 +3024,7 @@ func _frame(delta: float) -> void:
 	hud.menu_foot = "ESC: BACK" if esc_menu.page == "controls" else ("CLICK TO PLAY" if mode == "game" else "ESC TO GO BACK")
 	hud.menu_note = hud.RUN_NOTE if mode == "game" else ""
 	hud.hints_on = announcer.hints.enabled
-	if Time.get_ticks_msec() > _note_until:
+	if _ticks() > _note_until:
 		hud.note = ""
 	settings_panel.rc = link.rc if link != null else null
 	_host_tools_hud()
@@ -3080,7 +3142,7 @@ static func struggle_line(key: String, left: float) -> String:
 
 ## The label of the key at a physical position on this keyboard's layout (E on QWERTY).
 static func key_label(physical: Key) -> String:
-	var k := DisplayServer.keyboard_get_keycode_from_physical(physical)
+	var k := DisplayServer.keyboard_get_keycode_from_physical(physical) if DisplayServer.get_name() != "headless" else KEY_NONE
 	var s := OS.get_keycode_string(k if k != KEY_NONE else physical)
 	return s.to_upper() if s != "" else "E"
 
@@ -3118,8 +3180,8 @@ func _reel_seen_ms() -> int:
 	if reel == null:
 		return 1 << 30
 	if _reel_seen["started"] != reel["started"]:
-		_reel_seen = {"started": reel["started"], "ms": Time.get_ticks_msec()}
-	return Time.get_ticks_msec() - int(_reel_seen["ms"])
+		_reel_seen = {"started": reel["started"], "ms": _ticks()}
+	return _ticks() - int(_reel_seen["ms"])
 
 func _vote_reel() -> bool:
 	var reel: Variant = _active_reel(snap)
@@ -3197,7 +3259,7 @@ func _game_input(dt: float) -> Dictionary:
 	var peek: bool = t_peek if t_peek != null else (in_hide and f > 0.0)
 	# The four-slot inventory (S1): the slot asked for (a quick scroll counts on from the last one asked) and a request.
 	var inv_sel := -1
-	var now_ms := Time.get_ticks_msec()
+	var now_ms := _ticks()
 	if pending_inv_sel >= 0:
 		inv_sel = pending_inv_sel
 	elif pending_inv_step != 0:
@@ -3237,7 +3299,7 @@ func _pressure() -> Variant:
 	return (lc.latest as Dictionary).get("pressure") if lc != null and lc.latest is Dictionary else null
 
 func _game_frame(s: Dictionary, dt: float) -> void:
-	var now := Time.get_ticks_msec()
+	var now := _ticks()
 	snap = s
 	if s.get("autoYaw") != null:
 		yaw = float(s["autoYaw"])
@@ -3295,6 +3357,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var still := _noise_on() or ended
 
 	# The camera: at this frame's eye height (standing, creeping, down; play_link.gd `eye`).
+	_minder_comes(s, now)
 	cam.position = PlayLink.camera_point(me)
 	# The Playroom: in a hide the camera sits back in it or leans to the gap, turned only within the gap.
 	var hc: Dictionary = s.get("hideCam", {})
@@ -3540,6 +3603,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var tapes: Dictionary = s["tapes"]
 	hud.set_tapes(int(tapes["count"]), float(tapes["value"]))
 	hud.subtitle = announcer.shown(lc.quota() if lc != null else null)
+	hud.skip_line = ""
 	hud.subtitle_cols = Hud.BRIEF_COLS if announcer.briefing() else Hud.SUBTITLE_COLS
 	# The Tenant clock (TT1): the host's deadline against the newest snapshot's host time.
 	var tenant := TenantClock.line(lc.latest if lc != null else null)
@@ -3567,12 +3631,11 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		# The picture stays in the car. The subtitle remains legible through the camcorder
 		# at any seat, and eligible crew outside the car still get a vote prompt.
 		var view := lift._reel_view
-		hud.subtitle = view.status_text
-		if bool(me.get("aboard", false)) and view.caption() != "":
-			hud.subtitle = view.caption() + "\n" + hud.subtitle
+		hud.skip_line = view.status_text   # AV7V: in its own place, never a caption's last row
+		hud.subtitle = view.caption() if bool(me.get("aboard", false)) else ""
 		# A danger line spoken over the reel keeps its words on screen, above the reel's.
 		if announcer.subtitle != "":
-			hud.subtitle = announcer.subtitle + "\n" + hud.subtitle
+			hud.subtitle = announcer.subtitle + ("\n" + hud.subtitle if hud.subtitle != "" else "")
 	hud.center_note = error_text if error_text != "" else ("WATCHING: YOU JOIN AT THE NEXT STOP" if not bool(s.get("playing", true)) else "")
 	hud.wheel_on = wheel_open
 	hud.wheel_labels = EMOTE_LABELS
@@ -3692,7 +3755,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 				prompt = ""
 			hud.prompt_low = true
 			if rec_view.wants_hold and _rec_f_at >= 0.0:
-				hud.prompt_fill = clampf((Time.get_ticks_msec() / 1000.0 - _rec_f_at) / RecView.HOLD_SECONDS, 0.0, 1.0)
+				hud.prompt_fill = clampf((_ticks() / 1000.0 - _rec_f_at) / RecView.HOLD_SECONDS, 0.0, 1.0)
 		elif station != "":
 			var here := Vector2i(floori(float(me["x"]) / Prison.CELL_SIZE), floori(float(me["z"]) / Prison.CELL_SIZE))
 			if station == "skills" and skills_open:
@@ -3802,21 +3865,23 @@ func _update_watch(s: Dictionary, held: bool) -> void:
 	if ward_native_on(latest):
 		ward_held = ((latest as Dictionary)["ward"] as Dictionary).get("caught", [])
 		if ward_held.has(me):
-			if _ward_caught_ms < 0:
-				_ward_caught_ms = _now()
-			ward_out = _now() - _ward_caught_ms >= int(WardFloor.View.WATCH_DELAY * 1000.0)
+			if _ward_caught_at < 0.0:
+				_ward_caught_at = _now()
+			ward_out = _now() - _ward_caught_at >= WardFloor.View.WATCH_DELAY
 		else:
-			_ward_caught_ms = -1
+			_ward_caught_at = -1.0
 	else:
-		_ward_caught_ms = -1
+		_ward_caught_at = -1.0
 	var words: Array = LEFT_OUT_LINES if _left_out(s) else ([] if ward_held.has(me) else DownView.OUT_LINES)
 	# LS1: a spotlight locks the view on the last one up.
-	var allowed := watch_allowed(s, held, _noise_on(), hud.end_lines.is_empty())
+	# AV7V: tearing free of the web with nobody to help is the player's own work: no other view while it lasts.
+	var tearing := ward_native_on(latest) and _ward_floor != null and is_instance_valid(_ward_floor) and _ward_floor.struggle_of(me, 0.0) != null
+	var allowed := watch_allowed(s, held, _noise_on(), hud.end_lines.is_empty()) and not tearing
 	var lock := LastStandView.lock_for(s, me)
 	# CAM1: out, the building's security cameras (client/cam_feed.gd); a crewmate's eyes are one more feed.
 	_feed_cameras()
 	var out_now := allowed and not crew_watch.deferred and not crew_watch.asked and (ward_out or CrewWatch.is_out(s))
-	cam_feed.update(out_now, s, me, lock, _now(), _cam_shows)
+	cam_feed.update(out_now, s, me, lock, _ticks(), _cam_shows)   # AV7V: ms, as its CYCLE_MS and HOLD_MS are
 	if cam_feed.eyes_id != "":
 		crew_watch.choose(cam_feed.eyes_id)
 	crew_watch.update(s, me, link.names(), allowed, words, ward_out, ward_held, lock)
@@ -3860,11 +3925,13 @@ static func watch_allowed(s: Dictionary, held: bool, noise: bool, no_end: bool) 
 	return not seated and not noise and no_end and str(s.get("phase", "")) != "ended"
 
 func _apply_watch() -> void:
-	if crew_watch.watching:
+	# AV7V: the smile has your own view (_picture_held), and the wipe's scene a camera of its own: neither is a feed.
+	var watching := crew_watch.watching and not wipe_on and not _picture_held(_ticks())
+	if watching:
 		cam.position = crew_watch.eye
 		cam.rotation = Vector3(crew_watch.pitch, crew_watch.yaw, 0.0)
 	# CAM1: a security camera's picture: a little wider, coarse, grey and grainy (client/tape.gdshader cctv).
-	var on_cam := crew_watch.watching and crew_watch.cam >= 0
+	var on_cam := watching and crew_watch.cam >= 0
 	cam.fov = CamFeed.FOV if on_cam else VFOV
 	if tape_mat != null:
 		tape_mat.set_shader_parameter("cctv", 1.0 if on_cam and not cam_feed.raw else 0.0)
@@ -3872,7 +3939,7 @@ func _apply_watch() -> void:
 	if sub != null:
 		if on_cam:
 			sub.scaling_3d_scale = CamFeed.SCALE
-			var now := _now()
+			var now := _ticks()   # AV7V: in ms, as RATE_MS is: by the clock in seconds a feed stood still for 83 of them
 			if now - _feed_frame_ms >= CamFeed.RATE_MS or _feed_frame_ms < 0 or crew_watch.cam != _feed_cam:
 				_feed_frame_ms = now
 				_feed_cam = crew_watch.cam
@@ -4477,6 +4544,17 @@ func _show_down(s: Dictionary, now: int, dt: float, noise: bool) -> void:
 			cam.rotation = Vector3(pitch, yaw, 0.0)
 			if absf(angle_difference(yaw, rear)) < 0.02 and absf(pitch) < 0.02:
 				down_view.drag_yaw = null
+	elif _clear_yaw != null:
+		if str((s["me"] as Dictionary)["status"]) != "down" or not _clear_last.is_equal_approx(Vector2(yaw, pitch)):
+			_clear_yaw = null
+		else:
+			var k := 1.0 - exp(-dt * TURN_RATE)
+			yaw = lerp_angle(yaw, float(_clear_yaw), k)
+			pitch = lerpf(pitch, DownView.CLEAR_PITCH, k)
+			cam.rotation = Vector3(pitch, yaw, 0.0)
+			_clear_last = Vector2(yaw, pitch)
+			if absf(angle_difference(yaw, float(_clear_yaw))) < 0.02:
+				_clear_yaw = null
 	elif now < _turn_until and str((s["me"] as Dictionary)["status"]) == "down":
 		var op: Variant = _second_pose() if _turn_to2 else (s["orderly"] as Dictionary).get("pose")
 		if op is Dictionary:
@@ -4618,7 +4696,7 @@ func _feed_own_noise() -> void:
 	var shoes: Variant = snap.get("shoes")
 	var soft := shoes is Dictionary and (shoes as Dictionary).has(link.my_id())
 	var lc := link.client()
-	mic_hud.own.feed_me(me as Dictionary, Time.get_ticks_msec(), surface, plan.place, soft, lc.tuning if lc != null else null)
+	mic_hud.own.feed_me(me as Dictionary, _ticks(), surface, plan.place, soft, lc.tuning if lc != null else null)
 
 ## VC1: the host's list of players whose microphone is listening (Protocol "mic"), or null in a run without the voice.
 func _mic_list() -> Variant:
@@ -4766,7 +4844,7 @@ func _present(events: Array, now: int) -> void:
 		dangers_view.on_events(events)
 	quota_view.on_events(events, my, sfx, now)
 	if mic_hud != null:
-		mic_hud.own.on_events(events, my, Time.get_ticks_msec(), client.tuning if client != null else null)
+		mic_hud.own.on_events(events, my, _ticks(), client.tuning if client != null else null)
 	for e: Dictionary in events:
 		var ty := str(e["type"])
 		event_counts[ty] = int(event_counts.get(ty, 0)) + 1
@@ -4907,7 +4985,7 @@ func _present(events: Array, now: int) -> void:
 				# Down first, then out: caught by the resident, the camera turns to it as it bends over you.
 				if mine:
 					raise_latch = false
-					if str(e.get("by", "")) == "catch":
+					if str(e.get("by", "")) == "catch" and str(link.plan_dict.get("place", "")) != "reactor":   # AV7V: _start_caught_scene
 						_turn_until = now + TURN_MS
 					# The Arboretum (sim/run.gd): how many more times a friend can get you up on this floor.
 					if e.has("more"):
@@ -5165,7 +5243,7 @@ func _rec_f_frame() -> void:
 	if _rec_f_at < 0.0:
 		return
 	var held := Input.is_physical_key_pressed(KEY_F)
-	if held and not _rec_f_sent and Time.get_ticks_msec() / 1000.0 - _rec_f_at >= RecView.HOLD_SECONDS:
+	if held and not _rec_f_sent and _ticks() / 1000.0 - _rec_f_at >= RecView.HOLD_SECONDS:
 		_rec_f_sent = true
 		_rec_send(&"hold")
 	elif not held:
@@ -5452,13 +5530,15 @@ func _command(c: String) -> String:
 		"display":
 			# HUD1: "display 1" holds Tab (DISPLAY) for a scripted run, "display 0" lets go.
 			t_display = p.size() > 1 and p[1] == "1"
-			return JSON.stringify({"display": t_display, "lines": Array(hud.visible_lines(Time.get_ticks_msec())),
+			return JSON.stringify({"display": t_display, "lines": Array(hud.visible_lines(_ticks())),
 				"stairs": lift.stairs_state() if lift != null and is_instance_valid(lift) else {}})
 		"stopmove":
 			t_move = []
 		"film":
 			# AV7F: `film <fps>`, with the engine's --fixed-fps the same.
+			_film_ms0 = _ticks()
 			_film_t = _now()
+			_film_from = _film_t
 			_film_fps = float(p[1])
 			return JSON.stringify({"fps": _film_fps})
 		"filmsees":
@@ -6004,7 +6084,7 @@ func _command(c: String) -> String:
 				elif p[1] == "next" or p[1] == "back":
 					cam_feed.step(1 if p[1] == "next" else -1)
 				else:
-					cam_feed.jump(int(p[1]), _now())
+					cam_feed.jump(int(p[1]), _ticks())
 			return JSON.stringify(cam_feed.describe())
 		_:
 			return "unknown command"
@@ -6520,8 +6600,8 @@ func _test_state() -> Dictionary:
 			"raise": inst_view.raise, "needle": inst_view.needle, "needleAngle": inst_view.angle, "subtitle": announcer.subtitle,
 			"spoken": announcer.history.map(func(h: Dictionary) -> String: return str(h["id"])), "history": announcer.history, "hintsOn": announcer.hints.enabled,
 			"hintLog": announcer.hint_log.slice(maxi(0, announcer.hint_log.size() - 60)), "caught": caught_at >= 0, "noise": _noise_on(),
-			"caughtScene": caught_scene.call(&"describe", Time.get_ticks_msec()) if caught_scene != null else {},
-			"wentDown": hud.went_down, "end": hud.end_lines.map(func(l: Dictionary) -> String: return str(l["text"])), "tapeText": hud.tape_text_of(), "hudShown": Array(hud.visible_lines(Time.get_ticks_msec())), "display": hud.display,
+			"caughtScene": caught_scene.call(&"describe", _ticks()) if caught_scene != null else {},
+			"wentDown": hud.went_down, "end": hud.end_lines.map(func(l: Dictionary) -> String: return str(l["text"])), "tapeText": hud.tape_text_of(), "hudShown": Array(hud.visible_lines(_ticks())), "display": hud.display,
 			"prompt": hud.prompt, "menu": hud.menu_on, "built": built_depth, "hudSize": [hud.size.x, hud.size.y], "lift": _lift_drawn(),
 			"rec": rec_view.describe(), "promptLow": hud.prompt_low,
 			"wheel": wheel_open, "wheelSel": hud.wheel_sel, "note": hud.note, "tags": hud.tags.map(func(t: Dictionary) -> String: return str(t["text"])), "tagRange": TAG_RANGE,
@@ -6555,7 +6635,7 @@ func _test_state() -> Dictionary:
 			"music": music.describe() if music != null else {}, "standeeShown": _standee_shown()},
 		"downs": {"host": s.get("downs"), "view": down_view.describe(), "hud": {"head": hud.down_head, "left": hud.down_left, "line": hud.down_line,
 			"line2": hud.down_line2, "heal": hud.down_heal, "out": hud.out_on, "outLines": hud.out_lines, "prompt": hud.prompt, "fill": hud.prompt_fill},
-			"turning": _turn_until > Time.get_ticks_msec(), "bend": orderly.get("bend") if orderly != null else null},
+			"turning": _turn_until > _ticks(), "bend": orderly.get("bend") if orderly != null else null},
 		"captions": announcer.said_count.map(func(c: Dictionary) -> String: return str(c["text"])),
 		"bells": sfx.bells.duplicate(), "seekHist": _seek_hist.duplicate(), "camPos": [cam.position.x, cam.position.y, cam.position.z],
 		"events": event_counts,
@@ -6720,7 +6800,7 @@ func _esc_chose(id: String) -> void:
 			# HP1: in a shared room the floor picker is the lobby's START ON; say so once. PT4-HOST: in a run, F6.
 			if link != null and not link.local:
 				hud.note = F6_IN_ROOM if mode != "game" else HOST_KEYS_ROOM
-				_note_until = Time.get_ticks_msec() + 4000
+				_note_until = _ticks() + 4000
 		"end":
 			# HP1b: the host ends a host-playtest run for everyone; the room sends the crew back to the lobby.
 			if link != null and not link.local:
@@ -6747,7 +6827,7 @@ func _esc_chose(id: String) -> void:
 				mic.open_calibration()
 			else:
 				hud.note = "TURN THE MICROPHONE ON FIRST"
-				_note_until = Time.get_ticks_msec() + 2000
+				_note_until = _ticks() + 2000
 		"hints":
 			_set_hints(not announcer.hints.enabled)
 		"caught":

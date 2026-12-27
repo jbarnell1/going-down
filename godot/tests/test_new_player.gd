@@ -183,9 +183,9 @@ func test_step_words_are_short_and_fit(t: T) -> void:
 		hud.nerve = [100.0, -3.0, -2.0, -1.0, 1.0, -15.0, 0.0]
 		hud.plan(0)
 		var px := hud._scale()
-		var nerve := hud.nerve_box(px)
 		for l: String in lines.slice(0, 4):
 			hud.prompt = l
+			var nerve := hud.nerve_box(px)   # as drawn with the line up: at 640 x 360 it steps up off a long one (AV7V)
 			var w := PixelFont.width(l) * px
 			var r := Rect2((sz.x - w) * 0.5, hud._prompt_y(px) - 3.0 * px, w, 16.0 * px)
 			t.check(Rect2(Vector2.ZERO, sz).encloses(r), "%s: \"%s\" is on the screen" % [sz, l])

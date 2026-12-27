@@ -16,6 +16,12 @@ const FLARE_SLOT := "%d THEN CLICK  THROW A FLARE"
 ## SM2: how the instrument works (sim/instrument.gd: straight distance only, nothing reads where it points).
 const RECORD := "GET CLOSE. NO NEED TO AIM"
 
+## AV7V: whether `line` is one of these teaching lines. They are read once and are about nothing in front of the player,
+## so the HUD draws them low (client/hud.gd is_low), off what comes down the middle of the picture. A prompt for doing
+## something at a thing (F, HOLD F) is not one: it stays where the eye is.
+static func is_step(line: String) -> bool:
+	return line in [LAMP, INSTRUMENT, RECORD] or line.ends_with(FLARE_IN_HAND.trim_prefix("CLICK"))
+
 var lamp_done := false
 var inst_done := false
 var flare_done := false

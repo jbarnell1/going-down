@@ -4,7 +4,8 @@
 #      watch_crewmate) after defer_watching, and stop_watching when cut free, in that order; without those hooks the
 #      screen holds the grey, upside-down view at the hang point; cut free, the grey peels away;
 #   2. the HUD's words for the called lift (every floor's where true; no clock);
-#   3. the cocoon is a solid wrapped shape hanging about two metres under its tie, not a flat picture.
+#   3. (AV7V) in the real game: the watch view comes when it should, and never over a player tearing free;
+#   4. the cocoon is a solid wrapped shape hanging about two metres under its tie, not a flat picture.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -86,3 +87,126 @@ func test_cocoon_is_a_solid_shape(t: T) -> void:
 	t.check(box.size.x > 0.4 and box.size.z > 0.4, "round: a body's width, not a flat card (%s)" % str(box))
 	t.check(c.get_child_count() > 5, "wound with strands")
 	c.free()
+
+# --- AV7V: held on the Ward, through the real game (its keys, its host, a crewmate played by the game) ---------------
+
+const GameScene = preload("res://main.tscn")
+const Frames = preload("res://tests/test_main_frames.gd")
+const Session = preload("res://net/session.gd")
+const LocalRoom = preload("res://net/local_room.gd")
+const HostRules = preload("res://net/host_rules.gd")
+const Places = preload("res://sim/places.gd")
+const Run = preload("res://sim/run.gd")
+
+var _deck: Variant = null
+
+func _on_the_ward(t: T) -> Node:
+	_deck = Session.deck
+	Session.deck = Places.FULL
+	var game := GameScene.instantiate()
+	game.automated = true
+	(Engine.get_main_loop() as SceneTree).root.add_child(game)
+	game.start.playtest_available = true
+	Frames._frames(game, 20)
+	game._test_port = 1
+	game._solo_bots = 1
+	game._open_playtest()
+	game.start.press(str(HostRules.WARD_DEPTH))
+	for i in 60:
+		Frames._frames(game, 10)
+		if game._ward_floor != null and str(_ward(game).phase) == "away":
+			break
+	t.check(game._ward_floor != null and (game.snap.get("others", []) as Array).size() == 1, "on the Ward with one crewmate")
+	return game
+
+func _ward(game: Node) -> Variant:
+	return game.link.rc.host._ward_review
+
+func _done(game: Node) -> void:
+	game.free()
+	Session.deck = _deck
+
+## A fall into the depths, as the host takes one from this player's own walking (net/host.gd fall_pending).
+func _fall(game: Node) -> void:
+	var feet := Vector3(game.link.body.x, game.link.body.y, game.link.body.z)
+	game.link.rc.host._players[LocalRoom.ME].fall_pending = [feet, Vector3(999.0, 0.5, 999.0)]
+
+## The crewmate on their feet (`ok`) or down, by the host.
+func _friend(game: Node, status: StringName) -> void:
+	var host: Object = game.link.rc.host
+	var s: Run.RunState = host.state.copy()
+	var players: Array[Run.RunPlayer] = []
+	for q in s.players:
+		players.append(q)
+	for k in players.size():
+		if players[k].id == LocalRoom.ME:
+			continue
+		if status == &"down":
+			var ev: Array[Dictionary] = []
+			Run._go_down(s, players, k, s.t, &"fall", ev)
+		else:
+			var up := players[k].copy()
+			up.status = &"ok"
+			players[k] = up
+			var left := s.down.duplicate()
+			left.erase(up.id)
+			s.down = left
+	s.players = players
+	host.state = s
+
+## Frames until `until` holds or `seconds` of the game's own clock have gone: the seconds it took, or -1.0. `each` runs
+## after every frame.
+func _until(game: Node, seconds: float, until: Callable, each := func() -> void: pass) -> float:
+	var from: float = game._now()
+	while game._now() - from < seconds:
+		Frames._frames(game, 1)
+		each.call()
+		if until.call():
+			return game._now() - from
+	return -1.0
+
+func _press_e(game: Node) -> void:
+	for down: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = KEY_E
+		e.physical_keycode = KEY_E
+		e.pressed = down
+		game._input(e)
+
+## In the web with a crewmate up: the hand's scene, then the crewmate's eyes. With nobody left to cut them down they tear
+## free by themselves (E), and that is all the screen shows: their own view, the key and the seconds, never a watch view,
+## however long since the catch. Torn free, their own view is back.
+## Break: `and not tearing` out of client/main.gd _update_watch.
+func test_tearing_free_is_never_taken_away_by_the_watch_view(t: T) -> void:
+	var game := _on_the_ward(t)
+	_fall(game)
+	t.check(_until(game, 4.0, func() -> bool: return game.crew_watch.watching) > 1.0, "held, a crewmate up: after the hand's scene, a watch view")
+	t.check(game.crew_watch.watch_id != "" and str(game.hud.prompt).ends_with("EYES"), "through the crewmate's eyes (%s)" % game.hud.prompt)
+	_friend(game, &"down")
+	t.check(_until(game, 2.0, func() -> bool: return game._ward_floor.struggle_of(LocalRoom.ME, 0.0) != null) >= 0.0, "nobody left to help: the struggle")
+	var seen := [0, 0, 0]
+	_until(game, 2.5, func() -> bool: return false, func() -> void:
+		seen[0] += 1
+		if game.crew_watch.watching or game.cam_feed.on_cam:
+			seen[1] += 1
+		if not str(game.hud.prompt).contains("TEAR FREE"):
+			seen[2] += 1)
+	t.check(seen[0] > 60 and seen[1] == 0 and seen[2] == 0, "for 2.5 s of it, long past the watch's delay, their own view and its line (%d frames, %d watching, %d without the line)" % seen)
+	t.check(game.cam.position.distance_to(Vector3(game.link.body.x, game.cam.position.y, game.link.body.z)) < 0.3, "the camera where they hang")
+	var free := _until(game, 4.0, func() -> bool: return not _ward(game).webbed.has(LocalRoom.ME), func() -> void: _press_e(game))
+	t.check(free >= 0.0, "E tears them free")
+	Frames._frames(game, 30)
+	t.check(not game.crew_watch.watching and str((game.snap.get("me", {}) as Dictionary).get("status")) == "ok", "free: their own view")
+	_done(game)
+
+## Caught with no web (`ward_web=0`): the watch view after WATCH_DELAY seconds, not after two thousand of them.
+## Break: `* 1000.0` back behind WATCH_DELAY in client/main.gd _update_watch.
+func test_caught_without_a_web_the_watch_view_comes_after_its_delay(t: T) -> void:
+	var game := _on_the_ward(t)
+	_ward(game).caught.append(LocalRoom.ME)
+	var took := _until(game, 5.0, func() -> bool: return game.crew_watch.watching)
+	t.check(took > WardFloor.View.WATCH_DELAY - 0.1 and took < WardFloor.View.WATCH_DELAY + 1.0, "the watch view after two seconds (%.2f)" % took)
+	t.check(game.hud.prompt == game.crew_watch.caption and game.crew_watch.caption != "", "with its caption (%s)" % game.hud.prompt)
+	_ward(game).caught.erase(LocalRoom.ME)
+	t.check(_until(game, 2.0, func() -> bool: return not game.crew_watch.watching) >= 0.0, "let go: their own view")
+	_done(game)

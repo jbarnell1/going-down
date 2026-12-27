@@ -29,6 +29,7 @@ const ModelBatch = preload("res://client/model_batch.gd")
 const Marks = preload("res://client/reactor_marks.gd")
 const CrewFour = preload("res://client/station_crew_view.gd")
 const Point = preload("res://client/station_point.gd")
+const Move = preload("res://sim/move.gd")
 const Dress = preload("res://client/station_dress.gd")
 const Rooms = preload("res://client/station_rooms.gd")
 ## DR6: the hall's crane and the gallery's boards (client/station_floor_dress.gd).
@@ -762,9 +763,11 @@ func set_power(p: int) -> void:
 func lit() -> bool:
 	return power != EMERGENCY
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if lv == null:
 		return
+	if crew != null:
+		crew.set(&"frame_dt", delta)
 	if link != null:
 		_follow_frame()
 	_apply()
@@ -1200,6 +1203,11 @@ func follow(play_link: Object, sound: Node) -> void:
 	sfx = sound
 	if crew != null:
 		crew.set(&"sfx", sound)
+		var lit: Array[Vector3] = []
+		for d: Dictionary in lamps:
+			if bool(d["emergency"]):
+				lit.append(to_global(d["at"]))
+		crew.set(&"em_lamps", lit)
 
 func _follow_frame() -> void:
 	var c: Object = link.call(&"client")
@@ -1214,6 +1222,14 @@ func _follow_frame() -> void:
 		sfx.call(&"play", "pop")
 	if power == EMERGENCY and sfx != null:
 		sfx.call(&"set_hum", 0.0, true)
+	if crew != null:
+		# AV7V: while this player lies downed, nobody is drawn standing in their camera.
+		var body: Variant = link.get("body")
+		var lies: bool = block is Dictionary and str(((block as Dictionary).get("status", {}) as Dictionary).get(me, "")) == "down" and body != null
+		crew.set(&"lying_at", Vector3(body.x, body.y, body.z) if lies else Vector3.INF)
+		if lies:
+			var solids: Variant = link.call(&"floor_solids")
+			crew.set(&"spot_free", func(q: Vector2) -> bool: return Move.clear_at(link.get("plan"), solids, body.level, q.x, q.y, 0.3))
 	var rt: Variant = c.get("_rt")
 	var br: Array = c.call(&"_bracket", rt if rt != null else INF) if c.has_method(&"_bracket") else []
 	if br.size() == 3 and crew != null:

@@ -233,13 +233,13 @@ func test_the_main_scene_plays_the_ward(t: T) -> void:
 	t.check(game._esc_menu, "Esc opens the main game's menu (brightness and hints on it)")
 	_key(game, KEY_ESCAPE, true)
 	_key(game, KEY_ESCAPE, false)
-	# Caught: the screen watches from above (alone, no one to watch through).
+	# Caught: the screen watches, alone through the Ward's security cameras (CAM1, client/cam_feed.gd use_ward). This
+	# asked for the Ward's older view from above until AV7V: main.gd's delay for the cameras was 2000 s, not 2.
 	lr.host._ward_review.caught.append(LocalRoom.ME)
 	_frames(game, 150)
 	t.check(wf.view.caught, "the Ward's view knows this player was caught")
-	var watch: Variant = wf.watch_transform()
-	t.check(watch is Transform3D and game.cam.global_transform.is_equal_approx(watch), "and the main camera watches")
-	t.eq(game.hud.prompt, "NO ONE LEFT TO WATCH", "with the Ward's line")
+	t.check(game.cam_feed.on_cam and game.cam.position.is_equal_approx(game.cam_feed.eye), "and the main camera is a security camera's")
+	t.check(game.hud.prompt.begins_with("CAM "), "with its line: " + game.hud.prompt)
 	# The lift comes back and goes: the Ward leaves the main scene, which carries on.
 	var ward: Variant = lr.host._ward_review
 	ward.caught.clear()

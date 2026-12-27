@@ -681,6 +681,16 @@ func warm_solids(solid: bool, furniture_layout: bool) -> void:
 	_solids_warm_layout = furniture_layout
 	Furniture.solids_of(plan, furniture_layout)
 
+## AV7V: what is solid on this floor now, as this screen's own walk has it (null for nothing).
+func floor_solids() -> Move.Solids:
+	if _client == null or not _client.latest is Dictionary or plan == null or (_client.latest as Dictionary).get("solid") == null:
+		return null
+	var latest: Dictionary = _client.latest
+	var layout: bool = latest["solid"] == Protocol.SOLID_RESTORED
+	if Session.engine_solid(latest):
+		return Run.solids_in(Session.walk_view(plan, str(latest["phase"]), true, layout, null, true))
+	return Furniture.solids_of(plan, layout)
+
 ## SPD3: what _use_floor works out for a floor, made while the crew still rides to it (client/main.gd _ahead_on_ride): its
 ## plan, kept by Session as every plan is, and what is kept with the plan, and its dump. Taken by _use_floor if it is that
 ## very floor; else it is made there as always. {plan, depth, layout, dict, hides} or empty.

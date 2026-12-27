@@ -354,7 +354,7 @@ func test_the_bed_makes_room_and_his_weight_comes_on_once(t: T) -> void:
 	var view := _view(8143)
 	view._process(0.02)
 	t.eq(AudioServer.get_bus_effect_count(bus), stages + 1, "one stage of the Ward's own on the beds' bus")
-	t.check(is_zero_approx(view._room_amp.volume_db), "nothing steps back unasked")
+	t.check(is_zero_approx(view._room.amp.volume_db), "nothing steps back unasked")
 	var path: Array = view.walk_model.layout.bridges[1].path
 	var by := _along(path, _length(path) * 0.5)
 	view.play_event({"type": "ward_line_loaded", "t": 10.0, "house": -1, "x": by.x, "y": by.y - 20.0, "z": by.z})
@@ -362,10 +362,10 @@ func test_the_bed_makes_room_and_his_weight_comes_on_once(t: T) -> void:
 	var end := 0.0
 	for k in 180:
 		view._process(1.0 / 60.0)
-		deepest = minf(deepest, view._room_amp.volume_db)
-		end = view._room_amp.volume_db
+		deepest = minf(deepest, view._room.amp.volume_db)
+		end = view._room.amp.volume_db
 		if k == 11:
-			t.check(view._room_amp.volume_db <= -5.9, "back within a fifth of a second (%.1f dB)" % view._room_amp.volume_db)
+			t.check(view._room.amp.volume_db <= -5.9, "back within a fifth of a second (%.1f dB)" % view._room.amp.volume_db)
 	t.check(deepest >= -6.01 and is_zero_approx(end), "a few dB (%.1f) and all of it back within three seconds (%.1f)" % [deepest, end])
 	t.eq(AudioServer.get_bus_volume_db(bus), level, "the bus's own level is left to client/sfx.gd")
 	t.eq(view.shifts.size(), 0, "a line far below is no weight on a walkway")

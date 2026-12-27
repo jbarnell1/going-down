@@ -13,12 +13,13 @@
 //             rule; the player walks, sprints, looks and stands still. The Annex: to the Temp, watch it, walk off slower than
 //             it, stand still. The Hanging Ward (floor 6): out of the first house and over a walkway, a sprint out of doors (which
 //             the Rigger hears), walk on, stand still. The Reactor (floor 7): to one of the four while the lights hold (the clip starts
-//             --lead seconds, 14, before they fail), stay, back away, stand still. Other floors: as the Annex.
+//             --lead seconds, 14, before they fail), stay, back away, stand still, and once down crawl off and look round. Other floors: as the Annex.
 //             --skip=<s>: the clip starts that long after the doors open (a long walk there is not filmed).
 //             The json also has `heard` and `seen` (which sound or figure, how far), `scripted` (what the player did and when).
 //   beds      BC1: the Clinic's required job done by one player (tools/bed_job.mjs): the register, the bands, both patients
 //             that spring up (the first is let hit, from the second the player steps back), the false bed voided. As long as
 //             that takes, --seconds at the most. A picture's time of each step is in the .json (events).
+//   --bots=<n>: AV7V: that many crewmates played by the game, on any route (a player who is out then watches them).
 //             --panel=1: first the call panel, and a call it refuses for the job.
 // Writes <out>/<name>.mp4 (H.264 + AAC) and <out>/<name>.json (what was filmed and when things happened, seconds into
 // the clip). Needs ffmpeg and ffprobe. Prints `film: N passed, M failed`. The game is always stopped.
@@ -42,6 +43,7 @@ const res = arg('res', '1280x720');
 const port = Number(arg('port', '4970'));
 const out = resolve(arg('out', 'film-out'));
 const name = arg('name', `f${floor}-${route}-${seed}`);
+const bots = Number(arg('bots', '0'));
 const lead = Number(arg('lead', '14')), skip = Number(arg('skip', '0'));
 const engineArgs = process.argv.filter((x) => x.startsWith('--engine-arg=')).map((x) => x.slice(13));
 if (!exe || !['approach', 'lift', 'prison', 'meet', 'beds'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet|beds]'); process.exit(2); }
@@ -55,7 +57,7 @@ const revision = git('rev-parse', '--short', 'HEAD') + (git('status', '--porcela
 
 const args = [...(/godot.*\.exe$|godot[^/\\]*$/i.test(exe) ? ['--path', project] : []),
   ...(headless ? ['--headless'] : ['--windowed', '--resolution', res, '--position', '40,40', '--write-movie', avi]),
-  '--fixed-fps', String(FPS), ...engineArgs, '--', `testport=${port}`, 'name=ANA', `seed=${seed}`, 'music=1'];
+  '--fixed-fps', String(FPS), ...engineArgs, '--', `testport=${port}`, 'name=ANA', `seed=${seed}`, 'music=1', ...(bots ? [`bots=${bots}`] : [])];
 const game = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
 const log = [];
 game.stdout.on('data', (b) => log.push(String(b))); game.stderr.on('data', (b) => log.push(String(b)));
@@ -148,7 +150,8 @@ try {
     did('stands in the lift');
     while (frame < end) {
       await wait(1);
-      if (frame % 2 === 0) { s = await json('state'); see = await json('filmsees'); if (ward) see.figures = (see.figures ?? []).filter((f) => f.who === 'rigger'); }
+      // The Reactor's every frame: the script's own `look` in the frame of the catch would undo the view the game gives.
+      if (frame % 2 === 0 || reactor) { s = await json('state'); see = await json('filmsees'); if (ward) see.figures = (see.figures ?? []).filter((f) => f.who === 'rigger'); }
       if (!s.me) continue;
       if (skip > 0 && !begun && frame >= open + skip * FPS) beginHere();
       if (!trail.length || flat(trail.at(-1), s.me) > 0.4) trail.push({ x: s.me.x, y: s.me.y ?? 0, z: s.me.z });
@@ -162,7 +165,14 @@ try {
       if (!taken && (s.client?.caught || (s.me.status && s.me.status !== 'ok'))) { taken = frame; mark('caught'); did('caught: no more input'); await cmd('stopwalk'); await cmd('stopmove'); }
       for (const e of late.events ?? []) if (/^ward_(line_loaded|chase|weight|rear|contact|hung)$|^power(Hold|Cut)$|^stationStir$|^bodyStands$/.test(e.type)) mark(e.type);
       if (headless && frame % FPS === 0) log.push(`TRACE ${((frame - open) / FPS).toFixed(0)} ${stage} me ${s.me.x?.toFixed(1)},${s.me.y?.toFixed(1)},${s.me.z?.toFixed(1)} L${s.me.level} ${s.me.status} yaw ${yaw.toFixed(0)} o ${s.orderly?.mode} fig ${JSON.stringify(near && [near.who, near.at.map((v) => +v.toFixed(1)), near.d, near.inFrame, near.clear])} heard ${JSON.stringify((see.heard ?? []).map((h) => [h.name, h.d, h.db]))} enc ${late.ward?.encounter} hold ${late.reactor?.holdLeft?.toFixed?.(1)}\n`);
-      if (taken) { if (near) lookAt(pos(near), eye()); }
+      if (taken && reactor) {
+        // AV7V: the view is left to the game first, then the player crawls, then looks round: what being down is like.
+        const down = (frame - taken) / FPS;
+        if (down < 4.5) { yaw = goal = (s.client?.yaw ?? 0) * 180 / Math.PI; pitch = up = (s.client?.pitch ?? 0) * 180 / Math.PI; }
+        if (down >= 2.5 && stage.startsWith('caught')) { did('crawls the way the view shows'); await cmd('move 1 0 0 0'); }
+        if (down >= 4.5) { if (stage.startsWith('crawls')) did('looks round, crawling'); goal = yaw + 6; }
+        if (down < 4.5) continue;
+      } else if (taken) { if (near) lookAt(pos(near), eye()); }
       else if (stage === 'stands in the lift') { if (age() >= 2) did('walks out of the lift'); }
       else if (ward) await wardStep(near);
       else await hallStep(near);
@@ -372,7 +382,7 @@ const at = (f) => Math.round((f - start) / FPS * 100) / 100;
 const { told = null, ...moments } = events;
 const times = Object.fromEntries(Object.entries(moments).map(([k, f]) => [k, at(f)]));
 const say = route === 'meet' ? { heard: first.heard ?? null, seen: first.seen ?? null, seconds_in_picture: Math.round(inPicture / FPS * 10) / 10, nearest_in_picture: first.nearest_in_picture ? { ...first.nearest_in_picture, f: undefined, at: at(first.nearest_in_picture.f) } : null, scripted: scripted.map((x) => ({ at: at(x.f), did: x.what })) } : {};
-const info = { revision, floor, place, seed, route, resolution: res, light: quality, renderer, renderer_line: text.split(/\r?\n/).find((l) => / - Using Device/.test(l))?.trim() ?? null, engine_args: engineArgs, players: 1, seconds, fps: FPS, events: times, ...say, ...(told ? { told } : {}) };
+const info = { revision, floor, place, seed, route, resolution: res, light: quality, renderer, renderer_line: text.split(/\r?\n/).find((l) => / - Using Device/.test(l))?.trim() ?? null, engine_args: engineArgs, players: 1 + bots, seconds, fps: FPS, events: times, ...say, ...(told ? { told } : {}) };
 
 if (!headless && end > start) {
   try {

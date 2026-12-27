@@ -2,6 +2,7 @@
 extends Node3D
 
 const Layout = preload("res://sim/ward/layout.gd")
+const RoomDip = preload("res://client/room_dip.gd")
 const Move = preload("res://sim/move.gd")
 const Footing = preload("res://sim/ward/footing.gd")
 const House = preload("res://sim/ward/house.gd")
@@ -558,7 +559,7 @@ func _process(delta: float) -> void:
 		door_hinges[i].rotation.y = move_toward(door_hinges[i].rotation.y, _door_swing[i], delta * Dress.DOOR_SPEED)
 	if lift_car != null:
 		lift_car.update(delta)
-	_process_room(delta)
+	_room.step(delta)
 
 ## The crewmates a caught player can watch: connected, not caught, not this player; in a fixed order.
 static func watch_targets(crew: Array, ward: Dictionary, my_id: String) -> Array[String]:
@@ -914,7 +915,7 @@ static func web_voice(event: Dictionary, struggling: Dictionary) -> Array:
 func play_event(event: Dictionary) -> void:
 	# RR1: his weight where it is (the crawling Rigger's cues carry their place).
 	if event.type == "ward_line_loaded":
-		_make_room()
+		_room.make()
 	if event.type == "ward_weight" or event.type == "ward_rear" or (event.type == "ward_line_loaded" and event.has("x")):
 		_weight_event(event)
 		_shift_on_boards(event)
@@ -963,40 +964,11 @@ func play_event(event: Dictionary) -> void:
 		cue_player.play()
 
 ## AV7W: as a line takes his weight (the first anyone hears of him) the floor's bed steps back for a moment, so the creak
-## is not lost in it: ROOM_DB on the Ambience bus, by an amplifier of the Ward's own at its end (client/sfx.gd sets the
-## bus's volume itself, every frame), in quickly, held, and out slowly.
-const ROOM_DB := -6.0
-const ROOM_TIMES := Vector3(0.12, 1.1, 1.4)
-var _room_amp: AudioEffectAmplify = null
-var _room_since := INF
-
-static func room_db(since: float) -> float:
-	if since < 0.0 or since > ROOM_TIMES.x + ROOM_TIMES.y + ROOM_TIMES.z:
-		return 0.0
-	return ROOM_DB * smoothstep(0.0, ROOM_TIMES.x, since) * (1.0 - smoothstep(ROOM_TIMES.x + ROOM_TIMES.y, ROOM_TIMES.x + ROOM_TIMES.y + ROOM_TIMES.z, since))
-
-func _make_room() -> void:
-	_room_since = 0.0
-
-func _process_room(delta: float) -> void:
-	if _room_amp == null:
-		var bus := AudioServer.get_bus_index(&"Ambience")
-		if bus < 0:
-			return
-		_room_amp = AudioEffectAmplify.new()
-		_room_amp.resource_name = "WardRoom"
-		AudioServer.add_bus_effect(bus, _room_amp)
-	_room_since += delta
-	_room_amp.volume_db = room_db(_room_since)
+## is not lost in it (client/room_dip.gd).
+var _room := RoomDip.new("WardRoom")
 
 func _exit_tree() -> void:
-	var bus := AudioServer.get_bus_index(&"Ambience")
-	if _room_amp == null or bus < 0:
-		return
-	for i in range(AudioServer.get_bus_effect_count(bus) - 1, -1, -1):
-		if AudioServer.get_bus_effect(bus, i) == _room_amp:
-			AudioServer.remove_bus_effect(bus, i)
-	_room_amp = null
+	_room.leave()
 
 ## AV7W: his weight come on to a walkway, close by: one low knock of wood with the walkway's own creak drawn down under
 ## it, at the boards nearest him. Only where the host says so: as he goes onto a walkway (`ward_weight`), or as he stops

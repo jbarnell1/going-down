@@ -33,6 +33,7 @@ class_name TempView
 extends Node3D
 
 const Rng = preload("res://sim/rng.gd")
+const RoomDip = preload("res://client/room_dip.gd")
 const Floor = preload("res://sim/floor.gd")
 const Sight = preload("res://sim/sight.gd")
 const Move = preload("res://sim/move.gd")
@@ -214,6 +215,9 @@ func reset() -> void:
 	drawn = null
 	watched_at = null
 	visible = false
+	_staple_heard = false
+	_staple_in = -1.0
+	_room.leave()
 
 ## The watched walk: the one watcher's eye point ([x, y, z]), or null for none.
 func set_watched(at: Variant) -> void:
@@ -629,7 +633,43 @@ func _click(why: String, at: Vector3) -> void:
 		_staple_next += 1 + _rng.randi_range(0, _staples.size() - 2)
 		_player.volume_db = linear_to_db(gain) + Sfx.BASE_DB + CLICK_REC_DB
 		_player.pitch_scale = 0.97 + 0.06 * _rng.randf()
-	_player.play()
+	if not _staple_heard and cam != null and cam.global_position.distance_to(at) <= FIRST_NEAR:
+		_staple_heard = true
+		_player.volume_db = first_db(_player.volume_db, cam.global_position.distance_to(at))
+		_player.attenuation_filter_cutoff_hz = 20500.0
+		_room.make()
+		_staple_in = FIRST_LEAD
+	elif _staple_in < 0.0:
+		_player.play()
+
+## AV7V: the first staple a player hears on a floor (from FIRST_NEAR metres; further off it is under the hum whatever
+## the hum does) steps out of it: the hum goes back first (client/room_dip.gd), and the staple sounds in the room that
+## leaves, FIRST_LEAD seconds later. The staples after it, and how loud any of them is, are as they were.
+## From 23 m and behind a wall it reached the ear 45 dB under the hum in its own band (over 2 kHz, measured on the Entity
+## bus): the wall's filter takes 24 dB off just that band, and the player's own fall with distance comes on top of
+## _click's. So this one is not dulled, and never under FIRST_AT_EAR there: about 10 dB over the hum gone back, and
+## under one at 20 m in the open.
+const FIRST_AT_EAR := -31.0
+static func first_db(volume: float, metres: float) -> float:
+	return maxf(volume, FIRST_AT_EAR - linear_to_db(maxf(0.05, 1.0 - metres / HEAR_RANGE)))
+
+const FIRST_NEAR := 25.0
+const FIRST_LEAD := 0.13
+var _staple_heard := false
+var _staple_in := -1.0
+var _room := RoomDip.new("AnnexRoom")
+
+func _process(delta: float) -> void:
+	if not _staple_heard:
+		return
+	_room.step(delta)
+	if _staple_in >= 0.0:
+		_staple_in -= delta
+		if _staple_in < 0.0:
+			_player.play()
+
+func _exit_tree() -> void:
+	_room.leave()
 
 ## Its shuffle on the carpet: on while the drawn pose walks (and a moment after), only within
 ## STEPS_RANGE of the ear, quieter through walls (checked a few times a second).

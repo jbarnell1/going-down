@@ -94,6 +94,7 @@ func _build() -> void:
 		v.add_child(_crawl[i])
 		v.add_child(_breath[i])
 		_dress(v, i + 1)
+		_make_glint(v)
 	_cue = _audio(CUE_SND, &"Entity", 6.0, 45.0, false)
 	add_child(_cue)
 	zombie_clips = _add_zombie_clips()
@@ -411,6 +412,70 @@ func show_blocks(a: Variant, b: Variant, alpha: float) -> void:
 			_set_seat(i, int(seat_list[i]))
 		_draw(i, p)
 
+## AV7V: where this screen's own player lies downed (Vector3.INF: on their feet, or out), and whether a body may be
+## drawn at a point (x, z). The one who struck stays right over them by the rules (sim/station_floor.gd `feeding`), less
+## than a step from a camera on the floor: on that screen alone he is drawn KEEP metres off it, at the same side of them
+## or the nearest open one, so that his legs are never the whole picture. Where he is does not change.
+const KEEP := 1.2
+const KEEP_PACE := 3.0
+var lying_at := Vector3.INF
+var spot_free := Callable()
+var frame_dt := 0.0   # this frame's, from client/station_view.gd
+var _off: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+
+## How far off its place a body at `at` is drawn for a player lying at `lying`.
+static func stand_off(at: Vector3, lying: Vector3, free: Callable) -> Vector3:
+	var to := Vector2(at.x - lying.x, at.z - lying.z)
+	if lying == Vector3.INF or absf(at.y - lying.y) > 1.0 or to.length() >= KEEP:
+		return Vector3.ZERO
+	var way := to.normalized() if to.length() > 0.02 else Vector2(0, 1)
+	for turn: float in [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]:
+		var q := Vector2(lying.x, lying.z) + way.rotated(turn) * KEEP
+		if not free.is_valid() or bool(free.call(q)):
+			return Vector3(q.x - at.x, 0.0, q.y - at.z)
+	return Vector3.ZERO
+
+## AV7V: the emergency lamps still lit in the cut (world), from client/station_view.gd. While one of the four crawls by
+## their light, the nearest of them shines as a narrow line on one of its sleeves and that hand, so that the crawl can be
+## followed between the glimpses of its face (client/station_glint.gdshader). It lights nothing: the room stays as dark.
+const GLINT := 0.42
+const GLINT_BONES: Array[String] = ["RightForeArm", "RightHand"]
+var em_lamps: Array[Vector3] = []
+var _glints: Array[ShaderMaterial] = []
+
+func _make_glint(v: CrewView) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://client/station_glint.gdshader")
+	_glints.append(m)
+	for mname: String in v._mats:
+		if not mname.begins_with("face"):
+			(v._mats[mname] as ShaderMaterial).next_pass = m   # from the floor's build, so that it is ready before the cut
+
+func _step_glint(i: int, v: CrewView, state: String) -> void:
+	var m := _glints[i]
+	var on := state == "crawling" and power == 1 and not em_lamps.is_empty()
+	m.set_shader_parameter("strength", GLINT if on else 0.0)
+	if not on:
+		return
+	var ends: Array[Vector3] = []
+	var hand := Vector3.ZERO
+	for b: String in GLINT_BONES:
+		var id := v.skel.find_bone(b)
+		if id < 0:
+			m.set_shader_parameter("strength", 0.0)
+			return
+		var x := v.skel.global_transform * v.skel.get_bone_global_pose(id)
+		ends.append(x.origin)
+		hand = x.basis.y.normalized()   # the rig's bones point along their own +Y
+	var near := em_lamps[0]
+	for l in em_lamps:
+		if l.distance_squared_to(ends[1]) < near.distance_squared_to(ends[1]):
+			near = l
+	m.set_shader_parameter("elbow", ends[0])
+	m.set_shader_parameter("wrist", ends[1])
+	m.set_shader_parameter("tips", ends[1] + hand * 0.16)
+	m.set_shader_parameter("lamp", near)
+
 func _draw(i: int, p: Dictionary) -> void:
 	var v := figures[i]
 	var at: Vector3 = p["at"]
@@ -444,8 +509,11 @@ func _draw(i: int, p: Dictionary) -> void:
 	v.debug_pose(clip, t)
 	# The block lifts a resting body a little (the old pack's lying pose); the crew rig's clips stand on the floor.
 	at.y = floorf((at.y + 0.5) / Level.LH) * Level.LH
-	v.set_body(at, float(p["yaw"]))
+	var off := stand_off(at, lying_at, spot_free) if state != "lying" and state != "crawling" else Vector3.ZERO
+	_off[i] = _off[i].move_toward(off, KEEP_PACE * frame_dt)
+	v.set_body(at + _off[i], float(p["yaw"]))
 	v.visible = true
+	_step_glint(i, v, state)
 	_sound(i, state, d, at)
 
 func _sound(i: int, state: String, d: float, at: Vector3) -> void:
