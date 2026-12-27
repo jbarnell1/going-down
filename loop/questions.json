@@ -2235,6 +2235,23 @@
         }
       ],
       "default": []
+    },
+    {
+      "id": "rigger-far-grab",
+      "title": "Should the Rigger have to be close before he can grab you outdoors?",
+      "context": "Today, if he is after you and you stop for two seconds, his arm takes you from wherever he is, even from his lair about 30 metres away where you cannot see him. With the change he has to come close first, so you hear and see him before he can take you. Claude suggests yes.",
+      "type": "single",
+      "default": [],
+      "options": [
+        {
+          "id": "yes",
+          "label": "Yes, he must come close first"
+        },
+        {
+          "id": "no",
+          "label": "No, leave it: stopping is always deadly"
+        }
+      ]
     }
   ]
 }
