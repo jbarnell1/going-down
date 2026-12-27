@@ -142,6 +142,11 @@ var eyes: Dictionary = {}
 ## The day quota (client/day_view.gd, FD3): the corner line under PLAY ("DAY 1650/2400"), "" for none, and
 ## whether it is met (then amber, "... MET").
 var floor_quota_line := ""
+## BC1 (client/job_view.gd): the floor's required job beside its pay, done or not, and what the crew has read of it: shown
+## when it changes and while DISPLAY is held.
+var job_line := ""
+var job_done := false
+var job_rows := PackedStringArray()
 var mark_line := ""
 var floor_quota_met := false
 ## UX1: the floor line stays at full instead of fading (the practice floor, and a run's first floor until its first
@@ -211,11 +216,16 @@ func _scale() -> float:
 
 var annex_forehead_note := false
 
+## BC1: how long the crew's list of what was read stays up after something new is on it (ms).
+const JOB_ROWS_MS := 7000
+
 ## HUD1: works out how visible each counter is at `now` (ms) and keeps it for the draw. Called once a frame by _draw;
 ## tests call it with their own times.
 func plan(now: int) -> Dictionary:
 	_a = {}
 	_a["floor"] = fades.see("floor", floor_quota_line, now, floor_quota_keep, display) if floor_quota_line != "" else 0.0
+	_a["job"] = fades.see("job", job_line, now, floor_quota_keep, display) if job_line != "" else 0.0
+	_a["jobs"] = fades.see("jobs", job_rows, now, false, display, JOB_ROWS_MS) if not job_rows.is_empty() else 0.0
 	_a["day"] = fades.see("day", day_line, now, false, display) if day_line != "" else 0.0
 	if tenant_beat or display:
 		_tenant_beat_ms = now
@@ -255,6 +265,10 @@ func visible_lines(now: int) -> PackedStringArray:
 		out.append("PLAY >")
 		if float(_a["floor"]) > 0.01:
 			out.append(floor_quota_line)
+		if float(_a["job"]) > 0.01:
+			out.append(job_line)
+		if float(_a["jobs"]) > 0.01:
+			out.append_array(job_rows)
 		if float(_a["day"]) > 0.01:
 			out.append(day_line)
 		out.append_array(loss_rows)
@@ -437,6 +451,11 @@ func _draw_quota_corner(px: float, margin: Vector2) -> void:
 		var x := size.x - margin.x - PixelFont.width(floor_quota_line) * px
 		PixelFont.draw_shadowed(self, floor_quota_line, Vector2(x, y), px, _fa(Color("#ffd27a") if floor_quota_met else Color("#f4f4ec"), fa), _fa(Color(0, 0, 0, 0.55), fa))
 		y += 10.0 * px
+	var ja := float(_a.get("job", 0.0))
+	if job_line != "" and ja > 0.01:
+		var x := size.x - margin.x - PixelFont.width(job_line) * px
+		PixelFont.draw_shadowed(self, job_line, Vector2(x, y), px, _fa(Color("#ffd27a") if job_done else Color("#f4f4ec"), ja), _fa(Color(0, 0, 0, 0.55), ja))
+		y += 10.0 * px
 	var da := float(_a.get("day", 0.0))
 	if day_line != "" and da > 0.01:
 		var x := size.x - margin.x - PixelFont.width(day_line) * px
@@ -452,6 +471,14 @@ func _draw_quota_corner(px: float, margin: Vector2) -> void:
 	var tna := float(_a.get("tenant", 0.0))
 	if tenant_line != "" and down_head == "" and not out_on and tna > 0.01:
 		PixelFont.draw_shadowed(self, tenant_line, Vector2(size.x - margin.x - PixelFont.width(tenant_line) * px, y), px, _fa(Color("#ff7a6a") if tenant_warn else Color("#f4f4ec"), tna), _fa(Color(0, 0, 0, 0.55), tna))
+
+	# BC1: what the crew has read, last, so that no line above it moves when it comes and goes.
+	var ra := float(_a.get("jobs", 0.0))
+	if ra > 0.01 and down_head == "" and not out_on:
+		y += 4.0 * px
+		for row in job_rows:
+			PixelFont.draw_shadowed(self, row, Vector2(size.x - margin.x - PixelFont.width(row) * px, y), px, _fa(Color("#d8ddd9"), ra), _fa(Color(0, 0, 0, 0.55), ra))
+			y += 9.0 * px
 
 ## The call panel's words under the prompt: amber while counting, green once met, red (blinking) when a
 ## press was refused.
@@ -860,9 +887,9 @@ func fixed_rects() -> Array[Rect2]:
 	if osd_on:
 		var pw := PixelFont.width("PLAY >") * px
 		# PLAY and the corner's lines under it (the floor, the day, the losses, the Tenant: at most a few rows).
-		var rows := 1 + (1 if floor_quota_line != "" else 0) + (1 if day_line != "" else 0) + loss_rows.size() + (1 if tenant_line != "" else 0)
+		var rows := 1 + (1 if floor_quota_line != "" else 0) + (1 if job_line != "" else 0) + (1 if day_line != "" else 0) + loss_rows.size() + (1 if tenant_line != "" else 0)
 		var cw := pw
-		for l: String in [floor_quota_line, day_line, tenant_line]:
+		for l: String in [floor_quota_line, job_line, day_line, tenant_line]:
 			cw = maxf(cw, PixelFont.width(l) * px)
 		for l: String in loss_rows:
 			cw = maxf(cw, PixelFont.width(l) * px)

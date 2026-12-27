@@ -37,6 +37,10 @@
 # lamps, lamp=1). Off (the shipped list has none) unless
 # asked by name: dangers=lens_lock, or lens_lock=1 (PZ2: breakers=1; PZ3: standpipes=1; PZ4: counterweight=1) beside whatever dangers are on.
 #
+# BC1, the bed count (sim/dangers/bed_count.gd), an extra on every Clinic floor of a run with required jobs
+# (sim/assignment.gd; net/host_rules.gd assignments adds the kind, nothing else does), and three asks of its own: screen
+# (a box nobody sees through), hurt (the Playroom's health) and startle (nerve).
+#
 # PZ5, the Playroom's playthings (sim/dangers/playthings.gd), an extra on EVERY floor of its place ("every": true), and
 # two asks of its own: work (its noise: so much of the Minder's anger, blamed on who made it) and earn (a share of the
 # floor's quota, onto the floor's amount, the day's and the tape of who earned it). Nobody works one while a count runs
@@ -60,6 +64,7 @@ const DangerFloor = Effects.DangerFloor
 ## alphabetical; kinds never edit this list.
 const KINDS := {
 	&"badge_doors": "res://sim/dangers/badge_doors.gd",
+	&"bed_count": "res://sim/dangers/bed_count.gd",
 	&"breakers": "res://sim/dangers/breakers.gd",
 	&"counterweight": "res://sim/dangers/counterweight.gd",
 	&"failing_lights": "res://sim/dangers/failing_lights.gd",
@@ -251,6 +256,7 @@ static func step(s: Run.RunState, inputs: Array[Run.PlayerInput], dt: float, eve
 		var ask := Api.Asks.new()
 		ask.t = t
 		var records: Array[Dictionary] = []
+		k.records = d.records.duplicate()
 		for r0 in d.records:
 			var rec: Dictionary = r0.duplicate(true)
 			var kind := kind_of(StringName(rec["kind"]))
@@ -264,6 +270,7 @@ static func step(s: Run.RunState, inputs: Array[Run.PlayerInput], dt: float, eve
 				kind.force(rec, StringName(d.forced[int(rec["id"])]), k, ask)
 			else:
 				kind.step(rec, k, ask)
+			k.records[records.size()] = rec
 			records.append(rec)
 		d.records = records
 		d.forced = {}
@@ -288,6 +295,7 @@ static func _new_floor(c: Ctx, key: String) -> void:
 	d.dark = []
 	d.doors = []
 	d.solids = {}
+	d.screens = {}
 	d.fx = {}
 	d.pins = {}
 	d.opened_at = -1.0
@@ -725,6 +733,50 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 			solids.erase(key)
 			d.solids = solids
 			d.dirty()
+			return true
+		&"screen":
+			if c.ward != null:
+				return false
+			var screens := d.screens.duplicate()
+			screens["%d:%d" % [rid, int(a[0])]] = [int(a[1]), minf(a[2], a[4]), minf(a[3], a[5]), maxf(a[2], a[4]), maxf(a[3], a[5])]
+			d.screens = screens
+			return true
+		&"unscreen":
+			var key := "%d:%d" % [rid, int(a[0])]
+			if not d.screens.has(key):
+				return false
+			var screens := d.screens.duplicate()
+			screens.erase(key)
+			d.screens = screens
+			return true
+		&"hurt":
+			# BC1: the Playroom's health (sim/run.gd health_of): 0 is down by it, as there.
+			var id := str(a[0])
+			var k := _index_of(c.players, id)
+			var amount := float(a[1])
+			if k < 0 or c.players[k].status != &"ok" or c.players[k].aboard or d.pins.has(id) or amount <= 0.0:
+				return false
+			var had := Run.health_of(s, id)
+			var left := maxf(0.0, had - amount)
+			if left <= 0.0 and (had >= Run.Seek.HEALTH_MAX or not s.downs):
+				left = 1.0
+			var health := s.health.duplicate()
+			health[id] = left
+			s.health = health
+			c.events.append({"type": "dangerHurt", "t": t, "id": rid, "playerId": id, "amount": had - left, "left": left, "at": c.players[k].body})
+			if left <= 0.0:
+				Run._go_down(s, c.players, k, t, &"health", c.events)
+				c.changed_players = true
+			return true
+		&"startle":
+			var id := str(a[0])
+			var k := _index_of(c.players, id)
+			if k < 0 or c.players[k].status != &"ok" or not Run.shows_nerve(s):
+				return false
+			var nerve := s.nerve_readings.duplicate()
+			nerve[id] = maxf(0.0, Run.nerve_of(s, id) - float(a[1]))
+			s.nerve_readings = nerve
+			c.events.append({"type": "dangerStartle", "t": t, "id": rid, "playerId": id, "amount": float(a[1])})
 			return true
 		&"stumble", &"hold":
 			var id := str(a[0])

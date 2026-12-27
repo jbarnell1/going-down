@@ -103,7 +103,9 @@ const inGame = (s) => s.phase !== undefined;
 const dl = (s) => s.dayLock ?? {};
 
 // ---- The server.
-const server = launch(['--headless', '--path', project, '-s', 'res://tools/day_server.gd', '--', `port=${port}`, `ctl=${ctlPort}`, `seed=${seed}`, ...(CLINIC_ONCE ? [] : ['clinic_once=0'])], { env: { GD_JOIN_SECRET: SECRET }, echo: 'server' });
+// BC1: assignments=0: this script calls the lift on a Clinic floor and does not do its required job (tools/play_desktop.mjs
+// --quota=20 does it).
+const server = launch(['--headless', '--path', project, '-s', 'res://tools/day_server.gd', '--', `port=${port}`, `ctl=${ctlPort}`, `seed=${seed}`, 'assignments=0', ...(CLINIC_ONCE ? [] : ['clinic_once=0'])], { env: { GD_JOIN_SECRET: SECRET }, echo: 'server' });
 await until(async () => server.lines.join('\n'), (t) => t.includes('listening on') || server.exited, 30000);
 if (!server.lines.join('\n').includes('listening on')) { console.log('the server did not start'); process.exit(1); }
 const ctl = await line(ctlPort, 'server control', () => !server.exited);

@@ -33,6 +33,8 @@ const PlayroomLib = preload("res://sim/playroom.gd")
 const ANNEX_VIEW = preload("res://client/annex_view.gd")
 const PixelFont = preload("res://client/pixel_font.gd")
 const LensLock = preload("res://sim/dangers/lens_lock.gd")
+const BedCount = preload("res://sim/dangers/bed_count.gd")
+const BedBay = preload("res://sim/dangers/bed_bay.gd")
 
 ## A piece stands at most this far off its wall face (m).
 const PROUD_MAX := 0.15
@@ -236,15 +238,24 @@ static func build(level: Level, zones: Array[Dictionary] = []) -> Array[Dictiona
 static func lock_zones(block: Variant) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for r: Variant in ((block as Dictionary).get("r", []) if block is Dictionary else []):
-		if not r is Dictionary or str(r.get("kind", "")) != "lens_lock":
+		if not r is Dictionary or not str(r.get("kind", "")) in ["lens_lock", "bed_count"]:
 			continue
+		var bay := str(r["kind"]) == "bed_count"   # BC1: its beds and the register's desk stand against the wall from the floor up
+		var desk := bay and BedCount.is_register(r)
 		var paint := str(r["state"]) == "paint"
 		var half: float = (LensLock.PAINT_HALF if paint else LensLock.WIDE * 0.5) + 0.04
+		if bay:
+			half = (BedCount.DESK_HALF if desk else BedBay.HALF) + 0.06
 		var basis := Basis(Vector3.UP, float(r["yaw"]))
 		var at := Vector3(float(r["x"]), float(r["y"]), float(r["z"]))
 		var lo := LensLock.PAINT_Y - LensLock.PAINT_SIZE * 0.5 if paint else LensLock.FOOT
 		var hi := LensLock.SIGN_Y + LensLock.SIGN_SIZE * 0.5 if paint else LensLock.FOOT + LensLock.TALL
-		var box := AABB(at + basis * Vector3(-half, lo - 0.04, -0.02), Vector3.ZERO).expand(at + basis * Vector3(half, hi + 0.04, 0.05 if paint else LensLock.DEEP))
+		var out_to := 0.05 if paint else LensLock.DEEP
+		if bay:
+			lo = 0.04
+			hi = 1.86 if desk else BedBay.RAIL + 0.1
+			out_to = BedCount.DESK_DEEP if desk else BedBay.DEEP
+		var box := AABB(at + basis * Vector3(-half, lo - 0.04, -0.02), Vector3.ZERO).expand(at + basis * Vector3(half, hi + 0.04, out_to))
 		var v := Vector2i(roundi(-basis.z.x), roundi(-basis.z.z))
 		var slots: Array[String] = []
 		for k in 9:

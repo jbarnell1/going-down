@@ -26,6 +26,7 @@
 # go on its own layer.
 extends RefCounted
 
+const BedBay = preload("res://sim/dangers/bed_bay.gd")
 const CLINIC_DRESS := preload("res://client/clinic_dress.gd")
 
 ## Floor sheets lie this far over the floor at most (m): the crew's marks lie at 2.5 cm and draw over them.
@@ -137,6 +138,13 @@ static func danger_zones(block: Variant) -> Array:
 		match str(r.get("kind", "")):
 			"lens_lock":
 				continue   # PZ1: on a wall (client/clinic_dress.gd keep_clear), nothing on the floor or the ceiling
+			"bed_count":
+				# BC1: a bay or the register's desk stands on the floor from its wall out; the bay's rail hangs under the ceiling.
+				var b := BedBay.box(float(r["x"]), float(r["z"]), float(r["yaw"]))
+				var on := clampi(int(r.get("level", 0)), 0, 1)
+				var bay := Rect2(b[0], b[1], b[2] - b[0], b[3] - b[1]).grow(0.1)
+				(out[on] as Array).append(bay)
+				continue
 			"trapdoor":
 				half = KEEP_TRAPDOOR
 			"grabber":

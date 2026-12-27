@@ -67,7 +67,9 @@ const cleanup = () => { for (const p of procs) p.kill(); };
 process.on('exit', cleanup);
 process.on('SIGINT', () => { cleanup(); process.exit(1); });
 
-const server = run(['res://server/server.tscn', '--', 'server', `port=${port}`, 'bind=127.0.0.1', 'seed=e2e-1', 'stats=10', 'quota=0', 'watchers=0', 'orientation_campaign=0', `build=${BUILD}`], { env: { GD_JOIN_SECRET: SECRET }, echo: 'server', timeout: 600 });
+// BC1: assignments=0: this is a check of the network on floor 1, and its three players do not do the Clinic's required job
+// (tools/play_desktop.mjs --quota=20 does it).
+const server = run(['res://server/server.tscn', '--', 'server', `port=${port}`, 'bind=127.0.0.1', 'seed=e2e-1', 'stats=10', 'quota=0', 'assignments=0', 'watchers=0', 'orientation_campaign=0', `build=${BUILD}`], { env: { GD_JOIN_SECRET: SECRET }, echo: 'server', timeout: 600 });
 await new Promise((res) => {
   const t = setInterval(() => { if (server.out.includes('listening on')) { clearInterval(t); res(); } }, 100);
 });

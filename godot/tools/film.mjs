@@ -1,6 +1,6 @@
 // AV7F: films the real game, picture and sound, over its test channel, for review.
 //   node godot/tools/film.mjs <exe or engine console exe> --floor=1 --seed=N --out=<dir> --name=<clip>
-//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison|meet] [--headless]
+//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison|meet|beds] [--panel=1] [--headless]
 //     [--engine-arg=<x> (repeatable: passed to the engine, e.g. --engine-arg=--rendering-method --engine-arg=forward_plus)]
 // The engine's movie writer records at 24 frames a second (--write-movie, --fixed-fps). The test channel's `film 24`
 // makes the game's clock follow those frames and `wait N` steps it, so the same floor, seed and route give the same
@@ -16,12 +16,17 @@
 //             --lead seconds, 14, before they fail), stay, back away, stand still. Other floors: as the Annex.
 //             --skip=<s>: the clip starts that long after the doors open (a long walk there is not filmed).
 //             The json also has `heard` and `seen` (which sound or figure, how far), `scripted` (what the player did and when).
+//   beds      BC1: the Clinic's required job done by one player (tools/bed_job.mjs): the register, the bands, both patients
+//             that spring up (the first is let hit, from the second the player steps back), the false bed voided. As long as
+//             that takes, --seconds at the most. A picture's time of each step is in the .json (events).
+//             --panel=1: first the call panel, and a call it refuses for the job.
 // Writes <out>/<name>.mp4 (H.264 + AAC) and <out>/<name>.json (what was filmed and when things happened, seconds into
 // the clip). Needs ffmpeg and ffprobe. Prints `film: N passed, M failed`. The game is always stopped.
 import { spawn, spawnSync } from 'node:child_process';
 import { connect } from 'node:net';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { doBedCount } from './bed_job.mjs';
 import { fileURLToPath } from 'node:url';
 
 const FPS = 24;
@@ -32,14 +37,14 @@ const headless = process.argv.includes('--headless');
 const route = arg('route', 'approach');
 const floor = route === 'prison' ? 0 : Number(arg('floor', '1'));
 const seed = arg('seed', '1');
-const seconds = Number(arg('seconds', '40'));
+let seconds = Number(arg('seconds', route === 'beds' ? '150' : '40'));
 const res = arg('res', '1280x720');
 const port = Number(arg('port', '4970'));
 const out = resolve(arg('out', 'film-out'));
 const name = arg('name', `f${floor}-${route}-${seed}`);
 const lead = Number(arg('lead', '14')), skip = Number(arg('skip', '0'));
 const engineArgs = process.argv.filter((x) => x.startsWith('--engine-arg=')).map((x) => x.slice(13));
-if (!exe || !['approach', 'lift', 'prison', 'meet'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet]'); process.exit(2); }
+if (!exe || !['approach', 'lift', 'prison', 'meet', 'beds'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet|beds]'); process.exit(2); }
 mkdirSync(out, { recursive: true });
 const avi = join(out, `${name}.avi`), mp4 = join(out, `${name}.mp4`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -252,6 +257,53 @@ try {
   let stage = 'stand', stageAt = frame, last = null, heading = yaw, resident = null;
   const go = (k) => { stage = k; stageAt = frame; mark(`route_${k}`); };
 
+  if (route === 'beds') {
+    const over = new Error('over');
+    const tick = async (n = 1) => { for (let i = 0; i < n; i++) { if (frame >= end) throw over; await wait(1); } };
+    let me = null;
+    // The look goes to a point as a player's does, over a third of a second, never at once.
+    const turn = async (l) => {
+      me = (await json('state')).me;
+      const goal = Math.atan2(-(l.x - me.x), -(l.z - me.z)) * 180 / Math.PI, up = Math.atan2(l.y - ((me.y ?? 0) + (me.eye ?? 1.6)), Math.max(0.2, Math.hypot(l.x - me.x, l.z - me.z))) * 180 / Math.PI;
+      yaw = ((await json('state')).client?.yaw ?? 0) * 180 / Math.PI;
+      for (let i = 0; i < 10; i++) { yaw += (((goal - yaw + 540) % 360) - 180) * 0.35; pitch += (up - pitch) * 0.35; await cmd(`look ${yaw.toFixed(3)} ${pitch.toFixed(3)}`); await tick(); }
+      await cmd(`look ${goal.toFixed(3)} ${up.toFixed(3)}`);
+    };
+    let stirred = 0;
+    const seen = {};
+    const at = async (what, r) => {
+      seen[what] = (seen[what] ?? 0) + 1;
+      mark(`${what}_${seen[what]}${what === 'register' ? '' : `_bed${r.n[0]}`}`);
+      if (what === 'stir') { stirred++; return stirred === 1 ? 'stay' : ''; }
+      await tick({ register: 12, read: 60, curtain: 24, open: 30, band: 48, swipe: 40, chart: 30, done: 60 }[what] ?? 0);
+      return '';
+    };
+    try {
+      await cmd('move 1 0 0 0'); await tick(30); await cmd('stopmove');
+      if (arg('panel', '0') === '1') {
+        // First the call panel, and a call before the job is done: it names what is missing. The car has to have left.
+        let q = await json('state');
+        for (let i = 0; i < 25 * 12 && q.phase !== 'away'; i++) { await tick(2); q = await json('state'); }
+        await cmd(`teleport ${plan.landing.level} ${plan.landing.x} ${plan.landing.y}`); await tick(8);
+        q = await json('state');
+        if (q.quota?.at) {
+          // In front of it, as somebody who presses it stands: out from the wall the doors are in.
+          const nx = q.me.x - plan.car.doorX, nz = q.me.z - plan.car.doorZ, n = Math.hypot(nx, nz) || 1;
+          await cmd(`standme ${(q.quota.at[0] + nx / n * 1.1).toFixed(2)} ${(q.quota.at[2] + nz / n * 1.1).toFixed(2)} ${plan.landing.level}`); await tick(4);
+        }
+        if (q.quota?.at) await turn({ x: q.quota.at[0], y: q.quota.at[1], z: q.quota.at[2] });
+        await tick(24); mark('panel'); await tick(30);
+        await cmd('call'); mark('panel_refused'); await tick(60);
+        q = await json('state');
+        check(String(q.quota?.view?.lastFlash ?? '').includes('BED COUNT'), `the call is refused for the job: "${q.quota?.view?.lastFlash}"`);
+      }
+      const got = await doBedCount(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
+      check(got.ok, `the bed count: ${JSON.stringify(got)}`);
+      events.told = got;
+    } catch (e) { if (e !== over) throw e; check(false, `the bed count was not over in ${seconds} s`); }
+    seconds = Math.min(seconds, Math.floor((frame - start) / FPS));
+    end = frame;
+  }
   if (route === 'meet') await meet();
   while (route !== 'meet' && frame < end) {
     await wait(1);
@@ -317,9 +369,10 @@ const text = log.join('');
 const errs = text.split(/\r?\n/).filter((l) => /SCRIPT ERROR|null instance/i.test(l));
 check(errs.length === 0, `script errors in the game's log: ${errs.slice(0, 4).join(' | ')}`);
 const at = (f) => Math.round((f - start) / FPS * 100) / 100;
-const times = Object.fromEntries(Object.entries(events).map(([k, f]) => [k, at(f)]));
+const { told = null, ...moments } = events;
+const times = Object.fromEntries(Object.entries(moments).map(([k, f]) => [k, at(f)]));
 const say = route === 'meet' ? { heard: first.heard ?? null, seen: first.seen ?? null, seconds_in_picture: Math.round(inPicture / FPS * 10) / 10, nearest_in_picture: first.nearest_in_picture ? { ...first.nearest_in_picture, f: undefined, at: at(first.nearest_in_picture.f) } : null, scripted: scripted.map((x) => ({ at: at(x.f), did: x.what })) } : {};
-const info = { revision, floor, place, seed, route, resolution: res, light: quality, renderer, renderer_line: text.split(/\r?\n/).find((l) => / - Using Device/.test(l))?.trim() ?? null, engine_args: engineArgs, players: 1, seconds, fps: FPS, events: times, ...say };
+const info = { revision, floor, place, seed, route, resolution: res, light: quality, renderer, renderer_line: text.split(/\r?\n/).find((l) => / - Using Device/.test(l))?.trim() ?? null, engine_args: engineArgs, players: 1, seconds, fps: FPS, events: times, ...say, ...(told ? { told } : {}) };
 
 if (!headless && end > start) {
   try {

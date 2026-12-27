@@ -338,6 +338,23 @@ func test_eight_at_the_door_at_once_all_get_in(t: T) -> void:
 		hal = back
 	net.stop()
 
+## Somebody whose network has died is sent to until their seat is given up. When their queue is full the door says so
+## (`last_sent`) and nothing breaks: an engine error in here would fail the test.
+func test_a_full_queue_is_a_message_not_sent(t: T) -> void:
+	var net := DropNet.Net.new("drop-full")
+	var ann := net.join("Ann")
+	net.run(5.0, func() -> bool: return ann.status == "lobby")
+	net.silent[ann] = true
+	var line := "m|" + "x".repeat(2000)
+	var kept := 0
+	while kept < 5000:
+		net.ws.send(ann.my_id, line)
+		if not net.ws.last_sent:
+			break
+		kept += 1
+	t.check(kept > 200 and kept < 5000, "the queue holds %d long messages, and then says it is full" % kept)
+	net.stop()
+
 ## A door whose messages to one player do not go out for a while (their connection is stalled and its queue full).
 class Stuck extends WsServer:
 	var stuck := false

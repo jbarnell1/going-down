@@ -30,6 +30,9 @@ class DangerFloor:
 	var doors: Array = []
 	## Kinds' own solid boxes: "<record id>:<key>" -> [level, x0, z0, x1, z1].
 	var solids: Dictionary = {}
+	## BC1: boxes nobody sees through and everybody's walk ignores (a bed bay's drawn curtain): "<record id>:<key>" ->
+	## [level, x0, z0, x1, z1].
+	var screens: Dictionary = {}
 	## Player effects, two slots a player: "<id>|move" (a hold or a stumble) and "<id>|blind", each
 	## {"kind": &"hold" | &"stumble" | &"blind", "until": t, "body": Move.Body (held there, or null)}: a hold and a blind
 	## run at once; a new hold or stumble replaces the one before.
@@ -72,6 +75,7 @@ class DangerFloor:
 		d.dark = dark
 		d.doors = doors
 		d.solids = solids
+		d.screens = screens
 		d.fx = fx
 		d.pins = pins
 		d.heard = heard
@@ -140,10 +144,14 @@ static func edge_box(cell_size: float, ax: int, ay: int, bx: int, by: int) -> Pa
 	var wz := float(maxi(ay, by)) * cell_size
 	return PackedFloat64Array([float(ax) * cell_size, wz - DOOR_HALF, float(ax + 1) * cell_size, wz + DOOR_HALF])
 
-## Whether a straight line from (ax, az) to (bx, bz) on `level` crosses a closed door edge (sight, company).
+## Whether a straight line from (ax, az) to (bx, bz) on `level` crosses a closed door edge or a drawn curtain (sight,
+## company).
 static func line_blocked(d: DangerFloor, level: int, ax: float, az: float, bx: float, bz: float, cell_size: float) -> bool:
-	if d == null or d.doors.is_empty():
+	if d == null or (d.doors.is_empty() and d.screens.is_empty()):
 		return false
+	for key: String in d.screens:
+		if screened(d.screens[key], level, ax, az, bx, bz):
+			return true
 	for e: Array in d.doors:
 		if int(e[0]) != level:
 			continue
@@ -151,6 +159,10 @@ static func line_blocked(d: DangerFloor, level: int, ax: float, az: float, bx: f
 		if _segment_hits_box(ax, az, bx, bz, box):
 			return true
 	return false
+
+## BC1: whether that line crosses one screen's box ([level, x0, z0, x1, z1]).
+static func screened(row: Array, level: int, ax: float, az: float, bx: float, bz: float) -> bool:
+	return int(row[0]) == level and _segment_hits_box(ax, az, bx, bz, PackedFloat64Array([row[1], row[2], row[3], row[4]]))
 
 ## Whether a Stillness resident at `res` is unseen by an eye at `eye` because of a danger: it stands in a dark
 ## region (as in a blink), or a closed door edge is between them.

@@ -206,6 +206,9 @@ const FILES: Array[String] = [
 	# PZ5 playthings
 	"prop_playthings", "test_danger_playthings", "test_playthings_view",
 	# END playthings
+	# BC1 bed_count, the first required job
+	"prop_bed_count", "test_danger_bed_count", "test_bed_count_view",
+	# END bed_count
 	# WALL1: no puzzle is worked through a wall
 	"prop_reach",
 	# SPD1: hides, badge doors and messages worked out faster, to the same end

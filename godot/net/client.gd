@@ -109,6 +109,8 @@ const Stamina = preload("res://sim/stamina.gd")
 const M = preload("res://sim/jsmath.gd")
 const Protocol = preload("res://net/protocol.gd")
 const Session = preload("res://net/session.gd")
+const BedBay = preload("res://sim/dangers/bed_bay.gd")
+const Effects = preload("res://sim/dangers/effects.gd")
 const Places = preload("res://sim/places.gd")
 const Pose = preload("res://net/pose.gd")
 const Transport = preload("res://net/transport.gd")
@@ -1237,8 +1239,18 @@ static func _same_spot(p: Dictionary, q: Dictionary) -> bool:
 	return int(p["level"]) == int(q["level"]) and absf(float(p["x"]) - float(q["x"])) < 0.011 and absf(float(p["z"]) - float(q["z"])) < 0.011 \
 		and absf(float(p["y"]) - float(q["y"])) < 0.011 and absf(_angle_diff(float(p["yaw"]), float(q["yaw"]))) < 0.002
 
-static func _sees(plan: Variant, cam: Pose.Camera, p: Dictionary, open: bool, blind: bool) -> bool:
-	return not blind and Session.camera_sees(plan, cam, p, open)
+func _sees(plan: Variant, cam: Pose.Camera, p: Dictionary, open: bool, blind: bool) -> bool:
+	return not blind and not _curtained(cam, p) and Session.camera_sees(plan, cam, p, open)
+
+## BC1: whether a drawn curtain of the bed count hangs between, as the host has it (sim/dangers/effects.gd line_blocked).
+func _curtained(cam: Pose.Camera, p: Dictionary) -> bool:
+	var block: Variant = (latest as Dictionary).get("dangers") if latest is Dictionary else null
+	if not block is Dictionary or cam.body == null or cam.body.level != int(p["level"]):
+		return false
+	for row: Array in BedBay.drawn_in((block as Dictionary).get("r", [])):
+		if Effects.screened(row, cam.body.level, cam.body.x, cam.body.z, float(p["x"]), float(p["z"])):
+			return true
+	return false
 
 func _end_latch() -> void:
 	_latch = null

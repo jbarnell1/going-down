@@ -25,7 +25,9 @@ const port = Number(arg('port', 4466));
 const cap = Number(arg('quota', 20));
 const exe = process.env.GODOT || resolve(project, '..', 'tools', 'godot', 'Godot_v4.7.2-stable_win64_console.exe');
 const consoleLines = [];
-const game = spawn(exe, ['--headless', '--path', project, '--', 'auto=1', `quota=${cap}`, `testport=${port}`], { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
+// BC1: assignments=0: this script calls the lift on a Clinic floor and does not do its required job (tools/play_desktop.mjs
+// --quota=20 does it).
+const game = spawn(exe, ['--headless', '--path', project, '--', 'auto=1', `quota=${cap}`, 'assignments=0', `testport=${port}`], { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
 const keep = (b) => { for (const l of b.toString().split(/\r?\n/)) if (l.trim()) consoleLines.push(l); };
 game.stdout.on('data', keep);
 game.stderr.on('data', keep);

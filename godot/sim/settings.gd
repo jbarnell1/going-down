@@ -109,6 +109,7 @@ const SECTIONS: Array = [
 	[&"danger_failing_lights", &"dangers", "FAILING LIGHTS (THE CLINIC)"],
 	[&"danger_grabber", &"dangers", "THE CEILING GRABBER"],
 	[&"danger_gusts", &"dangers", "GUSTS (THE WARD)"],
+	[&"danger_bed_count", &"dangers", "THE BED COUNT (THE CLINIC'S REQUIRED JOB)"],
 	[&"danger_lens_lock", &"dangers", "THE TWO-VIEW LOCK (THE CLINIC)"],
 	[&"danger_breakers", &"dangers", "THE BREAKERS (THE ANNEX)"],
 	[&"danger_standpipes", &"dangers", "THE STANDPIPES (THE ARBORETUM)"],
@@ -562,6 +563,16 @@ const ROWS: Array = [
 	[&"danger.gusts.grace", &"danger_gusts", "SWAY FORGIVES FIRST", "stopping within the sway's first moment never stumbles (delay and reaction)", "s", 0.45, 0.0, 0.6, 0.05, &"now", &"DG", F],
 	[&"danger.gusts.loud", &"danger_gusts", "A STUMBLE IS HEARD WITHIN", "the bang of a stumble, this near the house the Rigger is at", "m", 80.0, 0.0, 80.0, 5.0, &"now", &"DG", F],
 	# END gusts rows
+	# DANGER bed_count rows (BC1: not a danger, the Clinic's required job; sim/dangers/bed_count.gd)
+	[&"danger.bed_count.springers", &"danger_bed_count", "PATIENTS WHO SPRING UP", "of the beds behind curtains on a Clinic floor", "beds", 2.0, 0.0, 4.0, 1.0, &"floor", &"DG", W],
+	[&"danger.bed_count.warn", &"danger_bed_count", "THE WARNING LASTS", "a caught breath and fingers closing on the rail, before the patient sits up", "s", 1.0, 0.8, 3.0, 0.1, &"now", &"DG", F],
+	[&"danger.bed_count.nerve", &"danger_bed_count", "THE START COSTS NERVE", "of whoever was reading the wristband", "in 100", 35.0, 0.0, 100.0, 5.0, &"now", &"DG", F],
+	[&"danger.bed_count.health", &"danger_bed_count", "THE ARM COSTS HEALTH", "of the nearest still in its reach; nobody whole goes down by it", "in 100", 15.0, 0.0, 60.0, 5.0, &"now", &"DG", F],
+	[&"danger.bed_count.arm", &"danger_bed_count", "THE ARM REACHES", "from the middle of the bed", "m", 1.7, 1.2, 2.2, 0.1, &"now", &"DG", F],
+	[&"danger.bed_count.read", &"danger_bed_count", "READING A WRISTBAND", "with F held", "s", 1.5, 0.9, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.bed_count.jam", &"danger_bed_count", "A WRONG VOID JAMS THE STAMP", "no bed can be voided for this long", "s", 25.0, 0.0, 90.0, 5.0, &"now", &"DG", F],
+	[&"danger.bed_count.buzz_loud", &"danger_bed_count", "A WRONG VOID'S BUZZ CARRIES", "how far a resident that hunts by sound hears it (the Orderly does not)", "m", 16.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	# END bed_count rows
 	# DANGER lens_lock rows (PZ1: not a danger, a locked cabinet; sim/dangers/lens_lock.gd)
 	[&"danger.lens_lock.pay", &"danger_lens_lock", "THE ENVELOPE PAYS", "in drawers: what one drawer with credits holds on that floor, this many times over", "drawers", 3.0, 0.5, 10.0, 0.5, &"now", &"DG", F],
 	[&"danger.lens_lock.stuck", &"danger_lens_lock", "HANDLE STUCK AFTER A WRONG PULL", "the drums still turn", "s", 5.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
@@ -829,6 +840,9 @@ const WIRED_IDS: Array[StringName] = [
 	&"danger.gusts.gap_min", &"danger.gusts.gap_max", &"danger.gusts.hold_speed", &"danger.gusts.stumble_hold",
 	&"danger.gusts.grace", &"danger.gusts.loud", &"danger.gusts.creep_safe",
 	# END gusts wired
+	# DANGER bed_count wired
+	&"danger.bed_count.springers", &"danger.bed_count.warn", &"danger.bed_count.nerve", &"danger.bed_count.health", &"danger.bed_count.arm", &"danger.bed_count.read", &"danger.bed_count.jam", &"danger.bed_count.buzz_loud",
+	# END bed_count wired
 	# DANGER lens_lock wired
 	&"danger.lens_lock.pay", &"danger.lens_lock.stuck", &"danger.lens_lock.buzz_loud", &"danger.lens_lock.scrape_loud", &"danger.lens_lock.from",
 	# END lens_lock wired

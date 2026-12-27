@@ -2022,7 +2022,7 @@ func world(full: bool = false) -> Dictionary:
 	}
 	if s.days:
 		out["day"] = day_block(s)
-	if s.seek != null or s.hiding != null:
+	if s.seek != null or s.hiding != null or not s.health.is_empty():
 		out["seek"] = seek_block(s)
 	if s.quota:
 		out["quota"] = quota_block(s)
@@ -2557,15 +2557,16 @@ static func seek_block(s: Run.RunState) -> Variant:
 ## field): each player's hide, peek and phase, everyone "ok"; no count, nothing found, no health. Sent from
 ## the first hide press on a Clinic or an Annex until the next floor. Null when nobody has hidden here.
 static func hiding_block(s: Run.RunState) -> Variant:
-	if s.hiding == null:
+	# BC1: also from the first health lost on a floor with a job, and with everybody's health as it is (whole on any other).
+	if s.hiding == null and s.health.is_empty():
 		return null
 	var hs: Hiding.HidingState = s.hiding
 	var players: Array = []
 	for rp in s.players:
-		var hp := Hiding.player_of(hs, rp.id)
+		var hp := Hiding.player_of(hs, rp.id) if hs != null else null
 		var inside := hp != null and hp.phase != &"out"
 		players.append({"id": rp.id, "hide": hp.hide if inside else -1, "peek": hp.peeking if hp != null else false,
-			"phase": String(hp.phase) if hp != null else "out", "status": "ok", "health": Seek.HEALTH_MAX, "sight": 0.0, "gap": 0.0, "seat": -1})
+			"phase": String(hp.phase) if hp != null else "out", "status": "ok", "health": Run.health_of(s, rp.id), "sight": 0.0, "gap": 0.0, "seat": -1})
 	return {"noise": 0.0, "counting": false, "last": false, "called": false, "done": false, "n": 0,
 		"t0": 0.0, "len": 0.0, "by": "", "why": "", "ended": 0, "calmUntil": 0.0, "lastAt": null, "players": players}
 

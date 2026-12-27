@@ -5,6 +5,7 @@
 extends RefCounted
 
 const LocalRoom = preload("res://net/local_room.gd")
+const Worker = preload("res://tests/bed_worker.gd")
 const RoomClient = preload("res://net/room_client.gd")
 const Room = preload("res://server/room.gd")
 const WsServer = preload("res://net/ws_server.gd")
@@ -255,12 +256,14 @@ func _put(i: int, u: float, v: float) -> void:
 	else:
 		host().place_player(screens[i].id, body)
 
-## The readings a crew would bring: this floor's quota, and today's too on the floor they ride home from.
+## The readings a crew would bring: this floor's quota, and today's too on the floor they ride home from; and the floor's
+## job done, where it has one (BC1).
 func _earn() -> void:
 	var st: Run.RunState = host().state.copy()
 	st.floor_earned = maxf(st.floor_earned, float(st.floor_needed) + 5.0)
 	if st.days:
 		st.day_earned = float(Run.day_quota_now(st)) + 5.0 if st.depth >= bank_from else st.day_earned + 5.0
+	Worker.sign_off(st)
 	host().state = st
 
 func step() -> void:

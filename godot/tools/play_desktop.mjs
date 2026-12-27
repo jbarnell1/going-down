@@ -8,6 +8,8 @@
 //                 the one check that measures the picture is skipped, by name.
 //   --quota=N     the floor quota on, capped at N credits: the refused call, the met quota, BANK refused, the next floor.
 //                 Without it there is none, so one reading is enough to call the lift, and the run goes on to day 2.
+//                 BC1: with it the Clinic's required job is on and really done (tools/bed_job.mjs); without it the job is
+//                 off (assignments=0), so the two runs show the lift with and without one.
 // Without --headless=1 it opens a small window and saves pictures through the game's own `shot` command: start
 // .local/guard-mouse.ps1 beside it.
 import { spawn } from 'node:child_process';
@@ -27,7 +29,7 @@ const dir = resolve(here, '../export/windows');
 
 const consoleLines = [];
 const t0 = Date.now();
-const game = spawn(resolve(dir, 'GoingDown.exe'), [...(headless ? ['--headless'] : ['--resolution', '960x540', '--position', '40,40']), '--', 'auto=1', `quota=${quota}`, `quality=${quality}`, `testport=${port}`], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+const game = spawn(resolve(dir, 'GoingDown.exe'), [...(headless ? ['--headless'] : ['--resolution', '960x540', '--position', '40,40']), '--', 'auto=1', `quota=${quota}`, ...(quota ? [] : ['assignments=0']), `quality=${quality}`, `testport=${port}`], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
 const keep = (b) => { for (const l of b.toString().split(/\r?\n/)) if (l.trim()) consoleLines.push(l); };
 game.stdout.on('data', keep);
 game.stderr.on('data', keep);
@@ -104,5 +106,5 @@ await playthrough(
     },
     consoleLines,
   },
-  { shots: resolve(here, '../export/shots/desktop'), only, report: `playthrough-desktop${quota ? '-quota' : ''}.json`, firstFrameMs, busPeaks: true, noPictures: headless, quota },
+  { shots: resolve(here, '../export/shots/desktop'), only, report: `playthrough-desktop${quota ? '-quota' : ''}.json`, firstFrameMs, busPeaks: true, noPictures: headless, quota, job: quota > 0 },
 );

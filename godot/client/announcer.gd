@@ -503,7 +503,7 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 					# The Ward's lift comes on its clock: no "CALL READY" and no call still needed under the day's line.
 					request("day_met", EXPIRE_BOARD_MS, DayCaption.caption(e))
 				elif matching is Dictionary:
-					request("day_met", EXPIRE_BOARD_MS, DayCaption.caption(e) + "\n" + _floor_caption(matching), "day_met_1")
+					request("day_met", EXPIRE_BOARD_MS, DayCaption.caption(e) + "\n" + _floor_caption(matching, job_missing), "day_met_1")
 				else:
 					var detail := "\nBANK UNLOCKED"
 					# A newer floor event can be in the same packet as the original day unlock.
@@ -591,6 +591,8 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 					pass   # the paired day line captions both facts
 				elif late_floor == "ward" and not ward_called:
 					pass   # the Ward's lift comes on its clock: "you may now call the car" would be false
+				elif job_missing:
+					deal_say(_floor_caption(e, true))   # BC1: the pay alone does not bring the car yet
 				elif by_moment.has("quota"):
 					request("quota", EXPIRE_LONG_MS, _floor_caption(e) if day_lock_on else "")
 				else:
@@ -606,8 +608,18 @@ func _boarding_hint() -> bool:
 			q["expires"] = maxi(int(q.expires), _ms() + BOARD_WAIT_MS)
 	return true
 
-static func _floor_caption(e: Dictionary) -> String:
-	return "FLOOR RECORDED %d OF %d. CALL READY." % [int(e.get("earned", 0)), int(e.get("needed", 0))]
+static func _floor_caption(e: Dictionary, job := false) -> String:
+	return "FLOOR RECORDED %d OF %d. %s" % [int(e.get("earned", 0)), int(e.get("needed", 0)), "THE REQUIRED JOB IS NOT DONE." if job else "CALL READY."]
+
+## BC1: whether the floor's required job still keeps the car away (client/main.gd sets it from the newest snapshot).
+var job_missing := false
+
+## BC1: the job done with the pay met already: now the quota's own line is true, so it is said, with `text` under it.
+func job_done_said(text: String) -> void:
+	if by_moment.has("quota"):
+		request("quota", EXPIRE_LONG_MS, text)
+	else:
+		deal_say(text)
 
 ## The doors open on arrival at `depth` (0: home in the prison).
 func _arrival(depth: int, first_depth: int, now: int) -> void:

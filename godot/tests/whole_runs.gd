@@ -60,6 +60,7 @@ const WardBots = preload("res://sim/ward/bots.gd")
 const HostRules = preload("res://net/host_rules.gd")
 const Walls = preload("res://sim/walls.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
+const Worker = preload("res://tests/bed_worker.gd")
 const M = preload("res://sim/jsmath.gd")
 
 const DT := 0.05
@@ -1828,6 +1829,9 @@ class Bot extends RefCounted:
 			_errands.pop_front()
 			_way_t = -INF
 			return
+		if Run.quota_reached(s) and Run.job_missing(s):
+			_job(s, inp)
+			return
 		if Run.quota_reached(s):
 			var spot := Run.car_body(s.car, -0.7 - 0.5 * float(k / 3), 0.4 * float(k % 3 - 1))
 			if reach(s, spot.x, spot.z, s.car.level, 0.4):
@@ -1838,6 +1842,33 @@ class Bot extends RefCounted:
 				g.done("called the lift")
 			return
 		_record(s, res, gap, inp)
+
+	## BC1: the floor's required job: the first of the crew on their feet works it, the others come along.
+	var _worker: Worker = null
+	func _job(s: Run.RunState, inp: Dictionary) -> void:
+		var first: Run.RunPlayer = null
+		for p in s.players:
+			if first == null and p.status == &"ok":
+				first = p
+		if first != null and first.id != id:
+			if first.body.level != body.level or not near(first.body.x, first.body.z, 3.0 + float(k)):
+				reach(s, first.body.x, first.body.z, first.body.level, 2.0)
+			return
+		if _worker == null:
+			_worker = Worker.new()
+			_worker.steps_back = not careless
+			_worker.from_foot = k % 2 == 0
+		if not _worker.step(s, body, dt):
+			return
+		want = Vector2(_worker.body.x - body.x, _worker.body.z - body.z)
+		_goal = Vector3(_worker.body.x, body.level, _worker.body.z)
+		yaw = _worker.yaw
+		pitch = -0.3
+		inp["use"] = _worker.use
+		if _worker.press >= 0:
+			inp["invOp"] = "lock"
+			inp["invArg"] = _worker.press
+			g.done("worked at the bed count")
 
 	var _made := {}
 	var _errand_time := 100.0

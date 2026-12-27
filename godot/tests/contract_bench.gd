@@ -54,6 +54,7 @@
 extends RefCounted
 
 const Run = preload("res://sim/run.gd")
+const Worker = preload("res://tests/bed_worker.gd")
 const Contract = preload("res://sim/contract.gd")
 const Places = preload("res://sim/places.gd")
 const Floor = preload("res://sim/floor.gd")
@@ -159,6 +160,8 @@ class Mind:
 	## Recording: since when without a reading closed (-1: not recording); wandering off until.
 	var dry_since := -1.0
 	var roam_until := -1.0
+	## BC1: what it does for the floor's required job.
+	var worker: Worker = null
 
 class Crew:
 	var temper: StringName = &"careful"
@@ -273,6 +276,12 @@ static func _gait(s: Run.RunState, m: Mind, sprint: bool, moved: float, dt: floa
 	m.stamina = Stamina.step_stamina(m.stamina, g, moved / dt if dt > 0.0 else 0.0, dt)
 	return g
 
+static func _first_up(s: Run.RunState) -> String:
+	for p in s.players:
+		if p.status == &"ok":
+			return p.id
+	return ""
+
 static func _seat(s: Run.RunState, m: Mind) -> Move.Body:
 	# The DOWN half (v > 0), spread over the car.
 	var u := 0.8 + 0.7 * float(m.number / 2 % 4)
@@ -303,7 +312,7 @@ static func _decide(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: Mind, inp: Ru
 		_step_toward_body(s, m, spot, dt * Stamina.WALK_SPEED)
 		if threat != null:
 			_aim(m, threat)
-		inp.call = Run.quota_reached(s) and Run._at_call(m.body, s.car, {}) and s.phase == &"away"
+		inp.call = Run.quota_reached(s) and not Run.job_missing(s) and Run._at_call(m.body, s.car, {}) and s.phase == &"away"
 		return _gait(s, m, false, _moved(start, m.body), dt, cap)
 	if s.phase in [&"coming", &"boarding"]:
 		if aboard:
@@ -351,6 +360,30 @@ static func _decide(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: Mind, inp: Ru
 			if not _walk_to(s, m, Move.cell_of(s.plan, hurt.body), dt, Stamina.WALK_SPEED):
 				_step_toward_body(s, m, hurt.body, dt * Stamina.WALK_SPEED)
 			return _gait(s, m, false, _moved(start, m.body), dt, cap)
+	if Run.quota_reached(s) and Run.job_missing(s):
+		# BC1: the floor's job, all of them together; the first by number works it, the others stay near them.
+		if _first_up(s) == p.id:
+			if m.worker == null:
+				# Out of the doorway first: it plans its way from open floor.
+				var out := Move.body_at_cell(s.plan, s.plan.landing)
+				if m.body.level == out.level and M.hypot2(out.x - m.body.x, out.z - m.body.z) < 4.0 and M.hypot2(out.x - m.body.x, out.z - m.body.z) > 0.2:
+					_step_toward_body(s, m, out, dt * Stamina.WALK_SPEED)
+					return _gait(s, m, false, _moved(start, m.body), dt, cap)
+				m.worker = Worker.new()
+			m.worker.step(s, m.body, dt)
+			m.body = m.worker.body
+			m.yaw = m.worker.yaw
+			inp.use = m.worker.use
+			if m.worker.press >= 0:
+				inp.inv_op = &"lock"
+				inp.inv_arg = m.worker.press
+		else:
+			for q in s.players:
+				if q.id == _first_up(s) and (q.body.level != m.body.level or M.hypot2(q.body.x - m.body.x, q.body.z - m.body.z) > 5.0):
+					_walk_to(s, m, Move.cell_of(s.plan, q.body), dt, Stamina.WALK_SPEED)
+			if threat != null and gap < 20.0:
+				_aim(m, threat)
+		return _gait(s, m, false, _moved(start, m.body), dt, cap)
 	if Run.quota_reached(s):
 		if not Move.cell_of(s.plan, m.body).equals(s.plan.landing):
 			return _to_landing(c, s, m, start, dt)
@@ -475,7 +508,7 @@ static func _term(s: Run.RunState, kind: StringName, named: String) -> Contract.
 ## One trial (see the header): crew of `n` of temperament `temper` on floor `depth`, seed `seed`. `stays`: a ONE STAYS
 ## trial (the first player is named; only "stays" judged). Returns {kind: "made" | "lost" | "void", "mismatch": bool,
 ## "end": why it ended ("left", "wiped", "time"), "secs": host seconds on the floor}. `quota_given` (tests only): the
-## floor's quota counted as met from the start, so the crew goes straight back and the car leaves with them.
+## floor's quota and its required job counted as met from the start, so the crew goes straight back and the car leaves with them.
 static func trial(seed: String, depth: int, n: int, temper: StringName, stays := false, quota_given := false) -> Dictionary:
 	var made := room_run(seed, depth, n)
 	var rules: HostRules = made[0]
@@ -509,6 +542,9 @@ static func trial(seed: String, depth: int, n: int, temper: StringName, stays :=
 		var prev := s
 		var r := rules.step(s, ins, DT)
 		s = r.state
+		if quota_given and Run.job_missing(s):
+			# BC1: with the pay given, the floor's required job is given too: only the way back and the leaving are left.
+			Worker.sign_off(s)
 		note(crew, r.events, s.t)
 		var u2 := Time.get_ticks_usec()
 		us[0] += u1 - u0

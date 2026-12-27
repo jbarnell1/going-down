@@ -545,6 +545,7 @@ const OrderlyFix = preload("res://sim/orderly_fix.gd")
 const LastStand = preload("res://sim/last_stand.gd")
 ## DG0: the dangers' state and its questions (no stepping here; sim/dangers.gd steps them).
 const DangerFx = preload("res://sim/dangers/effects.gd")
+const Assignment = preload("res://sim/assignment.gd")
 ## ED1, the elevator deal (with_deal; see "The elevator deal" below and sim/deal.gd).
 const Deal = preload("res://sim/deal.gd")
 ## K1, the lift's terminal (with_terminal; see "The terminal" below and sim/contract.gd).
@@ -1554,6 +1555,10 @@ class RunState:
 	var play_hid: Array = [-1, {}]
 	## PAY2, what floors pay set right (with_fair_pay; net/host_rules.gd add_fair_pay). Off: nothing below reads it.
 	var fair_pay := false
+	## BC1, required jobs (with_assignments; sim/assignment.gd): the lift asks for the floor's job too, and `health` (id ->
+	## 0 to 100, whoever is not in it is whole) is the Playroom's on a floor with one. Off: nothing below reads them.
+	var assignments := false
+	var health: Dictionary = {}
 	## PAY2, the Ward: [the Rigger's visit, {player id: what they recorded of it from a hiding place}]. Replaced, never edited.
 	var ward_hid: Array = [-1, {}]
 	## PAY2, the Annex: {player id: what they recorded of the chase that runs at them}. Replaced, never edited.
@@ -1575,6 +1580,8 @@ class RunState:
 		s.minder_rec = minder_rec
 		s.play_hid = play_hid
 		s.fair_pay = fair_pay
+		s.assignments = assignments
+		s.health = health
 		s.ward_hid = ward_hid
 		s.chase_got = chase_got
 		s.chase_share = chase_share
@@ -2260,6 +2267,38 @@ static func with_chase_share(s0: RunState) -> RunState:
 	return s
 
 ## Turns PAY2 on (see ANNEX_EACH). A floor quota already set is set again by the new rule.
+static func with_assignments(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.assignments = true
+	return s
+
+## Whether this floor has a job that has to be done before the lift comes, and it is not.
+static func job_missing(s: RunState) -> bool:
+	return s.assignments and s.dangers != null and Assignment.missing(s.dangers)
+
+## BC1: a player's health on a floor whose resident has no health of its own to take (sim/seek.gd has the Playroom's).
+static func health_of(s: RunState, id: String) -> float:
+	return float(s.health.get(id, Seek.HEALTH_MAX))
+
+## BC1: the Playroom's rest, on a floor with a job: standing, creeping or in a hide gives health back; a ride, all of it.
+static func _step_health(s: RunState, before: Array[RunPlayer], players: Array[RunPlayer], input_of: Dictionary, dt: float) -> void:
+	if s.phase == &"riding":
+		s.health = {}
+		return
+	var next := {}
+	for k in players.size():
+		var p := players[k]
+		if not s.health.has(p.id):
+			continue
+		var had := float(s.health[p.id])
+		var i: PlayerInput = input_of.get(p.id)
+		var moved := M.hypot2(p.body.x - before[k].body.x, p.body.z - before[k].body.z) > 1e-6
+		if p.status == &"ok" and i != null and (not moved or i.gait == &"creep"):
+			had += Seek.rest_gain(s.tuning) * dt
+		if had < Seek.HEALTH_MAX:
+			next[p.id] = had
+	s.health = next
+
 static func with_fair_pay(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.fair_pay = true
@@ -4958,6 +4997,10 @@ static func _step_downs(s: RunState, players: Array[RunPlayer], input_of: Dictio
 ## The Playroom: a healed player is back in the seek on their feet, with HEAL_HEALTH, where they lie.
 ## The Playroom: a carton drunk to the end gives back Nerve.JUICE_HEALTH health to a player on their feet there.
 static func _seek_juice(s: RunState, id: String) -> void:
+	if s.seek == null and s.health.has(id):
+		# BC1: the same on a floor with a job.
+		s.health = s.health.duplicate()
+		s.health[id] = minf(Seek.HEALTH_MAX, float(s.health[id]) + Nerve.JUICE_HEALTH)
 	if s.seek == null:
 		return
 	var ss: Seek.SeekState = s.seek
@@ -4977,6 +5020,10 @@ static func _seek_juice(s: RunState, id: String) -> void:
 	s.seek = ns
 
 static func _seek_heal(s: RunState, p: RunPlayer) -> void:
+	if s.seek == null and s.health.has(p.id) and float(s.health[p.id]) <= 0.0:
+		# BC1: the same on a floor with a job.
+		s.health = s.health.duplicate()
+		s.health[p.id] = Settings.f(s.tuning, &"heal.health", HEAL_HEALTH)
 	if s.seek == null:
 		return
 	var ss: Seek.SeekState = s.seek
@@ -5302,7 +5349,16 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 					break
 			if caller != null and not quota_reached(s):
 				# The floor quota (C9): the button does nothing until the crew has recorded enough here.
-				events.append({"type": "callRefused", "t": t, "playerId": caller.id, "earned": floori(s.floor_earned), "needed": s.floor_needed})
+				var short := {"type": "callRefused", "t": t, "playerId": caller.id, "earned": floori(s.floor_earned), "needed": s.floor_needed}
+				if job_missing(s):
+					# BC1: both are missing, and the panel names both.
+					short["line"] = Assignment.refusal(Assignment.of_floor(s.dangers), s.floor_needed - floori(s.floor_earned))
+				events.append(short)
+				caller = null
+			if caller != null and job_missing(s):
+				# BC1: the pay is there; the floor's job is not.
+				events.append({"type": "callRefused", "t": t, "playerId": caller.id, "earned": floori(s.floor_earned), "needed": s.floor_needed,
+					"reason": "job", "line": Assignment.refusal(Assignment.of_floor(s.dangers))})
 				caller = null
 			if caller != null and s.station != null and (s.station as StationRules.StationFloor).power != StationRules.Power.RESTORED:
 				# The Reactor (RN1): the lift needs power to return.
@@ -5626,6 +5682,8 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 	# Who called the car on the Playroom this tick (it starts the last count).
 	var seek_call_by := ""
 	_step_quota(s, players)
+	if not s.health.is_empty():
+		_step_health(s, prev.players, players, input_of, dt)
 
 	# ---- 1. Run rules (the lift: _step_lift).
 	var lift := _step_lift(s, players, input_of, car, t, dt, events)

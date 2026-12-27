@@ -10,7 +10,10 @@
 #  - "quotaMet": the announcer's quota line (announcer.gd on_events, moment "quota").
 #  - PY1: a refusal that carries its own words ("line": the Reactor's call without power, sim/run.gd
 #    POWER_REFUSED_LINE) flashes those words, quota or none.
+#  - BC1: on a floor with a required job the panel says both, and is only met when both are.
 extends RefCounted
+
+const Assignment = preload("res://sim/assignment.gd")
 
 const CALL_PROMPT := "F  \u25bc CALL"
 
@@ -46,7 +49,13 @@ static func practice_hud_text(q: Variant, phase: String) -> String:
 	return PRACTICE_MET if floor_met(q) else "PRACTICE RECORDED %d/%d" % [int(q.get("earned", 0)), int(q["needed"])]
 
 ## The panel's words for the host's quota block, or "" without one.
-static func panel_text(q: Variant) -> String:
+## BC1: `job` is the floor's required job (sim/assignment.gd of()): while it is not done the panel names it with the pay, and
+## never says to call.
+static func panel_text(q: Variant, job: Dictionary = {}) -> String:
+	if not job.is_empty() and not bool(job["done"]):
+		if not q is Dictionary or int((q as Dictionary).get("needed", 0)) <= 0:
+			return Assignment.open_text(job)
+		return ("PAY MET. " if floor_met(q) else "PAY %d OF %d. " % [int(q.get("earned", 0)), int(q["needed"])]) + Assignment.open_text(job)
 	if not q is Dictionary:
 		return ""
 	var d: Dictionary = q
@@ -81,8 +90,8 @@ func on_events(events: Array, my_id: String, sfx: Sfx, now: int) -> void:
 
 ## The panel for this frame. `q` the host's quota block; `prompt` is the current line shown on the HUD. Returns the line
 ## to print under the prompt: "" for none, and always "" where the panel is there to be read (`panel_there`).
-func update(q: Variant, lift: Lift, prompt: String, now: int, panel_there := true) -> String:
-	var base := panel_text(q)
+func update(q: Variant, lift: Lift, prompt: String, now: int, panel_there := true, job: Dictionary = {}) -> String:
+	var base := panel_text(q, job)
 	flashing = now < flash_until and (flash_own or (base != "" and not floor_met(q)))
 	text = flash_text if flashing else base
 	tone = "refused" if flashing else ("" if base == "" else ("met" if base.begins_with("QUOTA MET") else "count"))

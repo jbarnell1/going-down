@@ -108,6 +108,8 @@ class Tick:
 	var players: Array[Who] = []
 	## This tick's run events (read-only).
 	var events: Array[Dictionary] = []
+	## BC1: the floor's records as they stand now (those already stepped this tick as they were left). Read-only.
+	var records: Array[Dictionary] = []
 	var _lit: Callable = Callable()
 	var _shut: Callable = Callable()
 	var _resident: Move.Body = null
@@ -226,3 +228,19 @@ class Asks:
 	## PZ5: the `of`th part of the floor's quota, for part `which` of this record, to player `id`.
 	func earn(rec: Dictionary, id: String, of: int, which: int) -> bool:
 		return _do.call(&"earn", rec, [id, of, which])
+
+	## BC1: nothing is seen through this box until unscreen (a drawn curtain). It stops nobody's walk: that is solid().
+	func screen(rec: Dictionary, key: int, level: int, x0: float, z0: float, x1: float, z1: float) -> bool:
+		return _do.call(&"screen", rec, [key, level, x0, z0, x1, z1])
+
+	func unscreen(rec: Dictionary, key: int) -> bool:
+		return _do.call(&"unscreen", rec, [key])
+
+	## BC1: `amount` of player `id`'s health, by the Playroom's rule for it (sim/seek.gd): at 0 they go down where they
+	## stand, as there. Refused for anyone not on their feet on the floor. One blow never takes somebody whole to 0.
+	func hurt(rec: Dictionary, id: String, amount: float) -> bool:
+		return _do.call(&"hurt", rec, [id, amount])
+
+	## BC1: `amount` of player `id`'s nerve (sim/nerve.gd), where the run shows it.
+	func startle(rec: Dictionary, id: String, amount: float) -> bool:
+		return _do.call(&"startle", rec, [id, amount])

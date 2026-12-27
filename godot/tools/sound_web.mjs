@@ -70,7 +70,9 @@ await page.addInitScript(() => {
   };
 });
 // quota=0 (with auto=1): no floor quota, so the call brings the car for the blinks and the blackout.
-await page.goto(`http://127.0.0.1:${port}/index.html?auto=1&quota=0${query}`);
+// BC1: assignments=0: this script calls the lift on a Clinic floor and does not do its required job (tools/play_desktop.mjs
+// --quota=20 does it).
+await page.goto(`http://127.0.0.1:${port}/index.html?auto=1&quota=0&assignments=0${query}`);
 await page.waitForFunction(() => window.gdReady === true, null, { timeout: 180000 });
 const before = await page.evaluate(() => window.__peak());
 // A person's first gestures: a click on the picture, a key.

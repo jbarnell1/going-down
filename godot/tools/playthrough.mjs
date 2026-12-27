@@ -13,7 +13,9 @@
 // opts: { shots (folder), only, report (file name), firstFrameMs, busPeaks (desktop: assert sound by bus), noPictures (no
 //   window: nothing is drawn, so no picture is saved or measured), quota (N: the game runs with the floor quota on, capped
 //   at N. The call is refused before a reading and accepted after it, BANK is refused because the day's quota is not met,
-//   and the run ends on the floor below, where the count starts again) }
+//   and the run ends on the floor below, where the count starts again), job (BC1: floor 1's required job is on, and is
+//   done over the test channel before the call: tools/bed_job.mjs) }
+import { doBedCount } from './bed_job.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chooseHide, getIn, getOut, hideForTheWait, hidesOf, safeHide } from './careful.mjs';
@@ -195,14 +197,17 @@ if (only === 'first') { await finish(); }
 // ---- 3b. With the floor quota on: at the lift with nothing recorded, the panel counts from nothing and the call is refused.
 const quotaN = opts.quota ?? 0;
 const refusedCall = async (where, landing) => {
+  // BC1: with the floor's required job on, the panel and the refusal name both.
+  const missing = opts.job && where === 'floor 1' ? { panel: `PAY 0 OF ${quotaN}. BEDS NOT DONE.`, flash: `${quotaN} MORE TO RECORD. THE BED COUNT IS NOT DONE.` }
+    : { panel: `RECORDED 0 OF ${quotaN}`, flash: `NOT YET: 0 OF ${quotaN}` };
   await until((s) => s.phase === 'away', 20000, 100);
   await cmd(`teleport ${landing.level} ${landing.x} ${landing.y}`);
   await wait(200);
   let q = await state();
   await cmd(`face ${q.quota.at[0]} ${q.quota.at[2]} ${q.quota.at[1]}`);
-  q = await until((s) => s.me.canCall === true && s.quota?.panel === `RECORDED 0 OF ${quotaN}`, 3000, 50);
-  check(`${where}, nothing recorded: the host wants ${quotaN}, and the panel reads RECORDED 0 OF ${quotaN}`,
-    q.me.canCall === true && q.quota?.host?.needed === quotaN && q.quota.host.earned === 0 && q.quota.panel === `RECORDED 0 OF ${quotaN}`,
+  q = await until((s) => s.me.canCall === true && s.quota?.panel === missing.panel, 3000, 50);
+  check(`${where}, nothing recorded: the host wants ${quotaN}, and the panel reads ${missing.panel}`,
+    q.me.canCall === true && q.quota?.host?.needed === quotaN && q.quota.host.earned === 0 && q.quota.panel === missing.panel,
     `can call ${q.me.canCall}, host ${JSON.stringify(q.quota?.host)}, panel "${q.quota?.panel}"`);
   const refused = q.events.callRefused ?? 0;
   const called = q.events.called ?? 0;
@@ -211,8 +216,8 @@ const refusedCall = async (where, landing) => {
   await soundCheck(`${where}: the refusal's buzz is heard`, 'UI', 500);
   await wait(400);
   q = await state();
-  check(`${where}: the call is refused, the car does not come, the panel says NOT YET`,
-    (q.events.callRefused ?? 0) === refused + 1 && (q.events.called ?? 0) === called && q.phase === 'away' && q.quota.view.lastFlash === `NOT YET: 0 OF ${quotaN}`,
+  check(`${where}: the call is refused, the car does not come, the panel says ${missing.flash}`,
+    (q.events.callRefused ?? 0) === refused + 1 && (q.events.called ?? 0) === called && q.phase === 'away' && q.quota.view.lastFlash === missing.flash,
     `refusals ${q.events.callRefused ?? 0}, called ${q.events.called ?? 0}, phase ${q.phase}, flash "${q.quota.view.lastFlash}"`);
 };
 if (quotaN) await refusedCall('floor 1', plan.landing);
@@ -285,6 +290,26 @@ if (s.client.caught) await until((s) => !s.client.noise, 4000);
 await cmd(`face ${plan.car.doorX} ${plan.car.doorZ} 2.0`);
 s = await until((s) => s.me.canCall === true, 3000);
 check('at the lift, the call button is in reach', s.me.canCall === true, `phase ${s.phase}, prompt "${s.client.prompt}", at (${s.me.cell.x},${s.me.cell.y})`);
+if (opts.job) {
+  // BC1: the pay is there and the floor's required job is not: the car does not come, and the panel names the job.
+  check('the pay is met and the job is not: the panel says so, and the voice does not tell anybody to call',
+    s.quota.host.earned >= quotaN && s.quota.panel === 'PAY MET. BEDS NOT DONE.' && !s.client.spoken.some((id) => id.startsWith('quota_')), `panel "${s.quota.panel}"`);
+  const refused = s.events.callRefused ?? 0;
+  await cmd('call');
+  s = await until((s) => (s.events.callRefused ?? 0) > refused, 3000, 30);
+  await wait(300);
+  s = await state();
+  check('the call is refused for the job', s.phase === 'away' && s.quota.view.lastFlash === 'THE BED COUNT IS NOT DONE.', `phase ${s.phase}, flash "${s.quota.view.lastFlash}"`);
+  const done = await doBedCount(cmd, wait, { plan, log: (l) => console.log('  ' + l) });
+  check('the bed count is done by hand: the register, the bands, the false bed voided', done.ok, `${done.why}; ${done.read} of ${done.of} bands, ${done.startles} sprang up, ${done.seconds} s, prompts ${JSON.stringify(done.prompts)}`);
+  s = await state();
+  check('nobody is down for it', s.client.caught !== true && s.client.wentDown !== true, `phase ${s.phase}`);
+  await cmd('nerveset 100');
+  await cmd(`residentto ${es.level} ${es.x * S + 1} ${es.y * S + 1}`);
+  s = await walk(plan.landing.level, plan.landing.x, plan.landing.y, 9);
+  await cmd(`face ${plan.car.doorX} ${plan.car.doorZ} 2.0`);
+  s = await until((s) => s.me.canCall === true, 3000);
+}
 if (quotaN) {
   const said = s.client.spoken.find((id) => id.startsWith('quota_'));
   check('the reading meets the quota: the host says so once, the announcer too, and the panel reads QUOTA MET. CALL THE CAR.',

@@ -139,7 +139,13 @@ func pending() -> int:
 
 func send(id: String, text: String) -> void:
 	var c: Conn = _by_id.get(id)
-	last_sent = c != null and c.ws.get_ready_state() == WebSocketPeer.STATE_OPEN and c.ws.send_text(text) == OK
+	last_sent = c != null and c.ws.get_ready_state() == WebSocketPeer.STATE_OPEN and _room_for(c.ws, text) and c.ws.send_text(text) == OK
+
+## Whether what waits for this player leaves room for `text`: with their network dead the queue fills until their seat is
+## given up, and a full one is a message not sent (`last_sent`), not an error in the engine at every snapshot.
+static func _room_for(ws: WebSocketPeer, text: String) -> bool:
+	var left := ws.outbound_buffer_size - ws.get_current_outbound_buffered_amount()
+	return text.length() * 4 <= left or text.to_utf8_buffer().size() <= left
 
 ## When something last arrived from an accepted player (poll's clock), -INF for nobody of that id.
 func last_heard(id: String) -> float:
@@ -194,8 +200,10 @@ func poll(now: float) -> void:
 		# Room for a message well over the limit, so an oversized one is read and refused with 4003
 		# (anything over the buffer itself is dropped by the WebSocket layer).
 		ws.inbound_buffer_size = 1 << 16
-		ws.outbound_buffer_size = 1 << 18
-		ws.max_queued_packets = 256
+		# Every snapshot of the time a connection may be silent before its seat is given up, on a floor with much on it; so many
+		# packets that the bytes run out first (_room_for sees only those).
+		ws.outbound_buffer_size = 1 << 19
+		ws.max_queued_packets = 4096
 		if ws.accept_stream(tcp) != OK:
 			tcp.disconnect_from_host()
 			continue

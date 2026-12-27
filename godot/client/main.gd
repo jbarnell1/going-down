@@ -106,6 +106,7 @@ const Run = preload("res://sim/run.gd")
 const Day = preload("res://sim/day.gd")
 const HideView = preload("res://client/hide_view.gd")
 const QuotaView = preload("res://client/quota_view.gd")
+const JobView = preload("res://client/job_view.gd")
 const FirstSteps = preload("res://client/first_steps.gd")
 const AllAboardView = preload("res://client/all_aboard_view.gd")
 const DownView = preload("res://client/down_view.gd")
@@ -273,6 +274,10 @@ var inst_view: InstrumentView
 var hide_view: HideView
 ## The floor quota on screen: the call panel, a refused press, the line under the prompt (client/quota_view.gd).
 var quota_view := QuotaView.new()
+## BC1: the floor's required job (client/job_view.gd); until when my screen jolts for a blow or a start, and how hard.
+var job_view := JobView.new()
+var _jolt_until := -1
+var _jolt := 0.0
 ## UX1: the one-time key prompts for a new player (client/first_steps.gd).
 var first_steps := FirstSteps.new()
 ## Down first, then out on screen: your timer, the help prompt, the out screen, the red spots (client/down_view.gd).
@@ -1664,6 +1669,7 @@ func _on_new_run() -> void:
 	sfx.ride(false)
 	hud.set_seed(str(link.client().seed) if link.client().seed != null else seed)
 	quota_view.reset()
+	job_view.reset()
 	first_steps.reset()
 	down_view.reset()
 	crew_watch.clear()
@@ -3751,6 +3757,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		hud.quota_line = ""
 	_show_day(s, now)
 	_show_count(s, dt)
+	_show_job(s, now)
 	hint_cues.update(announcer, s, lc.latest if lc != null else null, lc.quota() if lc != null else null, car_waiting, now)
 	_show_down(s, now, dt, noise)
 	_mark("hudshow")
@@ -4184,7 +4191,9 @@ func _show_quota(s: Dictionary, now: int) -> void:
 	# UX1: the goal stays up on the practice floor, and on a run's first floor until its first credit lands.
 	var first := c != null and first_steps.is_first_floor(c.day_index, depth)
 	hud.floor_quota_keep = practice or (first and q is Dictionary and int((q as Dictionary).get("earned", 0)) <= 0)
-	hud.quota_line = quota_view.update(q, lift, hud.prompt, now, _ward_floor == null)
+	job_view.update((c.latest as Dictionary).get("dangers") if c != null and c.latest is Dictionary else null, "%s/%d" % [c.day_index if c != null else 0, depth], str(s.get("phase", "")),
+		QuotaView.floor_met(q) or not (q is Dictionary and int((q as Dictionary).get("needed", 0)) > 0), hud, announcer)
+	hud.quota_line = quota_view.update(q, lift, hud.prompt, now, _ward_floor == null, job_view.job)
 	hud.quota_tone = quota_view.tone
 	# The car waits (FD4): standing open on arrival for whoever is still aboard, the panel says who, and the screen of
 	# whoever is not at the panel.
@@ -4467,6 +4476,16 @@ func _show_down(s: Dictionary, now: int, dt: float, noise: bool) -> void:
 			pitch = lerpf(pitch, want_pitch, k)
 			cam.rotation = Vector3(pitch, yaw, 0)
 
+## BC1: my health on a floor with a required job, shown only while it is below full, and the jolt of a blow or a start: the
+## picture tears for a moment; the camera is never turned.
+func _show_job(s: Dictionary, now: int) -> void:
+	var h := JobView.health_shown(job_view.job, s.get("mySeek"), str((s["me"] as Dictionary)["status"]))
+	if h >= 0.0:
+		hud.health = h
+		hud.health_rates = ""
+	if now < _jolt_until and not _noise_on():
+		tape_mat.set_shader_parameter("glitch", _jolt * clampf(float(_jolt_until - now) / 350.0, 0.0, 1.0) * (0.4 if caught_pref.soft else 1.0))
+
 ## The Playroom's count and hiding (client/hide_view.gd): the count dark, the bell, the tune, the
 ## captions, the hide prompts, the health bar; found, the camera turns to the Minder as it comes.
 func _show_count(s: Dictionary, dt: float) -> void:
@@ -4728,6 +4747,7 @@ func _present(events: Array, now: int) -> void:
 		return
 	var client := link.client()
 	announcer.tenant_latest = client.latest if client != null else {}
+	announcer.job_missing = client != null and client.latest is Dictionary and JobView.missing_in((client.latest as Dictionary).get("dangers"))   # BC1
 	announcer.on_events(events, 1, client.quota() if client != null else null)
 	var my := link.my_id()
 	if dangers_view != null and is_instance_valid(dangers_view):
@@ -4743,6 +4763,10 @@ func _present(events: Array, now: int) -> void:
 			event_log.pop_front()
 		var mine := str(e.get("playerId", "")) == my
 		match ty:
+			"dangerHurt", "dangerStartle":
+				if mine:
+					_jolt = 0.8 if ty == "dangerHurt" else 0.45
+					_jolt_until = now + 350
 			"doorwayShadow":
 				if mine and client != null and level != null and int(e.depth) == client.local_depth and int(e.day) == client.day_index:
 					var age := maxf(0.0, float(snap.get("t", e.t)) - float(e.t))
@@ -6036,12 +6060,13 @@ func _danger_test_command(p: PackedStringArray) -> String:
 				return JSON.stringify({"ok": false, "error": "hoistnext climb | slip, playing alone"})
 			return JSON.stringify((link.rc as LocalRoom).test_hoist_next(p[1] == "climb"))
 		"standme":
-			# G1: `standme <x> <z>` (metres, the ground floor): the player stands exactly there (a staking spot).
+			# G1: `standme <x> <z> [level]` (metres; the ground floor unless said): the player stands exactly there.
 			if p.size() < 3 or link.body == null or link.plan == null:
 				return JSON.stringify({"ok": false, "error": "standme <x> <z>"})
 			var mx := float(p[1])
 			var mz := float(p[2])
-			link.body = Move.Body.make(mx, mz, 0, Move.feet_height(link.plan, 0, mx, mz))
+			var ml := int(p[3]) if p.size() > 3 else 0
+			link.body = Move.Body.make(mx, mz, ml, Move.feet_height(link.plan, ml, mx, mz))
 			return JSON.stringify({"ok": true, "at": [mx, mz]})
 		"dangerto":
 			if p.size() < 2 or link.body == null:

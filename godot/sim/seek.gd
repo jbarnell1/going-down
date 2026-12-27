@@ -1772,6 +1772,10 @@ static func with_hunt(s0: SeekState) -> SeekState:
 	s.hunt = true
 	return s
 
+## Health a second for whoever stands, creeps or sits in a hide (also on a floor with a job, sim/run.gd _step_health).
+static func rest_gain(v: Settings.Values) -> float:
+	return Settings.f(v, &"health.rest", REST_GAIN)
+
 ## Step 7 with PT1 on: walking or sprinting out of a hide drains only while it searches; standing, creeping or
 ## being in a hide gives back at any time on the floor; nothing in a ride. 0 is down.
 static func _hunt_health(s: SeekState, input_of: Dictionary, moved_of: Dictionary, seeking: bool, fl: FloorInput, dt: float,
@@ -1782,7 +1786,7 @@ static func _hunt_health(s: SeekState, input_of: Dictionary, moved_of: Dictionar
 		var inp: SeekInput = input_of.get(p.id, null)
 		if inp == null or not inp.active or p.status != &"ok":
 			continue
-		var rate := Settings.f(_live, &"health.rest", REST_GAIN)
+		var rate := rest_gain(_live)
 		if p.phase == &"out" and moved_of.get(p.id, false) and inp.gait != &"creep":
 			rate = 0.0
 			if seeking:

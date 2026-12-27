@@ -29,6 +29,7 @@ const Places = preload("res://sim/places.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
 const Session = preload("res://net/session.gd")
 const LocalRoom = preload("res://net/local_room.gd")
+const Worker = preload("res://tests/bed_worker.gd")
 const HostRules = preload("res://net/host_rules.gd")
 const Main = preload("res://client/main.gd")
 const GameScene = preload("res://main.tscn")
@@ -342,13 +343,18 @@ func test_the_game_on_a_floor_and_at_home(t: T) -> void:
 	var land: Variant = game.link.plan.landing
 	game.link.teleport(land.level, land.x, land.y)
 	t.check(_frames(game, 1200, func() -> bool: return game.hud.prompt == QuotaView.CALL_PROMPT), "at the button, the car gone (%s, \"%s\")" % [game.snap.get("phase"), game.hud.prompt])
-	if t.check(game.lift.quota_text.begins_with("RECORDED "), "the panel: %s" % game.lift.quota_text):
+	# Floor 1 has a job (BC1): the panel names the pay and the job, and once it is done the pay alone.
+	for job: bool in [true, false]:
+		if not job:
+			Worker.sign_off((game.link.rc as LocalRoom).host.state)
+			t.check(_frames(game, 400, func() -> bool: return game.lift.quota_text.begins_with("RECORDED ")), "the job done, the panel is of the pay again")
+		if t.check(game.lift.quota_text.begins_with("PAY " if job else "RECORDED ") and game.lift.quota_text.contains("BEDS NOT DONE") == job, "the panel: %s" % game.lift.quota_text):
+			t.eq(game.hud.quota_line, "", "nothing under the prompt")
+		var was := game.quota_view.refusals
+		game.pending_call = true
+		t.check(_frames(game, 120, func() -> bool: return game.quota_view.refusals > was), "a press too early is refused")
+		t.check(game.lift.quota_text.contains("THE BED COUNT IS NOT DONE") if job else game.lift.quota_text.begins_with("NOT YET: "), "the panel: %s" % game.lift.quota_text)
 		t.eq(game.hud.quota_line, "", "nothing under the prompt")
-	var was := game.quota_view.refusals
-	game.pending_call = true
-	t.check(_frames(game, 120, func() -> bool: return game.quota_view.refusals > was), "a press too early is refused")
-	t.check(game.lift.quota_text.begins_with("NOT YET: "), "the panel: %s" % game.lift.quota_text)
-	t.eq(game.hud.quota_line, "", "nothing under the prompt")
 	# Somebody keeps the car: the panel for whoever is at it, the screen for whoever is not.
 	var held: Variant = c.latest
 	var w: Dictionary = (held as Dictionary).duplicate(true)

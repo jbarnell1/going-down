@@ -231,12 +231,17 @@
 #  - PY4, `chase_share`, the parameter after `deep_pay_`: off unless asked, and only with `lonely`. While the Temp's chase
 #    pays the player it runs at, friends near them with the instrument up share that pay (sim/run.gd "PY4"). The game's
 #    rooms ask for it unless started with `chase_share=0` (chase_share_by_arg). Off: nothing changes.
+#  - BC1, `assignments`, the last parameter: off unless asked. Some floors have one required job (sim/assignment.gd; the
+#    first is the Clinic's bed count, sim/dangers/bed_count.gd): the lift comes when the floor's pay is recorded AND the job
+#    is done. prepare() adds the job's kind to the run's dangers and turns the lift's asking on. In the game's rooms unless
+#    started with `assignments=0` (assignments_by_arg), alone with the full deck. Off: every floor and lift is as it was.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
 const Run = preload("res://sim/run.gd")
 const Entity = preload("res://sim/entity.gd")
 const Places = preload("res://sim/places.gd")
+const Assignment = preload("res://sim/assignment.gd")
 const Move = preload("res://sim/move.gd")
 const Instr = preload("res://sim/instrument.gd")
 const Settings = preload("res://sim/settings.gd")
@@ -412,6 +417,8 @@ var with_annex2: bool
 var deep_pay: bool
 ## PY4: friends share the Annex's chase (see the header).
 var chase_share: bool
+## BC1: required jobs (sim/assignment.gd).
+var assignments := false
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -451,7 +458,8 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false, door_time_: bool = false,
 		clinic_once_: bool = false, rec_pct_: bool = false, resume_floors_: bool = false, shop_cabinet_: bool = false,
 		with_skeletons_: bool = false, gone_mark_: bool = false, with_annex2_: bool = false,
-		deep_pay_: bool = false, chase_share_: bool = false) -> void:
+		deep_pay_: bool = false, chase_share_: bool = false, assignments_: bool = false) -> void:
+	assignments = assignments_
 	gone_mark = gone_mark_
 	# PY4: only on top of PY1.
 	deep_pay = deep_pay_ and economy_fix_
@@ -687,6 +695,9 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 			rec_secret = Crypto.new().generate_random_bytes(16).hex_encode()
 		s = Recreation.with_recreation(s, rec_bays, rec_secret)
 	# DG0: the dangers (sim/dangers.gd); nothing at all with none enabled.
+	if assignments and s.dangers == null:
+		# BC1: the jobs' kinds ride on the same base, whichever dangers are on.
+		s = Run.with_assignments(Dangers.with_dangers(s, Dangers.resolve(dangers + Assignment.JOBS)))
 	if not dangers.is_empty() and s.dangers == null:
 		s = Dangers.with_dangers(s, dangers)
 	if quota and _entity_on and not s.quota:
@@ -1031,6 +1042,10 @@ static func deep_pay_by_arg() -> bool:
 static func chase_share_by_arg() -> bool:
 	return not _arg_off("chase_share")
 
+## BC1: required jobs in the game's rooms unless started with `assignments=0` (or `?assignments=0` on the web page).
+static func assignments_by_arg() -> bool:
+	return not _arg_off("assignments")
+
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).
 static func ward_lift_clear_by_arg() -> bool:
@@ -1303,6 +1318,8 @@ func step(before: Run.RunState, raw: Array[Run.PlayerInput], dt: float) -> Run.R
 		st.floor_needed = r.state.floor_needed
 		st.quota_met = r.state.quota_met
 		st.nerve_readings = r.state.nerve_readings
+		# BC1: and health, on a floor with a job.
+		st.health = r.state.health
 		# The day's earned likewise (FD2), and whether "dayMet" was said.
 		st.day_earned = r.state.day_earned
 		st.day_met = r.state.day_met

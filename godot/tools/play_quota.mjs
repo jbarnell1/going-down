@@ -50,7 +50,9 @@ if (editor) {
   if (!existsSync(exe)) { console.log(`no build at ${exe}: run node godot/tools/godot.mjs export, or pass --editor`); process.exit(1); }
 }
 const consoleLines = [];
-const game = spawn(exe, [...pre, '--resolution', '960x540', '--position', '40,40', '--', 'auto=1', `quota=${cap}`, 'quality=full', `testport=${port}`, ...(CLINIC_ONCE ? [] : ['clinic_once=0'])], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+// BC1: assignments=0: this script calls the lift on a Clinic floor and does not do its required job (tools/play_desktop.mjs
+// --quota=20 does it).
+const game = spawn(exe, [...pre, '--resolution', '960x540', '--position', '40,40', '--', 'auto=1', `quota=${cap}`, 'assignments=0', 'quality=full', `testport=${port}`, ...(CLINIC_ONCE ? [] : ['clinic_once=0'])], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
 const keep = (b) => { for (const l of b.toString().split(/\r?\n/)) if (l.trim()) consoleLines.push(l); };
 game.stdout.on('data', keep);
 game.stderr.on('data', keep);

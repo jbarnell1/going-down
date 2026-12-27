@@ -16,6 +16,7 @@ extends RefCounted
 
 const T = preload("res://tests/t.gd")
 const Places = preload("res://sim/places.gd")
+const Worker = preload("res://tests/bed_worker.gd")
 const Run = preload("res://sim/run.gd")
 const Floor = preload("res://sim/floor.gd")
 const Move = preload("res://sim/move.gd")
@@ -265,6 +266,7 @@ static func _ride_one(r: Ride) -> bool:
 				r.body = Run.car_body(st.car, -1.0, 0.0)  # out on the landing: the car leaves when empty
 			&"away":
 				r.body = Run.car_body(st.car, -1.0, 0.0)
+				Worker.sign_off(st)   # BC1: the Clinic's lift waits for its job; a ride is what is looked at here
 				call = true
 			&"boarding":
 				r.body = Run.car_body(st.car, 2.0, 1.0)  # the DOWN half

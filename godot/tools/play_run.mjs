@@ -102,7 +102,9 @@ process.on('exit', () => { stopAll(); try { rmSync(userDir, { recursive: true, f
 process.on('SIGINT', () => { stopAll(); process.exit(1); });
 
 function launch() {
-  const args = ['--headless', '--path', 'godot', '--', 'auto=1', `testport=${port}`, `seed=${seed}`, 'bots=3', 'quota=0', 'name=ANA', ...(first > 1 ? [`floor=${first}`] : []), ...(CLINIC_ONCE ? [] : ['clinic_once=0'])];
+  // BC1: assignments=0: this script calls the lift on a Clinic floor and does not do its required job (tools/play_desktop.mjs
+  // --quota=20 does it).
+  const args = ['--headless', '--path', 'godot', '--', 'auto=1', `testport=${port}`, `seed=${seed}`, 'bots=3', 'quota=0', 'assignments=0', 'name=ANA', ...(first > 1 ? [`floor=${first}`] : []), ...(CLINIC_ONCE ? [] : ['clinic_once=0'])];
   const p = spawn(godot, args, { cwd: root, env: { ...process.env, APPDATA: userDir, XDG_DATA_HOME: userDir }, stdio: ['ignore', 'pipe', 'pipe'] });
   procs.add(p);
   const keep = (b) => { for (const l of String(b).split(/\r?\n/)) if (l.trim()) out.push(l); };
