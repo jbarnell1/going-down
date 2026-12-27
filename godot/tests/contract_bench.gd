@@ -362,7 +362,8 @@ static func _decide(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: Mind, inp: Ru
 			return _gait(s, m, false, _moved(start, m.body), dt, cap)
 	if Run.quota_reached(s) and Run.job_missing(s):
 		# BC1: the floor's job, all of them together; the first by number works it, the others stay near them.
-		if _first_up(s) == p.id:
+		var on := Worker.on_job(s, _first_up(s))
+		if on == p.id:
 			if m.worker == null:
 				# Out of the doorway first: it plans its way from open floor.
 				var out := Move.body_at_cell(s.plan, s.plan.landing)
@@ -370,6 +371,7 @@ static func _decide(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: Mind, inp: Ru
 					_step_toward_body(s, m, out, dt * Stamina.WALK_SPEED)
 					return _gait(s, m, false, _moved(start, m.body), dt, cap)
 				m.worker = Worker.new()
+				m.worker.me = p.id
 			m.worker.step(s, m.body, dt)
 			m.body = m.worker.body
 			m.yaw = m.worker.yaw
@@ -379,7 +381,7 @@ static func _decide(c: Crew, s: Run.RunState, p: Run.RunPlayer, m: Mind, inp: Ru
 				inp.inv_arg = m.worker.press
 		else:
 			for q in s.players:
-				if q.id == _first_up(s) and (q.body.level != m.body.level or M.hypot2(q.body.x - m.body.x, q.body.z - m.body.z) > 5.0):
+				if q.id == on and (q.body.level != m.body.level or M.hypot2(q.body.x - m.body.x, q.body.z - m.body.z) > 5.0):
 					_walk_to(s, m, Move.cell_of(s.plan, q.body), dt, Stamina.WALK_SPEED)
 			if threat != null and gap < 20.0:
 				_aim(m, threat)

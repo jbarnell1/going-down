@@ -12,17 +12,22 @@
 extends RefCounted
 
 const BedCount = preload("res://sim/dangers/bed_count.gd")
+const Signatures = preload("res://sim/dangers/signatures.gd")
 const Effects = preload("res://sim/dangers/effects.gd")
 
 ## The kinds that are jobs.
-const JOBS: Array[StringName] = [&"bed_count"]
+const JOBS: Array[StringName] = [&"bed_count", &"signatures"]
 
 ## The floor's job as its records have it, or {}: {job, done, part, of} (how far along, of how much) and what its own
 ## screen needs. `records`: a DangerFloor's, or those of a world's "dangers" block.
 static func of(records: Array) -> Dictionary:
 	var reg := BedCount.register_of(records)
 	if reg.is_empty():
-		return {}
+		var parts := Signatures.parts_of(records)
+		if parts.is_empty():
+			return {}
+		var filed := str(parts["form"]["state"]) == "filed"
+		return {"job": &"signatures", "done": filed, "part": 2 if filed else (1 if Signatures.signed(parts["form"]) else 0), "of": 2}.merged(parts)
 	var beds: Array[Dictionary] = []
 	var read := 0
 	for r: Dictionary in records:
@@ -40,21 +45,21 @@ static func missing(d: Effects.DangerFloor) -> bool:
 	return not job.is_empty() and not bool(job["done"])
 
 ## Its name on every sign.
-static func title(_job: Dictionary) -> String:
-	return "BED COUNT"
+static func title(job: Dictionary) -> String:
+	return "TWO SIGNATURES" if job.get("job") == &"signatures" else "BED COUNT"
 
 ## What the lift's panel says while it is open: short, so its two rows are drawn tall (client/lift.gd quota_layout).
-static func open_text(_job: Dictionary) -> String:
-	return "BEDS NOT DONE."
+static func open_text(job: Dictionary) -> String:
+	return "FORM NOT DONE." if job.get("job") == &"signatures" else "BEDS NOT DONE."
 
 ## Its line beside the floor's pay: what has been read, which is no count of what must be (two bands with one number are
 ## enough), and once the false bed is void, that it is done.
 static func line(job: Dictionary) -> String:
 	if job.is_empty():
 		return ""
-	return title(job) + " DONE" if bool(job["done"]) else "BANDS READ %d/%d" % [job["part"], job["of"]]
+	return title(job) + " DONE" if bool(job["done"]) else ("SIGNED %d/%d" if job["job"] == &"signatures" else "BANDS READ %d/%d") % [job["part"], job["of"]]
 
 ## What the call panel says when only the job is missing, and when the pay is too.
 static func refusal(job: Dictionary, short := 0) -> String:
-	var what := "THE %s IS NOT DONE." % title(job)
+	var what := ("%s ARE NOT DONE." if job.get("job") == &"signatures" else "THE %s IS NOT DONE.") % title(job)
 	return what if short <= 0 else "%d MORE TO RECORD. %s" % [short, what]

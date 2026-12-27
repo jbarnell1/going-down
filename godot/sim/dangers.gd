@@ -41,6 +41,8 @@
 # (sim/assignment.gd; net/host_rules.gd assignments adds the kind, nothing else does), and three asks of its own: screen
 # (a box nobody sees through), hurt (the Playroom's health) and startle (nerve).
 #
+# AX1, the two signatures (sim/dangers/signatures.gd), is the Annex's job in the same way, with no ask of its own.
+#
 # PZ5, the Playroom's playthings (sim/dangers/playthings.gd), an extra on EVERY floor of its place ("every": true), and
 # two asks of its own: work (its noise: so much of the Minder's anger, blamed on who made it) and earn (a share of the
 # floor's quota, onto the floor's amount, the day's and the tape of who earned it). Nobody works one while a count runs
@@ -73,6 +75,7 @@ const KINDS := {
 	&"lens_lock": "res://sim/dangers/lens_lock.gd",
 	&"playthings": "res://sim/dangers/playthings.gd",
 	&"roost": "res://sim/dangers/roost.gd",
+	&"signatures": "res://sim/dangers/signatures.gd",
 	&"snare": "res://sim/dangers/snare.gd",
 	&"standpipes": "res://sim/dangers/standpipes.gd",
 	&"steam": "res://sim/dangers/steam.gd",

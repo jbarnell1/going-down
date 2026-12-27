@@ -103,6 +103,8 @@ const KEEP_BADGE_ALONG := 1.45
 const KEEP_BADGE_ACROSS := 0.6
 ## PZ2, the breaker panel and its cabinet: their own width on their wall, and a hand (client/dangers/breakers_view.gd).
 const KEEP_BREAKERS := 0.6
+## AX1, the desks and the blotter of the two signatures: their width on the wall, and a hand (client/dangers/signatures_view.gd).
+const KEEP_SIGNATURES := 0.8
 ## A kind this file does not know: a wide box, as before.
 const KEEP_OTHER := 2.0
 
@@ -185,6 +187,10 @@ static func danger_zones(block: Variant) -> Array:
 				half = Vector2(KEEP_GRABBER, KEEP_GRABBER)
 			"breakers":
 				half = Vector2(KEEP_BREAKERS, KEEP_BREAKERS)
+			"signatures":
+				if str(r.get("state", "")) in ["tray", "carried", "lying", "filed"]:
+					continue   # the form itself keeps nothing clear
+				half = Vector2(KEEP_SIGNATURES, KEEP_SIGNATURES)
 			"badge_doors":
 				# Its doorway (n: from cell a to cell b): the wall runs across that step.
 				var n: Array = r.get("n", [])

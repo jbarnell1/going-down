@@ -110,6 +110,7 @@ const SECTIONS: Array = [
 	[&"danger_grabber", &"dangers", "THE CEILING GRABBER"],
 	[&"danger_gusts", &"dangers", "GUSTS (THE WARD)"],
 	[&"danger_bed_count", &"dangers", "THE BED COUNT (THE CLINIC'S REQUIRED JOB)"],
+	[&"danger_signatures", &"dangers", "TWO SIGNATURES (THE ANNEX'S REQUIRED JOB)"],
 	[&"danger_lens_lock", &"dangers", "THE TWO-VIEW LOCK (THE CLINIC)"],
 	[&"danger_breakers", &"dangers", "THE BREAKERS (THE ANNEX)"],
 	[&"danger_standpipes", &"dangers", "THE STANDPIPES (THE ARBORETUM)"],
@@ -576,6 +577,13 @@ const ROWS: Array = [
 	[&"danger.bed_count.jam", &"danger_bed_count", "A WRONG VOID JAMS THE STAMP", "no bed can be voided for this long", "s", 25.0, 0.0, 90.0, 5.0, &"now", &"DG", F],
 	[&"danger.bed_count.buzz_loud", &"danger_bed_count", "A WRONG VOID'S BUZZ CARRIES", "how far a resident that hunts by sound hears it (the Orderly does not)", "m", 16.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
 	# END bed_count rows
+	# DANGER signatures rows (AX1: not a danger, the Annex's required job; sim/dangers/signatures.gd)
+	[&"danger.signatures.slack", &"danger_signatures", "THE INK OUTLASTS THE WALK BY", "of the time the straight way between the two desks takes at a walk", "in 100", 25.0, 0.0, 200.0, 5.0, &"floor", &"DG", F],
+	[&"danger.signatures.warm", &"danger_signatures", "THE SECOND DESK WARMS UP IN", "with somebody standing at it; it is cold again when they leave", "s", 12.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.signatures.stamp", &"danger_signatures", "A STAMP TAKES", "with F held", "s", 1.5, 0.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.signatures.wet", &"danger_signatures", "WETTING THE INK TAKES", "at the blotter, with F held", "s", 1.0, 0.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.signatures.loud", &"danger_signatures", "A STAMP CARRIES", "how far a resident that hunts by sound hears it (the Temp does not)", "m", 8.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	# END signatures rows
 	# DANGER lens_lock rows (PZ1: not a danger, a locked cabinet; sim/dangers/lens_lock.gd)
 	[&"danger.lens_lock.pay", &"danger_lens_lock", "THE ENVELOPE PAYS", "in drawers: what one drawer with credits holds on that floor, this many times over", "drawers", 3.0, 0.5, 10.0, 0.5, &"now", &"DG", F],
 	[&"danger.lens_lock.stuck", &"danger_lens_lock", "HANDLE STUCK AFTER A WRONG PULL", "the drums still turn", "s", 5.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
@@ -846,6 +854,9 @@ const WIRED_IDS: Array[StringName] = [
 	# DANGER bed_count wired
 	&"danger.bed_count.springers", &"danger.bed_count.warn", &"danger.bed_count.nerve", &"danger.bed_count.health", &"danger.bed_count.arm", &"danger.bed_count.read", &"danger.bed_count.jam", &"danger.bed_count.buzz_loud",
 	# END bed_count wired
+	# DANGER signatures wired
+	&"danger.signatures.slack", &"danger.signatures.warm", &"danger.signatures.stamp", &"danger.signatures.wet", &"danger.signatures.loud",
+	# END signatures wired
 	# DANGER lens_lock wired
 	&"danger.lens_lock.pay", &"danger.lens_lock.stuck", &"danger.lens_lock.buzz_loud", &"danger.lens_lock.scrape_loud", &"danger.lens_lock.from",
 	# END lens_lock wired

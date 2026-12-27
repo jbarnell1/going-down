@@ -1,6 +1,6 @@
 // AV7F: films the real game, picture and sound, over its test channel, for review.
 //   node godot/tools/film.mjs <exe or engine console exe> --floor=1 --seed=N --out=<dir> --name=<clip>
-//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison|meet|beds] [--panel=1] [--headless]
+//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison|meet|beds|sign] [--panel=1] [--headless]
 //     [--engine-arg=<x> (repeatable: passed to the engine, e.g. --engine-arg=--rendering-method --engine-arg=forward_plus)]
 // The engine's movie writer records at 24 frames a second (--write-movie, --fixed-fps). The test channel's `film 24`
 // makes the game's clock follow those frames and `wait N` steps it, so the same floor, seed and route give the same
@@ -18,10 +18,13 @@
 //             --run=1: goes to where the resident stands at a sprint, not a walk (AV7A).
 //             --skip=<s>: the clip starts that long after the doors open (a long walk there is not filmed).
 //             The json also has `heard` and `seen` (which sound or figure, how far), `scripted` (what the player did and when).
+//   sign      AX1: the Annex's required job done by one player alone (tools/sign_job.mjs), by the blotter
 //   beds      BC1: the Clinic's required job done by one player (tools/bed_job.mjs): the register, the bands, both patients
 //             that spring up (the first is let hit, from the second the player steps back), the false bed voided. As long as
 //             that takes, --seconds at the most. A picture's time of each step is in the .json (events).
 //   --bots=<n>: AV7V: that many crewmates played by the game, on any route (a player who is out then watches them).
+//             --straight=1: route sign goes to the cold second desk before the blotter.
+//             --arrows=1: and it goes by the old arrows on the carpet (sim/former_marks.gd).
 //             --panel=1: first the call panel, and a call it refuses for the job.
 // Writes <out>/<name>.mp4 (H.264 + AAC) and <out>/<name>.json (what was filmed and when things happened, seconds into
 // the clip). Needs ffmpeg and ffprobe. Prints `film: N passed, M failed`. The game is always stopped.
@@ -30,6 +33,7 @@ import { connect } from 'node:net';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { doBedCount } from './bed_job.mjs';
+import { doSignatures } from './sign_job.mjs';
 import { fileURLToPath } from 'node:url';
 
 const FPS = 24;
@@ -40,7 +44,7 @@ const headless = process.argv.includes('--headless');
 const route = arg('route', 'approach');
 const floor = route === 'prison' ? 0 : Number(arg('floor', '1'));
 const seed = arg('seed', '1');
-let seconds = Number(arg('seconds', route === 'beds' ? '150' : '40'));
+let seconds = Number(arg('seconds', route === 'beds' || route === 'sign' ? '150' : '40'));
 const res = arg('res', '1280x720');
 const port = Number(arg('port', '4970'));
 const out = resolve(arg('out', 'film-out'));
@@ -49,7 +53,7 @@ const bots = Number(arg('bots', '0'));
 const pace = arg('run', '0') === '1' ? 5 : 3;
 const lead = Number(arg('lead', '14')), skip = Number(arg('skip', '0'));
 const engineArgs = process.argv.filter((x) => x.startsWith('--engine-arg=')).map((x) => x.slice(13));
-if (!exe || !['approach', 'lift', 'prison', 'meet', 'beds'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet|beds]'); process.exit(2); }
+if (!exe || !['approach', 'lift', 'prison', 'meet', 'beds', 'sign'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet|beds|sign]'); process.exit(2); }
 mkdirSync(out, { recursive: true });
 const avi = join(out, `${name}.avi`), mp4 = join(out, `${name}.mp4`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -294,7 +298,7 @@ try {
   let stage = 'stand', stageAt = frame, last = null, heading = yaw, resident = null;
   const go = (k) => { stage = k; stageAt = frame; mark(`route_${k}`); };
 
-  if (route === 'beds') {
+  if (route === 'beds' || route === 'sign') {
     const over = new Error('over');
     const tick = async (n = 1) => { for (let i = 0; i < n; i++) { if (frame >= end) throw over; await wait(1); } };
     let me = null;
@@ -306,13 +310,19 @@ try {
       for (let i = 0; i < 10; i++) { yaw += (((goal - yaw + 540) % 360) - 180) * 0.35; pitch += (up - pitch) * 0.35; await cmd(`look ${yaw.toFixed(3)} ${pitch.toFixed(3)}`); await tick(); }
       await cmd(`look ${goal.toFixed(3)} ${up.toFixed(3)}`);
     };
+    // The look follows the way walked, over a moment, a little down as somebody looks who watches the floor for marks.
+    const along = async (dx, dz) => {
+      yaw += (((Math.atan2(-dx, -dz) * 180 / Math.PI - yaw + 540) % 360) - 180) * 0.3; pitch += (-13 - pitch) * 0.25;
+      await cmd(`look ${yaw.toFixed(3)} ${pitch.toFixed(3)}`);
+    };
+    const gaze = async (l) => { await turn(l); await tick(14); };
     let stirred = 0;
     const seen = {};
     const at = async (what, r) => {
       seen[what] = (seen[what] ?? 0) + 1;
-      mark(`${what}_${seen[what]}${what === 'register' ? '' : `_bed${r.n[0]}`}`);
+      mark(`${what}_${seen[what]}${what === 'register' || route === 'sign' ? '' : `_bed${r.n[0]}`}`);
       if (what === 'stir') { stirred++; return stirred === 1 ? 'stay' : ''; }
-      await tick({ register: 12, read: 60, curtain: 24, open: 30, band: 48, swipe: 40, chart: 30, done: 60 }[what] ?? 0);
+      await tick({ register: 12, read: 60, curtain: 24, open: 30, band: 48, swipe: 40, chart: 30, done: 60, one: 24, signed: 20, blotter: 8, cold: 48, wet: 8, warm: 6 }[what] ?? 0);
       return '';
     };
     try {
@@ -332,12 +342,12 @@ try {
         await tick(24); mark('panel'); await tick(30);
         await cmd('call'); mark('panel_refused'); await tick(60);
         q = await json('state');
-        check(String(q.quota?.view?.lastFlash ?? '').includes('BED COUNT'), `the call is refused for the job: "${q.quota?.view?.lastFlash}"`);
+        check(String(q.quota?.view?.lastFlash ?? '').includes(route === 'sign' ? 'TWO SIGNATURES' : 'BED COUNT'), `the call is refused for the job: "${q.quota?.view?.lastFlash}"`);
       }
-      const got = await doBedCount(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
-      check(got.ok, `the bed count: ${JSON.stringify(got)}`);
+      const got = await (route === 'sign' ? doSignatures : doBedCount)(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { pace: 3, straight: arg('straight', '0') === '1', arrows: arg('arrows', '0') === '1', gaze, along, plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
+      check(got.ok, `the job: ${JSON.stringify(got)}`);
       events.told = got;
-    } catch (e) { if (e !== over) throw e; check(false, `the bed count was not over in ${seconds} s`); }
+    } catch (e) { if (e !== over) throw e; check(false, `the job was not over in ${seconds} s`); }
     seconds = Math.min(seconds, Math.floor((frame - start) / FPS));
     end = frame;
   }

@@ -1,4 +1,5 @@
-# Somebody who does the bed count (BC1; sim/dangers/bed_count.gd), one tick at a time. Not a test file: tests/prop_bed_count.gd
+# Somebody who does the floor's required job (sim/assignment.gd), one tick at a time: the bed count (BC1; sim/dangers/bed_count.gd)
+# or the two signatures (AX1; sim/dangers/signatures.gd, _sign below). Not a test file: tests/prop_bed_count.gd
 # and the crews of bots use it. It knows what a player's screen shows (a record's place, state and n, never its "k") and
 # finds its way as every bot of these tests does.
 extends RefCounted
@@ -8,6 +9,8 @@ const Move = preload("res://sim/move.gd")
 const Follow = preload("res://sim/follow.gd")
 const Rules = preload("res://sim/dangers/bed_count.gd")
 const Bay = preload("res://sim/dangers/bed_bay.gd")
+const Sign = preload("res://sim/dangers/signatures.gd")
+const Stamina = preload("res://sim/stamina.gd")
 const Assignment = preload("res://sim/assignment.gd")
 
 const RADIUS := 0.3
@@ -25,6 +28,13 @@ var body: Move.Body
 var yaw := 0.0
 var press := -1
 var use := false
+## AX1: who it is ("": the only one who works), whether it only stands at the second desk, whether it goes there straight
+## whatever the strip will last, whether it stamps the first time only when somebody is at the second, and how fast it walks.
+var me := ""
+var waits := false
+var straight := false
+var meets := false
+var pace := PACE
 ## How far it walked.
 var metres := 0.0
 
@@ -52,6 +62,10 @@ func step(s: Run.RunState, from: Move.Body, dt: float) -> bool:
 	var job := Assignment.of_floor(s.dangers)
 	if job.is_empty() or bool(job["done"]):
 		return false
+	if job["job"] == &"signatures":
+		pace = Stamina.WALK_SPEED if pace == PACE else pace
+		_sign(s, job, dt, held)
+		return true
 	var reg: Dictionary = job["register"]
 	var beds: Array = job["beds"]
 	if str(reg["state"]) == "closed":
@@ -100,6 +114,46 @@ func step(s: Run.RunState, from: Move.Body, dt: float) -> bool:
 			_hold(Rules.thing_of(next), held)
 	return true
 
+## The two signatures: the form from its tray or the floor, the first stamp, then desk TWO, by the blotter unless the strip
+## lasts until that desk is warm.
+func _sign(s: Run.RunState, job: Dictionary, dt: float, held: bool) -> void:
+	var form: Dictionary = job["form"]
+	var two: Dictionary = job["two"]
+	var seat := spot(two, 0.0, Sign.DESK_DEEP + Sign.SEAT)
+	var mine := str(form["state"]) == "carried" and (me == "" or Sign.carried_by(form, me))
+	if waits or str(form["state"]) == "carried" and not mine:
+		if _go(s, seat, "seat", dt):
+			_face(Sign.aim_point(two))
+		return
+	if str(form["state"]) == "lying":
+		var at := Move.Body.make(form["x"], form["z"], int(form["level"]), form["y"])
+		if _go(s, at, "form", dt) or at.level == body.level and Vector2(at.x - body.x, at.z - body.z).length() < 1.0:
+			_face(Sign.aim_point(form))
+			press = Sign.FORM
+		return
+	if not mine or not Sign.signed(form):
+		if _go(s, spot(job["one"], 0.0, Sign.DESK_DEEP + Sign.SEAT), "one", dt):
+			_face(Sign.aim_point(job["one"]))
+			if not meets or str(two["state"]) != "cold":
+				_hold(Sign.ONE, held)
+		return
+	var left := Sign.wet_left(form, s.t)
+	if goal_key == "two" and (left > 0.0 or held):
+		if _go(s, seat, "two", dt):
+			_face(Sign.aim_point(two))
+			if str(two["state"]) == "warm" and (left > 0.0 or held):
+				_hold(Sign.TWO, held)
+		return
+	if straight and goal_key == "one" and left > 0.0:
+		_go(s, seat, "two", dt)
+		return
+	if left > float(form["n"][Sign.TOTAL]) - Sign.WORN and goal_key == "blot":
+		_go(s, seat, "two", dt)
+		return
+	if _go(s, spot(job["blot"], 0.0, Sign.BLOT_DEEP + 0.5), "blot", dt):
+		_face(Sign.aim_point(job["blot"]))
+		_hold(Sign.BLOT, held)
+
 func _hold(thing: int, held: bool) -> void:
 	use = true
 	if not held:
@@ -123,12 +177,21 @@ func _step_to(s: Run.RunState, to: Move.Body, key: String, dt: float) -> void:
 	goal_key = key
 	var solids := Run.solids_in(s)
 	var was := body
-	body = Follow.step_resident_walk(s.plan, walk, body, to, PACE * dt, RADIUS, solids if solids != null else Move.Solids.new())
+	body = Follow.step_resident_walk(s.plan, walk, body, to, pace * dt, RADIUS, solids if solids != null else Move.Solids.new())
 	left_at = body
 	var went := Vector2(body.x - was.x, body.z - was.z).length()
 	metres += went
 	if went > 0.001 and key != "":
 		yaw = atan2(-(body.x - was.x), -(body.z - was.z))
+
+## Who of a crew works the job this tick: whoever carries the two signatures' form, else `first`.
+static func on_job(s: Run.RunState, first: String) -> String:
+	var job := Assignment.of_floor(s.dangers)
+	if job.has("form") and str(job["form"]["state"]) == "carried":
+		for p in s.players:
+			if p.status == &"ok" and Sign.carried_by(job["form"], p.id):
+				return p.id
+	return first
 
 ## For tests about something else that ride on: the floor's job as if the crew had done it.
 static func sign_off(s: Run.RunState) -> void:
@@ -138,3 +201,5 @@ static func sign_off(s: Run.RunState) -> void:
 		if str(r["kind"]) == "bed_count" and Rules.is_register(r):
 			r["n"] = (r["k"]["listed"] as Array).duplicate()
 			r["state"] = &"done"
+		elif str(r["kind"]) == Sign.KIND and Sign.part_of(r) == "form":
+			r["state"] = &"filed"

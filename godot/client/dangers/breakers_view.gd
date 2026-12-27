@@ -279,11 +279,14 @@ static func zone(rec: Dictionary) -> AABB:
 
 ## What this screen hung there: each picture and piece of dressing whose box meets the zone, as its own box.
 static func hung(level: Level, rec: Dictionary) -> Array[AABB]:
+	return hung_in(level, int(rec["level"]), zone(rec))
+
+## The same for any box `z` of storey `storey`.
+static func hung_in(level: Level, storey: int, z: AABB) -> Array[AABB]:
 	var out: Array[AABB] = []
 	if not level.has_meta(&"annex"):
 		return out
 	var v: RefCounted = level.get_meta(&"annex")
-	var z := zone(rec)
 	var sizes: Dictionary = v.get_script().get_script_constant_map()["DECALS"]
 	for r: Dictionary in v.get("records"):
 		var type := str(r["type"])
@@ -293,7 +296,7 @@ static func hung(level: Level, rec: Dictionary) -> Array[AABB]:
 			if box.grow(0.002).intersects(z):
 				out.append(box)
 	for d: Dictionary in v.get("dressing"):
-		if int(d["level"]) != int(rec["level"]) or str(d["type"]) == "skirting":
+		if int(d["level"]) != storey or str(d["type"]) == "skirting":
 			continue
 		var whole: Array[AABB] = []
 		var meets := false
@@ -309,12 +312,14 @@ static func hung(level: Level, rec: Dictionary) -> Array[AABB]:
 func _clear_wall(rec: Dictionary) -> void:
 	if not _level is Level:
 		return
-	var gone := hung(_level, rec)
+	take_down(_level, int(rec["level"]), hung(_level, rec))
+
+static func take_down(level: Level, storey: int, gone: Array[AABB]) -> void:
 	if gone.is_empty():
 		return
-	for c in (_level as Level).get_children():
+	for c in level.get_children():
 		var name := String(c.name)
-		if c is MeshInstance3D and name.begins_with("%d_" % int(rec["level"])) and (name.ends_with("_adecal") or name.ends_with("_aprops")):
+		if c is MeshInstance3D and name.begins_with("%d_" % storey) and (name.ends_with("_adecal") or name.ends_with("_aprops")):
 			var made := without((c as MeshInstance3D).mesh, gone)
 			if made != null:
 				(c as MeshInstance3D).mesh = made

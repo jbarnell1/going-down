@@ -4282,6 +4282,7 @@ func _show_quota(s: Dictionary, now: int) -> void:
 	# UX1: the goal stays up on the practice floor, and on a run's first floor until its first credit lands.
 	var first := c != null and first_steps.is_first_floor(c.day_index, depth)
 	hud.floor_quota_keep = practice or (first and q is Dictionary and int((q as Dictionary).get("earned", 0)) <= 0)
+	job_view.host_now = float(s.get("hostNow", 0.0))   # AX1
 	job_view.update((c.latest as Dictionary).get("dangers") if c != null and c.latest is Dictionary else null, "%s/%d" % [c.day_index if c != null else 0, depth], str(s.get("phase", "")),
 		QuotaView.floor_met(q) or not (q is Dictionary and int((q as Dictionary).get("needed", 0)) > 0), hud, announcer)
 	hud.quota_line = quota_view.update(q, lift, hud.prompt, now, _ward_floor == null, job_view.job)
@@ -4487,6 +4488,7 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 			"level": level, "floor_seed": str(link.plan_dict.get("seed", "")), "ward": _ward_floor.model if on_ward else null,
 			"ward_node": _ward_floor if on_ward else null})
 	dangers_view.me = link.my_id()
+	dangers_view.figures = others.figures   # AX1: who carries the form
 	dangers_view.doors_shut = LoadCover.allowed(str(s.get("phase", "")), true)   # SPD3
 	dangers_view.blink_dark = bool(s.get("dark", false))
 	dangers_view.soft = caught_pref.soft
@@ -6149,6 +6151,8 @@ func _danger_test_command(p: PackedStringArray) -> String:
 				if link.plan != null:
 					var cell := Move.cell_of(link.plan, Move.Body.make(float(r["x"]), float(r["z"]), int(r["level"]), float(r["y"])))
 					row["cell"] = [cell.level, cell.x, cell.y]
+				if dangers_view != null:
+					row.merge(dangers_view.told(int(r["id"])))   # AX1: where the old arrows lie
 				out.append(row)
 			return JSON.stringify(out)
 		"dangerfx":

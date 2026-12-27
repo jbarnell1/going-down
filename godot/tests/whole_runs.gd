@@ -1850,12 +1850,17 @@ class Bot extends RefCounted:
 		for p in s.players:
 			if first == null and p.status == &"ok":
 				first = p
+		var on := Worker.on_job(s, first.id if first != null else "")
+		for p in s.players:
+			if p.id == on:
+				first = p
 		if first != null and first.id != id:
 			if first.body.level != body.level or not near(first.body.x, first.body.z, 3.0 + float(k)):
 				reach(s, first.body.x, first.body.z, first.body.level, 2.0)
 			return
 		if _worker == null:
 			_worker = Worker.new()
+			_worker.me = id
 			_worker.steps_back = not careless
 			_worker.from_foot = k % 2 == 0
 		if not _worker.step(s, body, dt):
@@ -1868,7 +1873,7 @@ class Bot extends RefCounted:
 		if _worker.press >= 0:
 			inp["invOp"] = "lock"
 			inp["invArg"] = _worker.press
-			g.done("worked at the bed count")
+			g.done("worked at the floor's job")
 
 	var _made := {}
 	var _errand_time := 100.0

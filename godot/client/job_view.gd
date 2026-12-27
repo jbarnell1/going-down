@@ -12,11 +12,15 @@ extends RefCounted
 
 const Assignment = preload("res://sim/assignment.gd")
 const Rules = preload("res://sim/dangers/bed_count.gd")
+const Signatures = preload("res://sim/dangers/signatures.gd")
 
 ## Two rows at the size of any caption (client/hud.gd BRIEF_COLS).
 const ARRIVED := "Bed count: find the register, check wristbands.\nOne number appears twice: void the later date."
 const DONE_CALL := "The bed count is done. The car may be called."
 const DONE_PAY := "The bed count is done. The floor's pay is still short."
+const SIGN_ARRIVED := "Two signatures: stamp the form at both desks.\nThe ink dries. Stand at the second to warm it."
+const SIGN_CALL := "The form is signed. The car may be called."
+const SIGN_PAY := "The form is signed. The floor's pay is still short."
 const MONTHS: Array[String] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 const DAYS: Array[int] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 ## The numbers of the register in one row.
@@ -24,6 +28,8 @@ const IN_A_ROW := 3
 
 ## The job as the newest snapshot has it ({} for none), the floor it was told for and whether its end was told.
 var job := {}
+## AX1: the host's clock, for what runs out.
+var host_now := 0.0
 var _told := ""
 var _told_done := false
 var _briefed := false
@@ -37,11 +43,28 @@ static func date_of(n: int) -> String:
 		left -= DAYS[m]
 	return ""
 
+## AX1: how long the ink is wet yet and how long desk 2 still needs, one over the other for whoever wonders whether it will do, and
+## that the form lies on the floor. Nothing before the first stamp or after the second.
+static func strip_rows(j: Dictionary, t: float) -> PackedStringArray:
+	var out := PackedStringArray()
+	var form: Dictionary = j["form"]
+	if bool(j["done"]) or not Signatures.signed(form):
+		return out
+	var left := Signatures.wet_left(form, t)
+	var needs := Signatures.warm_left(j["two"], t)
+	out.append("INK DRY. FIND THE BLOTTER" if left <= 0.0 else "INK DRY IN %d S" % maxi(1, floori(left)))
+	out.append("DESK 2 WARM" if needs <= 0.0 else "DESK 2 %s %d S" % ["WARM IN" if str(j["two"]["state"]) == "warming" else "COLD. NEEDS", ceili(needs)])
+	if str(form["state"]) == "lying":
+		out.append("FORM DROPPED")
+	return out
+
 ## What has been read, a row each.
-static func rows_of(j: Dictionary) -> PackedStringArray:
+static func rows_of(j: Dictionary, t := 0.0) -> PackedStringArray:
 	var out := PackedStringArray()
 	if j.is_empty():
 		return out
+	if j["job"] == &"signatures":
+		return strip_rows(j, t)
 	var listed: Array = ((j["register"] as Dictionary)["n"] as Array).filter(func(v: Variant) -> bool: return int(v) > 0)
 	for i in range(0, listed.size(), IN_A_ROW):
 		out.append(("REGISTER  " if i == 0 else "          ") + "  ".join(listed.slice(i, i + IN_A_ROW).map(func(v: Variant) -> String: return str(int(v)))))
@@ -61,7 +84,8 @@ func update(block: Variant, floor_key: String, phase: String, met: bool, hud: Ob
 	job = Assignment.of((block as Dictionary).get("r", [])) if block is Dictionary and not phase in ["riding", "ended"] else {}
 	hud.set("job_line", Assignment.line(job))
 	hud.set("job_done", not job.is_empty() and bool(job["done"]))
-	hud.set("job_rows", rows_of(job))
+	hud.set("job_rows", rows_of(job, host_now))
+	var signs: bool = job.get("job") == &"signatures"
 	if job.is_empty() and _briefed:
 		_briefed = false
 		announcer.call("brief", "")   # the floor is left: not a word of its job in the car
@@ -72,14 +96,14 @@ func update(block: Variant, floor_key: String, phase: String, met: bool, hud: Ob
 		_told_done = bool(job["done"])
 		if not _told_done:
 			_briefed = true
-			announcer.call("brief", ARRIVED)
+			announcer.call("brief", SIGN_ARRIVED if signs else ARRIVED)
 	elif bool(job["done"]) and not _told_done:
 		_told_done = true
 		announcer.call("brief", "")
 		if met:
-			announcer.call("job_done_said", DONE_CALL)
+			announcer.call("job_done_said", SIGN_CALL if signs else DONE_CALL)
 		else:
-			announcer.call("deal_say", DONE_PAY)
+			announcer.call("deal_say", SIGN_PAY if signs else DONE_PAY)
 
 ## My health for the bar on a floor with a job, or -1 for no bar: only on my feet and only below full. `row`: the snapshot's
 ## mySeek.

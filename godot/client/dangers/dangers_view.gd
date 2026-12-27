@@ -37,6 +37,8 @@ var resident: Variant = null
 var counting := false
 ## PZ1: the thing F would work this frame: its prompt ("" for none) and its number (-1), from a kind's press_of.
 var press_prompt := ""
+## AX1: the other players' figures (client/others_view.gd figures), for a view that puts something in their hands.
+var figures := {}
 var press := -1
 ## PZ3: whether F is down (set by client/main.gd each frame), and how full that prompt's bar is (-1: it has none).
 var holding := false
@@ -95,6 +97,10 @@ func setup(ctx: Dictionary) -> void:
 	_white.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_white.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(_white)
+
+## AX1: what the view of record `id` has to say to a scripted playthrough (its told()), or {}.
+func told(id: int) -> Dictionary:
+	return (_views[id] as Node).call("told") if _views.has(id) and (_views[id] as Node).has_method("told") else {}
 
 ## The white-out's alpha at host time `now` for a blind that began at `from` and ends at `until` (pure, for tests):
 ## eased in over BLIND_IN, held at the peak (half with `soft_on`), faded over the last BLIND_OUT.

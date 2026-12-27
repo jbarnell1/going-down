@@ -13,6 +13,7 @@ const VIEWS := {
 	&"lens_lock": "res://client/dangers/lens_lock_view.gd",
 	&"playthings": "res://client/dangers/playthings_view.gd",
 	&"roost": "res://client/dangers/roost_view.gd",
+	&"signatures": "res://client/dangers/signatures_view.gd",
 	&"snare": "res://client/dangers/snare_view.gd",
 	&"standpipes": "res://client/dangers/standpipes_view.gd",
 	&"steam": "res://client/dangers/steam_view.gd",
