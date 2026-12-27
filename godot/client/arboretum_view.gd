@@ -37,6 +37,7 @@ const LITTER_MAP = preload("res://assets/arboretum/leaf_litter.png")
 const IRON_MAP = preload("res://assets/arboretum/painted_iron.webp")
 const GLASS_GRIME = preload("res://assets/arboretum/glass_grime.png")
 const GLASS_SHADER = preload("res://client/shaders/arboretum_glass.gdshader")
+const RoomDip = preload("res://client/room_dip.gd")
 
 const S := 2.0
 const SKY_H := 12.0
@@ -1202,6 +1203,16 @@ func _ground_hit(cue: String, x: float, z: float) -> void:
 	sp.global_position = Vector3(x, 0.1, z)
 	sp.play()
 
+## AV7A: this player's own footfalls and the brush they push through go back a little while the Groundskeeper's badges
+## clink near by, in room_dip.gd's manner and by its amount: a footfall on the same moment covered the first clink of
+## two charges in five. Nothing else is turned down, and his badges are as loud as they were. In place with the clink.
+var _own_db := 0.0
+
+func own_dip() -> float:
+	if keeper == null or not is_instance_valid(keeper):
+		return 0.0
+	return RoomDip.db_at(RoomDip.TIMES.x + float(keeper.ringing))
+
 ## This player's own footsteps, from how their eyes move over the ground, and the ring of silence.
 func _listen(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
@@ -1221,7 +1232,8 @@ func _listen(delta: float) -> void:
 				if recording != null:
 					_own.stream = recording
 					var creep_trim := -3.0 if recording.resource_path.get_file().begins_with("step_creep_") else -8.0
-					_own.volume_db = Sfx.BASE_DB + (creep_trim if gait == "creep" else (0.0 if gait == "walk" else 4.0))
+					_own_db = Sfx.BASE_DB + (creep_trim if gait == "creep" else (0.0 if gait == "walk" else 4.0))
+					_own.volume_db = _own_db + own_dip()
 					_own.play()
 		elif speed <= 0.4:
 			_walked = minf(_walked, 0.3)
@@ -1233,6 +1245,8 @@ func _listen(delta: float) -> void:
 	_hush = move_toward(_hush, want, delta * 0.9)
 	if keeper != null and is_instance_valid(keeper):
 		keeper.heard_hush(_hush, delta)
+	if _own != null and _own.playing:
+		_own.volume_db = _own_db + own_dip()
 	for cue: String in _amb:
 		var bed: AudioStreamPlayer = _amb[cue]
 		var share := 1.0 - _hush if cue == "quiet" else _hush

@@ -24,6 +24,9 @@ const LEAN_HOLD := 2.5
 ## The environmental warning leads the first sight of this resident on each floor.
 const HUSH_LEAD := 0.20
 const HUSH_AUDIBLE := 0.75
+## AV7A: and it has to be one a player can make out: the garden at half its sound, or a badge's clink within CLINK_NEAR.
+const HUSH_PLAIN := 0.5
+const CLINK_NEAR := 16.0
 
 var drawn := {}
 var _last := Vector3.INF
@@ -34,6 +37,14 @@ var _anim := ""
 var _struck := false
 var _recovering := false
 var _hush_lead := 0.0
+var _plain_lead := 0.0
+## Seconds since the first clink this player could hear on this floor (below 0: none yet).
+var _clinked := -1.0
+## Seconds since the last clink within CLINK_NEAR: this player's own steps go back under it (client/arboretum_view.gd).
+var ringing := INF
+## AV7A: he is on a charge this player has heard: from its first clink within CLINK_NEAR, through the lean, until he strikes,
+## gives up or has passed out of hearing. No line of the voice is said over it (client/main.gd charge_heard).
+var charge := false
 
 var _model: Node3D
 var _player: AnimationPlayer
@@ -121,6 +132,10 @@ func reset() -> void:
 	_last_us = 0
 	drawn = {}
 	_hush_lead = 0.0
+	_plain_lead = 0.0
+	_clinked = -1.0
+	ringing = INF
+	charge = false
 	_struck = false
 	visible = false
 	_quiet()
@@ -171,15 +186,26 @@ func has_acoustic_pose() -> bool:
 	return _last != Vector3.INF
 
 func heard_hush(gain: float, dt: float) -> void:
-	if _hush_lead >= HUSH_LEAD:
-		return
-	_hush_lead = _hush_lead + dt if gain <= HUSH_AUDIBLE and has_acoustic_pose() else 0.0
+	ringing += dt
+	if _hush_lead < HUSH_LEAD:
+		_hush_lead = _hush_lead + dt if gain <= HUSH_AUDIBLE and has_acoustic_pose() else 0.0
+	if _plain_lead < HUSH_LEAD:
+		_plain_lead = _plain_lead + dt if gain <= HUSH_PLAIN and has_acoustic_pose() else 0.0
+
+## Whether his charge goes on for a player at `ear` (a noise in the lean turns his head, and he comes on again).
+func _charge_goes_on(ear: Vector3) -> bool:
+	return charge and _anim in ["walk", "lean", "tilt"] and ear.distance_to(global_position) <= CLINK_NEAR + 2.0
+
+## Whether his warning has led by long enough for him to be drawn: the hush has begun, and it or his badges were plain.
+func warned() -> bool:
+	return _hush_lead >= HUSH_LEAD and (_plain_lead >= HUSH_LEAD or _clinked >= HUSH_LEAD)
 
 func show_pose(pose: Variant, show: bool) -> void:
 	if pose == null:
 		visible = false
 		_last = Vector3.INF
 		_last_us = 0
+		charge = false
 		_quiet()
 		return
 	var pd: Dictionary = pose
@@ -201,12 +227,19 @@ func show_pose(pose: Variant, show: bool) -> void:
 	drawn = pd
 	position = p
 	rotation = Vector3(0, float(pd["yaw"]) + PI, 0)
-	visible = show and _model != null and _hush_lead >= HUSH_LEAD
+	if _clinked >= 0.0:
+		_clinked += dt
+	visible = show and _model != null and warned()
 	var changed := anim != _anim
 	if changed:
 		_recovering = anim == "idle" and _anim == "lean"
 		_anim = anim
 		_struck = false
+		if anim == "walk":
+			# AV7A: he sets off on a footfall, and it clinks: a runner coming at him has under a second left.
+			_dist = ceilf(_dist / STEP) * STEP
+			_step_k = roundi(_dist / STEP)
+			_clink()
 	_pose(anim, t)
 	if changed and anim == "lean":
 		_sniff.stream = _garden_audio.next("sniff")
@@ -215,16 +248,18 @@ func show_pose(pose: Variant, show: bool) -> void:
 	elif changed and anim == "catch":
 		_prepare_strike_sound()
 	# A clink at each animated stride. When it stands, lean has its own badge recording.
-	var k := floori(_dist / STEP)
+	var k := floori(_dist / STEP + 0.0001)
 	if k != _step_k:
 		_step_k = k
 		_clink()
 	_sounds(anim, t, dt)
+	var ear := get_viewport().get_camera_3d() if is_inside_tree() else null
+	charge = ear != null and _charge_goes_on(ear.global_position)
 
 func _clink() -> void:
-	# The first environmental warning has to come ahead of a badge sound as well as the rig.
-	if _hush_lead <= 0.0:
-		return
+	# AV7A: every step of his clinks, from the first of a charge. (They used to wait for the garden's hush, which begins
+	# at 8 m: a runner heard nothing of him until a third of a second before the hit.) Standing, he hangs silent, so
+	# whoever walks up to him still hears the garden go quiet first.
 	var recording := _garden_audio.next("badge")
 	if recording == null:
 		return
@@ -232,6 +267,12 @@ func _clink() -> void:
 	_clink_next = (_clink_next + 1) % _clinks.size()
 	c.stream = recording
 	c.play()
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam != null and cam.global_position.distance_to(global_position) <= CLINK_NEAR:
+		ringing = 0.0
+		charge = true
+		if _clinked < 0.0:
+			_clinked = 0.0
 
 func _sounds(anim: String, t: float, dt: float) -> void:
 	if _breath.stream != null and not _breath.playing:

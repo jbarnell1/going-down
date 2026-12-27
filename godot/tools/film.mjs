@@ -15,6 +15,7 @@
 //             the Rigger hears), walk on, stand still. The Reactor (floor 7): to one of the four while the lights hold (the clip starts
 //             --lead seconds, 14, before they fail), stay, back away, stand still, and once down crawl off and look round. Other floors: as the Annex.
 //             --flee=1: on the Ward, once he rears, the player runs the way that leads farthest from him.
+//             --run=1: goes to where the resident stands at a sprint, not a walk (AV7A).
 //             --skip=<s>: the clip starts that long after the doors open (a long walk there is not filmed).
 //             The json also has `heard` and `seen` (which sound or figure, how far), `scripted` (what the player did and when).
 //   beds      BC1: the Clinic's required job done by one player (tools/bed_job.mjs): the register, the bands, both patients
@@ -45,6 +46,7 @@ const port = Number(arg('port', '4970'));
 const out = resolve(arg('out', 'film-out'));
 const name = arg('name', `f${floor}-${route}-${seed}`);
 const bots = Number(arg('bots', '0'));
+const pace = arg('run', '0') === '1' ? 5 : 3;
 const lead = Number(arg('lead', '14')), skip = Number(arg('skip', '0'));
 const engineArgs = process.argv.filter((x) => x.startsWith('--engine-arg=')).map((x) => x.slice(13));
 if (!exe || !['approach', 'lift', 'prison', 'meet', 'beds'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet|beds]'); process.exit(2); }
@@ -136,7 +138,7 @@ try {
     };
     const ahead = () => path[Math.min(leg + 4, path.length - 1)];
     const wayTo = async (p, radius = 0.45) => { path = (await json(`wardroute ${p.x} ${p.z} ${radius}`)); path = (Array.isArray(path) ? path : []).map((q) => ({ x: q[0], y: q[1], z: q[2] })); leg = 0; return path.length > 0; };
-    const walkTo = async (level, x, z, speed) => (await json(`walkto ${level} ${Math.floor(x / CELL)} ${Math.floor(z / CELL)} ${speed}`)).ok === true;
+    const walkTo = async (level, x, z, speed) => (await json(`walkto ${level} ${Math.floor(x / CELL)} ${Math.floor(z / CELL)} ${speed}${speed >= 5 ? ' sprint' : ''}`)).ok === true;
     const figure = () => { const f = [...(see.figures ?? [])].sort((a, b) => a.d - b.d); return f.find((q) => q.inFrame && q.clear) ?? f.find((q) => q.clear) ?? f[0] ?? null; };
     const pos = (f) => ({ x: f.at[0], y: f.at[1], z: f.at[2] });
     const eye = () => (s.me.y ?? 0) + (s.me.eye ?? 1.6);
@@ -196,7 +198,7 @@ try {
           spot = at && { ...at, level: 0 };
         } else spot = s.orderly?.x !== undefined ? { x: s.orderly.x, z: s.orderly.z, level: s.orderly.level ?? 0 } : null;
         if (!spot) return;
-        if (await walkTo(spot.level, spot.x, spot.z, 3)) { await cmd('stopmove'); did(reactor ? 'walks to one of the four' : 'walks to where the resident stands'); }
+        if (await walkTo(spot.level, spot.x, spot.z, pace)) { await cmd('stopmove'); did(reactor ? 'walks to one of the four' : 'walks to where the resident stands'); }
         else { goal = towards(land.x, land.z); await cmd('move 1 0 0 0'); }
       } else if (stage === 'walks to one of the four') {
         if (inSight) lookAt(pos(near), eye());
@@ -216,7 +218,7 @@ try {
         if (near && /standing|pursuing/.test(near.who) || crawls && frame > crawls + 3.7 * FPS) { did('backs off the way it came, looking back'); await cmd('stopwalk'); wayBack(); }
       } else if (stage === 'walks to where the resident stands') {
         // Asked again once a second: the resident may have come out to meet the player.
-        if (frame % FPS === 0 && s.orderly?.x !== undefined) await walkTo(s.orderly.level ?? 0, s.orderly.x, s.orderly.z, 3);
+        if (frame % FPS === 0 && s.orderly?.x !== undefined) await walkTo(s.orderly.level ?? 0, s.orderly.x, s.orderly.z, pace);
         if (inSight) lookAt(pos(near), eye());
         if (inSight && near.inFrame && near.d < 11) { await cmd('stopwalk'); did('stops and watches it come'); }
       } else if (stage === 'stops and watches it come') {

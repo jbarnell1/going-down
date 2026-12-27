@@ -65,6 +65,8 @@ const BACK_STEP := 0.5
 const SAG_TIME := 1.5
 ## Lines shown for this long (ms).
 const LINE_MS := 2200
+## The word in the middle while the Minder comes for you and has you (client/main.gd _show_down takes it away).
+const FOUND := "FOUND"
 const NUMBER_MS := 950
 ## The count's number lines start after "COMING, READY OR NOT." has been up this long (s).
 const COMING_TIME := 2.0
@@ -585,7 +587,7 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 			elif n_seated > 0 and pv != null and near_table(_seats_of(pv), float(me["x"]), float(me["z"]), int(me.get("level", 0)), tuning):
 				note = fetch_note(n_seated, -1.0, tuning)
 	elif status == "found":
-		hud.big_note = "FOUND"
+		hud.big_note = FOUND
 		if pose is Dictionary:
 			var pd: Dictionary = pose
 			look = Vector3(float(pd["x"]), float(pd["y"]) + Seek.MINDER_HEAD + 0.15, float(pd["z"]))

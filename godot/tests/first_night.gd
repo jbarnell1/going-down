@@ -211,6 +211,9 @@ static func _announcer() -> Node:
 	a.clock_ms = 0
 	a._rng.seed = 7
 	a.use_manifest(JSON.parse_string(FileAccess.get_file_as_string("res://assets/voice/manifest.json")))
+	# AV7A: the first ride line is chosen, not dealt: the longest (ride_3) runs so far into the first floor that a crew this
+	# quick has met its quota before the Tenant's line, on the old deck too. Which line is dealt is not what is tested here.
+	a.decks["ride"] = ["ride_1"]
 	return a
 
 func _screen(id: String, link: PlayLink) -> void:

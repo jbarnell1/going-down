@@ -311,6 +311,27 @@ The 25 masters are 44.1 kHz mono Vorbis. One-shots were trimmed with attack and 
 
 Careful openings play 10 dB below the usual Effects gain, for the searcher alone. The rushed cue plays at the furniture and a dropped item uses an 8 m range.
 
+## The Arboretum's warning (27 Dec)
+
+Whether the Groundskeeper is heard before he is seen. Twenty made-up gardens, the game's own rules and sound code, the
+four buses recorded apart, a player 13 to 17 m off with the way mostly through brush. A clink counts as heard when it
+stands 6 dB clear of the player's own steps and the garden in two third-octave bands or more. Seconds before the hit,
+median (least).
+
+- Running at him: heard 0.36 (0.26) before, 0.82 (0.68) now. Heard before he is drawn by 0.09 (0.02) before, 0.57 (0.45) now.
+- Standing still: heard 3.76 (3.64) before, 5.24 (4.71) now. Before he is drawn by 0.79 (0.00) before, 2.14 (1.08) now.
+
+What was wrong: his badges were mute until the garden's hush began, about 8 m from the player. Now every step of a charge
+clinks, from the first. And in 8 of the 20 runs a footfall of the runner's covered that first clink: while he clinks within
+16 m, the player's own steps and brush go back 6 dB (client/room_dip.gd's amount), and nothing else does: 0 of 20. No
+recording is new, and his badges are as loud as they were.
+
+The announcer hid it too, when a line was being said as he set off (one filmed run, seed 12: the second clink, a quarter of a
+second later, was the first to stand clear). So from the first clink of a charge within 16 m until he strikes, gives up or
+is 18 m off, no line starts for that player, and one being said stops and is said again from its start (client/main.gd
+charge_heard). A player further off, or already down, hears the voice as ever. For 4 s after such a hold only a
+danger's own lines start; a player who is down by then does not hear the broken line again (client/announcer.gd CALM_MS).
+
 ## Method
 
 Each WAV is decoded to mono 44.1 kHz with a 30 Hz high-pass, cut to its best part, silence trimmed, faded (4 ms in, 40-400 ms out), loops made seamless with an equal-power crossfade of their tail into their head, then normalised: files of 3 s and more by two-pass `loudnorm` (pass 1 measures; pass 2 with the measured values, `linear=true`, TP -1.5), shorter ones by the same linear gain from `ebur128` (loudnorm cannot gate them). Where the gain would push peaks past -1.5 dBTP a sample-peak limiter takes them down first. Encoded Ogg Vorbis q3; any encoder overshoot past -1.5 dBTP is taken off. Where loudnorm refused to stay linear, plain gain was used instead (never its dynamic mode).

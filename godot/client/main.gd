@@ -2521,6 +2521,13 @@ func inv_key(key: String) -> bool:
 func warned() -> bool:
 	return dangers_view != null and is_instance_valid(dangers_view) and dangers_view.warning
 
+## AV7A: whether the Groundskeeper is on a charge this player hears (client/groundskeeper_view.gd charge), on their feet:
+## like a danger's warning it has the voice's place, and only that: the prompt and the list stay. Every line waits, the
+## ones the reel lets through as well (announcer.gd HOLD_EXEMPT): they are the same voice, as loud. Once the player is
+## down it is over for them, and what the voice tells the downed is said.
+func charge_heard() -> bool:
+	return orderly is GroundskeeperView and (orderly as GroundskeeperView).charge and str((snap.get("me", {}) as Dictionary).get("status", "")) == "ok"
+
 ## PZ1: F at the two-view lock: asks the host to work the thing the prompt is about (sim/dangers/lens_lock.gd). False when
 ## the prompt on screen is not the lock's.
 func press_lock() -> bool:
@@ -3577,7 +3584,10 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	# IV1: while the ride-up reel or the prison's cassette plays, the voice's chatter waits for it.
 	var deck := get_node_or_null("ReactorStation")
 	announcer.hold_chatter = reel != null or (deck != null and deck.has_method("playing") and deck.playing())
-	announcer.hold_all = warned()   # BC2
+	announcer.hold_all = warned() or charge_heard()   # BC2, AV7A
+	announcer.me_down = str(me.get("status", "ok")) != "ok"
+	announcer.catch_on = _noise_on() or (caught_scene != null and bool(caught_scene.call(&"playing", now)))
+	announcer.under_the_smile(_picture_held(now))   # AV7A
 	hud.warned = warned()
 	# Nothing is said before the welcome (findables-and-day.md section 2: the car and the crew come first).
 	if not _welcome_armed:
@@ -3632,10 +3642,12 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		# at any seat, and eligible crew outside the car still get a vote prompt.
 		var view := lift._reel_view
 		hud.skip_line = view.status_text   # AV7V: in its own place, never a caption's last row
+		var spoken := hud.subtitle
 		hud.subtitle = view.caption() if bool(me.get("aboard", false)) else ""
-		# A danger line spoken over the reel keeps its words on screen, above the reel's.
-		if announcer.subtitle != "":
-			hud.subtitle = announcer.subtitle + ("\n" + hud.subtitle if hud.subtitle != "" else "")
+		# A line spoken over the reel keeps its words on screen, above the reel's (AV7A: whichever line it is: with nobody
+		# left the reel already runs behind the Minder's smile, and what the voice said with it had no caption).
+		if spoken != "":
+			hud.subtitle = spoken + ("\n" + hud.subtitle if hud.subtitle != "" else "")
 	hud.center_note = error_text if error_text != "" else ("WATCHING: YOU JOIN AT THE NEXT STOP" if not bool(s.get("playing", true)) else "")
 	hud.wheel_on = wheel_open
 	hud.wheel_labels = EMOTE_LABELS
@@ -4531,6 +4543,9 @@ func _show_down(s: Dictionary, now: int, dt: float, noise: bool) -> void:
 		hud.prompt = crew_watch.caption
 		hud.prompt_fill = -1.0
 		hud.watch_note = crew_watch.note
+		# AV7A: FOUND is said with the smile; it goes when the watched view has the picture (the rules' row stays "found").
+		if hud.big_note == HideView.FOUND and not _picture_held(now):
+			hud.big_note = ""
 		hud.tags = []
 	var block: Variant = s.get("downs")
 	down_view.show_spots(spots_root, (block as Dictionary)["spots"] if block is Dictionary else [])

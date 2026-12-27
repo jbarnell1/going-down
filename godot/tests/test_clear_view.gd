@@ -215,6 +215,8 @@ func _down_on_the_reactor(t: T, soft: bool) -> void:
 # 3. The Playroom, caught: the smile and FOUND have the picture first, and the keys work under them.
 
 const CaughtScene = preload("res://client/caught_scene.gd")
+const HideView = preload("res://client/hide_view.gd")
+const Stale = preload("res://tests/test_stale_lines.gd")
 
 func test_the_smile_comes_before_the_lifts_words(t: T) -> void:
 	var hud: Hud = Hud.new()
@@ -338,6 +340,8 @@ func _smile(t: T, friends: int) -> void:
 	var frames := 0
 	var pressed := false
 	var held_back := 0
+	var found_said := 0
+	var words_wait := 0
 	for i in 1500:
 		if game.caught_scene.started < 0 and frames == 0 and i % 60 == 0:
 			var o: Move.Body = game.link.rc.host.state.seek.minder.body
@@ -353,6 +357,8 @@ func _smile(t: T, friends: int) -> void:
 		if bad == "":
 			clean += 1
 			held_back += int(game.hud.prompt != "" or game.hud.watch_note != "" or game.hud.skip_line != "")
+			found_said += int(game.hud.big_note == HideView.FOUND)
+			words_wait += int(game.announcer._smile_ms >= 0)
 		else:
 			worst[bad.left(200)] = frames
 			clean = 0
@@ -372,7 +378,17 @@ func _smile(t: T, friends: int) -> void:
 	t.check(most >= 46, "%s: the 3D smile clear and whole for %d frames of sixty a second on end (of %d; else %s)" % [said, most, frames, worst])
 	t.check(held_back > 0, "%s: lines were held back under it" % said)
 	t.check(pressed, "%s: and a key was tried" % said)
+	t.check(found_said >= 44, "%s: FOUND is said with the smile (%d frames)" % [said, found_said])
+	t.check(words_wait >= 44, "%s: and the voice's words wait for it to end (%d frames)" % [said, words_wait])
 	Frames._frames(game, 12)
+	# AV7A: what the voice said with the smile is on the screen after it, alone too (there the ride's reel already runs).
+	var last: Dictionary = game.announcer.said_count.back()
+	t.eq(str(last["line"]), "grab", "%s: the voice said a line with the smile" % said)
+	t.check(game.hud.subtitle.begins_with(str(last["text"])) and not game.hud.beat_on(), "%s: and its caption is drawn after it (\"%s\")" % [said, game.hud.subtitle])
+	# AV7A: FOUND goes when the watched view begins, though the rules' row says "found" for ten seconds more.
+	t.eq(str(((game.snap.get("mySeek", {}) as Dictionary)).get("status", "")), "found", "%s: by the rules still found" % said)
+	t.check(game.crew_watch.watching and game.hud.big_note == "", "%s: watching, and FOUND is gone (\"%s\")" % [said, game.hud.big_note])
+	t.eq(game.announcer._smile_ms, -1, "%s: the voice's words are free again" % said)
 	if friends == 0:
 		t.check(game.wipe_on and float(game.tape_mat.get_shader_parameter("cctv")) == 0.0 and game.sub.scaling_3d_scale == 1.0 and is_equal_approx(game.cam.fov, game.VFOV), "alone: then the wipe's own scene, not through a security camera")
 	else:
@@ -396,6 +412,49 @@ func _smile(t: T, friends: int) -> void:
 		t.eq(game.cam_feed.cycles, rounds + 1, "with no key pressed the next camera comes")
 	game.free()
 	Session.deck = original
+
+## AV7A: what the voice says as the Minder takes someone is read in full once the smile is over, and no other line starts
+## under it.
+func test_a_line_said_under_the_smile_has_its_caption_after_it(t: T) -> void:
+	for id: String in ["grab_1", "grab_2", "grab_3"]:
+		var a := Stale._ann("smile-" + id, "playroom")
+		a.decks["grab"] = [id]
+		a.under_the_smile(true)
+		t.eq(a.say_grab(HideView.LINE_MS), id, "the grab's line is said at once, with the smile")
+		var text := str(a.lines[id].plain)
+		for i in 24:
+			a.clock_ms += 50
+			a.under_the_smile(true)
+			a.update()
+		a.under_the_smile(false)
+		t.eq(a.shown(), text, "%s: the caption stands right after it" % id)
+		var ms := 0
+		while a.shown() == text and ms < 9000:
+			ms += 50
+			a.clock_ms += 50
+			a.under_the_smile(false)
+		t.check(ms >= a._length_ms(id, 0) - 50 and ms >= HideView.LINE_MS - 50, "%s: for as long as the line is (%d ms)" % [id, ms])
+		a.free()
+	# With nothing of the count being said, another line waits for the smile's end, and is then said.
+	var w := Stale._ann("smile-wait", "playroom")
+	w.under_the_smile(true)
+	w.request("taken")
+	for i in 24:
+		w.clock_ms += 50
+		w.under_the_smile(true)
+		w.update()
+	t.check(not Stale._said(w, "taken"), "no other line starts under the smile")
+	w.under_the_smile(false)
+	Stale._run(w, 300)
+	t.check(Stale._said(w, "taken") and w.shown() != "", "it is said after it, with its caption")
+	w.free()
+	# The recordings are longer than the caption used to be.
+	var b := Stale._ann("smile-real", "playroom")
+	b.fake = false
+	for v: String in ["bella", "brian"]:
+		b.voice = v
+		t.check(b._said_ms("grab_3") > 3500, "%s's party line is %d ms" % [v, b._said_ms("grab_3")])
+	b.free()
 
 func test_the_last_caption_and_the_skip_line_have_places_of_their_own(t: T) -> void:
 	for size: Vector2 in [Vector2(1280, 720), Vector2(640, 360), Vector2(1920, 1080)]:

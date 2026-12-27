@@ -184,6 +184,14 @@ const WARD_PRIORITY := 3
 ## Lines whose words are no longer true anywhere: "Welcome back to the surface" (the prison is under the lid) and
 ## "storage halls" (there are none). Kept as recordings, never dealt.
 const RETIRED := ["banked_3", "ride_2"]
+## AV7A: "keep your arms, legs and hopes inside the car. Going down shortly" was one of the greetings, and a greeting is
+## said as the doors open: the crew walked off under it. It is a line of the ride down, said only while the car is shut:
+## it starts early enough to be over when the doors open (IN_THE_CAR, _in_time), or another ride line is said instead.
+const MOVED := {"board_5": "ride"}
+const IN_THE_CAR := ["board_5"]
+## The car's ride down, ms (sim/run.gd RIDE_TIME): its doors are shut at least this long.
+const CAR_SHUT_MS := 6000
+var _doors_due := -1
 ## "Call any time" and "press the button": never where the call is locked (the floor quota, or the Reactor's power).
 const CALL_ANY_TIME := ["left_1", "left_5"]
 
@@ -249,6 +257,20 @@ var hold_chatter := false
 ## BC2: a danger beside this player gives its warning by sound (client/dangers/dangers_view.gd warning): no line of any
 ## kind starts, and one being said stops and is said again afterwards.
 var hold_all := false
+## AV7A: after such a hold only the HOLD_EXEMPT moments may start for CALM_MS; everything else waits, its life standing
+## still, so that no old line comes back over a strike. And for a player who is down, taken or out by then (me_down) the
+## lines the hold broke off are dropped, not repeated, and the rest wait until CALM_MS after the catch's scene (catch_on)
+## is over. Both are set by client/main.gd with hold_all, each frame. The same goes for the captions (_hold_step).
+const CALM_MS := 4000
+var me_down := false
+var catch_on := false
+var _holding := false
+var _hold_ms := 0
+var _calm_until := -1
+## A caption with no voice (not the count's, which is said): it waits like a line; and whether a hold broke it off.
+var _caption_mute := false
+var _caption_cut := ""
+var _deal_cut := ""
 const BRIEF_MS := 8000
 const BRIEF_AFTER_MS := 900
 var _brief := ""
@@ -341,6 +363,8 @@ func use_manifest(m: Dictionary) -> void:
 	for mo: String in m.moments:
 		priority[mo] = int(m.moments[mo].priority)
 	for l: Dictionary in m.lines:
+		if MOVED.has(l.id):
+			l["moment"] = MOVED[l.id]
 		lines[l.id] = l
 		if not by_moment.has(l.moment):
 			by_moment[l.moment] = []
@@ -390,6 +414,8 @@ func start_run(new_night := true, night_key := "") -> void:
 	queue.clear()
 	_later.clear()
 	_after_count.clear()
+	_holding = false
+	_calm_until = -1
 	blackout_on = false
 	var now := _ms()
 	if new_night:
@@ -483,6 +509,10 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 			"crewNoisy":
 				hush()
 			"doorsOpened":
+				_doors_due = -1
+				if IN_THE_CAR.has(str(current.get("id", ""))):
+					_cut()
+				queue = queue.filter(func(q: Dictionary) -> bool: return not IN_THE_CAR.has(str(q.id)))
 				if e.reason == "arrival":
 					_arrival(int(e.depth), first_depth, now)
 			"rodeDown", "rodeUp":
@@ -494,6 +524,7 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 				if e.reason == "unloaded" or e.reason == "empty":
 					request("left")
 				elif e.reason == "ride" and not refused:
+					_doors_due = now + CAR_SHUT_MS
 					# The night's first ride down of its first day (with the day quota on the monitor): hint_day
 					# in place of the ride line; refused, the ride line plays. FT1: the practice car's ride is not
 					# one, and after a practice floor the day line stays unsaid (the monitor shows it).
@@ -606,6 +637,7 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 				else:
 					caption = QUOTA_CAPTION
 					caption_until = now + EXPIRE_MS
+					_caption_mute = true
 
 ## FT1: the car is here: the BANK and DOWN line while BANK is open, else the one about boarding; false when neither may.
 func _boarding_hint() -> bool:
@@ -727,7 +759,7 @@ func say_grab(ms: int) -> String:
 	if id == "":
 		return ""
 	last_of["grab"] = id
-	say_count("grab", str(lines[id].plain), ms, -1, 0, id)
+	say_count("grab", str(lines[id].plain), maxi(ms, _said_ms(id)), -1, 0, id)
 	return id
 
 func _search_protected(now: int) -> bool:
@@ -774,6 +806,7 @@ func say_count(line: String, text: String, ms: int, number := -1, length := 0, l
 		_fake_until["number"] = 0
 	caption = text
 	caption_until = now + ms
+	_caption_mute = false
 	var id := line_id
 	if id != "":
 		pass
@@ -864,6 +897,7 @@ var _deal_wait_until := -1
 var _deal_lines: Array[String] = []
 var _deal_ids: Array[String] = []
 var _deal_caption := ""
+var _deal_id := ""
 var _deal_until := 0
 ## Recorded clips played on their own player (the deal's lines, the Reactor's no-power line, the hush): {id, path,
 ## found, at}. A clip whose file is missing is a caption only (tests read this).
@@ -951,9 +985,11 @@ func play_clip(id: String) -> int:
 ## The deal's line on screen now ("" for none).
 func deal_shown() -> String:
 	var now := _ms()
-	if now >= _deal_until and not _deal_lines.is_empty() and not hold_all and not briefing():
+	if now >= _deal_until and not _deal_lines.is_empty() and not _calming(now) and not briefing():
 		_deal_caption = _deal_lines.pop_front()
 		var id: String = _deal_ids.pop_front()
+		_deal_id = id
+		_deal_cut = ""
 		# PT4-LIFT: a line not in the manifest is a caption; it is voiced only when nothing else is speaking.
 		var length := play_clip(id) if id != "" and not speaking() else 0
 		_deal_until = now + maxi(maxi(DEAL_LINE_MS, 55 * _deal_caption.length()), length + 600)
@@ -973,7 +1009,7 @@ func shown(floor_quota: Variant = null) -> String:
 " + deal if deal != "" else "")
 	if deal != "":
 		return deal
-	return caption if _ms() < caption_until else ""
+	return caption if _ms() < caption_until and not (_caption_mute and _calming(_ms())) else ""
 
 ## Whether any voice is playing (the beds duck under it).
 func speaking() -> bool:
@@ -1075,6 +1111,7 @@ func tenant_beat(moment: String, minutes: int) -> String:
 	else:
 		caption = text
 		caption_until = now + EXPIRE_LONG_MS
+		_caption_mute = true
 	return text
 
 ## Whether a line of `moment` is queued or being said.
@@ -1109,6 +1146,7 @@ func request(moment: String, expire_ms := EXPIRE_MS, caption2 := "", only_id := 
 		if only_id != "":
 			caption = caption2
 			caption_until = _ms() + expire_ms
+			_caption_mute = true
 		return
 	var now := _ms()
 	request_log.append({"moment": moment, "id": id, "at": now, "place": place})
@@ -1241,8 +1279,35 @@ func _length_ms(id: String, fallback: int) -> int:
 	var words := str(lines[id].plain).split(" ", false).size()
 	return maxi(1000, int(words * 400.0) + 400)
 
+## AV7A: whether line `id` started now is over before the car's doors can open.
+func _in_time(id: String, now: int) -> bool:
+	return now + _said_ms(id) <= _doors_due
+
+## How long line `id` is said for: its recording in this player's voice, ms (a test's estimate where nothing is played).
+func _said_ms(id: String) -> int:
+	var path := voice_path(id)
+	var stream := load(path) as AudioStream if not fake and ResourceLoader.exists(path) else null
+	return int(stream.get_length() * 1000.0) if stream != null else _length_ms(id, 0)
+
+## AV7A: this frame the Minder's smile has the picture and no caption is drawn (client/hud.gd first_beat; client/main.gd,
+## each frame before update). A caption's time stands still under it, so it is read whole right after, and no other line
+## starts until the smile is over: its words would not be seen.
+var _smile_ms := -1
+
+func under_the_smile(on: bool) -> void:
+	var now := _ms()
+	if on:
+		if _smile_ms >= 0:
+			if caption_until > _smile_ms:
+				caption_until += now - _smile_ms
+			if _deal_until > _smile_ms:
+				_deal_until += now - _smile_ms
+		hold_lines(100)
+	_smile_ms = now if on else -1
+
 func update() -> void:
 	var now := _ms()
+	_hold_step(now)
 	if fake and not current.is_empty() and now >= int(_fake_until["main"]):
 		_on_finished()
 	# What is due: hints asked for later, and hints waiting for a count line to end.
@@ -1268,6 +1333,7 @@ func update() -> void:
 		elif TENANT_CAPTIONS.has(str(l.id)) and not by_moment.has(str(l.id)):
 			caption = TENANT_CAPTIONS[str(l.id)]
 			caption_until = now + EXPIRE_LONG_MS
+			_caption_mute = true
 		else:
 			request(str(l.id), int(l.get("expire", EXPIRE_MS)))
 	if not friend_up and _waiting("hint_down_you"):
@@ -1311,7 +1377,7 @@ func update() -> void:
 	# The reel or the cassette is playing: chatter waits for it (its life stands still meanwhile), and a chatter
 	# line already speaking stops and waits again. Danger lines and the wipe still speak.
 	_brief_step(now)
-	if hold_chatter or hold_all or briefing():
+	if hold_chatter or _calming(now) or briefing():
 		if _held_last >= 0:
 			for q: Dictionary in queue:
 				if not _may_speak_held(str(q.moment)):
@@ -1321,6 +1387,8 @@ func update() -> void:
 			var again := current.duplicate()
 			again.erase("undo")
 			again["expires"] = now + EXPIRE_LONG_MS
+			if hold_all:
+				again["held_cut"] = true
 			_cut()
 			queue.append(again)
 			_sort_queue()
@@ -1345,7 +1413,7 @@ func update() -> void:
 	var pick := -1
 	for i in queue.size():
 		var q: Dictionary = queue[i]
-		if (hold_chatter or hold_all or briefing()) and not _may_speak_held(str(q.moment)):
+		if (hold_chatter or _calming(now) or briefing()) and not _may_speak_held(str(q.moment)):
 			continue
 		if bool(q.get("after_search", false)) and busy:
 			continue
@@ -1357,6 +1425,13 @@ func update() -> void:
 		return
 	var next: Dictionary = queue[pick]
 	queue.remove_at(pick)
+	next.erase("held_cut")
+	if IN_THE_CAR.has(str(next.id)) and not _in_time(str(next.id), now):
+		if bool(next.get("hushed", false)):
+			return
+		next["id"] = _deal(str(next.moment))   # the deck does not hold it twice
+		if str(next.id) == "" or IN_THE_CAR.has(str(next.id)):
+			return
 	if fake:
 		_fake_until["main"] = now + _length_ms(str(next.id), 2000)
 	else:
@@ -1396,7 +1471,7 @@ func _brief_step(now: int) -> void:
 	if _brief == "":
 		return
 	var others := now < _deal_until or not _deal_lines.is_empty() or now < caption_until
-	if hold_all or not current.is_empty() or speaking() or _brief_until < 0 and others:
+	if _calming(now) or not current.is_empty() or speaking() or _brief_until < 0 and others:
 		_brief_until = -1
 		_silent_since = -1
 	elif _brief_until >= 0:
@@ -1406,6 +1481,50 @@ func _brief_step(now: int) -> void:
 		_silent_since = now
 	elif now - _silent_since >= BRIEF_AFTER_MS:
 		_brief_until = now + BRIEF_MS
+
+## AV7A: whether chatter waits now for a warning, or for the calm after it.
+func _calming(now: int) -> bool:
+	return hold_all or now < _calm_until
+
+## AV7A: each update, before anything may start (see CALM_MS). What the hold takes off besides the line being said
+## (update): a dealt line and its clip (they come back whole), a hush, and a caption with no voice (it stands still).
+func _hold_step(now: int) -> void:
+	if hold_all and not _holding:
+		if now < _deal_until:
+			_deal_lines.push_front(_deal_caption)
+			_deal_ids.push_front(_deal_id)
+			_deal_until = 0
+			_deal_cut = _deal_caption
+			_stop_clip()
+		if now < _hush_until:
+			_stop_clip()
+			_hush_until = now
+		_caption_cut = caption if _caption_mute and now < caption_until else ""
+	elif _holding and not hold_all:
+		_calm_until = now + CALM_MS
+	if _calming(now) and _caption_mute and _hold_ms > 0 and caption_until > _hold_ms:
+		caption_until += now - _hold_ms
+	_holding = hold_all
+	_hold_ms = now
+	if hold_all or not _calming(now):
+		return
+	if catch_on:
+		_calm_until = now + CALM_MS
+	if me_down:
+		# The run's end is told whatever broke it off.
+		queue = queue.filter(func(q: Dictionary) -> bool: return not bool(q.get("held_cut", false)) or str(q.moment) == "wipe")
+		if _deal_cut != "" and not _deal_lines.is_empty() and _deal_lines[0] == _deal_cut:
+			_deal_lines.pop_front()
+			_deal_ids.pop_front()
+		if _caption_cut != "" and _caption_mute and caption == _caption_cut:
+			caption_until = 0
+		_deal_cut = ""
+		_caption_cut = ""
+
+func _stop_clip() -> void:
+	if not fake and clip_player != null:
+		clip_player.stop()
+	_fake_until["clip"] = 0
 
 ## Whether a line of `moment` is said although the voice is held.
 func _may_speak_held(moment: String) -> bool:
