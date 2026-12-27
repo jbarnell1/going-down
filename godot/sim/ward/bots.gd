@@ -316,6 +316,8 @@ static func stay(seed_value: int, crew_n: int, skill: StringName, opts: Dictiona
 	# RR1: the solid, crawling Rigger (sim/ward/roam.gd; opts.roam), his chase included.
 	if opts.get("roam", false):
 		w.enable_roam()
+		# AV7C: he must come close before he grabs out of doors (opts.near).
+		w.roam.near = opts.get("near", false) == true
 	w.crew_size = crew_n
 	var trace: bool = opts.get("trace", false)
 	var clock0 := Time.get_ticks_msec()

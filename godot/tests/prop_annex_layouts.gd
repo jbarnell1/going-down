@@ -101,7 +101,7 @@ func test_the_flag(t: T) -> void:
 		if m["name"] == "_init":
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
-	t.eq(names[-4], "with_annex2_", "the last parameter of HostRules._init but PY4's deep_pay_ and chase_share_ and BC1's assignments_")
+	t.eq(names[-5], "with_annex2_", "the last parameter of HostRules._init but PY4's deep_pay_ and chase_share_ BC1's assignments_ and AV7C's rigger_near_")
 	var args: Array = [true, 1, Places.FULL]
 	while args.size() < names.find("with_annex2_"):
 		args.append(Sk.plain_default(names[args.size()]))

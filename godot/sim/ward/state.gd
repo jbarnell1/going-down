@@ -94,6 +94,8 @@ const CHASE_GAP := Roam.CHASE_GAP
 const CHASE_GAIN := Roam.CHASE_GAIN
 const CHASE_TOP := Roam.CHASE_TOP
 const REACH_PAUSE := Roam.REACH_PAUSE
+const REACH_NEAR := Roam.REACH_NEAR
+const CHASE_GIVE_UP := Roam.CHASE_GIVE_UP
 const FEEL := Roam.FEEL
 ## RR1: the crew's speeds this tick (flat metres a second, by id), for the chase.
 var _speeds := {}

@@ -304,10 +304,13 @@ const ROWS: Array = [
 	[&"rigger.feel", &"rigger", "FEELS EACH ROOM FOR, CRAWLING", "how long his hand stays at the end of its reach into a room", "s", 4.5, 0.0, 8.0, 0.1, &"now", &"RR1", F],
 	[&"rigger.openings", &"rigger", "OPENINGS A VISIT", "windows and doors he may move between on one visit to a house", "openings", 2.0, 1.0, 3.0, 1.0, &"now", &"RR1", W],
 	[&"rigger.loud", &"rigger", "CHASES AFTER NOISES", "noises he hears from one player out of doors within 5 s that start a chase; 0 is never", "noises", 3.0, 0.0, 10.0, 1.0, &"now", &"RR1", W],
-	[&"rigger.chase_time", &"rigger", "CHASES FOR", "seconds he follows a loud player before he stops to reach", "s", 8.0, 1.0, 30.0, 0.5, &"now", &"RR1", F],
+	[&"rigger.chase_time", &"rigger", "CHASES FOR", "seconds from his first coming within reach of a loud player until he stops to grab", "s", 8.0, 1.0, 30.0, 0.5, &"now", &"RR1", F],
 	[&"rigger.chase_gap", &"rigger", "KEEPS BACK DURING A CHASE", "the nearest his body comes to the player he chases", "m", 6.0, 3.0, 15.0, 0.5, &"now", &"RR1", F],
 	[&"rigger.chase_gain", &"rigger", "GAINS ON A PLAYER AT", "how much faster than the player he goes per metre beyond that gap", "1/s", 0.8, 0.0, 3.0, 0.1, &"now", &"RR1", F],
 	[&"rigger.chase_top", &"rigger", "CHASES AT MOST AT", "his top speed in a chase", "m/s", 5.5, 1.0, 10.0, 0.25, &"now", &"RR1", F],
+	# AV7C: he must be close before he grabs out of doors (the run flag rigger_near). Read only with that flag on.
+	[&"rigger.reach_near", &"rigger", "GRABS OUT OF DOORS FROM WITHIN", "his shoulder this near a player he chases, with nothing solid between, before he can grab", "m", 7.4, 3.0, 20.0, 0.1, &"now", &"AV7C", F],
+	[&"rigger.chase_give_up", &"rigger", "GIVES UP A CHASE AFTER", "seconds of a chase he spends out of reach of the player before he stops following", "s", 30.0, 5.0, 120.0, 1.0, &"now", &"AV7C", F],
 	# VC1: who hears a player's real voice (the run flag voice; sim/run.gd "VC1"). 0 is deaf to voices. Read only with
 	# the flag on. The Orderly and the Temp never hear a voice (Stillness, Lonely).
 	[&"rigger.voice_reach", &"rigger", "HEARS TALKING WITHIN", "a talking voice this near the house he is at (a whisper less, a shout more); 0 is never", "m", 9.0, 0.0, 30.0, 0.5, &"now", &"VC1", F],
@@ -708,7 +711,7 @@ const ROWS: Array = [
 ]
 
 ## The pieces whose rows the rules read today (`wired`). LS4, LS5 and LS6 add theirs as they wire them.
-const WIRED_PIECES: Array[StringName] = [&"LS1", &"AR5", &"DF1", &"WD1", &"RR1"]
+const WIRED_PIECES: Array[StringName] = [&"LS1", &"AR5", &"DF1", &"WD1", &"RR1", &"AV7C"]
 ## Rows of later pieces the rules already read (wired one group at a time, each with its proof).
 const WIRED_IDS: Array[StringName] = [
 	&"groundskeeper.tilt", &"groundskeeper.beat", &"groundskeeper.sweep", &"groundskeeper.turn",

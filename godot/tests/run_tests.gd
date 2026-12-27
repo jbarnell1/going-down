@@ -70,6 +70,8 @@ const FILES: Array[String] = [
 	"prop_rigger_graph",
 	"test_rigger_graph_steps",
 	"prop_rigger_roam",
+	# AV7C: he must be close before he grabs out of doors.
+	"prop_rigger_near", "test_rigger_near_view",
 	"prop_rigger_quota",
 	"test_orderly_v2",
 	"test_ward_route",

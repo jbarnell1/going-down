@@ -234,6 +234,8 @@ const PROOFS := {
 	&"rigger.chase_gain": "test_rigger_roam_numbers",
 	&"rigger.chase_top": "test_rigger_roam_numbers",
 	&"rigger.reach_pause": "test_rigger_roam_numbers",
+	&"rigger.reach_near": "test_rigger_near_numbers",
+	&"rigger.chase_give_up": "test_rigger_near_numbers",
 	# RX2: the Reactor by crew size, the crawlers' distance, the catcher over its catch.
 	&"reactor.alone_scale": "test_reactor_crew_numbers",
 	&"reactor.pair_scale": "test_reactor_crew_numbers",
@@ -414,7 +416,7 @@ const MORE: Array[StringName] = [
 	&"reactor.power_hold", &"reactor.wake_after", &"reactor.wake_gap", &"reactor.crawl_time", &"reactor.crawl_speed", &"reactor.run_speed",
 	&"ward.lift_minutes", &"rigger.call_heard", &"rigger.cut_heard", &"ward.lift_clock", &"ward.carry_time", &"ward.cut_time", &"ward.spread", &"ward.rise", &"ward.quota", &"ward.hide_most",
 	&"rigger.steps_reach", &"rigger.click_reach", &"rigger.open_heard", &"rigger.door_heard", &"rigger.move_on", &"rigger.record_inside", &"rigger.room_warn", &"rigger.probe", &"rigger.arm_speed", &"rigger.alone_arm_speed", &"rigger.arm_back",
-	&"rigger.climb_speed", &"rigger.crawl_speed", &"rigger.lair_speed", &"rigger.linger", &"rigger.opening_time", &"rigger.feel", &"rigger.openings", &"rigger.loud", &"rigger.chase_time", &"rigger.chase_gap", &"rigger.chase_gain", &"rigger.chase_top", &"rigger.reach_pause",
+	&"rigger.climb_speed", &"rigger.crawl_speed", &"rigger.lair_speed", &"rigger.linger", &"rigger.opening_time", &"rigger.feel", &"rigger.openings", &"rigger.loud", &"rigger.chase_time", &"rigger.chase_gap", &"rigger.chase_gain", &"rigger.chase_top", &"rigger.reach_pause", &"rigger.reach_near", &"rigger.chase_give_up",
 	&"reactor.alone_scale", &"reactor.pair_scale", &"reactor.crawl_keep", &"reactor.feed", &"reactor.stand_off",
 	&"reactor.senses", &"reactor.sight_dark", &"reactor.sight_lit", &"reactor.sight_glow", &"reactor.sight_creep", &"reactor.lamp_glow", &"reactor.hear_walk", &"reactor.hear_sprint", &"reactor.hear_socket", &"reactor.search_time", &"reactor.seek_time", &"reactor.search_speed", &"reactor.noise_draws",
 	&"reactor.hear_wall", &"reactor.lunge_range", &"reactor.lunge_speed", &"reactor.wake_alone", &"reactor.wake_pair", &"reactor.wake_late", &"reactor.flinch", &"reactor.board",
@@ -617,6 +619,8 @@ static func game_values() -> Dictionary:
 		&"rigger.chase_gain": WardState.CHASE_GAIN,
 		&"rigger.chase_top": WardState.CHASE_TOP,
 		&"rigger.reach_pause": WardState.REACH_PAUSE,
+		&"rigger.reach_near": WardState.REACH_NEAR,
+		&"rigger.chase_give_up": WardState.CHASE_GIVE_UP,
 		&"reactor.alone_scale": StationRules.ALONE_SCALE,
 		&"reactor.pair_scale": StationRules.PAIR_SCALE,
 		&"reactor.crawl_keep": StationRules.CRAWL_KEEP,
@@ -790,7 +794,7 @@ func test_registry_rows(t: T) -> void:
 	# PY1 added the three cycle rows of pay and quota (earning).
 	# QB1 added the Groundskeeper's three pay rows and the Ward's share of the quota.
 	# PAY2 added what the Annex asks (two) and what one visit pays hiders on the Ward.
-	t.eq(rows.size(), 288, "rows in the registry (PY4 added how near a friend shares a chase, OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
+	t.eq(rows.size(), 290, "rows in the registry (AV7C added how close the Rigger comes and when he gives up, two, PY4 added how near a friend shares a chase, OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -838,7 +842,7 @@ func test_registry_rows(t: T) -> void:
 		if TEN.has(s.id) or MORE.has(s.id) or KEEPER_SIX.has(s.id):
 			want.append(s.id)
 	t.check(wired == want and want.size() == TEN.size() + MORE.size() + KEEPER_SIX.size(), "the wired rows are exactly those of LS1 and the groups wired since, in order: %s" % str(wired))
-	t.eq(by_group.get(&"residents", 0), 133, "residents (PY4 added how near a friend shares a chase, PAY2 added what the Annex asks and what one chase pays, three, QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
+	t.eq(by_group.get(&"residents", 0), 135, "residents (AV7C added two Rigger rows, PY4 added how near a friend shares a chase, PAY2 added what the Annex asks and what one chase pays, three, QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
 	t.eq(by_group.get(&"lift", 0), 22, "the lift and the dark (and what one visit pays hiders, PAY2, the Ward's quota, QB1, its lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
 	t.eq(by_group.get(&"players", 0), 44, "players (DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
 	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
@@ -3268,6 +3272,10 @@ func test_rigger_numbers(t: T) -> void:
 ## RR1: the Rigger's crawl and chase (tests/prop_rigger_roam.gd settings_proof).
 func test_rigger_roam_numbers(t: T) -> void:
 	(load("res://tests/prop_rigger_roam.gd") as GDScript).call("settings_proof", t)
+
+## AV7C: how close he must be to grab out of doors, and when he gives up (tests/prop_rigger_near.gd settings_proof).
+func test_rigger_near_numbers(t: T) -> void:
+	(load("res://tests/prop_rigger_near.gd") as GDScript).call("settings_proof", t)
 
 ## MOVE1: the hop's four rows, read by sim/leap.gd: on by default since MOVE2; each number moves what the rules use.
 func test_move_hop_settings(t: T) -> void:

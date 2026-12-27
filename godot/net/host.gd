@@ -1050,6 +1050,8 @@ func start_ward_review(review_seed: int, place_crew := false) -> void:
 			_ward_review.enable_roam(false, _roam_build)
 		else:
 			_ward_review.enable_roam()
+		# AV7C: he must be close before he grabs out of doors (the run's rigger_near).
+		_ward_review.roam.near = state.rigger_near
 	_ward_plan = state.plan
 	_ward_use.clear()
 	# WC1: the lift called from its station, unless the host has the clock back (ward.lift_clock, read now), and the web.

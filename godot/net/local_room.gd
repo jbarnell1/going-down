@@ -439,7 +439,9 @@ func start_run() -> void:
 		# PY4: friends share the Annex's chase, the full deck (chase_share=0 switches it off).
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.chase_share_by_arg(),
 		# BC1: required jobs, the Clinic's bed count, the full deck (assignments=0 switches them off).
-		Session.deck == Places.FULL and not _orientation_playtest and HostRules.assignments_by_arg())
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.assignments_by_arg(),
+		# AV7C: the Rigger must be close before he grabs out of doors, the full deck (rigger_near=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.rigger_near_by_arg())
 	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
 	if HostRules.hoist_alone_by_arg():
 		rules.add_hoist()

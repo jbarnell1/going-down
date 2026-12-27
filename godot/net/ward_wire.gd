@@ -28,6 +28,9 @@ static func encode(s: Dictionary) -> Array:
 		var r: Dictionary = s.rigger
 		extras = (extras as Dictionary).duplicate() if extras is Dictionary else {}
 		extras["rigger"] = [r.at, r.rot, ON.find(r.on), r.out, r.opening, r.chase, r.reachAt, r.rearAt]
+		# AV7C: how far he reaches out of doors, only with the run flag rigger_near.
+		if r.has("near"):
+			(extras["rigger"] as Array).append(r.near)
 	if extras != null:
 		if out.size() == 13:
 			out.append(false)
@@ -177,7 +180,7 @@ static func _point(p: Variant) -> bool:
 	return true
 
 static func _rigger(raw: Variant) -> Dictionary:
-	if not raw is Array or raw.size() != 8:
+	if not raw is Array or raw.size() < 8 or raw.size() > 9:
 		return {}
 	var r: Array = raw
 	if not r[0] is Array or r[0].size() != 3 or not r[1] is Array or r[1].size() != 4:
@@ -192,7 +195,12 @@ static func _rigger(raw: Variant) -> Dictionary:
 		return {}
 	if not _time(r[6]) or not _time(r[7]):
 		return {}
-	return {"at": r[0], "rot": r[1], "on": ON[int(r[2])], "out": r[3], "opening": int(r[4]), "chase": r[5], "reachAt": float(r[6]), "rearAt": float(r[7])}
+	var out := {"at": r[0], "rot": r[1], "on": ON[int(r[2])], "out": r[3], "opening": int(r[4]), "chase": r[5], "reachAt": float(r[6]), "rearAt": float(r[7])}
+	if r.size() == 9:
+		if not _numeric(r[8]) or float(r[8]) < 0.0 or float(r[8]) > 100.0:
+			return {}
+		out["near"] = float(r[8])
+	return out
 
 static func _numeric(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value))

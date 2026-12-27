@@ -1559,6 +1559,9 @@ class RunState:
 	## 0 to 100, whoever is not in it is whole) is the Playroom's on a floor with one. Off: nothing below reads them.
 	var assignments := false
 	var health: Dictionary = {}
+	## AV7C, the Rigger must be close before he grabs out of doors (with_rigger_near; net/host.gd gives it to the Ward it
+	## starts, sim/ward/roam.gd `near`). Off: nothing reads it.
+	var rigger_near := false
 	## PAY2, the Ward: [the Rigger's visit, {player id: what they recorded of it from a hiding place}]. Replaced, never edited.
 	var ward_hid: Array = [-1, {}]
 	## PAY2, the Annex: {player id: what they recorded of the chase that runs at them}. Replaced, never edited.
@@ -1581,6 +1584,7 @@ class RunState:
 		s.play_hid = play_hid
 		s.fair_pay = fair_pay
 		s.assignments = assignments
+		s.rigger_near = rigger_near
 		s.health = health
 		s.ward_hid = ward_hid
 		s.chase_got = chase_got
@@ -2270,6 +2274,12 @@ static func with_chase_share(s0: RunState) -> RunState:
 static func with_assignments(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.assignments = true
+	return s
+
+## Turns AV7C on (see rigger_near).
+static func with_rigger_near(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.rigger_near = true
 	return s
 
 ## Whether this floor has a job that has to be done before the lift comes, and it is not.

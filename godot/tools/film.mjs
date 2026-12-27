@@ -14,6 +14,7 @@
 //             it, stand still. The Hanging Ward (floor 6): out of the first house and over a walkway, a sprint out of doors (which
 //             the Rigger hears), walk on, stand still. The Reactor (floor 7): to one of the four while the lights hold (the clip starts
 //             --lead seconds, 14, before they fail), stay, back away, stand still, and once down crawl off and look round. Other floors: as the Annex.
+//             --flee=1: on the Ward, once he rears, the player runs the way that leads farthest from him.
 //             --skip=<s>: the clip starts that long after the doors open (a long walk there is not filmed).
 //             The json also has `heard` and `seen` (which sound or figure, how far), `scripted` (what the player did and when).
 //   beds      BC1: the Clinic's required job done by one player (tools/bed_job.mjs): the register, the bands, both patients
@@ -259,7 +260,31 @@ try {
         const p = ahead();
         if (near && near.d < 40) lookAt(pos(near), eye()); else if (p) { goal = towards(p.x, p.z); up = 0; }
         if (await along(false, 0.6)) { back = !back; await wayTo(back ? spot.near : spot.far); }
-        if (events.ward_rear !== undefined) { await cmd('stopmove'); did('stands still and looks at it'); }
+        if (events.ward_rear !== undefined) {
+          await cmd('stopmove');
+          if (arg('flee', '0') !== '1') did('stands still and looks at it');
+          else {
+            // Of the ways to the walkways' ends, the one that has the player farthest from him 5 m along it.
+            const from = near ? pos(near) : spot.near;
+            let best = null;
+            for (const b of (await json('wardat')).bridges ?? []) for (const q of [b.path[0], b.path.at(-1)]) {
+              if (!(await wayTo({ x: q[0], y: q[1], z: q[2] }))) continue;
+              let gone = 0, i = 0;
+              while (i < path.length - 1 && gone < 5) { gone += flat(path[i], path[i + 1]); i++; }
+              const off = Math.hypot(path[i].x - from.x, path[i].y - from.y, path[i].z - from.z);
+              if (!best || off > best.off) best = { off, path };
+            }
+            if (best) { path = best.path; leg = 0; }
+            did('sees him rear and runs');
+          }
+        }
+      } else if (stage === 'sees him rear and runs') {
+        // --flee=1 (AV7C): a third of a second to understand it, then the way chosen above, looking where it runs.
+        // From 0.8 s on it looks back over its shoulder: his arm goes out 1.5 s after he rears.
+        const p = ahead(); if (p) goal = towards(p.x, p.z);
+        up = 0;
+        if (near && age() > 0.8) lookAt(pos(near), eye());
+        if (age() > 0.35 && (await along(true) || age() > 4)) { await cmd('stopmove'); did('looks back at it'); }
       } else if (near) lookAt(pos(near), eye());
     }
   }

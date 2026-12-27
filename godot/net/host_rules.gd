@@ -231,10 +231,14 @@
 #  - PY4, `chase_share`, the parameter after `deep_pay_`: off unless asked, and only with `lonely`. While the Temp's chase
 #    pays the player it runs at, friends near them with the instrument up share that pay (sim/run.gd "PY4"). The game's
 #    rooms ask for it unless started with `chase_share=0` (chase_share_by_arg). Off: nothing changes.
-#  - BC1, `assignments`, the last parameter: off unless asked. Some floors have one required job (sim/assignment.gd; the
+#  - BC1, `assignments`, the parameter after `chase_share_`: off unless asked. Some floors have one required job (sim/assignment.gd; the
 #    first is the Clinic's bed count, sim/dangers/bed_count.gd): the lift comes when the floor's pay is recorded AND the job
 #    is done. prepare() adds the job's kind to the run's dangers and turns the lift's asking on. In the game's rooms unless
 #    started with `assignments=0` (assignments_by_arg), alone with the full deck. Off: every floor and lift is as it was.
+#  - AV7C, `rigger_near`, the last parameter: off unless asked, and only with `rigger_roam`. Out of doors on the Ward the
+#    Rigger has to come close, with nothing solid between, before he rears and before his arm takes anybody
+#    (sim/ward/roam.gd `near`). The game's rooms ask for it unless started with `rigger_near=0` (rigger_near_by_arg), alone
+#    with the full deck. Off: he rears and takes as before, from wherever he is.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -419,6 +423,8 @@ var deep_pay: bool
 var chase_share: bool
 ## BC1: required jobs (sim/assignment.gd).
 var assignments := false
+## AV7C: the Rigger must be close before he grabs out of doors (see the header).
+var rigger_near := false
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -458,7 +464,8 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		terminal_: bool = false, all_aboard_: bool = false, leaps_: bool = false, door_time_: bool = false,
 		clinic_once_: bool = false, rec_pct_: bool = false, resume_floors_: bool = false, shop_cabinet_: bool = false,
 		with_skeletons_: bool = false, gone_mark_: bool = false, with_annex2_: bool = false,
-		deep_pay_: bool = false, chase_share_: bool = false, assignments_: bool = false) -> void:
+		deep_pay_: bool = false, chase_share_: bool = false, assignments_: bool = false,
+		rigger_near_: bool = false) -> void:
 	assignments = assignments_
 	gone_mark = gone_mark_
 	# PY4: only on top of PY1.
@@ -500,6 +507,7 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 	ward_place = ward_place_ and late_floors_
 	ward_layout = ward_layout_ and late_floors_
 	rigger_roam = rigger_roam_ and late_floors_
+	rigger_near = rigger_near_ and rigger_roam
 	# Both need the Ward drawn by the main game (ward_place): the old swapped-in Ward has neither the station nor the web.
 	ward_call = ward_call_ and ward_place
 	ward_web = ward_web_ and ward_place
@@ -718,6 +726,8 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 		s = Run.with_lonely(s)
 	if chase_share and not s.chase_share:
 		s = Run.with_chase_share(s)
+	if rigger_near and not s.rigger_near:
+		s = Run.with_rigger_near(s)
 	if playroom_tuned and not s.playroom_tuned:
 		s = Run.with_playroom_tuned(s)
 	if minder_hunt and not s.minder_hunt:
@@ -1045,6 +1055,10 @@ static func chase_share_by_arg() -> bool:
 ## BC1: required jobs in the game's rooms unless started with `assignments=0` (or `?assignments=0` on the web page).
 static func assignments_by_arg() -> bool:
 	return not _arg_off("assignments")
+
+## AV7C: in the game's rooms unless started with `rigger_near=0` (or `?rigger_near=0` on the web page).
+static func rigger_near_by_arg() -> bool:
+	return not _arg_off("rigger_near")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

@@ -9,6 +9,7 @@ const House = preload("res://sim/ward/house.gd")
 const Ward = preload("res://sim/ward/state.gd")
 const Watch = preload("res://client/ward/rigger_watch.gd")
 const Strike = preload("res://client/ward/rigger_strike.gd")
+const RearHush = preload("res://client/ward/rear_hush.gd")
 ## WH1d: the homes' hides (sim/hides.gd WARD_SPEC) and how a screen shows them (client/ward/hides_view.gd).
 const Hides = preload("res://sim/hides.gd")
 const HidesView = preload("res://client/ward/hides_view.gd")
@@ -225,6 +226,7 @@ func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> vo
 			_set_solid(door_houses[i], closed)
 		if i < _door_swing.size():
 			_door_swing[i] = 0.0 if closed else door_open_turn[i]
+	_rears = _hears_him_rear(ward, host_now)
 	var phase: String = ward.phase
 	var close_gate := phase == "away" or phase == "departed"
 	if lift_gate.visible != close_gate:
@@ -560,6 +562,7 @@ func _process(delta: float) -> void:
 	if lift_car != null:
 		lift_car.update(delta)
 	_room.step(delta)
+	rear_hush.step(delta, _rears)
 
 ## The crewmates a caught player can watch: connected, not caught, not this player; in a fixed order.
 static func watch_targets(crew: Array, ward: Dictionary, my_id: String) -> Array[String]:
@@ -760,6 +763,11 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 			watch.clear()
 	if striking:
 		return
+	if encounter == "rearing" or encounter == "chasing" and r.has("near"):
+		# AV7C: what the instrument records of him then is his body to his head (sim/ward/roam.gd posed_limb), not an arm:
+		# drawn as one it was a second hand at his face, and a chase now lasts, close by. (Rearing comes here only for the
+		# moment before his block says since when.)
+		points = []
 	var fixture: House = houses[int(ward.house)].fixture if int(ward.house) >= 0 else houses[0].fixture
 	var packed := PackedVector3Array()
 	if points.size() > 1 and encounter == "searching":
@@ -967,8 +975,23 @@ func play_event(event: Dictionary) -> void:
 ## is not lost in it (client/room_dip.gd).
 var _room := RoomDip.new("WardRoom")
 
+## AV7C: the room, its drone and his own earlier knocks step back while he rears (client/ward/rear_hush.gd).
+var rear_hush := RearHush.new()
+var _rears := false
+
+## Whether he rears now, as near as his creak carries. By the newest word of the host, which the creak comes with; never
+## for longer than his block says, should no more word come.
+func _hears_him_rear(ward: Dictionary, host_now: float) -> bool:
+	if str(ward.encounter) != "rearing" or not ward.has("rigger"):
+		return false
+	var r: Dictionary = ward.rigger
+	if float(r.reachAt) >= 0.0 and host_now > float(r.reachAt) + 0.5:
+		return false
+	return Vector3(r.at[0], r.at[1], r.at[2]).distance_to(player.position) <= load_sound.max_distance
+
 func _exit_tree() -> void:
 	_room.leave()
+	rear_hush.leave()
 
 ## AV7W: his weight come on to a walkway, close by: one low knock of wood with the walkway's own creak drawn down under
 ## it, at the boards nearest him. Only where the host says so: as he goes onto a walkway (`ward_weight`), or as he stops
@@ -1018,6 +1041,8 @@ func _shift_on_boards(event: Dictionary) -> void:
 		sound.global_position = best
 		sound.finished.connect(sound.queue_free)
 		sound.play()
+		if event.type != "ward_rear":
+			rear_hush.knock(sound)
 
 ## WH1d: a shut inner door the hand was stopped by rattles where it stands, for everyone near, in 3D, whether or not the
 ## hand is in view (the cue carries the door's place). The recording is the library's metal door take (client/sfx.gd

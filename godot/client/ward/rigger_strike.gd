@@ -9,7 +9,10 @@
 #          stands between, and is on them TOUCH before `reachAt`; the fingers close by `reachAt`;
 #   hold   while the host shows the grab (GRAB_SHOW), then the hand goes back up the arm.
 # A player who gets into a house or the lift first is not followed: the hand closes on air, SHORT of where they last
-# stood outside. Screen only: nothing here is read by the rules, the instrument or what residents hear.
+# stood outside.
+# AV7C (the snapshot's `near`, only with the run flag rigger_near): nor is one who gets out of his reach, by the host's own
+# measure on this screen (reaches); the host then goes on with the chase, and the arm is drawn back while he holds still.
+# Screen only: nothing here is read by the rules, the instrument or what residents hear.
 extends SkeletonModifier3D
 
 const View = preload("res://client/ward/view.gd")
@@ -252,7 +255,11 @@ func follow(host_now: float, ward: Dictionary, taken: bool, stands: Vector3, fre
 	var encounter := str(ward.encounter)
 	var dt := clampf(host_now - now, 0.0, 0.1)
 	now = host_now
-	if encounter == "rearing" and str(r.chase) != "":
+	# His block is drawn a moment behind the Ward's newest word (net/client.gd rigger_drawn): he rears already, and it does
+	# not yet say since when, or still tells of the last time. Taken for this one, that put the hand at its end, open at the
+	# camera, as every rear began.
+	var known := float(r.rearAt) >= 0.0 and (float(r.reachAt) > host_now or phase != "" and float(r.rearAt) == rear_at)
+	if encounter == "rearing" and known and str(r.chase) != "":
 		if phase == "" or float(r.rearAt) != rear_at or str(r.chase) != prey:
 			clear()
 			phase = "wind"
@@ -263,7 +270,7 @@ func follow(host_now: float, ward: Dictionary, taken: bool, stands: Vector3, fre
 			_seeking = false
 			_checked = -INF
 		reach_at = float(r.reachAt)
-	elif phase == "" or not encounter in ["lingering", "warning", "rearing"]:
+	elif phase == "" or not (encounter in ["lingering", "warning", "rearing"] or r.has("near") and encounter == "chasing"):
 		clear()
 		return false
 	elif ended < 0.0:
@@ -275,10 +282,13 @@ func follow(host_now: float, ward: Dictionary, taken: bool, stands: Vector3, fre
 		var ran := (stands - _stood) / dt if _stood.is_finite() else Vector3.ZERO
 		pace = pace.lerp(ran.limit_length(8.0), 1.0 - exp(-dt * 18.0))
 		_stood = stands
+	if r.has("near") and free and not landed:
+		free = ended < 0.0 and stands.is_finite() and reaches(stands, ward)
 	if not landed and free and stands.is_finite():
 		feet = stands
 		# Running for a door they may still be through in time: the hand hangs back until the host's moment.
-		free = ended >= 0.0 or view.in_the_open(stands + pace * clampf(reach_at - now, 0.0, 0.5))
+		var by_then := stands + pace * clampf(reach_at - now, 0.0, 0.5)
+		free = ended >= 0.0 or view.in_the_open(by_then) and (not r.has("near") or reaches(by_then, ward))
 	if feet == Vector3.INF:
 		return true
 	short = move_toward(short, 0.0 if landed or free else SHORT, dt * 18.0)
@@ -329,6 +339,12 @@ func follow(host_now: float, ward: Dictionary, taken: bool, stands: Vector3, fre
 		lead = Vector3.ZERO
 		draw()
 	return true
+
+## AV7C: whether he, as drawn, reaches a player standing at `stands`, as the host measures it (sim/ward/roam.gd can_reach).
+func reaches(stands: Vector3, ward: Dictionary) -> bool:
+	var torso := stands + Vector3.UP * Graph.TORSO
+	var within := float(ward.rigger.near)
+	return is_finite(solids.arm_way(view.rigger.global_position, view.rigger.global_basis.get_rotation_quaternion(), torso, within, solids.between(torso, within, ward.get("bridgeLowered", false) == true)))
 
 func _time(from: Vector3) -> void:
 	var arrives := reach_at - TOUCH

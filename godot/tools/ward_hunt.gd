@@ -4,11 +4,13 @@
 #   "$GODOT" --headless --path godot --script res://tools/ward_hunt.gd -- seeds=200 crews=1,2,4,6 skills=careless,sensible,expert
 # Extra arguments: from=<first seed>, heal=1 (a caught player can be stood up by a crewmate: the owner's open question,
 # measured, not built), set=<id>:<value>,<id>:<value> (live settings, sim/settings.gd), json=<file> (every stay),
-# roam=1 (RR1: the solid, crawling Rigger and his chase, the run flag rigger_roam).
+# roam=1 (RR1: the solid, crawling Rigger and his chase, the run flag rigger_roam), near=1 (AV7C: with roam, he must be
+# close to grab out of doors, the run flag rigger_near), layout=1 (the game's own layout: spread, homes, solid stairs).
 extends SceneTree
 
 const Bots = preload("res://sim/ward/bots.gd")
 const Settings = preload("res://sim/settings.gd")
+const Layout = preload("res://sim/ward/layout.gd")
 
 func _init() -> void:
 	var seeds := 200
@@ -19,6 +21,8 @@ func _init() -> void:
 	var given := {}
 	var json := ""
 	var roam := false
+	var near := false
+	var layout := {}
 	for arg in OS.get_cmdline_user_args():
 		var kv := arg.split("=", true, 1)
 		if kv.size() != 2:
@@ -31,13 +35,17 @@ func _init() -> void:
 			"heal": heal = kv[1] == "1"
 			"json": json = kv[1]
 			"roam": roam = kv[1] == "1"
+			"near": near = kv[1] == "1"
+			"layout":
+				if kv[1] == "1":
+					layout = Layout.options(null, true).merged({"homes": 1, "stairs": 1})
 			"set":
 				for pair in kv[1].split(","):
 					var p := pair.split(":")
 					given[StringName(p[0])] = float(p[1])
 	var tuning: Settings.Values = Settings.make(given) if not given.is_empty() else null
 	var all := []
-	print("seeds %d..%d heal=%s roam=%s set=%s" % [first, first + seeds - 1, heal, roam, str(given)])
+	print("seeds %d..%d heal=%s roam=%s near=%s layout=%s set=%s" % [first, first + seeds - 1, heal, roam, near, str(layout), str(given)])
 	print("(per stay: climb s, search s, bot-seconds recording the climb, the search: printed after each row)")
 	print("| crew | skill | comes/stay | stays he came | caught/stay | stays anyone caught | all home | recorded | quota met | carried aboard | left uncaught | no danger | near escape | warn min s | caught where | stood up/stay |")
 	print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
@@ -45,7 +53,7 @@ func _init() -> void:
 		for n: int in crews:
 			var rows := []
 			for k in seeds:
-				rows.append(Bots.stay(first + k, n, StringName(skill), {"tuning": tuning, "heal": heal, "roam": roam}))
+				rows.append(Bots.stay(first + k, n, StringName(skill), {"tuning": tuning, "heal": heal, "roam": roam, "near": near, "layout": layout}))
 			all.append_array(rows)
 			print(line(rows, n, skill))
 			var sums := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

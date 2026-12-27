@@ -1134,8 +1134,15 @@ static func _late_ward(y: Tally, r: Rig, what: String) -> void:
 	for id in r.ids:
 		roam.start_chase(id, now, events)
 		posed(y, r, s, "%s, the Rigger after %s" % [what, id])
-		now += roam._f(&"rigger.chase_time", roam.CHASE_TIME) + DT
-		roam.step(now, DT, crew, speeds, events)
+		if roam.near:
+			# AV7C: he has to come within reach first, a tick at a time.
+			var by := now + 90.0
+			while ward.encounter == &"chasing" and now < by:
+				now += DT
+				roam.step(now, DT, crew, speeds, events)
+		else:
+			now += roam._f(&"rigger.chase_time", roam.CHASE_TIME) + DT
+			roam.step(now, DT, crew, speeds, events)
 		y.t.check(ward.encounter == &"rearing", "%s: the Rigger rears (%s)" % [r.tag, ward.encounter])
 		posed(y, r, s, "%s, the Rigger rears" % what)
 		now += roam._f(&"rigger.reach_pause", roam.REACH_PAUSE) + DT

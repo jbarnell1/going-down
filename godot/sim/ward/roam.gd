@@ -27,6 +27,14 @@
 #     fleeing for CHASE_STILL, he stops and rears (a `rear` cue: the loaded line's creak and his arm drawn up) and
 #     holds rigger.reach_pause; then the arm goes out and takes them unless they are inside a house by then (no roll:
 #     the same every time). In a house they are hunted as any house is: he comes to it and searches.
+#   - AV7C, `near` (the run flag rigger_near, net/host_rules.gd; the owner, 27 Dec: "Yes, he must come close first"): out of
+#     doors he has to come close before he can grab. In one sentence: once he has come within reach of you in a chase, he
+#     rears eight seconds later, or as soon as you have stood still for two seconds within his reach, but he only ever
+#     rears, and only ever takes you, at a moment when he is within reach. Within reach (can_reach) is: out of his lair, his
+#     arm's shoulder within rigger.reach_near of your chest, and nothing solid on the straight line between.
+#     He goes to a place he can reach you from, keeping rigger.chase_gap (_near_route), or as near as he can get. Not
+#     within reach when the arm goes out: nobody is taken, he draws it back (ARM_BACK) and follows on, and the next rear has
+#     its whole pause. Once he has spent rigger.chase_give_up of a chase out of reach he gives up as after a search.
 #   - His body is solid to the crew: a walker cannot step into it (sim/ward/state.gd walk_clear).
 extends RefCounted
 
@@ -68,6 +76,15 @@ const STILL_SPEED := 0.3
 const REPLAN := 0.5
 ## How long the arm is drawn out to a player he takes at the end of a chase.
 const GRAB_SHOW := 0.6
+## AV7C (`near`): the rows' values today, and the fixed parts.
+const REACH_NEAR := 7.4
+const CHASE_GIVE_UP := 30.0
+## After an arm that took nobody he holds still this long, drawing it back (client/ward/rigger_strike.gd shows it).
+const ARM_BACK := 0.8
+## Choosing a place to reach from: seconds of his travel that a metre nearer to the player is worth.
+const NEARER := 1.0
+## A new way is looked for once the player has moved this far from where they stood when he chose the last.
+const MOVED := 0.5
 
 var ward: Variant
 var g: G
@@ -108,6 +125,18 @@ var _pending_chase := ""
 var _chase_group := ""
 ## Loud noises by player (times), for the chase.
 var loud := {}
+## AV7C: he must be close to rear and to take (see the header). Off: nothing below is read.
+var near := false
+## The first moment of this chase he was within reach (-1: not yet), the seconds of it he was not, and whether he is now.
+var near_since := -1.0
+var away := 0.0
+var close := false
+var _planned := Vector3.INF
+var _stuck := false
+## Whether the way he is on ends where he can reach them; if none does, he stops wherever on it he can.
+var _reaching := false
+## The node he turned back from in the middle of an edge (-1 none): he was never on it.
+var _back_from := -1
 ## The last catch by the chase, for the caught player's sequence (WC1): the hand, his wrist and his body then.
 var last_catch := {}
 
@@ -362,7 +391,7 @@ func step(now: float, delta: float, crew: Dictionary, speeds_by_id: Dictionary, 
 		_chase_step(now, delta, crew, speeds_by_id, events)
 		return
 	if w.encounter == &"rearing":
-		_rear_step(now, crew, events)
+		_rear_step(now, delta, crew, events)
 		return
 	if w.encounter in [&"warning", &"climbing", &"returning"]:
 		if now >= hold_until:
@@ -581,6 +610,11 @@ func start_chase(id: String, now: float, events: Array[Dictionary]) -> void:
 	chase_since = now
 	still_since = -1.0
 	_replan_at = -INF
+	near_since = -1.0
+	away = 0.0
+	close = false
+	_planned = Vector3.INF
+	_back_from = -1
 	path = PackedInt32Array()
 	_ahead.clear()
 	_travelled = 0.0
@@ -598,6 +632,7 @@ func _end_chase() -> void:
 	chase_id = ""
 	rear_at = -1.0
 	reach_at = -1.0
+	close = false
 
 ## Where a player is in a house (any storey): the house, or -1 out of doors.
 func house_holding(feet: Vector3) -> int:
@@ -636,12 +671,21 @@ func _chase_step(now: float, delta: float, crew: Dictionary, speeds_by_id: Dicti
 		return
 	var torso := feet + Vector3.UP * 1.25
 	var speed_t := float(speeds_by_id.get(chase_id, 0.0))
-	if speed_t < STILL_SPEED:
+	if near:
+		_near_count(now, delta, feet)
+		if away >= _f(&"rigger.chase_give_up", CHASE_GIVE_UP):
+			loud.erase(chase_id)
+			_end_chase()
+			w.encounter = &"lingering"
+			linger_until = now + _f(&"rigger.linger", LINGER)
+			return
+	if speed_t < STILL_SPEED and (close or not near):
 		if still_since < 0.0:
 			still_since = now
 	else:
 		still_since = -1.0
-	if now - chase_since >= _f(&"rigger.chase_time", CHASE_TIME) or (still_since >= 0.0 and now - still_since >= CHASE_STILL):
+	var since := near_since if near else chase_since
+	if (now - since >= _f(&"rigger.chase_time", CHASE_TIME) or (still_since >= 0.0 and now - still_since >= CHASE_STILL)) and (not near or close and now >= hold_until):
 		trip = &""
 		w.encounter = &"rearing"
 		rear_at = now
@@ -650,6 +694,9 @@ func _chase_step(now: float, delta: float, crew: Dictionary, speeds_by_id: Dicti
 			"x": snappedf(at.x, 0.01), "y": snappedf(at.y, 0.01), "z": snappedf(at.z, 0.01)})
 		return
 	if now < hold_until:
+		return
+	if near:
+		_near_move(now, delta, feet, speed_t, events)
 		return
 	if now >= _replan_at:
 		_replan_at = now + REPLAN
@@ -667,6 +714,9 @@ func _chase_step(now: float, delta: float, crew: Dictionary, speeds_by_id: Dicti
 		var e := next.distance_to(torso)
 		return e >= gap or e >= d
 	_travel(now, delta, events, v, guard)
+	_chase_weight(now, events)
+
+func _chase_weight(now: float, events: Array[Dictionary]) -> void:
 	# Each surface he goes onto in a chase is heard taking his weight as he does (the chase's own cue, its line and
 	# the hold before he moves, came first).
 	var group := _group(from_node)
@@ -676,8 +726,118 @@ func _chase_step(now: float, delta: float, crew: Dictionary, speeds_by_id: Dicti
 		cue["at"] = now
 		events.append(cue)
 
-func _rear_step(now: float, crew: Dictionary, events: Array[Dictionary]) -> void:
+## AV7C: whether he is within reach of a player standing at `feet` now (see the header).
+func can_reach(feet: Vector3) -> bool:
+	if not out():
+		return false
+	var torso := feet + Vector3.UP * G.TORSO
+	var within := _f(&"rigger.reach_near", REACH_NEAR)
+	return is_finite(g.arm_way(at, turn, torso, within, g.between(torso, within, ward.bridge_lowered)))
+
+func _near_count(now: float, delta: float, feet: Vector3) -> void:
+	close = can_reach(feet)
+	if not close:
+		away += delta
+	elif near_since < 0.0:
+		near_since = now
+
+## AV7C: he goes to a place he can reach them from, at the chase's speed and never slower than he crawls, never nearer than
+## the gap; there he waits. Once within reach he comes nearer still where he can.
+func _near_move(now: float, delta: float, feet: Vector3, speed_t: float, events: Array[Dictionary]) -> void:
+	var torso := feet + Vector3.UP * G.TORSO
+	var gap := _f(&"rigger.chase_gap", CHASE_GAP)
+	var d := at.distance_to(torso)
+	if close and (d <= gap or not _reaching):
+		return
+	if now >= _replan_at and (_stuck or not _planned.is_finite() or feet.distance_to(_planned) > MOVED):
+		_replan_at = now + REPLAN
+		_planned = feet
+		# In the middle of an edge whose end is now too near them: back the way he came.
+		if to_node >= 0 and not _keeps_off(at, g.pos[to_node], torso, gap):
+			_back_from = to_node
+			to_node = from_node
+			from_node = _back_from
+			frac = 1.0 - frac
+		path = _near_route(torso, gap)
+	var v := maxf(clampf(speed_t + _f(&"rigger.chase_gain", CHASE_GAIN) * (d - gap), 0.0, _f(&"rigger.chase_top", CHASE_TOP)), _f(&"rigger.crawl_speed", CRAWL_SPEED))
+	var was := at
+	_travel(now, delta, events, v, func(next: Vector3) -> bool:
+		var e := next.distance_to(torso)
+		return e >= gap or e >= d)
+	_stuck = at == was and (to_node >= 0 or not path.is_empty())
+	if from_node != _back_from:
+		_back_from = -1
+		_chase_weight(now, events)
+
+## Whether going straight from `a` to `b` never brings him nearer to `torso` than `gap`, or than he is at `a`.
+static func _keeps_off(a: Vector3, b: Vector3, torso: Vector3, gap: float) -> bool:
+	var least := _segment_distance(torso, a, b)
+	return least >= gap or least >= a.distance_to(torso) - 1e-4
+
+## AV7C: the way (after the node he starts from) to the best place he can reach a player's torso from: soonest there, a
+## metre nearer worth NEARER seconds; where there is none, to the place nearest them.
+func _near_route(torso: Vector3, gap: float) -> PackedInt32Array:
+	g.whole()
+	var within := _f(&"rigger.reach_near", REACH_NEAR)
+	var among := g.between(torso, within, ward.bridge_lowered)
+	var n := g.pos.size()
+	var goal := {}
+	for i in n:
+		var d := g.pos[i].distance_to(torso)
+		if d < gap or d > within + G.SHOULDER.length() or g.kind[i] == G.LAIR or not g.joined(i):
+			continue
+		var far := g.arm_way(g.pos[i], g.rot[i], torso, within, among)
+		if is_finite(far):
+			goal[i] = far * NEARER
+	var start := _start_node()
+	var sp := speeds()
+	var cost := PackedFloat64Array()
+	cost.resize(n)
+	cost.fill(INF)
+	var parent := PackedInt32Array()
+	parent.resize(n)
+	parent.fill(-1)
+	cost[start] = 0.0
+	var heap: Array = [[0.0, start]]
+	var found := -1
+	var score := INF
+	var nearest := start
+	var least := g.pos[start].distance_to(torso)
+	while not heap.is_empty():
+		var top: Array = G._pop(heap)
+		var i: int = top[1]
+		if float(top[0]) > cost[i]:
+			continue
+		if float(top[0]) >= score:
+			break
+		if goal.has(i) and cost[i] + float(goal[i]) < score:
+			found = i
+			score = cost[i] + float(goal[i])
+		var off := g.pos[i].distance_to(torso)
+		if off >= gap and (off < least or least < gap):
+			least = off
+			nearest = i
+		for j in g.adj[i]:
+			var c := cost[i] + g.edge_time(i, j, sp)
+			if c < cost[j] - 1e-9 and _keeps_off(g.pos[i], g.pos[j], torso, gap):
+				cost[j] = c
+				parent[j] = i
+				G._push(heap, [c, j])
+	_reaching = found >= 0
+	var out_ := PackedInt32Array()
+	var k := found if found >= 0 else nearest
+	while k >= 0 and k != start:
+		out_.append(k)
+		k = parent[k]
+	out_.reverse()
+	return out_
+
+func _rear_step(now: float, delta: float, crew: Dictionary, events: Array[Dictionary]) -> void:
 	var w: Variant = ward
+	if near:
+		var prey: Variant = _target(crew)
+		if prey != null:
+			_near_count(now, delta, prey.position)
 	if now < reach_at:
 		return
 	var row: Variant = _target(crew)
@@ -694,6 +854,14 @@ func _rear_step(now: float, crew: Dictionary, events: Array[Dictionary]) -> void
 		var area := h.area_at_any(h.to_local(feet + Vector3.UP * 1.25))
 		w.encounter = &"lingering"
 		_go_to_house(inside, area if area != &"" else h.front_room(), feet, now, events, true)
+		return
+	if near and not can_reach(feet):
+		# AV7C: they got away from him: the arm comes back, and the same chase goes on.
+		trip = &"chase"
+		chase_id = id
+		w.encounter = &"chasing"
+		still_since = -1.0
+		hold_until = now + ARM_BACK
 		return
 	# The arm is always fast enough out of doors.
 	var hand := feet + Vector3.UP * 1.25
@@ -749,6 +917,9 @@ static func _segment_distance(p: Vector3, a: Vector3, b: Vector3) -> float:
 func snapshot() -> Dictionary:
 	var q := turn.normalized()
 	var on := from_node if to_node < 0 or frac < 0.5 else to_node
-	return {"at": _plain(at), "rot": [snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001), snappedf(q.w, 0.001)],
+	var out_ := {"at": _plain(at), "rot": [snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001), snappedf(q.w, 0.001)],
 		"on": G.KIND_NAMES[g.kind[on]], "out": out(), "opening": opening if ward.encounter == &"searching" else -1,
 		"chase": chase_id, "reachAt": reach_at, "rearAt": rear_at}
+	if near:
+		out_["near"] = _f(&"rigger.reach_near", REACH_NEAR)
+	return out_

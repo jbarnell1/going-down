@@ -44,6 +44,11 @@ const BODY := [
 ## His wrist and head in the same frame (client/ward/view.gd RIGGER_WRIST_V2; the rig's head bone).
 const WRIST := Vector3(0.788, 2.484, 4.965)
 const HEAD := Vector3(0.01, 3.36, 2.25)
+## AV7C: his arm's shoulder in the same frame (the rig's arm_shoulder bone as he hangs), and the body it reaches for out
+## of doors: the middle of a player's chest over their feet, and how far from it their body begins.
+const SHOULDER := Vector3(0.2, 2.6, 2.4)
+const TORSO := 1.25
+const TORSO_ROUND := 0.28
 ## How far his centre stands off a surface his legs hold.
 const STAND := 2.8
 ## Spacing of poses over a face, and the farthest two poses an edge may join.
@@ -453,6 +458,49 @@ func segment_clear(a: Vector3, b: Vector3, r: float) -> bool:
 		if _touches(a.lerp(b, float(i) / steps), r, among):
 			return false
 	return true
+
+## AV7C: the solids that can stand between his shoulder and a player's torso no more than `within` from it: houses,
+## chimneys, decks, walkways with their rails and the lift; not a taut line (10 cm thick: the arm goes past it), nor a
+## screen's own shaft posts (client/ward/view.gd add_shaft_holds; the host has none), nor the drawbridge while it is up.
+func between(torso: Vector3, within: float, bridge_down: bool) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for k in ob_o.size():
+		if ob_o[k].distance_to(torso) - ob_r[k] > within:
+			continue
+		var what: Array = ob_what[k]
+		if what[0] in ["line", "shaft"]:
+			continue
+		if not bridge_down and what[0] in ["span", "joint"] and layout.bridges[int(what[1])].kind == "winch":
+			continue
+		out.append(k)
+	return out
+
+## AV7C: how far his shoulder is from a player's torso for a body at `c` turned by `q`, or INF when that is over `within`
+## or one of `among` (between) stands on the straight line from it to their body.
+func arm_way(c: Vector3, q: Quaternion, torso: Vector3, within: float, among: PackedInt32Array) -> float:
+	var a := c + Basis(q) * SHOULDER
+	var far := a.distance_to(torso)
+	if far > within:
+		return INF
+	var run := (torso - a) * (maxf(0.0, far - TORSO_ROUND) / maxf(far, 1e-6))
+	for k in among:
+		var o := (a - ob_o[k]) * ob_b[k]
+		var v := run * ob_b[k]
+		var h := ob_h[k]
+		var enter := 0.0
+		var leave := 1.0
+		for axis in 3:
+			if absf(v[axis]) < 1e-9:
+				if absf(o[axis]) > h[axis]:
+					leave = -1.0
+				continue
+			var t1 := (-h[axis] - o[axis]) / v[axis]
+			var t2 := (h[axis] - o[axis]) / v[axis]
+			enter = maxf(enter, minf(t1, t2))
+			leave = minf(leave, maxf(t1, t2))
+		if enter <= leave:
+			return INF
+	return far
 
 static func min_of(values: PackedFloat32Array) -> float:
 	var m := INF
