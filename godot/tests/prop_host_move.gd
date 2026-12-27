@@ -179,7 +179,7 @@ func test_a_move_takes_everyone_and_keeps_the_day(t: T) -> void:
 	t.check(types.has("hostMoved") and types.has("rodeDown") and types.has("floorTapesLost"), "the events say so (%s)" % [types])
 	t.check(not types.has("wiped") and not types.has("banked") and not types.has("out"), "no wipe, no bank, nobody out")
 	t.eq(st.floor_earned, 0.0, "the new floor's quota starts at nothing")
-	t.eq(st.floor_needed, Run.floor_quota(4, Run.quota_crew(st.players), st.tuning, Run.pressure_quota_mult(st, st.tuning), st.economy_fix), "and asks floor 4's quota")
+	t.eq(st.floor_needed, Run.floor_quota(4, Run.quota_crew(st.players), st.tuning, Run.pressure_quota_mult(st, st.tuning), st.economy_fix, false, st.deep_pay), "and asks floor 4's quota")
 	for id: String in ["a", "b"]:
 		var hp: Variant = host._players[id]
 		t.check(hp.place != null and int(hp.place["depth"]) == 4, "%s's screen is told floor 4" % id)

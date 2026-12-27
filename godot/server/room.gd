@@ -631,7 +631,11 @@ func _start(now: float) -> void:
 		# NF1: who has left the game is not counted (gone_mark=0 switches it off).
 		not (ward_review or reactor_review or orientation_review) and HostRules.gone_mark_by_arg(),
 		# SK3: the Annex's second layout (off unless started with annex2=1).
-		not (ward_review or reactor_review or orientation_review) and HostRules.annex2_by_arg())
+		not (ward_review or reactor_review or orientation_review) and HostRules.annex2_by_arg(),
+		# PY4: deeper always pays more (deep_pay=0 switches it off).
+		not (ward_review or reactor_review or orientation_review) and HostRules.deep_pay_by_arg(),
+		# PY4: friends share the Annex's chase (chase_share=0 switches it off).
+		not (ward_review or reactor_review or orientation_review) and HostRules.chase_share_by_arg())
 	# RX4: the Reactor's stopped engine is solid when started with engine_solid=1 (the home server is).
 	if not (ward_review or reactor_review or orientation_review) and HostRules.engine_solid_by_arg():
 		rules.add_engine_solid()

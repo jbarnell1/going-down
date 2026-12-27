@@ -301,7 +301,9 @@ func test_cracks_only_on_fresh_stretch_in_the_room(t: T) -> void:
 	watch.search(0.2, pose, [[0, 0, 0], [0.4, 0, 0]])
 	t.check(sound.stream == null, "quiet at the sill")
 	watch.search(0.3, pose, [[0, 0, 0], [0.6, 0, 0]])
-	t.check(sound.stream == watch.CRACKS[0] and sound.pitch_scale < 0.8, "first fracture on extension")
+	# Flex was pitched in the approved recording. Slowing the player again would
+	# delay the transient and change the note.
+	t.check(sound.stream == preload("res://assets/sfx/ward/flex_pop.ogg") and sound.pitch_scale == 1.0, "first fracture uses the low Flex pop at its recorded pitch")
 	t.check(sound.max_distance <= 14.0 and sound.global_position.distance_to(Vector3(0.42, 0, 0)) < 0.01, "local to the reaching arm")
 	for length: float in [0.6, 0.2, 0.7, 1.3]:
 		watch.search(watch.last_time + 0.2, pose, [[0, 0, 0], [length, 0, 0]])
@@ -310,7 +312,7 @@ func test_cracks_only_on_fresh_stretch_in_the_room(t: T) -> void:
 	t.check(sound.stream == watch.CRACKS[1], "distance follows the corner, not the chord")
 	watch.search(1.8, pose, [[0, 0, 0], [2.6, 0, 0]])
 	watch.search(2.2, pose, [[0, 0, 0], [3.5, 0, 0]])
-	t.check(sound.stream == watch.CRACKS[2], "last fracture")
+	t.check(sound.stream == watch.CRACKS[2] and sound.pitch_scale < 1.0 and sound.volume_db < watch.Sfx.BASE_DB, "last fracture settles into a softer lower pop")
 	watch.search(8.0, pose, [[0, 0, 0], [4, 0, 0]])
 	t.check(watch.cracked_at < 0.0 and not sound.playing, "a join or long gap is silent")
 	watch.search(8.1, pose, [])
@@ -318,4 +320,29 @@ func test_cracks_only_on_fresh_stretch_in_the_room(t: T) -> void:
 	t.eq(watch.cracked_at, 8.4, "fresh reach after full withdrawal")
 	watch.clear()
 	t.check(not sound.playing, "stopped on leaving search")
+	view.free()
+
+func test_flex_follows_the_host_arm(t: T) -> void:
+	var view: View = _searching(1).view
+	var watch := view.watch
+	var sound := watch.fracture
+	var pose := Transform3D.IDENTITY
+	watch.search(0.0, pose, [])
+	watch.search(0.2, pose, [[0, 0, 0], [0.44, 0, 0]])
+	t.eq(watch.cracked_at, 0.2, "first pop shortly after the hand clears the sill")
+	watch.search(0.4, pose, [[0, 0, 0], [0.88, 0, 0]])
+	watch.search(0.61, pose, [[0, 0, 0], [0.88, 0, 0], [0.88, 0, 0.46]])
+	t.eq(watch.cracked_at, 0.61, "normal crew speed reaches the second cue before half a second")
+	t.check(sound.stream == preload("res://assets/sfx/ward/flex_pull.ogg") and sound.pitch_scale == 1.0, "the second joint blends into the recorded stretch")
+	watch.search(0.8, pose, [[0, 0, 0], [0.88, 0, 0], [0.88, 0, 0.88]])
+	t.check(sound.global_position.distance_to(Vector3(0.88, 0, 0.70)) < 0.01, "stretch follows the bending wrist")
+	t.eq(watch.cracked_at, 0.61, "moving the source does not restart the pull")
+	watch.search(0.9, pose, [])
+	t.check(not sound.playing, "no lingering pull inside an empty window")
+	watch.clear()
+	watch.search(2.0, pose, [])
+	watch.search(2.4, pose, [[0, 0, 0], [1.8, 0, 0]])
+	t.check(sound.stream == watch.CRACKS[1] and watch.next_crack == 2, "skipping a snapshot plays only the latest cue")
+	watch.search(2.5, pose, [[0, 0, 0], [3.6, 0, 0]])
+	t.eq(watch.cracked_at, 2.4, "no stack of sounds from a burst of snapshots")
 	view.free()

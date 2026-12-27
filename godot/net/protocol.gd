@@ -296,6 +296,7 @@ const EMOTES: Array[String] = ["wave", "look_behind", "pray", "dance_spin", "dan
 ##    "cycle" (an int); absent means cycle 1.
 ## PY1 (sim/run.gd "PY1"): with the fix on, from cycle 2, the floor extensions gain "economy": 1 (pay and quota grow by
 ##    the floor's place in its cycle times the cycle's multiplier). Decoded as "economy" (1); absent means the old rule.
+## PY4 (sim/run.gd "PY4"): "economy" is 2 where deeper always pays more as well, and is sent on floor 7 too.
 ## OC1 (sim/run.gd "OC1"): with one Clinic floor per descent, the floor extensions gain "next": the floor the ride down
 ##    stops at (Run.next_depth), only where it is not depth + 1 (the ride from a cycle's Clinic). Decoded as "next" (an
 ##    int); absent means depth + 1.
@@ -759,7 +760,7 @@ static func enc_world(w: Dictionary) -> Array:
 		if w.get("cycle") != null:
 			extensions["cycle"] = int(w["cycle"])
 		if w.get("economy") != null:
-			extensions["economy"] = 1
+			extensions["economy"] = int(w["economy"])
 		if w.get("next") != null:
 			extensions["next"] = int(w["next"])
 		if w.get("pressure") != null:
@@ -1556,7 +1557,7 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 			if c.bad:
 				return {}
 		if extensions.has("economy"):
-			out["economy"] = _i(c, extensions["economy"], 1, 1)
+			out["economy"] = _i(c, extensions["economy"], 1, 2)
 		if extensions.has("next"):
 			out["next"] = _i(c, extensions["next"], 1, 100000)
 		if extensions.has("pressure"):

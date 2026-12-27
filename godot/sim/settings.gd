@@ -165,6 +165,8 @@ const ROWS: Array = [
 	[&"annex.two", &"temp", "THE ANNEX ASKS TWO PLAYERS", "in 100 of what it asks of one player alone", "in 100", 60.0, 25.0, 200.0, 1.0, &"floor", &"PAY2", W],
 	[&"annex.each", &"temp", "THE ANNEX ASKS, EACH MORE PLAYER", "each player after the second adds this much of what one is asked for", "in 100", 2.0, 0.0, 100.0, 1.0, &"floor", &"PAY2", W],
 	[&"annex.chase_most", &"temp", "ONE CHASE PAYS THE CHASED", "with two or more, at most this much of what the floor asks (0: no limit)", "in 100", 50.0, 0.0, 100.0, 1.0, &"now", &"PAY2", W],
+	# PY4 (sim/run.gd _share_chase). Under 9 it would lie inside the 8 m at which company ends the chase.
+	[&"annex.share_reach", &"temp", "FRIENDS SHARE A CHASE WITHIN", "of the chased, instrument up; company within 8 m, or in plain sight, still ends the chase", "m", 14.0, 9.0, 24.0, 1.0, &"now", &"PY4", W],
 	# The Minder (the Playroom).
 	[&"minder.stroll", &"minder", "STROLL SPEED", "tidying, outside a count", "m/s", 1.2, 0.6, 2.0, 0.1, &"now", &"LS4", F],
 	[&"minder.search_speed", &"minder", "SEARCH SPEED", "going from hide to hide in a count", "m/s", 3.0, 1.5, 4.5, 0.1, &"now", &"LS1", F],
@@ -404,8 +406,8 @@ const ROWS: Array = [
 	[&"pay.step", &"earning", "PAY GROWS, A FLOOR", "a reading is worth this much more a floor", "times", 1.35, 1.0, 2.0, 0.05, &"floor", &"LS5", F],
 	# PY1 (sim/run.gd "PY1"): pay and quota grow by the floor's place in its cycle (1 to 7), times its cycle's row.
 	[&"pay.cycle1", &"earning", "PAY AND QUOTA, CYCLE 1", "floors 1 to 7: pay and quotas times this", "times", 1.0, 0.5, 4.0, 0.25, &"floor", &"PY1", F],
-	[&"pay.cycle2", &"earning", "PAY AND QUOTA, CYCLE 2", "floors 8 to 14: pay and quotas times this", "times", 2.0, 0.5, 8.0, 0.25, &"floor", &"PY1", F],
-	[&"pay.cycle3", &"earning", "PAY AND QUOTA, CYCLE 3 ON", "floor 15 and deeper: pay and quotas times this", "times", 4.0, 0.5, 16.0, 0.25, &"floor", &"PY1", F],
+	[&"pay.cycle2", &"earning", "PAY AND QUOTA, CYCLE 2", "floors 8 to 14: pay and quotas grow to this", "times", 2.0, 0.5, 8.0, 0.25, &"floor", &"PY1", F],
+	[&"pay.cycle3", &"earning", "PAY AND QUOTA, CYCLE 3 ON", "floors 15 to 21: to this, and on at that pace", "times", 4.0, 0.5, 16.0, 0.25, &"floor", &"PY1", F],
 	[&"record.reach", &"earning", "RECORDING REACH", "how near the resident the needle writes", "m", 9.0, 4.0, 16.0, 0.5, &"now", &"LS5", F],
 	[&"record.rate", &"earning", "PAY RATE UP CLOSE", "credits a second at the nearest", "a second", 140.0, 40.0, 400.0, 10.0, &"now", &"LS5", F],
 	# LS1 (North Star B7, sim/last_stand.gd): on in the game's rooms. The last player up in a crew of two or more earns this
@@ -707,6 +709,8 @@ const WIRED_IDS: Array[StringName] = [
 	&"groundskeeper.pay_far", &"groundskeeper.pay_near", &"ward.quota",
 	# PAY2.
 	&"annex.two", &"annex.each", &"annex.chase_most", &"ward.hide_most",
+	# PY4.
+	&"annex.share_reach",
 	# LS4: the lift and the dark.
 	&"lift.false_stop", &"lift.board", &"lift.hold", &"lift.ride",
 	# DOOR1: all aboard.

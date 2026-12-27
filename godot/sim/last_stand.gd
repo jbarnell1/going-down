@@ -133,6 +133,7 @@ static func with_bonus(entities: Array[Instr.EntityTick], id: String, mult: floa
 		n.acting = e.acting
 		n.holders = e.holders
 		n.limb = e.limb
+		n.shared = e.shared
 		var pay: Dictionary = (e.pay as Dictionary).duplicate() if e.pay is Dictionary else {}
 		pay[id] = float(pay.get(id, 1.0)) * mult
 		n.pay = pay

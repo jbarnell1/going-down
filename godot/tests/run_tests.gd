@@ -242,6 +242,7 @@ const FILES: Array[String] = [
 	"prop_minder_instr",
 	"prop_floor_pay",
 	"prop_fair_pay",
+	"prop_deep_pay", "prop_solo_tools", "prop_chase_share",
 	"test_pola_looks",
 	"test_clinic_models",
 	"test_annex_models",

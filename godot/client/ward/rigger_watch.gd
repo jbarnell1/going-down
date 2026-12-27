@@ -3,16 +3,20 @@ extends SkeletonModifier3D
 
 const Graph = preload("res://sim/ward/rigger_graph.gd")
 const Sfx = preload("res://client/sfx.gd")
-# The crew's recorded snaps, slowed. Trims match the short effects' momentary
-# level after pitching. No simulation noise or target information.
+# Flex is the owner's recorded glow stick, twig and peel, already pitched
+# and mixed. Split at the lull so a short reach never plays the second joint.
+const POP := preload("res://assets/sfx/ward/flex_pop.ogg")
 const CRACKS := [
-	preload("res://assets/sfx/arboretum/twig_1.ogg"),
-	preload("res://assets/sfx/arboretum/twig_2.ogg"),
-	preload("res://assets/sfx/arboretum/twig_3.ogg"),
+	POP,
+	preload("res://assets/sfx/ward/flex_pull.ogg"),
+	POP,
 ]
-const STRETCH := [0.48, 1.70, 3.40]
-const PITCH := [0.62, 0.72, 0.65]
-const TRIM_DB := [-0.9, -0.3, -0.5]
+# Metres along the host path. The next 90 cm take 0.41 s for a crew and
+# 0.50 s alone. Leave room for snapshot jitter without stacking missed cues.
+const STRETCH := [0.42, 1.32, 3.40]
+const MIN_GAP := 0.30
+const PITCH := [1.0, 1.0, 0.84]
+const TRIM_DB := [0.0, 0.0, -8.0]
 var fracture := AudioStreamPlayer3D.new()
 var next_crack := 0
 var cracked_at := -INF
@@ -115,18 +119,21 @@ func search(now: float, pose: Transform3D, points: Array) -> void:
 
 func _stretch(now: float, dt: float, points: Array, length: float) -> void:
 	if points.size() < 2:
+		if next_crack > 0:
+			fracture.stop()
 		next_crack = 0
 		return
 	var before := next_crack
 	while next_crack < STRETCH.size() and length >= STRETCH[next_crack]:
 		next_crack += 1
-	# Joining mid-search or skipping snapshots must never replay missed sounds.
-	if next_crack == before or dt <= 0.0 or now - cracked_at < 0.5 or length <= previous_length:
-		return
-	var i := next_crack - 1
+	# Keep the long pull on the wrist even between threshold crossings.
 	var tip := Vector3(points[-1][0], points[-1][1], points[-1][2])
 	var back := Vector3(points[-2][0], points[-2][1], points[-2][2])
 	fracture.global_position = tip.move_toward(back, 0.18)
+	# Joining mid-search or skipping snapshots must never replay missed sounds.
+	if next_crack == before or dt <= 0.0 or now - cracked_at < MIN_GAP or length <= previous_length:
+		return
+	var i := next_crack - 1
 	fracture.stream = CRACKS[i]
 	fracture.pitch_scale = PITCH[i]
 	fracture.volume_db = Sfx.BASE_DB + TRIM_DB[i]

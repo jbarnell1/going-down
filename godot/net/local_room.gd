@@ -242,6 +242,18 @@ func inventory_on() -> bool:
 		return bool(inventory)
 	return Session.deck == Places.FULL
 
+## PY4: the flare and the lamp in the next run, as a crew on the server has them (the owner, 26 Dec: "Yes, alone too"):
+## the game's deck and its inventory, unless started with `flare=0` or `lamp=0`. The practice floor on its own and a
+## floor picked to try stay as they were: only when started with `flare=1` or `lamp=1`.
+func flare_on() -> bool:
+	return HostRules.flare_on_by_arg() or (_tools_alone() and HostRules.flare_alone_by_arg())
+
+func lamp_on() -> bool:
+	return HostRules.lamp_on_by_arg() or (_tools_alone() and HostRules.lamp_alone_by_arg())
+
+func _tools_alone() -> bool:
+	return Session.deck == Places.FULL and inventory_on() and not _orientation_playtest and _playtest_depth < 0
+
 ## The room's clock: local seconds, scaled by time_scale.
 func room_time() -> float:
 	return _vt
@@ -370,7 +382,7 @@ func start_run() -> void:
 	var induction := Session.deck == Places.FULL if deep_pockets == null else bool(deep_pockets)
 	var nerve := Session.deck == Places.FULL if second_wind == null else bool(second_wind)
 	var ear := Session.deck == Places.FULL if soft_shoes == null else bool(soft_shoes)
-	rules = HostRules.new(entity_on, depth, deck, days_on(), q, downs_on(), false, relocation_on(), o, o, o, lonely_on(), playroom_tuned_on(), q, furniture_on(), findables_on(), inventory_on(), furniture_layout_on(), Session.deck == Places.FULL, shop_on(), Session.deck == Places.FULL, true, true, induction, nerve, ear, HostRules.flare_on_by_arg(), HostRules.lamp_on_by_arg(), badge_search, quick_fingers, long_burn, field_dressing, HostRules.doorway_shadow_on_by_arg() and Session.deck == Places.FULL and not _orientation_playtest, steady_gaze, throwing_arm,
+	rules = HostRules.new(entity_on, depth, deck, days_on(), q, downs_on(), false, relocation_on(), o, o, o, lonely_on(), playroom_tuned_on(), q, furniture_on(), findables_on(), inventory_on(), furniture_layout_on(), Session.deck == Places.FULL, shop_on(), Session.deck == Places.FULL, true, true, induction, nerve, ear, flare_on(), lamp_on(), badge_search, quick_fingers, long_burn, field_dressing, HostRules.doorway_shadow_on_by_arg() and Session.deck == Places.FULL and not _orientation_playtest, steady_gaze, throwing_arm,
 		HostRules.nerve_passive_on_by_arg() and not _orientation_playtest,
 		HostRules.annex_drag_on_by_arg() and not _orientation_playtest,
 		playroom_tuned_on(), late_floors_on() and not _orientation_playtest, playroom_tuned_on(), Session.deck == Places.FULL, Session.deck == Places.FULL, late_floors_on() and not _orientation_playtest,
@@ -421,7 +433,11 @@ func start_run() -> void:
 		# NF1: who has left the game is not counted, the full deck (gone_mark=0 switches it off).
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.gone_mark_by_arg(),
 		# SK3: the Annex's second layout, the full deck (annex2=0 switches it off).
-		Session.deck == Places.FULL and not _orientation_playtest and HostRules.annex2_alone_by_arg())
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.annex2_alone_by_arg(),
+		# PY4: deeper always pays more, the full deck (deep_pay=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.deep_pay_by_arg(),
+		# PY4: friends share the Annex's chase, the full deck (chase_share=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.chase_share_by_arg())
 	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
 	if HostRules.hoist_alone_by_arg():
 		rules.add_hoist()

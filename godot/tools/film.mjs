@@ -1,6 +1,6 @@
 // AV7F: films the real game, picture and sound, over its test channel, for review.
 //   node godot/tools/film.mjs <exe or engine console exe> --floor=1 --seed=N --out=<dir> --name=<clip>
-//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison] [--headless]
+//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison|meet] [--headless]
 //     [--engine-arg=<x> (repeatable: passed to the engine, e.g. --engine-arg=--rendering-method --engine-arg=forward_plus)]
 // The engine's movie writer records at 24 frames a second (--write-movie, --fixed-fps). The test channel's `film 24`
 // makes the game's clock follow those frames and `wait N` steps it, so the same floor, seed and route give the same
@@ -8,7 +8,14 @@
 // the route with no window and no clip (to try a seed). Routes:
 //   approach  the arrival, walk to the resident until it is seen close, look away, look back, withdraw to the lift;
 //   lift      the ride and the arrival, standing still;
-//   prison    the Prison: walk out of the lift, look round, walk back.
+//   prison    the Prison: walk out of the lift, look round, walk back;
+//   meet      AV7G: go where that floor's resident really is or comes, meet it, and see what follows. The resident keeps its own
+//             rule; the player walks, sprints, looks and stands still. The Annex: to the Temp, watch it, walk off slower than
+//             it, stand still. The Hanging Ward (floor 6): out of the first house and over a walkway, a sprint out of doors (which
+//             the Rigger hears), walk on, stand still. The Reactor (floor 7): to one of the four while the lights hold (the clip starts
+//             --lead seconds, 14, before they fail), stay, back away, stand still. Other floors: as the Annex.
+//             --skip=<s>: the clip starts that long after the doors open (a long walk there is not filmed).
+//             The json also has `heard` and `seen` (which sound or figure, how far), `scripted` (what the player did and when).
 // Writes <out>/<name>.mp4 (H.264 + AAC) and <out>/<name>.json (what was filmed and when things happened, seconds into
 // the clip). Needs ffmpeg and ffprobe. Prints `film: N passed, M failed`. The game is always stopped.
 import { spawn, spawnSync } from 'node:child_process';
@@ -30,8 +37,9 @@ const res = arg('res', '1280x720');
 const port = Number(arg('port', '4970'));
 const out = resolve(arg('out', 'film-out'));
 const name = arg('name', `f${floor}-${route}-${seed}`);
+const lead = Number(arg('lead', '14')), skip = Number(arg('skip', '0'));
 const engineArgs = process.argv.filter((x) => x.startsWith('--engine-arg=')).map((x) => x.slice(13));
-if (!exe || !['approach', 'lift', 'prison'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison]'); process.exit(2); }
+if (!exe || !['approach', 'lift', 'prison', 'meet'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet]'); process.exit(2); }
 mkdirSync(out, { recursive: true });
 const avi = join(out, `${name}.avi`), mp4 = join(out, `${name}.mp4`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,6 +60,8 @@ process.on('SIGINT', () => { game.kill(); process.exit(1); });
 
 const events = {};
 let start = 0, end = 0, frame = 0, place = '', depth = null, quality = '', renderer = '';
+const first = {}, scripted = [];
+let inPicture = 0;
 try {
   let sock = null;
   for (let i = 0; i < 300 && !sock && !exited; i++) { sock = await new Promise((r) => { const s = connect(port, '127.0.0.1', () => r(s)); s.on('error', () => r(null)); }); if (!sock) await sleep(100); }
@@ -75,7 +85,8 @@ try {
     if (w.place && w.built >= 0 && w.phase != null && w.phase !== 'arriving' && w.phase !== 'riding') break;
     if (i > 45 * FPS) throw new Error(`the doors never opened (screen ${w.screen}, phase ${w.phase})`);
   }
-  place = w.place; depth = w.depth;
+  // The Hanging Ward stands on another place's plan: this screen's own Ward names it.
+  place = (await json('state')).rigger ? 'ward' : w.place; depth = w.depth;
   const stats = await json('stats');
   quality = stats.quality ?? '';
   renderer = stats.renderer ?? '';
@@ -95,10 +106,154 @@ try {
   const face = (perSecond) => { aiming = true; turnTo(towards(resident.x, resident.z), perSecond); };
   const turnTo = (goal, perSecond = 150) => { const d = ((goal - yaw + 540) % 360) - 180; const m = perSecond / FPS; yaw += Math.max(-m, Math.min(m, d * 0.25)); };
   const mark = (k) => { if (events[k] === undefined) events[k] = frame; };
+
+  // ---- AV7G: the meeting. One step a frame; `see` is what the game's own `filmsees` says is in the picture and in the speakers.
+  async function meet() {
+    const ward = place === 'ward', reactor = place === 'reactor';
+    let see = {}, late = {}, stage = '', stageAt = frame, path = [], leg = 0, before = null, spot = null, close = null, taken = 0, back = false, begun = false, crawls = 0;
+    const trail = [];
+    const did = (what) => { stage = what; stageAt = frame; scripted.push({ f: frame, what }); };
+    const age = () => (frame - stageAt) / FPS;
+    const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+    let goal = yaw, up = 0;
+    const lookAt = (p, eyes = 0) => { goal = towards(p.x, p.z); up = eyes ? Math.atan2(p.y - eyes, Math.max(1, flat(p, s.me))) * 180 / Math.PI : 0; };
+    /** Walk the Ward along `path` whichever way the player looks; true once there. */
+    const along = async (sprint, speed = 1) => {
+      while (leg < path.length - 1 && flat(path[leg], s.me) < 0.3) leg++;
+      const p = path[leg];
+      if (!p || (leg === path.length - 1 && flat(p, s.me) < 0.35)) { await cmd('stopmove'); return true; }
+      const dx = p.x - s.me.x, dz = p.z - s.me.z, n = Math.hypot(dx, dz) || 1, a = yaw * Math.PI / 180;
+      await cmd(`move ${((-Math.sin(a) * dx - Math.cos(a) * dz) / n * speed).toFixed(3)} ${((Math.cos(a) * dx - Math.sin(a) * dz) / n * speed).toFixed(3)} ${sprint ? 1 : 0} 0`);
+      return false;
+    };
+    const ahead = () => path[Math.min(leg + 4, path.length - 1)];
+    const wayTo = async (p, radius = 0.45) => { path = (await json(`wardroute ${p.x} ${p.z} ${radius}`)); path = (Array.isArray(path) ? path : []).map((q) => ({ x: q[0], y: q[1], z: q[2] })); leg = 0; return path.length > 0; };
+    const walkTo = async (level, x, z, speed) => (await json(`walkto ${level} ${Math.floor(x / CELL)} ${Math.floor(z / CELL)} ${speed}`)).ok === true;
+    const figure = () => { const f = [...(see.figures ?? [])].sort((a, b) => a.d - b.d); return f.find((q) => q.inFrame && q.clear) ?? f.find((q) => q.clear) ?? f[0] ?? null; };
+    const pos = (f) => ({ x: f.at[0], y: f.at[1], z: f.at[2] });
+    const eye = () => (s.me.y ?? 0) + (s.me.eye ?? 1.6);
+    /** The clip starts on this frame: what was seen and heard before is not in it (what the player did keeps its negative times). */
+    const beginHere = () => {
+      begun = true; start = frame; end = start + Math.round(seconds * FPS); inPicture = 0; close = null;
+      for (const k of Object.keys(first)) delete first[k];
+      for (const k of Object.keys(events)) if (k !== 'doors_open') delete events[k];
+    };
+    const wayBack = () => { path = trail.map((p) => ({ ...p })).reverse(); leg = 0; };
+    if (reactor || skip > 0) end = open + 100 * FPS;   // set when the clip starts
+    did('stands in the lift');
+    while (frame < end) {
+      await wait(1);
+      if (frame % 2 === 0) { s = await json('state'); see = await json('filmsees'); if (ward) see.figures = (see.figures ?? []).filter((f) => f.who === 'rigger'); }
+      if (!s.me) continue;
+      if (skip > 0 && !begun && frame >= open + skip * FPS) beginHere();
+      if (!trail.length || flat(trail.at(-1), s.me) > 0.4) trail.push({ x: s.me.x, y: s.me.y ?? 0, z: s.me.z });
+      if (frame % 6 === 0 && (ward || reactor)) late = await json('late');
+      const near = figure();
+      for (const h of see.heard ?? []) if (!first.heard && (!reactor || late.reactor?.power === 1)) { mark('resident_first_heard'); first.heard = { sound: h.name, metres: h.d, db: h.db }; }
+      const shown = near && near.inFrame && near.clear ? near : null;
+      if (shown && shown.d < (ward ? 30 : 20) && !first.seen) { mark('resident_first_in_picture'); first.seen = { who: shown.who, metres: shown.d }; }
+      if (shown && shown.d < (ward ? 30 : 20)) inPicture++;
+      if (shown && (close === null || shown.d < close)) { close = shown.d; first.nearest_in_picture = { who: shown.who, metres: shown.d, f: frame }; }
+      if (!taken && (s.client?.caught || (s.me.status && s.me.status !== 'ok'))) { taken = frame; mark('caught'); did('caught: no more input'); await cmd('stopwalk'); await cmd('stopmove'); }
+      for (const e of late.events ?? []) if (/^ward_(line_loaded|chase|weight|rear|contact|hung)$|^power(Hold|Cut)$|^stationStir$|^bodyStands$/.test(e.type)) mark(e.type);
+      if (headless && frame % FPS === 0) log.push(`TRACE ${((frame - open) / FPS).toFixed(0)} ${stage} me ${s.me.x?.toFixed(1)},${s.me.y?.toFixed(1)},${s.me.z?.toFixed(1)} L${s.me.level} ${s.me.status} yaw ${yaw.toFixed(0)} o ${s.orderly?.mode} fig ${JSON.stringify(near && [near.who, near.at.map((v) => +v.toFixed(1)), near.d, near.inFrame, near.clear])} heard ${JSON.stringify((see.heard ?? []).map((h) => [h.name, h.d, h.db]))} enc ${late.ward?.encounter} hold ${late.reactor?.holdLeft?.toFixed?.(1)}\n`);
+      if (taken) { if (near) lookAt(pos(near), eye()); }
+      else if (stage === 'stands in the lift') { if (age() >= 2) did('walks out of the lift'); }
+      else if (ward) await wardStep(near);
+      else await hallStep(near);
+      turnTo(goal, 170);
+      pitch += (Math.max(-60, Math.min(60, up)) - pitch) * 0.15;
+      await cmd(`look ${yaw.toFixed(3)} ${pitch.toFixed(3)}`);
+    }
+
+    /** The Annex and the Reactor: floors with a plan (the game's own auto-walk, looking where the player likes). */
+    async function hallStep(near) {
+      const land = { x: (landing.x + 0.5) * CELL, z: (landing.y + 0.5) * CELL };
+      if (!stage.startsWith('backs') && before && flat(before, s.me) > 0.04) { if (!near || !near.clear || near.d > 14) { goal = Math.atan2(-(s.me.x - before.x), -(s.me.z - before.z)) * 180 / Math.PI; up = 0; } }
+      before = { x: s.me.x, z: s.me.z };
+      const inSight = near && near.clear && near.d < 14;
+      if (stage === 'walks out of the lift') {
+        if (reactor) {
+          late = late.station ? late : await json('late');
+          const b = (late.station?.bodies ?? []).find((q) => q.seat === 1) ?? late.station?.bodies?.[0];
+          const at = b && (Array.isArray(b.at) ? { x: b.at[0], z: b.at[2] } : b.at);
+          spot = at && { ...at, level: 0 };
+        } else spot = s.orderly?.x !== undefined ? { x: s.orderly.x, z: s.orderly.z, level: s.orderly.level ?? 0 } : null;
+        if (!spot) return;
+        if (await walkTo(spot.level, spot.x, spot.z, 3)) { await cmd('stopmove'); did(reactor ? 'walks to one of the four' : 'walks to where the resident stands'); }
+        else { goal = towards(land.x, land.z); await cmd('move 1 0 0 0'); }
+      } else if (stage === 'walks to one of the four') {
+        if (inSight) lookAt(pos(near), eye());
+        // The lights hold 45 s once a player is in the hall: wait them out there, and start the clip shortly before they fail.
+        if (late.reactor?.holdLeft > lead && !begun) { await cmd('stopwalk'); did('waits in the hall while the lights hold'); }
+        if (flat(spot, s.me) < 2.8) { await cmd('stopwalk'); did('stands and looks at the body on the floor'); }
+      } else if (stage === 'waits in the hall while the lights hold') {
+        if (inSight) lookAt(pos(near), eye());
+        if (late.reactor?.holdLeft <= lead) {
+          beginHere();
+          await walkTo(spot.level, spot.x, spot.z, 1.6);
+          did('walks to one of the four');
+        }
+      } else if (stage === 'stands and looks at the body on the floor') {
+        lookAt({ ...spot, y: 0.3 }, eye());
+        if (!crawls && near && /crawling/.test(near.who)) crawls = frame;
+        if (near && /standing|pursuing/.test(near.who) || crawls && frame > crawls + 3.7 * FPS) { did('backs off the way it came, looking back'); await cmd('stopwalk'); wayBack(); }
+      } else if (stage === 'walks to where the resident stands') {
+        // Asked again once a second: the resident may have come out to meet the player.
+        if (frame % FPS === 0 && s.orderly?.x !== undefined) await walkTo(s.orderly.level ?? 0, s.orderly.x, s.orderly.z, 3);
+        if (inSight) lookAt(pos(near), eye());
+        if (inSight && near.inFrame && near.d < 11) { await cmd('stopwalk'); did('stops and watches it come'); }
+      } else if (stage === 'stops and watches it come') {
+        if (near) lookAt(pos(near), eye());
+        if (near && near.d < 5.5 || age() > 6) { did('backs off the way it came, looking back'); await cmd('stopwalk'); wayBack(); }
+      } else if (stage === 'backs off the way it came, looking back') {
+        await along(false, 0.67);
+        if (!(near && near.clear && (reactor || age() % 3.5 >= 0.9))) { const p = ahead(); if (p) goal = towards(p.x, p.z); up = 0; }
+        if (near && near.clear && (reactor || age() % 3.5 >= 0.9)) lookAt(pos(near), eye());
+        if (age() > 6) { await cmd('stopmove'); did('stands still and looks at it'); }
+      } else if (near) lookAt(pos(near), eye());
+    }
+
+    /** The Hanging Ward: out of the first house, on to a walkway, heard there, and what comes. */
+    async function wardStep(near) {
+      if (stage === 'walks out of the lift') {
+        if (!spot) {
+          const paths = ((await json('wardat')).bridges ?? []).map((b) => ({ kind: b.kind, path: b.path.map((q) => ({ x: q[0], y: q[1], z: q[2] })) }));
+          const homes = late.wardModel?.layoutHouses ?? [];
+          if (!homes.length) return;
+          const far = (p) => Math.hypot(p.x - homes[0].x, p.z - homes[0].y);
+          // The walkway that leaves the first house, its near end first.
+          const mine = paths.map((b) => (far(b.path[0]) < far(b.path.at(-1)) ? b.path : [...b.path].reverse())).sort((a, b) => far(a[0]) - far(b[0]));
+          const pick = mine[Number(arg('walkway', '0'))];
+          if (headless) log.push(`TRACE walkways ${JSON.stringify(mine.slice(0, 4).map((b) => [b[0], b.at(-1)]))} homes ${JSON.stringify(homes.map((h) => [h.x, h.y, h.z]))}\n`);
+          spot = { near: pick[0], far: pick.at(-1) };
+        }
+        if (path.length === 0 || age() > 3 && frame % (2 * FPS) === 0) { if (!(await wayTo(spot.near))) return; }
+        if (path.length) did('walks through the first house to the walkway');
+      } else if (stage === 'walks through the first house to the walkway') {
+        const p = ahead(); if (p) goal = towards(p.x, p.z);
+        if (await along(false)) { await wayTo(spot.far); did('stands at the walkway and looks down'); }
+      } else if (stage === 'stands at the walkway and looks down') {
+        goal = towards(spot.far.x, spot.far.z); up = age() < 2.5 ? -35 : 0;
+        if (age() >= 3.5) did('sprints along the walkway (loud, out of doors)');
+      } else if (stage === 'sprints along the walkway (loud, out of doors)') {
+        const p = ahead(); if (p) goal = towards(p.x, p.z);
+        const there = await along(Math.abs(((goal - yaw + 540) % 360) - 180) < 25);
+        if (there || age() > 3.2) did('walks to and fro on the walkway, looking for what is coming');
+      } else if (stage === 'walks to and fro on the walkway, looking for what is coming') {
+        const p = ahead();
+        if (near && near.d < 40) lookAt(pos(near), eye()); else if (p) { goal = towards(p.x, p.z); up = 0; }
+        if (await along(false, 0.6)) { back = !back; await wayTo(back ? spot.near : spot.far); }
+        if (events.ward_rear !== undefined) { await cmd('stopmove'); did('stands still and looks at it'); }
+      } else if (near) lookAt(pos(near), eye());
+    }
+  }
+
   let stage = 'stand', stageAt = frame, last = null, heading = yaw, resident = null;
   const go = (k) => { stage = k; stageAt = frame; mark(`route_${k}`); };
 
-  while (frame < end) {
+  if (route === 'meet') await meet();
+  while (route !== 'meet' && frame < end) {
     await wait(1);
     if (frame % 3 === 0) {
       s = await json('state');
@@ -163,7 +318,8 @@ const errs = text.split(/\r?\n/).filter((l) => /SCRIPT ERROR|null instance/i.tes
 check(errs.length === 0, `script errors in the game's log: ${errs.slice(0, 4).join(' | ')}`);
 const at = (f) => Math.round((f - start) / FPS * 100) / 100;
 const times = Object.fromEntries(Object.entries(events).map(([k, f]) => [k, at(f)]));
-const info = { revision, floor, place, seed, route, resolution: res, light: quality, renderer, renderer_line: text.split(/\r?\n/).find((l) => / - Using Device/.test(l))?.trim() ?? null, engine_args: engineArgs, players: 1, seconds, fps: FPS, events: times };
+const say = route === 'meet' ? { heard: first.heard ?? null, seen: first.seen ?? null, seconds_in_picture: Math.round(inPicture / FPS * 10) / 10, nearest_in_picture: first.nearest_in_picture ? { ...first.nearest_in_picture, f: undefined, at: at(first.nearest_in_picture.f) } : null, scripted: scripted.map((x) => ({ at: at(x.f), did: x.what })) } : {};
+const info = { revision, floor, place, seed, route, resolution: res, light: quality, renderer, renderer_line: text.split(/\r?\n/).find((l) => / - Using Device/.test(l))?.trim() ?? null, engine_args: engineArgs, players: 1, seconds, fps: FPS, events: times, ...say };
 
 if (!headless && end > start) {
   try {

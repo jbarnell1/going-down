@@ -89,6 +89,7 @@ const PLAYTEST_REVIEWS := {
 }
 const Protocol = preload("res://net/protocol.gd")
 const Move = preload("res://sim/move.gd")
+const Sight = preload("res://sim/sight.gd")
 const Prison = preload("res://sim/prison.gd")
 const PrisonView = preload("res://client/prison_view.gd")
 ## G1: the Recreation Room on screen (the bays' machine views, the allowance line, the award, a bay's prompt).
@@ -2847,6 +2848,59 @@ func _film_step() -> void:
 		OS.delay_usec(200)
 		_poll_test()
 
+## AV7G (test channel `filmsees`, tools/film.mjs; only while filming): each resident figure drawn on this floor (the Temp, the
+## Rigger, each of the station's four...): how far its head is, whether that is inside the picture and with no wall, floor
+## or house between; and which of its sounds the speakers have now. Looks only.
+func _film_sees() -> Dictionary:
+	if _film_fps <= 0.0 or cam == null:
+		return {}
+	var heads := {}
+	var sounds: Array = []
+	var ward_view: Variant = _ward_floor.view if _ward_floor != null and is_instance_valid(_ward_floor) else null
+	var station: Object = level.get_meta(&"station") if level != null and level.has_meta(&"station") else null
+	if ward_view != null:
+		if ward_view.rigger != null and ward_view.rigger.is_visible_in_tree():
+			heads["rigger"] = ward_view.rigger_head()
+		sounds = [ward_view.load_sound] + ward_view.find_children("*", "AudioStreamPlayer3D", true, false).filter(
+			func(p: Node) -> bool: return ward_view.watch != null and p == ward_view.watch.fracture)
+	elif station != null and station.get("crew") != null:
+		var four: Node = station.get("crew")
+		for i: int in (four.get("figures") as Array).size():
+			var d: Dictionary = four.call(&"describe", i)
+			if bool(d.get("visible", false)):
+				heads["seat %s: %s" % [d.seat, d.state]] = (d.at as Vector3) + Vector3.UP * (1.5 if d.state in ["standing", "pursuing", "searching"] else 0.3)
+		sounds = four.find_children("*", "AudioStreamPlayer3D", true, false)
+	elif orderly != null:
+		if orderly.is_visible_in_tree():
+			heads[_resident_kind] = orderly.global_position + Vector3.UP * 1.5
+		sounds = orderly.find_children("*", "AudioStreamPlayer3D", true, false)
+	var ear := cam.global_position
+	var out := {"figures": [], "heard": []}
+	for who: String in heads:
+		var at: Vector3 = heads[who]
+		var clear := true
+		if ward_view != null:
+			var solids: Variant = ward_view.feet.get("solids") if ward_view.feet != null else null
+			for k: int in (solids.ob_o.size() if solids != null else 0):
+				var what := str(solids.ob_what[k][0])
+				if what in ["house", "gallery", "lift", "span", "joint"]:
+					# A walkway's box reaches to the top of its rails, which one sees through: only its boards hide him.
+					var size: Vector3 = solids.ob_h[k] * 2.0
+					if what in ["span", "joint"]:
+						size.y = 0.24
+					var turned := Transform3D(solids.ob_b[k], solids.ob_o[k]).affine_inverse()
+					if AABB(-solids.ob_h[k], size).intersects_segment(turned * ear, turned * at):
+						clear = false
+		elif link != null and link.plan != null:
+			clear = Sight.has_line_of_sight(link.plan, Sight.Point3.make(ear.x, ear.y, ear.z, 1 if ear.y >= Move.LEVEL_HEIGHT else 0),
+				Sight.Point3.make(at.x, at.y, at.z, 1 if at.y >= Move.LEVEL_HEIGHT else 0))
+		out.figures.append({"who": who, "at": _late_plain(at), "d": snappedf(ear.distance_to(at), 0.1), "inFrame": cam.is_position_in_frustum(at), "clear": clear})
+	for p: AudioStreamPlayer3D in sounds:
+		var far := p.max_distance if p.max_distance > 0.0 else INF
+		if p.playing and p.volume_db > -45.0 and ear.distance_to(p.global_position) < far:
+			out.heard.append({"name": str(p.stream.resource_path).get_file() if p.stream != null else "", "d": snappedf(ear.distance_to(p.global_position), 0.1), "db": snappedf(p.volume_db, 0.1)})
+	return out
+
 func _process(delta: float) -> void:
 	if _film_fps > 0.0:
 		# A frame is held to real time, so what reads the wall clock keeps step with the recording.
@@ -4303,8 +4357,8 @@ func _ride_rows(s: Dictionary, rows: PackedStringArray) -> PackedStringArray:
 		if str(p["status"]) != "leftBehind":
 			crew += 1
 	# PY1: the host's rule for the quota the fill is made from (Protocol "economy"; sim/run.gd find_base).
-	var economy := (c.latest as Dictionary).get("economy") != null
-	return PackedStringArray([rows[0], rows[1], SearchView.sheet_for(plan, plan.seed, Run.floor_quota(next, maxi(1, crew), c.tuning, 1.0, economy))])
+	var economy := int((c.latest as Dictionary).get("economy", 0))
+	return PackedStringArray([rows[0], rows[1], SearchView.sheet_for(plan, plan.seed, Run.floor_quota(next, maxi(1, crew), c.tuning, 1.0, economy > 0, false, economy == 2))])
 
 ## Down first, then out (client/down_view.gd, already updated this frame): your timer and its lines (once
 ## the catch's noise has passed), the out screen, the red spots for everyone. Caught and down, the camera
@@ -5371,6 +5425,8 @@ func _command(c: String) -> String:
 			_film_t = _now()
 			_film_fps = float(p[1])
 			return JSON.stringify({"fps": _film_fps})
+		"filmsees":
+			return JSON.stringify(_film_sees())
 		"spin":
 			# LAMP1: turn steadily, degrees a second (spin 0 stops), applied every drawn frame as a mouse would.
 			t_spin = deg_to_rad(float(p[1])) if p.size() > 1 else 0.0

@@ -104,6 +104,9 @@ class OpenReading:
 	## PZ5: what the needle and the ticking go by: `value`, or where a resident's pay is cut though it is as near as ever
 	## (EntityTick.shown), what the nearness alone would have made of it.
 	var shown: float
+	## PY4: every tick of it was a share of somebody else's chase (EntityTick.shared): it does not count as a repeat, for
+	## the chased player's own reading does.
+	var shared := false
 
 	func copy() -> OpenReading:
 		var o := OpenReading.new()
@@ -114,6 +117,7 @@ class OpenReading:
 		o.quiet = quiet
 		o.peak_rate = peak_rate
 		o.shown = shown
+		o.shared = shared
 		return o
 
 class Instrument:
@@ -179,6 +183,9 @@ class EntityTick:
 	## PAY2: {holder id: how much is left of their pay, 1 to 0} where it runs out (the Ward's hiders, the Annex's chased
 	## player), or null: as it does, the ticking falls to its resting rate, once a second, and the needle stays.
 	var left: Variant = null
+	## PY4, a chase shared with friends near the chased player (sim/run.gd _share_chase): {friend's id: the chased player's
+	## body}. A friend records at that body's distance, not their own; `pay` holds each one's part. Empty for all else.
+	var shared := {}
 	## A Ward limb in world space, or empty for the normal body-based distance.
 	var limb := PackedVector3Array()
 	## Whether the crew's repeat factor applies to this entity's readings (true for every resident). PT4 (the
@@ -381,7 +388,11 @@ static func step_instrument(plan: Floor.FloorPlan, prev: Instrument, holder_body
 			sensed = true
 		if not live:
 			continue
-		if trait_acting(e) and may_record(e, holder_id) and (d <= Settings.f(tuning, &"record.reach", RECORD_RANGE) + EPS if not e.limb.is_empty() else in_record_range(plan, holder_body, e.next.body, d, tuning)) and (best == null or d < best_d):
+		var stands := holder_body
+		if e.shared.has(holder_id):
+			stands = e.shared[holder_id]
+			d = feet_distance(stands, e.next.body)
+		if trait_acting(e) and may_record(e, holder_id) and (d <= Settings.f(tuning, &"record.reach", RECORD_RANGE) + EPS if not e.limb.is_empty() else in_record_range(plan, stands, e.next.body, d, tuning)) and (best == null or d < best_d):
 			best = e
 			best_d = d
 
@@ -402,6 +413,7 @@ static func step_instrument(plan: Floor.FloorPlan, prev: Instrument, holder_body
 			var n := cur.copy()
 			n.value = cur.value + add
 			n.shown = cur.shown + show
+			n.shared = cur.shared and best.shared.has(holder_id)
 			n.duration = cur.duration + dt
 			n.quiet = 0.0
 			n.peak_rate = maxf(cur.peak_rate, rate)
@@ -412,6 +424,7 @@ static func step_instrument(plan: Floor.FloorPlan, prev: Instrument, holder_body
 			cur.trait_name = best.trait_name
 			cur.value = add
 			cur.shown = show
+			cur.shared = best.shared.has(holder_id)
 			cur.duration = dt
 			cur.quiet = 0.0
 			cur.peak_rate = rate
@@ -520,8 +533,9 @@ static func _finish(ctx: _CrewTick, m: CrewMember, open: OpenReading) -> CrewMem
 	reading.duration = open.duration
 	reading.peak_rate = open.peak_rate
 	reading.closed_at = ctx.t
-	var key := _repeat_key(open.entity_id, open.trait_name)
-	ctx.repeats[key] = int(ctx.repeats.get(key, 0)) + 1
+	if not open.shared:
+		var key := _repeat_key(open.entity_id, open.trait_name)
+		ctx.repeats[key] = int(ctx.repeats.get(key, 0)) + 1
 	ctx.events.append({"type": "readingClosed", "t": ctx.t, "playerId": m.id, "tapeId": m.tape.id, "reading": reading, "value": reading.value})
 	var out := m.copy()
 	out.tape = TapeLib.add_reading(m.tape, reading)
@@ -558,7 +572,8 @@ static func step_crew(plan: Floor.FloorPlan, crew: CrewState, players: Array[Cre
 			continue
 		var r := step_instrument(plan, m.instrument, m.body, m.active, entities, factor_for, dt, m.id, tuning)
 		m.instrument = r.instrument
-		if r.recorded and not slips.has(r.recorded_trait):
+		# PY4: a shared chase prints its slip for the chased player, who records in the same tick.
+		if r.recorded and not m.instrument.current.shared and not slips.has(r.recorded_trait):
 			slips.append(r.recorded_trait)
 			ctx.events.append({"type": "slip", "t": ctx.t, "playerId": m.id, "entityId": r.recorded_entity, "trait": String(r.recorded_trait), "text": SLIP_TEXT[r.recorded_trait]})
 		for c in r.closed:

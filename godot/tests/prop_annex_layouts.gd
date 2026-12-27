@@ -101,9 +101,9 @@ func test_the_flag(t: T) -> void:
 		if m["name"] == "_init":
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
-	t.eq(names[-1], "with_annex2_", "the last parameter of HostRules._init")
+	t.eq(names[-3], "with_annex2_", "the last parameter of HostRules._init but PY4's deep_pay_ and chase_share_")
 	var args: Array = [true, 1, Places.FULL]
-	while args.size() < names.size() - 1:
+	while args.size() < names.find("with_annex2_"):
 		args.append(Sk.plain_default(names[args.size()]))
 	args.append(true)
 	var on: HostRules = Callable(HostRules, "new").callv(args)
@@ -113,8 +113,8 @@ func test_the_flag(t: T) -> void:
 	HostRules.test_on = ["annex2"] as Array[String]
 	t.check(HostRules.annex2_by_arg(), "annex2=1: it does")
 	HostRules.test_on = [] as Array[String]
-	t.check(FileAccess.get_file_as_string("res://server/room.gd").contains("HostRules.annex2_by_arg())"), "the server passes it last")
-	t.check(FileAccess.get_file_as_string("res://net/local_room.gd").contains("HostRules.annex2_alone_by_arg())"), "and so does the room for playing alone")
+	t.check(FileAccess.get_file_as_string("res://server/room.gd").contains("HostRules.annex2_by_arg(),"), "the server passes it")
+	t.check(FileAccess.get_file_as_string("res://net/local_room.gd").contains("HostRules.annex2_alone_by_arg(),"), "and so does the room for playing alone")
 	t.check(FileAccess.get_file_as_string("res://server/room.gd").contains("lobby[\"annex2\"] = true"), "and tells every screen")
 
 ## On for who plays alone with the full deck, and on the home server; `annex2=0` takes it out.

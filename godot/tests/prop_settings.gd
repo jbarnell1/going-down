@@ -90,6 +90,7 @@ const PropDealRead = preload("res://tests/prop_deal_read.gd")
 const PropTerminal = preload("res://tests/prop_terminal.gd")
 const PropSplit = preload("res://tests/prop_split.gd")
 const PropFair = preload("res://tests/prop_fair_pay.gd")
+const PropShare = preload("res://tests/prop_chase_share.gd")
 const Split = preload("res://sim/split.gd")
 
 const DT := 0.05
@@ -114,6 +115,7 @@ const PROOFS := {
 	&"annex.two": "test_annex_asks",
 	&"annex.each": "test_annex_asks",
 	&"annex.chase_most": "test_annex_chase_most",
+	&"annex.share_reach": "test_annex_share_reach",
 	&"ward.hide_most": "test_ward_hide_most",
 	&"groundskeeper.sweep": "test_garden_state_clock_settings",
 	&"groundskeeper.turn": "test_garden_state_clock_settings",
@@ -398,7 +400,7 @@ const PROOFS := {
 
 ## The rows of later pieces wired so far (sim/settings.gd WIRED_IDS), in the registry's order.
 const MORE: Array[StringName] = [
-	&"annex.two", &"annex.each", &"annex.chase_most",
+	&"annex.two", &"annex.each", &"annex.chase_most", &"annex.share_reach",
 	&"groundskeeper.tilt", &"groundskeeper.beat", &"groundskeeper.sweep", &"groundskeeper.turn",
 	&"groundskeeper.pay_far", &"groundskeeper.pay_near",
 	&"noise.creep_loud", &"noise.walk_moss", &"noise.walk_litter", &"noise.walk_gravel", &"noise.twig",
@@ -549,6 +551,8 @@ static func game_values() -> Dictionary:
 		&"groundskeeper.pay_come": Hearing.COME_PAY * 100.0,
 		# PAY2: what floors pay set right (on in the game's rooms).
 		&"annex.two": Run.ANNEX_TWO * 100.0, &"annex.each": Run.ANNEX_EACH * 100.0, &"annex.chase_most": Run.ANNEX_CHASE_MOST * 100.0, &"ward.hide_most": Run.WARD_HIDE_MOST * 100.0,
+		# PY4: how near the chased a friend shares the pay (on in the game's rooms).
+		&"annex.share_reach": Run.CHASE_SHARE_REACH,
 		&"groundskeeper.pay_far": Hearing.FAIR_LEAN_FAR * 100.0,
 		&"groundskeeper.pay_near": Hearing.FAIR_LEAN_NEAR * 100.0,
 		&"ward.quota": 100.0,
@@ -786,7 +790,7 @@ func test_registry_rows(t: T) -> void:
 	# PY1 added the three cycle rows of pay and quota (earning).
 	# QB1 added the Groundskeeper's three pay rows and the Ward's share of the quota.
 	# PAY2 added what the Annex asks (two) and what one visit pays hiders on the Ward.
-	t.eq(rows.size(), 287, "rows in the registry (OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
+	t.eq(rows.size(), 288, "rows in the registry (PY4 added how near a friend shares a chase, OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -834,7 +838,7 @@ func test_registry_rows(t: T) -> void:
 		if TEN.has(s.id) or MORE.has(s.id) or KEEPER_SIX.has(s.id):
 			want.append(s.id)
 	t.check(wired == want and want.size() == TEN.size() + MORE.size() + KEEPER_SIX.size(), "the wired rows are exactly those of LS1 and the groups wired since, in order: %s" % str(wired))
-	t.eq(by_group.get(&"residents", 0), 132, "residents (PAY2 added what the Annex asks and what one chase pays, three, QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
+	t.eq(by_group.get(&"residents", 0), 133, "residents (PY4 added how near a friend shares a chase, PAY2 added what the Annex asks and what one chase pays, three, QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
 	t.eq(by_group.get(&"lift", 0), 22, "the lift and the dark (and what one visit pays hiders, PAY2, the Ward's quota, QB1, its lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
 	t.eq(by_group.get(&"players", 0), 44, "players (DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
 	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
@@ -3092,6 +3096,21 @@ func test_annex_chase_most(t: T) -> void:
 	t.check(absf(paid[20.0] - 0.2 * asks) < 0.03 * asks and absf(paid[50.0] - 0.5 * asks) < 0.03 * asks, "20 and 50 in 100: %.0f and %.0f of %.0f" % [paid[20.0], paid[50.0], asks])
 	t.check(paid[0.0] > asks * 2.0, "0: no limit (%.0f)" % paid[0.0])
 	t.eq(PropFair.Chase.new(true, 4, {&"annex.chase_most": Settings.today(&"annex.chase_most")}).play(60.0), PropFair.Chase.new(true, 4).play(60.0), "today's number is the untuned one")
+
+## PY4: how near the chased player a friend shares the chase (tests/prop_chase_share.gd plays it).
+func test_annex_share_reach(t: T) -> void:
+	var rates := {}
+	for v: float in [9.0, Settings.today(&"annex.share_reach"), 24.0, -1.0]:
+		var c := PropShare.Scene.new("py4-chase-0", 3, true, {&"annex.share_reach": v} if v > 0.0 else {})
+		if not t.check(c.ok, "the scene is set"):
+			return
+		c.at["p1"] = c.near.filter(func(b: Move.Body) -> bool: return Run.Instr.feet_distance(b, c.at["p0"]) > 9.0)[0]
+		var last: Dictionary = c.play(0.5).rates[5]
+		rates[v] = [last["p1"] > 0.0, last["p2"] > 0.0]
+	t.eq(rates[9.0], [false, false], "9 m: neither the friend over 9 m off nor the one over 15")
+	t.eq(rates[24.0], [true, true], "24 m: both")
+	t.eq(rates[Settings.today(&"annex.share_reach")], [true, false], "today's: the nearer one")
+	t.eq(rates[-1.0], [true, false], "and today's number is the untuned one")
 
 ## PAY2: what one visit of the Rigger's is good for to those in hiding places (tests/prop_fair_pay.gd plays it).
 func test_ward_hide_most(t: T) -> void:

@@ -250,6 +250,24 @@
 #  - Soft Shoes shortens the Reactor's four's hearing of a walk (StationRules.Crew.soft) and the Rigger's (net/host.gd
 #    sets the Ward row's "soft"), by Noises.SOFT_SHOES as for the Groundskeeper.
 #
+# PY4, deeper always pays more (the owner, 26 Dec: "Yes, deeper always pays more"), on only for a run made with it and
+# with PY1 (with_deep_pay(): net/host_rules.gd deep_pay turns it on for the game's rooms; tests and every stored result
+# leave it off, and then nothing below happens). PY1's pay fell from floor 7 to floor 8. With it on:
+#  - Floors 1 to 7 pay what PY1 pays, and so do floors 14 and 21; between them, and below 21, the pay grows by the same
+#    factor every floor (deep_multiplier), never by less than DEEP_RISE_MIN, whatever pay.cycle1 to 3 say.
+#  - What a floor asks (floor_quota `deep`) goes up by what its pay went up by (deep_ratio), so it takes the recording it
+#    took; what its drawers hold goes with it (find_base). The day asks by the floor the day began on (day_from,
+#    economy_day_mult), the floor its day began with being worth the same part of the day as before.
+#
+# PY4, friends share the Annex's chase (the owner, 26 Dec: "Yes, share it"), on only for a run made with it
+# (with_chase_share(): net/host_rules.gd chase_share turns it on for the game's rooms; tests and every stored result leave
+# it off, and then nothing below happens). With it on, while a chase pays the player the Temp runs at, every friend on
+# their feet on the floor within annex.share_reach metres of them (CHASE_SHARE_REACH), instrument up and not in a hide,
+# records it too, and what the chased player would have recorded is split evenly between them all (_share_chase): the crew
+# earns the same however many come, one chase is good for the same (annex.chase_most), and it counts as one repeat. A
+# friend within Lonely.COMPANY_NEAR, or in a clear line within COMPANY_LINE, is company and ends the chase, as always: so
+# the friend who shares stands farther off than that and round a corner, and steps in to end it.
+#
 # OC1, one Clinic floor per descent (the owner, 21 Nov, after a game night: "I'm thinking we only do the clinic level
 # once, not twice with two different orderlies the second time. So, we would do level one, then the clinic level two
 # would immediately jump to the annex, and after the next day, they would start at the clinic again, but this time it
@@ -702,6 +720,9 @@ const ANNEX_TWO := 0.6
 const ANNEX_EACH := 0.02
 const ANNEX_CHASE_MOST := 0.5
 const CHASE_FROM := 0.6
+## PY4 (with_chase_share): how near the chased player a friend shares their chase (metres, straight; live setting
+## annex.share_reach). More than Lonely.COMPANY_NEAR (8), where a friend is company through a wall and the Temp gives up.
+const CHASE_SHARE_REACH := 14.0
 const WARD_HIDE_MOST := 0.05
 ## How far onto the landing side of the wall line the doorway channel reaches, beyond a body's radius.
 const DOOR_ZONE_SLACK := 0.01
@@ -951,6 +972,9 @@ const POWER_REFUSED_LINE := "NO POWER. THE CAR RETURNS WHEN POWER IS RESTORED."
 const ECONOMY_CYCLE1 := 1.0
 const ECONOMY_CYCLE2 := 2.0
 const ECONOMY_CYCLE3 := 4.0
+## PY4 (see the header): the least a floor below the seventh pays over the one above it. It only shows where a host sets
+## a cycle's multiplier no higher than the one before: the smallest step up they can set (8 to 8.25) is more than it.
+const DEEP_RISE_MIN := 1.004
 
 ## PY1: the floor's place in its cycle of seven (1 to 7): floor 8 is 1, floor 14 is 7.
 static func economy_depth(depth: int) -> int:
@@ -970,14 +994,39 @@ static func cycle_mult_of(cycle: int, tuning: Settings.Values = null) -> float:
 
 ## What a reading closed at `depth` is worth times its recorded value: depth_multiplier(depth), or with PY1 on
 ## (`economy`) the growth by the floor's place in its cycle times the cycle's multiplier.
-static func pay_multiplier_at(depth: int, economy: bool, tuning: Settings.Values = null) -> float:
+## `deep` (PY4): the pay that never falls.
+static func pay_multiplier_at(depth: int, economy: bool, tuning: Settings.Values = null, deep := false) -> float:
 	if not economy or depth < 1:
 		return depth_multiplier(depth)
+	if deep:
+		return deep_multiplier(depth, tuning)
 	return depth_multiplier(economy_depth(depth)) * economy_cycle_mult(depth, tuning)
 
 ## The pay multiplier of the floor the run is on (what _crew_tick scales closed readings by).
 static func pay_multiplier(s: RunState) -> float:
-	return pay_multiplier_at(s.depth, s.economy_fix, s.tuning)
+	return pay_multiplier_at(s.depth, s.economy_fix, s.tuning, s.deep_pay)
+
+## PY4 (see the header): PY1's pay to floor 7 and at the last floor of cycles 2 and 3; between those, and deeper, the same
+## factor every floor.
+static func deep_multiplier(depth: int, tuning: Settings.Values = null) -> float:
+	var last := Places.CYCLE_FLOORS
+	if depth <= last:
+		return pay_multiplier_at(depth, true, tuning)
+	var from := pay_multiplier_at(last, true, tuning)
+	var rise := 1.0
+	for cycle: int in [2, 3]:
+		var to := maxf(pay_multiplier_at(last * cycle, true, tuning), from * M.pow_js(DEEP_RISE_MIN, float(last)))
+		rise = to / from
+		if depth < last * cycle:
+			return from * M.pow_js(rise, float(depth - last * (cycle - 1)) / last)
+		if depth == last * cycle:
+			return to
+		from = to
+	return from * M.pow_js(rise, float(depth - last * 3) / last)
+
+## PY4: what floor `depth` pays over what PY1 has it pay (1 to floor 7, and on floors 14 and 21).
+static func deep_ratio(depth: int, tuning: Settings.Values = null) -> float:
+	return deep_multiplier(depth, tuning) / pay_multiplier_at(depth, true, tuning)
 
 # ---------------------------------------------------------------------------------------------
 # Types.
@@ -1472,6 +1521,10 @@ class RunState:
 	## PY1, the owner's pay and stakes fixes of 20-21 Nov (with_economy_fix; see "PY1" in the header). Off: nothing
 	## below reads it.
 	var economy_fix := false
+	## PY4, deeper always pays more (with_deep_pay; see the header). Off: nothing below is read. `day_from`: the floor
+	## this day began on.
+	var deep_pay := false
+	var day_from := 1
 	## NF1, players who have left the game are marked (with_gone_mark; net/host_rules.gd gone_mark). Off: nobody ever is.
 	var gone_mark := false
 	## VC1, the microphone (with_voice; see "VC1" in the header). Off: no voice level is read.
@@ -1505,6 +1558,10 @@ class RunState:
 	var ward_hid: Array = [-1, {}]
 	## PAY2, the Annex: {player id: what they recorded of the chase that runs at them}. Replaced, never edited.
 	var chase_got: Dictionary = {}
+	## PY4, friends share the Annex's chase (with_chase_share; see the header). Off: nothing reads it. `chase_with`: who
+	## shares the chase this tick.
+	var chase_share := false
+	var chase_with: Array[String] = []
 	## G1, the Recreation Room (sim/recreation.gd RecState), or null with the flag off: then nothing reads it. Only
 	## sim/recreation.gd writes it, after the run's own step (net/host_rules.gd step). Replaced, never edited.
 	var recreation: RefCounted = null
@@ -1520,11 +1577,15 @@ class RunState:
 		s.fair_pay = fair_pay
 		s.ward_hid = ward_hid
 		s.chase_got = chase_got
+		s.chase_share = chase_share
+		s.chase_with = chase_with
 		s.last_stand = last_stand
 		s.stand = stand
 		s.orderly_fix = orderly_fix
 		s.deal = deal
 		s.economy_fix = economy_fix
+		s.deep_pay = deep_pay
+		s.day_from = day_from
 		s.gone_mark = gone_mark
 		s.voice = voice
 		s.ward_homes = ward_homes
@@ -1821,14 +1882,17 @@ static func at_home(s: RunState) -> bool:
 ## 0 at home (depth 0 or less). `tuning` (live settings; null: none): the host's quota.step.
 ## `mult` (DF1's pressure_quota_mult; 1 for none): the quota x this before it is rounded.
 ## `economy` (PY1): the growth by the floor's place in its cycle (1 to 7), times the cycle's multiplier.
+## `deep` (PY4, only with `economy`): x what the floor pays more, so it takes the recording it took.
 ## `fair` (PAY2): the Annex asks two players annex.two of what it asks one, and annex.each of it more for each after them.
-static func floor_quota(depth: int, crew: int, tuning: Settings.Values = null, mult := 1.0, economy := false, fair := false) -> int:
+static func floor_quota(depth: int, crew: int, tuning: Settings.Values = null, mult := 1.0, economy := false, fair := false, deep := false) -> int:
 	if depth <= 0:
 		return 0
 	var steps := (economy_depth(depth) if economy else depth) - 1
 	var raw := float(QUOTA_PER_PLAYER * maxi(1, crew)) * M.pow_js(Settings.f(tuning, &"quota.step", QUOTA_DEPTH_STEP), float(steps))
 	if economy:
 		raw *= economy_cycle_mult(depth, tuning)
+		if deep and depth > Places.CYCLE_FLOORS:
+			raw *= deep_ratio(depth, tuning)
 	if mult != 1.0:
 		raw *= mult
 	raw *= Settings.f(tuning, &"ward.quota", 100.0) / 100.0 if economy_depth(depth) == 6 else 1.0  # QB1: the Ward's share.
@@ -1867,7 +1931,7 @@ static func with_quota(s0: RunState) -> RunState:
 	s.quota = true
 	s.floor_earned = 0.0
 	s.floor_by = {}
-	s.floor_needed = floor_quota(0 if at_home(s) else s.depth, quota_crew(s.players), s.tuning, pressure_quota_mult(s, s.tuning), s.economy_fix, s.fair_pay)
+	s.floor_needed = floor_quota(0 if at_home(s) else s.depth, quota_crew(s.players), s.tuning, pressure_quota_mult(s, s.tuning), s.economy_fix, s.fair_pay, s.deep_pay)
 	s.quota_tuning = s.tuning
 	s.quota_met = false
 	return s
@@ -1878,7 +1942,7 @@ static func _new_quota_floor(s: RunState, players: Array[RunPlayer]) -> void:
 		return
 	s.floor_earned = 0.0
 	s.floor_by = {}
-	s.floor_needed = floor_quota(0 if at_home(s) else s.depth, quota_crew(players), s.tuning, pressure_quota_mult(s, s.tuning), s.economy_fix, s.fair_pay)
+	s.floor_needed = floor_quota(0 if at_home(s) else s.depth, quota_crew(players), s.tuning, pressure_quota_mult(s, s.tuning), s.economy_fix, s.fair_pay, s.deep_pay)
 	s.quota_tuning = s.tuning
 	s.quota_met = false
 
@@ -1892,7 +1956,7 @@ static func _step_quota(s: RunState, players: Array[RunPlayer]) -> void:
 		if setting:
 			s.quota_tuning = s.tuning
 		# The Reactor (RN1): nothing here gives a reading, so it asks no quota; its lift waits for the power instead.
-		var want := 0 if s.station != null else floor_quota(s.depth, quota_crew(players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix, s.fair_pay)
+		var want := 0 if s.station != null else floor_quota(s.depth, quota_crew(players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix, s.fair_pay, s.deep_pay)
 		s.floor_needed = want if setting else mini(s.floor_needed, want)
 
 ## A new run: the crew in the car at floor 1's landing, doors about to open. `deck`: the places its
@@ -2177,7 +2241,22 @@ static func with_economy_fix(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.economy_fix = true
 	if s.quota and not s.orientation and s.floor_needed > 0 and not at_home(s):
-		s.floor_needed = 0 if s.station != null else floor_quota(s.depth, quota_crew(s.players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), true, s.fair_pay)
+		s.floor_needed = 0 if s.station != null else floor_quota(s.depth, quota_crew(s.players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), true, s.fair_pay, s.deep_pay)
+	return s
+
+## Turns PY4's deeper pay on (see the header), on top of PY1. A floor quota already set is set again by the new rule.
+static func with_deep_pay(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.deep_pay = true
+	s.day_from = maxi(1, s.depth)
+	if s.quota and not s.orientation and s.floor_needed > 0 and not at_home(s):
+		s.floor_needed = 0 if s.station != null else floor_quota(s.depth, quota_crew(s.players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix, s.fair_pay, true)
+	return s
+
+## Turns PY4's shared chase on (see the header).
+static func with_chase_share(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.chase_share = true
 	return s
 
 ## Turns PAY2 on (see ANNEX_EACH). A floor quota already set is set again by the new rule.
@@ -2185,7 +2264,7 @@ static func with_fair_pay(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.fair_pay = true
 	if s.quota and not s.orientation and s.floor_needed > 0 and not at_home(s):
-		s.floor_needed = 0 if s.station != null else floor_quota(s.depth, quota_crew(s.players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix, true)
+		s.floor_needed = 0 if s.station != null else floor_quota(s.depth, quota_crew(s.players), s.quota_tuning, pressure_quota_mult(s, s.quota_tuning), s.economy_fix, true, s.deep_pay)
 	return s
 
 ## Turns PT4 on (see "PT4" in the header): on every Playroom from now on a player sitting back in a hide records the
@@ -3797,12 +3876,55 @@ static func _chase_pay(s: RunState, et: Instr.EntityTick, players: Array[RunPlay
 	et.left = {who: left}
 	et.shown = 1.0
 
-## PAY2: notes what the one it runs at recorded this tick.
+## PY4 (see the header): this tick's chase shared out between the one it runs at and the friends near them. Nothing while
+## it does not pay them: their instrument down, or the Temp out of its reach.
+static func _share_chase(s: RunState, ticks: Array[Instr.EntityTick], holders: Array[Instr.CrewPlayer]) -> void:
+	s.chase_with = []
+	for et in ticks:
+		if et.trait_name != &"lonely" or not Instr.trait_acting(et) or not et.holders is Dictionary or (et.holders as Dictionary).size() != 1:
+			continue
+		var who := str((et.holders as Dictionary).keys()[0])
+		var chased: Instr.CrewPlayer = null
+		var up := {}
+		for p in holders:
+			var m := Instr.member(s.crew, p.id)
+			if p.active and m != null and m.instrument.raised:
+				up[p.id] = true
+				if p.id == who:
+					chased = p
+		if chased == null or not Instr.in_record_range(s.plan, chased.body, et.next.body, Instr.feet_distance(chased.body, et.next.body), s.tuning):
+			return
+		var reach := Settings.f(s.tuning, &"annex.share_reach", CHASE_SHARE_REACH)
+		var near: Array[String] = []
+		for p in holders:
+			if p.id != who and up.has(p.id) and p.body.level == chased.body.level and not _in_hide(s, p.id) \
+					and Instr.feet_distance(p.body, chased.body) <= reach + EPS:
+				near.append(p.id)
+		if near.is_empty():
+			return
+		var part := (float((et.pay as Dictionary).get(who, 1.0)) if et.pay != null else 1.0) / (near.size() + 1)
+		var left := float((et.left as Dictionary).get(who, 1.0)) if et.left != null else 1.0
+		et.pay = {who: part}
+		et.left = {who: left}
+		et.shown /= near.size() + 1
+		et.holders = {who: true}
+		for id in near:
+			et.pay[id] = part
+			et.left[id] = left
+			et.holders[id] = true
+			et.shared[id] = chased.body
+		s.chase_with = near
+		return
+
+## PAY2: notes what the one it runs at recorded this tick (PY4: and those who share it, so one chase is good for the same).
 static func _note_chase(s: RunState, dt: float) -> void:
 	var got := s.chase_got.duplicate()
 	for m in s.crew.members:
 		if got.has(m.id):
 			got[m.id] = float(got[m.id]) + m.instrument.rate * dt * pay_multiplier(s)
+		elif s.chase_with.has(m.id) and got.size() == 1:
+			var who: String = got.keys()[0]
+			got[who] = float(got[who]) + m.instrument.rate * dt * pay_multiplier(s)
 	s.chase_got = got
 
 ## PAY2: notes what those in hiding places recorded this tick.
@@ -5598,6 +5720,8 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 	for p in players:
 		# The car waits (see the header): a player aboard records nothing, so the open car is safe but unpaid.
 		crew_players.append(Instr.CrewPlayer.make(p.id, p.body, _is_active(p, input_of) and not (s.car_waits and p.aboard)))
+	if s.chase_share:
+		_share_chase(s, entity_ticks, crew_players)
 	var out := _crew_tick(s, crew_players, entity_ticks, dt)
 	if not s.chase_got.is_empty():
 		_note_chase(s, dt)
@@ -5893,7 +6017,12 @@ static func day_floor_quota(s: RunState) -> int:
 static func economy_day_mult(s: RunState) -> float:
 	if not s.economy_fix or not cycles_on(s):
 		return 1.0
-	return cycle_mult_of(cycle_now(s), s.tuning)
+	var mult := cycle_mult_of(cycle_now(s), s.tuning)
+	if s.deep_pay and cycle_now(s) > 1:
+		# PY4: by what the floor the day began on pays more (in this cycle: a host may have moved the crew since).
+		var first := Places.cycle_start(cycle_now(s) - 1)
+		mult *= deep_ratio(clampi(s.day_from, first, first + Places.CYCLE_FLOORS - 1), s.tuning)
+	return mult
 
 ## The same for tomorrow's descent (the prison's board): its cycle is cycles_done + 1, or 1 after a game over.
 static func _tomorrow_floor_quota(s: RunState, kind: String) -> int:
@@ -5903,6 +6032,7 @@ static func _tomorrow_floor_quota(s: RunState, kind: String) -> int:
 	t.depth = 0
 	if kind == "game_over":
 		t.cycles_done = 0
+	t.day_from = resume_start(s, kind == "game_over")
 	return day_floor_quota(t)
 
 ## Heals the crew may have on this floor (0: no limit).
@@ -6651,6 +6781,7 @@ static func _morning(s: RunState, players: Array[RunPlayer], t: float, events: A
 		players[i] = np
 		bodies[p.id] = np.body
 	s.depth = first
+	s.day_from = first
 	s.plan = f.plan
 	s.car = f.car
 	s.orderly = _settled_resident(s, f.orderly)
@@ -6834,17 +6965,17 @@ static func searching(s: RunState, id: String) -> bool:
 static func find_base(s: RunState, players: Array[RunPlayer]) -> int:
 	# PAY2: the Annex asks a crew for less, and its drawers hold what they did.
 	if s.fair_pay and economy_depth(s.depth) == 3:
-		return floor_quota(s.depth, quota_crew(players), s.quota_tuning if s.quota else s.tuning, 1.0, s.economy_fix)
+		return floor_quota(s.depth, quota_crew(players), s.quota_tuning if s.quota else s.tuning, 1.0, s.economy_fix, false, s.deep_pay)
 	# DF1: the fill is the quota without the pressure (more to find would answer the pressure for the crew).
 	if pressure_quota_mult(s, s.quota_tuning) != 1.0:
-		return floor_quota(s.depth, quota_crew(players), s.quota_tuning, 1.0, s.economy_fix, s.fair_pay)
-	return s.floor_needed if s.quota and s.floor_needed > 0 else floor_quota(s.depth, quota_crew(players), s.tuning, 1.0, s.economy_fix, s.fair_pay)
+		return floor_quota(s.depth, quota_crew(players), s.quota_tuning, 1.0, s.economy_fix, s.fair_pay, s.deep_pay)
+	return s.floor_needed if s.quota and s.floor_needed > 0 else floor_quota(s.depth, quota_crew(players), s.tuning, 1.0, s.economy_fix, s.fair_pay, s.deep_pay)
 
 ## PAY2: what the floor asks for, as a part of what its drawers go by (1 on every floor but the Annex).
 static func fair_share(s: RunState, players: Array[RunPlayer]) -> float:
 	if not s.fair_pay or economy_depth(s.depth) != 3:
 		return 1.0
-	return float(floor_quota(s.depth, quota_crew(players), s.quota_tuning, 1.0, s.economy_fix, true)) / float(find_base(s, players))
+	return float(floor_quota(s.depth, quota_crew(players), s.quota_tuning, 1.0, s.economy_fix, true, s.deep_pay)) / float(find_base(s, players))
 
 ## Whether a player is in, getting into or getting out of a hide.
 ## PN3: inside a hide (not getting in or out, which is out in the open).

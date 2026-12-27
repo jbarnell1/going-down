@@ -2174,7 +2174,10 @@ func world(full: bool = false) -> Dictionary:
 		# PY1 (Protocol "economy"): pay and quota by the cycle, so a screen that works out a quota (the ride's sheet)
 		# works it out the host's way. Absent in cycle 1, where both rules agree, and with the fix off.
 		if s.economy_fix:
-			out["economy"] = 1
+			out["economy"] = 2 if s.deep_pay else 1
+	elif s.deep_pay and s.economy_fix and s.depth == Run.Places.CYCLE_FLOORS:
+		# PY4: the ride down from cycle 1's last floor shows floor 8's sheet.
+		out["economy"] = 2
 	# OC1 (Protocol "next"): the floor the ride down stops at where it is not the next one (the ride from the Clinic
 	# passes the second Clinic), so the indicator and the monitor's sheet show where the car really goes. Absent
 	# with the flag off and on every other floor.

@@ -272,6 +272,21 @@ func test_bring_and_house_are_for_playing_alone(t: T) -> void:
 	_drop(parts)
 	Session.deck = original
 
+## AV7G: what a film's script reads of the picture and the speakers is only there while a film is made.
+func test_filmsees_answers_only_while_filming(t: T) -> void:
+	var original := Session.deck
+	Session.deck = Places.FULL
+	var parts := _ward_main(true)
+	var main: Main = parts[1]
+	main.cam = Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(main.cam)
+	t.eq(main._command("filmsees"), "{}", "no film: nothing is read")
+	main._command("film 24")
+	t.check(main._command("filmsees").contains("figures"), "while filming: the figures and what is heard")
+	main.cam.free()
+	_drop(parts)
+	Session.deck = original
+
 func test_a_bring_is_heard_at_the_players_house(t: T) -> void:
 	var original := Session.deck
 	Session.deck = Places.FULL
