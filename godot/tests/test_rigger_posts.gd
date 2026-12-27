@@ -168,10 +168,19 @@ func test_the_arm_wears_the_figures_skin(t: T) -> void:
 		if absf(uv.x - view.arm_uv.x) > view.arm_uv_span.x * 0.5 + 1e-4 or absf(uv.y - view.arm_uv.y) > view.arm_uv_span.y * 0.5 + 1e-4:
 			outside += 1
 	t.check(uvs.size() > 0 and outside == 0, "every vertex of the drawn tube reads the patch (%d of %d outside)" % [outside, uvs.size()])
+	# Two hands hang there: the search hand, and his own for a grab out of doors (client/ward/rigger_strike.gd), which is
+	# hidden and bare until he strikes, and then wears what the figure wears.
 	var tone := Color()
+	var own: MeshInstance3D = view.strike.palm
+	t.check(own != null and not own.visible, "his own hand is there for a grab, and hidden until then")
 	for part: MeshInstance3D in view.hand.find_children("*", "MeshInstance3D", true, false):
-		tone = (part.get_active_material(0) as StandardMaterial3D).albedo_color
+		if part != own:
+			tone = (part.get_active_material(0) as StandardMaterial3D).albedo_color
 	t.check(tone.is_equal_approx(want), "the search hand's skin is the figure's tone (%s)" % tone.to_html(false))
+	view.strike._wear(true)
+	t.check(own.visible and own.get_active_material(0) != null and own.get_active_material(0) == view.strike.figure.get_active_material(0), "in a grab his own hand wears the figure's skin")
+	view.strike._wear(false)
+	t.check(not own.visible, "and is put away after it")
 	view.free()
 	var old := _view(false)
 	var flat := old.colors.get("arm") as StandardMaterial3D

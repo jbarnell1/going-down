@@ -7,6 +7,7 @@ const Footing = preload("res://sim/ward/footing.gd")
 const House = preload("res://sim/ward/house.gd")
 const Ward = preload("res://sim/ward/state.gd")
 const Watch = preload("res://client/ward/rigger_watch.gd")
+const Strike = preload("res://client/ward/rigger_strike.gd")
 ## WH1d: the homes' hides (sim/hides.gd WARD_SPEC) and how a screen shows them (client/ward/hides_view.gd).
 const Hides = preload("res://sim/hides.gd")
 const HidesView = preload("res://client/ward/hides_view.gd")
@@ -64,6 +65,13 @@ const ARM_COLOR_V2 := "#847076"
 ## RR1 stage 2: the crawling Rigger's feet (client/ward/rigger_feet.gd), or null without the new figure.
 var feet: SkeletonModifier3D = null
 var watch: Watch
+## AV7W: his grab out of doors (client/ward/rigger_strike.gd). For it: this player's own camera (null: not known), the
+## crewmates' feet as this screen draws them (id to Vector3), and the crew of the snapshot last shown.
+var strike: Strike = null
+var own_eye: Variant = null
+var drawn_crew := {}
+var _my_id := ""
+var _crew: Array = []
 ## RR1 stage 2: the light under his belly (figure space: -Y towards the surface), cold and weak.
 var rim_light: OmniLight3D = null
 const RIM_COLOR := "#8fa6c8"
@@ -291,6 +299,8 @@ func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> vo
 			prompt.text = "F   RAISE BRIDGE" if bridge_is_open else "F   LOWER BRIDGE"
 		elif int(door[0]) >= 0:
 			prompt.text = "F   CLOSE DOOR" if door_open(ward, door) else "F   OPEN DOOR"
+	_my_id = id
+	_crew = crew
 	_show_rigger(ward, host_now)
 	_show_crew(crew, id)
 
@@ -548,6 +558,7 @@ func _process(delta: float) -> void:
 		door_hinges[i].rotation.y = move_toward(door_hinges[i].rotation.y, _door_swing[i], delta * Dress.DOOR_SPEED)
 	if lift_car != null:
 		lift_car.update(delta)
+	_process_room(delta)
 
 ## The crewmates a caught player can watch: connected, not caught, not this player; in a fixed order.
 static func watch_targets(crew: Array, ward: Dictionary, my_id: String) -> Array[String]:
@@ -653,6 +664,8 @@ func _show_rigger(ward: Dictionary, host_now: float) -> void:
 		return
 	if watch != null and watch.active:
 		watch.clear()
+	if strike != null:
+		strike.clear()
 	_show_loaded_support(ward, host_now)
 	var active: bool = ward.encounter == "climbing" or ward.encounter == "searching"
 	rigger.visible = active
@@ -709,27 +722,33 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 			feet.call("reset")
 		feet.active = out
 		feet.set("now", host_now)
+	var at := Vector3(r.at[0], r.at[1], r.at[2])
+	var q := Quaternion(r.rot[0], r.rot[1], r.rot[2], r.rot[3]).normalized()
 	if not out:
 		if watch != null and watch.active:
 			watch.clear()
+		rigger.global_transform = Transform3D(Basis(q), at)
+		if _show_strike(ward, host_now):
+			return
 		ribbon.clear_surfaces()
 		previous_arm.clear()
 		hand.hide()
 		return
-	var at := Vector3(r.at[0], r.at[1], r.at[2])
-	var q := Quaternion(r.rot[0], r.rot[1], r.rot[2], r.rot[3]).normalized()
 	drawn_shift = clear_of_posts(at, q)
 	rigger.global_transform = Transform3D(Basis(q), at + drawn_shift)
 	var encounter := str(ward.encounter)
+	var striking := _show_strike(ward, host_now)
 	if animation != null and hold_animation != &"":
 		var want: StringName = &"climb"
-		if encounter in ["searching", "lingering", "warning"]:
+		if striking and animation.has_animation(&"reach"):
+			want = &"reach"
+		elif encounter in ["searching", "lingering", "warning"]:
 			want = hold_animation
 		elif encounter == "rearing" and animation.has_animation(&"reach"):
 			want = &"reach"
 		if feet != null:
 			feet.set("crawling", want == &"climb")
-		if animation.has_animation(want) and (animation.assigned_animation != want or not animation.is_playing()):
+		if animation.has_animation(want) and (animation.assigned_animation != want or not (striking or animation.is_playing())):
 			animation.play(want)
 			animation.advance(0.0)
 	var points: Array = ward.armPoints
@@ -738,6 +757,8 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 			watch.search(host_now, rigger.global_transform, points)
 		elif watch.active:
 			watch.clear()
+	if striking:
+		return
 	var fixture: House = houses[int(ward.house)].fixture if int(ward.house) >= 0 else houses[0].fixture
 	var packed := PackedVector3Array()
 	if points.size() > 1 and encounter == "searching":
@@ -753,6 +774,33 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 		for raw: Array in points:
 			packed.append(fixture.to_local(Vector3(raw[0], raw[1], raw[2])))
 	_draw_arm(fixture, packed)
+
+## AV7W: the rearing, the grab and the arm going back (client/ward/rigger_strike.gd), from the snapshot and where the
+## player he chases is drawn on this screen. They are out of his reach once a house or the lift holds them, by the
+## newest snapshot or by what is drawn. True while it draws the arm.
+func _show_strike(ward: Dictionary, host_now: float) -> bool:
+	if strike == null:
+		return false
+	var prey := str(ward.rigger.get("chase", ""))
+	if prey == "":
+		prey = strike.prey
+	if prey == "":
+		return false
+	var mine := prey == _my_id
+	var stands: Vector3 = player.position if mine else drawn_crew.get(prey, Vector3.INF)
+	var free := true
+	for row: Dictionary in _crew:
+		if str(row.id) == prey and row.get("body") != null:
+			var body: Move.Body = row.body
+			var newest := Vector3(body.x, body.y, body.z)
+			if not stands.is_finite():
+				stands = newest
+			free = row.get("active", true) and not row.get("aboard", false) and in_the_open(newest)
+	free = free and stands.is_finite() and in_the_open(stands)
+	return strike.follow(host_now, ward, (ward.get("caught", []) as Array).has(prey), stands, free, own_eye if mine else null)
+
+func in_the_open(stands: Vector3) -> bool:
+	return walk_model.roam.house_holding(stands) < 0 and not walk_model.in_lift(stands)
 
 ## RW1: how far the drawn figure stands from the rules' place this frame (clear_of_posts; zero away from the shaft).
 var drawn_shift := Vector3.ZERO
@@ -865,8 +913,11 @@ static func web_voice(event: Dictionary, struggling: Dictionary) -> Array:
 
 func play_event(event: Dictionary) -> void:
 	# RR1: his weight where it is (the crawling Rigger's cues carry their place).
+	if event.type == "ward_line_loaded":
+		_make_room()
 	if event.type == "ward_weight" or event.type == "ward_rear" or (event.type == "ward_line_loaded" and event.has("x")):
 		_weight_event(event)
+		_shift_on_boards(event)
 		return
 	if event.type == "ward_line_loaded":
 		var house: Dictionary = houses[int(event.house)]
@@ -910,6 +961,92 @@ func play_event(event: Dictionary) -> void:
 	if ResourceLoader.exists(path):
 		cue_player.stream = load(path)
 		cue_player.play()
+
+## AV7W: as a line takes his weight (the first anyone hears of him) the floor's bed steps back for a moment, so the creak
+## is not lost in it: ROOM_DB on the Ambience bus, by an amplifier of the Ward's own at its end (client/sfx.gd sets the
+## bus's volume itself, every frame), in quickly, held, and out slowly.
+const ROOM_DB := -6.0
+const ROOM_TIMES := Vector3(0.12, 1.1, 1.4)
+var _room_amp: AudioEffectAmplify = null
+var _room_since := INF
+
+static func room_db(since: float) -> float:
+	if since < 0.0 or since > ROOM_TIMES.x + ROOM_TIMES.y + ROOM_TIMES.z:
+		return 0.0
+	return ROOM_DB * smoothstep(0.0, ROOM_TIMES.x, since) * (1.0 - smoothstep(ROOM_TIMES.x + ROOM_TIMES.y, ROOM_TIMES.x + ROOM_TIMES.y + ROOM_TIMES.z, since))
+
+func _make_room() -> void:
+	_room_since = 0.0
+
+func _process_room(delta: float) -> void:
+	if _room_amp == null:
+		var bus := AudioServer.get_bus_index(&"Ambience")
+		if bus < 0:
+			return
+		_room_amp = AudioEffectAmplify.new()
+		_room_amp.resource_name = "WardRoom"
+		AudioServer.add_bus_effect(bus, _room_amp)
+	_room_since += delta
+	_room_amp.volume_db = room_db(_room_since)
+
+func _exit_tree() -> void:
+	var bus := AudioServer.get_bus_index(&"Ambience")
+	if _room_amp == null or bus < 0:
+		return
+	for i in range(AudioServer.get_bus_effect_count(bus) - 1, -1, -1):
+		if AudioServer.get_bus_effect(bus, i) == _room_amp:
+			AudioServer.remove_bus_effect(bus, i)
+	_room_amp = null
+
+## AV7W: his weight come on to a walkway, close by: one low knock of wood with the walkway's own creak drawn down under
+## it, at the boards nearest him. Only where the host says so: as he goes onto a walkway (`ward_weight`), or as he stops
+## and rears (`ward_rear`) within a leg's reach of one; once in SHIFT_GAP seconds, so an arrival is one shift. Both
+## recordings are the library's (the trolley's knock on a door frame, the lines' creak); no new sound.
+const SHIFT_KNOCK := "res://assets/sfx/orderly/thud.ogg"
+const SHIFT_GAP := 6.0
+const SHIFT_REACH := 6.5
+const SHIFT_UNIT := 9.0
+const SHIFT_FAR := 34.0
+var _shift_at := -INF
+## Every shift played: {at, t}, for the tests.
+var shifts: Array[Dictionary] = []
+
+func _shift_on_boards(event: Dictionary) -> void:
+	var walkway := str(event.get("surface", "")) == "walkway"
+	if not walkway and event.type != "ward_rear":
+		return
+	var t := float(event.get("at", event.get("t", 0.0)))
+	if t >= _shift_at and t - _shift_at < SHIFT_GAP:
+		return
+	var his := Vector3(float(event.get("x", 0.0)), float(event.get("y", 0.0)), float(event.get("z", 0.0)))
+	var best := Vector3.INF
+	for b: int in walk_model.layout.bridges.size():
+		if walkway and b != int(event.get("bridge", -1)):
+			continue
+		var path: Array = walk_model.layout.bridges[b].path
+		for i in range(1, path.size()):
+			var near := Geometry3D.get_closest_point_to_segment(his, Footing.path_point(path[i - 1]), Footing.path_point(path[i]))
+			if near.distance_to(his) < best.distance_to(his) or not best.is_finite():
+				best = near
+	if not best.is_finite() or (not walkway and best.distance_to(his) > SHIFT_REACH):
+		return
+	_shift_at = t
+	shifts.append({"at": best, "t": t})
+	for part: Array in [[SHIFT_KNOCK, 0.5, 2.0], [WARNING_PATH, 0.6, 0.0]]:
+		var sound := AudioStreamPlayer3D.new()
+		sound.name = "WeightShift"
+		sound.stream = load(part[0]) as AudioStream
+		sound.pitch_scale = part[1]
+		sound.volume_db = Sfx.BASE_DB + float(part[2])
+		sound.bus = &"Effects"
+		sound.max_db = 0.0
+		sound.unit_size = SHIFT_UNIT
+		sound.max_distance = SHIFT_FAR
+		add_child(sound)
+		sound.global_position = best
+		sound.finished.connect(sound.queue_free)
+		sound.play()
+
 ## WH1d: a shut inner door the hand was stopped by rattles where it stands, for everyone near, in 3D, whether or not the
 ## hand is in view (the cue carries the door's place). The recording is the library's metal door take (client/sfx.gd
 ## search_locker); no new sound. Each rattle played: {house, door, at}, for the tests.
@@ -1796,6 +1933,12 @@ func _build_rigger() -> void:
 			var sk := skeletons[0] as Skeleton3D
 			sk.add_child(watch)
 			watch.setup(sk, hand)
+			# Before his feet in the skeleton's order: the legs take hold after the body has leaned.
+			strike = Strike.new()
+			strike.name = "RiggerStrike"
+			sk.add_child(strike)
+			sk.move_child(strike, feet.get_index())
+			strike.setup(sk, self, feet.solids)
 		# How he looks the second and the third time the Ward comes. After wear_skin: the paid-out arm keeps its skin.
 		preload("res://client/worn_figure.gd").dress_rigger(rigger, self)
 	rope.mesh = ribbon
@@ -1985,6 +2128,18 @@ func _draw_arm(fixture: House, local_points: PackedVector3Array) -> void:
 		points = _sections(points)
 		if points.size() < 2:
 			return
+	_skin_arm(points, seam)
+
+## AV7W: the paid-out arm along `points` (world), `radii` thick at the shoulder's end and at the hand's.
+func draw_reach(points: PackedVector3Array, radii: Vector2) -> void:
+	previous_arm = points
+	ribbon.clear_surfaces()
+	var kept := arm_radii
+	arm_radii = radii
+	_skin_arm(points, 0.01)
+	arm_radii = kept
+
+func _skin_arm(points: PackedVector3Array, seam: float) -> void:
 	var along := PackedFloat32Array([0.0])
 	for i in range(1, points.size()):
 		along.append(along[i - 1] + points[i].distance_to(points[i - 1]))

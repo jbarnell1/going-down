@@ -192,6 +192,9 @@ func update(ward: Dictionary, host_now: float, my_id: String, feet: Vector3, pla
 	if view != null:
 		view.player.position = feet
 		view.names = names
+		# AV7W: his grab ends on the player as drawn here: under this camera, or on the crewmate's own figure.
+		view.own_eye = eye if scene != null else null
+		view.drawn_crew = _drawn_crew(scene)
 		view.show_host(ward, host_now, my_id, players)
 		while _event_index < events.size():
 			view.play_event(events[_event_index])
@@ -215,6 +218,15 @@ func update(ward: Dictionary, host_now: float, my_id: String, feet: Vector3, pla
 		if prompt_line == "":
 			prompt_line = clock_line
 		clock_line = ""
+
+## The crewmates' feet as the main scene draws them this frame (its `snap`), by id.
+static func _drawn_crew(scene: Object) -> Dictionary:
+	var feet := {}
+	var shown: Variant = scene.get("snap") if scene != null else null
+	if shown is Dictionary:
+		for o: Dictionary in (shown as Dictionary).get("others", []):
+			feet[str(o["id"])] = Vector3(float(o["x"]), float(o["y"]), float(o["z"]))
+	return feet
 
 ## The walk model's doors, bridge and lift phase from the block (the view does this itself when it is drawn).
 func _sync(ward: Dictionary) -> void:
