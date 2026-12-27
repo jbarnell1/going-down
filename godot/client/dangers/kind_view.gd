@@ -53,6 +53,11 @@ func walled_off(at: Vector3, eye: Vector3, held: bool) -> bool:
 	var ward: Variant = ctx.get("ward")
 	return _WALL_REACH.walled(ward if ward != null else ctx.get("plan"), (base.get("block") as Dictionary).get("doors", []), at, eye, held)
 
+## BC2, optional: whether what this record does now is to be seen and heard by whoever stands at `feet` (world) without
+## a word over it: the prompt under the crosshair goes and the voice waits for as long as this says so.
+func warns(_rec: Dictionary, _feet: Vector3) -> bool:
+	return false
+
 ## PZ3, optional: how full the prompt's bar is at what press_of gave (-1: no bar); `holding`: F is down.
 func press_fill_of(_rec: Dictionary, _holding: bool) -> float:
 	return -1.0

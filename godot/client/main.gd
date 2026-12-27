@@ -1670,6 +1670,7 @@ func _on_new_run() -> void:
 	hud.set_seed(str(link.client().seed) if link.client().seed != null else seed)
 	quota_view.reset()
 	job_view.reset()
+	announcer.brief("")   # BC2: a run left before it was shown
 	first_steps.reset()
 	down_view.reset()
 	crew_watch.clear()
@@ -2504,6 +2505,10 @@ func inv_key(key: String) -> bool:
 		_:
 			return false
 	return true
+
+## BC2: whether a danger beside this player gives its warning now (client/dangers/dangers_view.gd warning).
+func warned() -> bool:
+	return dangers_view != null and is_instance_valid(dangers_view) and dangers_view.warning
 
 ## PZ1: F at the two-view lock: asks the host to work the thing the prompt is about (sim/dangers/lens_lock.gd). False when
 ## the prompt on screen is not the lock's.
@@ -3509,6 +3514,8 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	# IV1: while the ride-up reel or the prison's cassette plays, the voice's chatter waits for it.
 	var deck := get_node_or_null("ReactorStation")
 	announcer.hold_chatter = reel != null or (deck != null and deck.has_method("playing") and deck.playing())
+	announcer.hold_all = warned()   # BC2
+	hud.warned = warned()
 	# Nothing is said before the welcome (findables-and-day.md section 2: the car and the crew come first).
 	if not _welcome_armed:
 		announcer.update()
@@ -3533,6 +3540,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var tapes: Dictionary = s["tapes"]
 	hud.set_tapes(int(tapes["count"]), float(tapes["value"]))
 	hud.subtitle = announcer.shown(lc.quota() if lc != null else null)
+	hud.subtitle_cols = Hud.BRIEF_COLS if announcer.briefing() else Hud.SUBTITLE_COLS
 	# The Tenant clock (TT1): the host's deadline against the newest snapshot's host time.
 	var tenant := TenantClock.line(lc.latest if lc != null else null)
 	hud.tenant_line = str(tenant["text"])
@@ -3735,6 +3743,10 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	# is up: one line at a time.
 	if prompt.is_empty() and not me_down and not ended and not noise and str(me.get("status", "")) == "ok" and inv_view.message_now(now) == "":
 		prompt = _first_step_line(s, me)
+	# BC2: a patient at the bed stirs: nothing under the crosshair takes the eye from the hand. Being down says its own.
+	if warned() and down_view.prompt == "":
+		prompt = ""
+		hud.prompt_fill = -1.0
 	# K2: while the terminal's panel is up its strip prints the prompt (client/terminal_view.gd), so the two never overlap.
 	if terminal_view != null:
 		terminal_view.prompt = prompt if terminal_view.panel_up() else ""

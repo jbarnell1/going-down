@@ -19,6 +19,10 @@ const Move = preload("res://sim/move.gd")
 const WallDress = preload("res://client/clinic_dress.gd")
 const FloorDress = preload("res://client/clinic_floor_dress.gd")
 const Hud = preload("res://client/hud.gd")
+const GameScene = preload("res://main.tscn")
+const Session = preload("res://net/session.gd")
+const Places = preload("res://sim/places.gd")
+const Frames = preload("res://tests/test_main_frames.gd")
 
 static func _tree() -> SceneTree:
 	return Engine.get_main_loop() as SceneTree
@@ -134,6 +138,22 @@ func test_the_warning_and_the_swipe_as_the_host_times_them(t: T) -> void:
 		t.check(_bone(v, "head").y < 1.2 and (hand.call() as Vector3).distance_to(rest) < 0.12, "at the end of it, it has sunk back and the band can be read (%.3f m)" % (hand.call() as Vector3).distance_to(rest))
 		b.free()
 
+func test_the_warning_is_seen(t: T) -> void:
+	# With the sound off: the hand has left the sheet by so much within prop_bed_count's SEEN.
+	var b := _base([_bed(&"stir", [1, 0, 0, 0, 1, 1], 10.0)], 10.0)
+	var v: View = b._views[0]
+	var hand := func() -> Vector3: return _bone(v, "hand.R") if _bone(v, "hand.R").is_finite() else _bone(v, "hand_R")
+	var lay: Vector3 = hand.call()
+	var at := -1.0
+	for i in 60:
+		b.update({"r": [_bed(&"stir", [1, 0, 0, 0, 1, 1], 10.0)]}, 10.0 + i / 60.0, null, 0.016)
+		if (hand.call() as Vector3).distance_to(lay) >= 0.05:
+			at = i / 60.0
+			break
+	t.note("the hand is 5 cm off the sheet after %.2f s" % at)
+	t.check(at >= 0.0 and at <= preload("res://tests/prop_bed_count.gd").SEEN, "the hand moves early in the warning (%.2f s)" % at)
+	b.free()
+
 func test_a_screen_that_comes_late_draws_the_same(t: T) -> void:
 	for row: Array in [[&"open", 2], [&"open", 3], [&"stir", 1], [&"rise", 1], [&"sunk", 1]]:
 		var rec := _bed(row[0], [1, 0, 0, 0, row[1], 1], 100.0)
@@ -157,6 +177,45 @@ func test_a_springer_looks_like_the_dead(t: T) -> void:
 	t.eq(View.clip_of(_bed(&"open", [1, 0, 0, 0, Rules.BREATHES, 1]), 50.0)[0], &"breathe", "one that breathes")
 	t.eq(View.clip_of(_bed(&"open", [1, 0, 0, 0, Rules.TURNS, 1]), 50.0)[0], &"turn", "one that turns its head")
 
+## What the light beside the bed is on every thing it falls on: [where from the bed (x to the arm's side), how strong].
+static func _side_lights(v: View) -> Array:
+	var side := signf(float((v.base._recs[v.rec_id]["n"] as Array)[Rules.SIDE]))
+	var out: Array = []
+	var mats: Array = v.side_lit.map(func(row: Array) -> ShaderMaterial: return row[0])
+	mats.append(v.band.material_override)
+	for m: ShaderMaterial in mats:
+		var at: Vector3 = v.global_transform.affine_inverse() * (m.get_shader_parameter("side_at") as Vector3)
+		out.append([(at * Vector3(side, 1, 1)).snapped(Vector3.ONE * 0.001), snappedf(float(m.get_shader_parameter("side_on")), 0.0001)])
+	return out
+
+func test_the_light_beside_the_bed_is_the_same_in_every_open_bay(t: T) -> void:
+	var want: Array = []
+	for side: int in [1, -1]:
+		for yaw: float in [0.0, PI / 2.0]:
+			# Everything a screen can be told of a bay with its curtain back: who lies in it, read or not, and through the warning.
+			for row: Array in [[&"open", Rules.STILL, 0], [&"open", Rules.BREATHES, 0], [&"open", Rules.TURNS, 0], [&"open", Rules.STILL, 1], [&"stir", Rules.STILL, 0], [&"rise", Rules.STILL, 0], [&"sunk", Rules.STILL, 1]]:
+				var b := _base([_bed(row[0], [4, row[2], 417 * int(row[2]), 71 * int(row[2]), row[1], side], 10.0, yaw)], 30.0)
+				var got := _side_lights(b._views[0])
+				if want.is_empty():
+					want = got
+				t.eq(got, want, "%s, look %d, side %d: as in any other bay" % [row[0], row[1], side])
+				b.free()
+	t.check(want.size() >= 4 and want.all(func(l: Array) -> bool: return float(l[1]) > 0.0), "it falls on the patient, the bed and the band (%s)" % str(want))
+	var b := _base([_bed(&"drawn", [1, 0, 0, 0, 0, 1])], 30.0)
+	t.check(_side_lights(b._views[0]).all(func(l: Array) -> bool: return float(l[1]) == 0.0), "behind a drawn curtain it is out, so nothing shows under the hem")
+	b.free()
+
+func test_the_light_reaches_the_hand_on_the_rail_and_the_eyes(t: T) -> void:
+	for side: int in [1, -1]:
+		var b := _base([_bed(&"stir", [1, 0, 0, 0, 1, side], 10.0)], 10.9)
+		var v: View = b._views[0]
+		var lamp := Vector3(View.SIDE_LIGHT.x * side, View.SIDE_LIGHT.y, View.SIDE_LIGHT.z)
+		var hand := _bone(v, "hand.R") if _bone(v, "hand.R").is_finite() else _bone(v, "hand_R")
+		for at: Array in [["hand", hand], ["head", _bone(v, "head")]]:
+			var near := 1.0 - lamp.distance_to(at[1]) / 1.7
+			t.check(View.SIDE_STRENGTH * near * near >= 0.5, "the %s is in it (%.2f)" % [at[0], View.SIDE_STRENGTH * near * near])
+		b.free()
+
 func test_every_sound_is_there(t: T) -> void:
 	for name: String in ["curtain", "breathe", "stir", "lunge", "hit", "stamp"]:
 		t.check(View._sound(name) != null, "%s.ogg" % name)
@@ -168,6 +227,111 @@ func test_every_sound_is_there(t: T) -> void:
 	t.eq(v.get_child_count(), before + 1, "the cue plays it at the bed")
 	b.free()
 
+func test_no_two_curtains_sound_the_same(t: T) -> void:
+	var takes: Array = []
+	for plate in range(1, Rules.BEDS_DEEP + 1):
+		# Whoever lies there and whoever listens: the take goes by the bed's number and nothing else.
+		var mine: Array = []
+		for look: int in [Rules.STILL, Rules.BREATHES, Rules.TURNS]:
+			var b := _base([_bed(&"open", [plate, 0, 0, 0, look, 1], 0.0, 0.0, look)])
+			var v: View = b._views[look]
+			v.event({"type": "dangerCue", "id": look, "cue": "curtain", "t": 0.0}, 0.0)
+			var p := v.get_child(v.get_child_count() - 1) as AudioStreamPlayer3D
+			t.eq([p.stream, p.volume_db], [View._sound("curtain"), Sfx.BASE_DB], "bed %d: the one recording, at its own level" % plate)
+			mine.append([v.take_of(View.CURTAIN_TAKES), p.pitch_scale])
+			b.free()
+		t.check(mine.all(func(m: Array) -> bool: return m == mine[0]), "bed %d: the same whoever lies in it" % plate)
+		takes.append(mine[0][0])
+		t.check(is_equal_approx(float(mine[0][1]), float(takes[-1][1])) and float(takes[-1][0]) <= 0.12 and absf(float(takes[-1][1]) - 1.0) <= 0.12, "bed %d: a little off, no more (%s)" % [plate, str(takes[-1])])
+	for i in takes.size():
+		for j in i:
+			t.check(absf(float(takes[i][1]) - float(takes[j][1])) >= 0.029, "beds %d and %d differ to the ear (%s, %s)" % [j + 1, i + 1, takes[j], takes[i]])
+
+# --- the warning has the screen and the ear to itself -------------------------------------------------------------------
+
+func test_the_warning_is_for_whoever_stands_at_the_bed(t: T) -> void:
+	for row: Array in [[&"drawn", false], [&"open", false], [&"stir", true], [&"rise", true], [&"sunk", false]]:
+		var rec := _bed(row[0], [1, 0, 0, 0, 0 if row[0] == &"drawn" else 1, 1], 0.0, PI / 2.0)
+		var b := _base([rec])
+		for at: Array in [[Vector3(Bay.HALF + 0.45, 0, 1.15), true], [Vector3(0, 0, Bay.DEEP + 0.5), true], [Vector3(0, 0, Rules.HIP + 5.0), false]]:
+			b.update({"r": [rec]}, 0.5, Rules.point_of(rec, at[0]), 0.016)
+			t.eq(b.warning, bool(row[1]) and bool(at[1]), "%s, from %s" % [row[0], at[0]])
+		b.free()
+
+func test_no_voice_over_the_breath(t: T) -> void:
+	var a: Node = preload("res://tests/test_intercom.gd").new()._make("bed")
+	a.place = "clinic"
+	a.request("ride", Announcer.EXPIRE_LONG_MS, "", "ride_1")
+	a.update()
+	t.eq(str(a.current.get("moment", "")), "ride", "a line is being said")
+	a.hold_all = true
+	a.update()
+	a.on_events([{"type": "caught", "t": 3.0, "playerId": "bob"}], 1)
+	a.deal_say("words with no recording")
+	for i in 25:
+		a.clock_ms += 100
+		a.update()
+		t.check(not a.speaking() and a.subtitle == "" and a.shown() == "", "not a word for %.1f s" % (0.1 * (i + 1)))
+	a.hold_all = false
+	var said: Array = []
+	for i in 200:
+		a.clock_ms += 100
+		a.update()
+		if a.shown() != "" and not said.has(a.shown()):
+			said.append(a.shown())
+	t.check(a.history.filter(func(h: Dictionary) -> bool: return h.moment == "ride").size() == 2, "then the line is said from its start")
+	t.check(a.history.any(func(h: Dictionary) -> bool: return h.moment == "taken"), "and the one that waited")
+	t.check(said.any(func(l: String) -> bool: return "words with no recording" in l), "and what has no recording is shown")
+	a.free()
+
+## The real game (client/main.gd) at a bed: the prompt is gone from the warning until the arm has sunk back.
+func test_no_prompt_in_the_real_game_while_it_stirs(t: T) -> void:
+	var original := Session.deck
+	Session.deck = Places.FULL
+	var game := GameScene.instantiate()
+	game.automated = true
+	_tree().root.add_child(game)
+	game.start.playtest_available = true
+	Frames._frames(game, 20)
+	game._open_playtest()
+	game.start.press("1")
+	var recs := func() -> Array: return ((game.link.client().latest as Dictionary).get("dangers", {}) as Dictionary).get("r", []) if game.link != null and game.link.client() != null and game.link.client().latest is Dictionary else []
+	for i in 40:
+		Frames._frames(game, 30)
+		if game.dangers_view != null and not Rules.register_of(recs.call()).is_empty() and str(game.snap.get("phase", "")) not in ["arriving", "riding"]:
+			break
+	var bed: Dictionary = {}
+	for r: Dictionary in recs.call():
+		if str(r["kind"]) == "bed_count" and not Rules.is_register(r):
+			bed = r
+			break
+	t.check(not bed.is_empty(), "a bed on the Clinic's first floor")
+	if not bed.is_empty():
+		var at := Rules.point_of(bed, Vector3((Bay.HALF + 0.42) * float(bed["n"][Rules.SIDE]), 0, Rules.WRIST.z))
+		var stand := func() -> void:
+			game.link.body = Move.Body.make(at.x, at.z, int(bed["level"]), float(bed["y"]))
+			game.link.rc.place(game.link.body)
+			var d := Rules.wrist_of(bed) - (at + Vector3(0, 1.6, 0))
+			game.yaw = atan2(-d.x, -d.z)
+			game.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		var seen := {}
+		for state: StringName in [&"open", &"stir", &"rise", &"sunk"]:
+			game.link.rc.test_danger_state(int(bed["id"]), state)
+			for i in 14:
+				stand.call()
+				Frames._frames(game, 3)
+				for r: Dictionary in recs.call():
+					if int(r["id"]) == int(bed["id"]):
+						seen[str(r["state"])] = (seen.get(str(r["state"]), []) as Array) + [game.hud.prompt]
+						if str(r["state"]) == "stir":
+							t.check(game.announcer.hold_all and game.hud.warned, "the voice is held, and the list")
+		t.check(View.READ_BAND in seen.get("open", []), "before it: %s" % str(seen.get("open")))
+		for state: String in ["stir", "rise"]:
+			t.check(seen.has(state) and (seen[state] as Array).slice(1).all(func(p: String) -> bool: return p == ""), "%s: nothing under the crosshair (%s)" % [state, str(seen.get(state))])
+		t.check(View.READ_BAND in seen.get("sunk", []) and not game.announcer.hold_all, "after it: %s" % str(seen.get("sunk")))
+	game.free()
+	Session.deck = original
+
 # --- the job's words ---------------------------------------------------------------------------------------------
 
 class Say:
@@ -175,8 +339,75 @@ class Say:
 	var said: Array[String] = []
 	func deal_say(text: String, _id := "") -> void:
 		said.append(text)
+	func brief(text: String) -> void:
+		if text != "":
+			said.append(text)
 	func job_done_said(text: String) -> void:
 		said.append("VOICE " + text)
+
+func test_the_briefing_comes_after_the_greeting_alone(t: T) -> void:
+	var a: Node = preload("res://tests/test_intercom.gd").new()._make("brief")
+	a.place = "clinic"
+	a.request("ride", Announcer.EXPIRE_LONG_MS, "", "ride_1")
+	a.update()
+	a.brief(JobView.ARRIVED)
+	var greeted := false
+	var shown := 0
+	for i in 300:
+		a.clock_ms += 100
+		a.update()
+		var now: String = a.shown()
+		greeted = greeted or now != "" and not a.briefing()
+		if "wristbands" in now:
+			shown += 1
+			t.check(greeted and a.current.is_empty() and not a.speaking() and now == JobView.ARRIVED, "after the greeting, alone (%s)" % now)
+			if shown == 10:
+				a.request("banked", Announcer.EXPIRE_LONG_MS)
+				a.deal_say("words with no recording")
+	t.check(shown >= 70 and shown <= 82, "for some eight seconds, once (%.1f s)" % (0.1 * shown))
+	t.check(not _heard_of(a, "banked").is_empty() and int(_heard_of(a, "banked")["at"]) > 5000, "what was asked for meanwhile is said after it")
+	t.eq(a.history.filter(func(h: Dictionary) -> bool: return h.moment == "ride").size(), 1, "the greeting was never cut short for it")
+	# A danger's line goes before it, and it comes back whole.
+	a.brief(JobView.ARRIVED)
+	for i in 30:
+		a.clock_ms += 100
+		a.update()
+	t.check(a.briefing(), "shown again")
+	a.on_events([{"type": "caught", "t": 3.0, "playerId": "bob"}], 1)
+	a.update()
+	a.update()
+	t.check(not a.briefing() and not _heard_of(a, "taken").is_empty(), "a danger's line is not kept waiting")
+	shown = 0
+	for i in 300:
+		a.clock_ms += 100
+		a.update()
+		shown += 1 if a.briefing() else 0
+	t.check(shown >= 78, "then the whole of it (%.1f s)" % (0.1 * shown))
+	a.brief(JobView.ARRIVED)
+	a.brief("")
+	for i in 30:
+		a.clock_ms += 100
+		a.update()
+		t.check(a.shown() == "", "taken away: not shown")
+	a.free()
+
+static func _heard_of(a: Node, moment: String) -> Dictionary:
+	for h: Dictionary in a.history:
+		if h.moment == moment:
+			return h
+	return {}
+
+func test_the_briefing_is_two_rows_and_never_shrunk(t: T) -> void:
+	for size: Vector2 in [Vector2(640, 360), Vector2(1280, 720), Vector2(1920, 1080)]:
+		var hud := Hud.new()
+		hud.size = size
+		hud.subtitle_cols = Hud.BRIEF_COLS
+		hud.subtitle = JobView.ARRIVED
+		var bare: Dictionary = hud._subtitle_layout()
+		t.eq([int(bare["rows"]), float(bare["sc"]) >= 2.0], [2, true], "%s: two rows, large enough to read (%s)" % [size, str(bare)])
+		hud.prompt = "E  INSTRUMENT OUT"
+		t.eq([hud._subtitle_layout()["sc"], hud._subtitle_layout()["rows"]], [bare["sc"], 2], "%s: no smaller with a prompt up" % size)
+		hud.free()
 
 func test_the_lines_beside_the_pay_and_the_crews_list(t: T) -> void:
 	var hud := Hud.new()
@@ -184,14 +415,14 @@ func test_the_lines_beside_the_pay_and_the_crews_list(t: T) -> void:
 	var jv := JobView.new()
 	var recs := [_bed(&"drawn", [1, 0, 0, 0, 0, 1]), _bed(&"open", [2, 1, 417, 71, 1, 1], 0.0, 0.0, 1), _reg()]
 	jv.update({"r": recs}, "0/1", "arriving", false, hud, say)
-	t.eq([hud.job_line, say.said.size()], ["BED COUNT 1/2", 0], "beside the pay while the car arrives; not a word yet")
+	t.eq([hud.job_line, say.said.size()], ["BANDS READ 1/2", 0], "beside the pay while the car arrives; not a word yet")
 	jv.update({"r": recs}, "0/1", "unloading", false, hud, say)
 	jv.update({"r": recs}, "0/1", "away", false, hud, say)
 	t.eq(say.said, [JobView.ARRIVED], "told once, when the doors open")
-	t.eq(Array(hud.job_rows), ["BED 2  NO 417  12 MAR"], "what was read, for everybody")
+	t.eq(Array(hud.job_rows), ["BED 2  417  12 MAR"], "what was read, for everybody")
 	recs[2] = _reg(&"jam", [104, 417, 233, 417, 580])
 	jv.update({"r": recs}, "0/1", "away", false, hud, say)
-	t.eq(Array(hud.job_rows), ["REGISTER  104  417  233", "417  580", "BED 2  NO 417  12 MAR", "STAMP JAMMED"], "and the register's numbers, and a stamp that sticks")
+	t.eq(Array(hud.job_rows), ["REGISTER  104  417  233", "          417  580", "BED 2  417  12 MAR", "STAMP JAMMED"], "and the register's numbers, and a stamp that sticks")
 	recs[2] = _reg(&"done", [104, 417, 233, 417, 580])
 	jv.update({"r": recs}, "0/1", "away", false, hud, say)
 	jv.update({"r": recs}, "0/1", "away", true, hud, say)
@@ -206,15 +437,45 @@ func test_the_lines_beside_the_pay_and_the_crews_list(t: T) -> void:
 	t.eq([hud.job_line, hud.job_rows.size(), say.said.size()], ["", 0, 4], "a floor with no job: nothing")
 	hud.free()
 
+func test_the_list_has_room_and_is_read(t: T) -> void:
+	# The most there can be: six beds, six numbers, a stamp that sticks.
+	var beds: Array = []
+	for i in 6:
+		beds.append(_bed(&"open", [i + 1, 3 if i == 2 else 1, 8566 - i, 40 + i * 9, 1, 1], 0.0, 0.0, i))
+	var rows := JobView.rows_of(preload("res://sim/assignment.gd").of(beds + [_reg(&"jam", [8566, 8565, 8564, 8563, 8562, 8566])]))
+	t.eq(rows.size(), 9, "its rows: %s" % str(rows))
+	for size: Vector2 in [Vector2(640, 360), Vector2(1280, 720), Vector2(1920, 1080)]:
+		var hud := Hud.new()
+		hud.size = size
+		hud.osd_on = true
+		hud.job_rows = rows
+		var px := hud._scale()
+		var at := hud.job_rows_at(maxf(size.y * 0.06, 12.0) + 48.0 * px)
+		for i in at.size():
+			var tall := 7.0 * float(at[i][2])
+			t.check(tall >= size.y / 45.0, "%s: capitals of %.0f px" % [size, tall])
+			if i > 0:
+				var gap: float = (at[i][1] as Vector2).y - (at[i - 1][1] as Vector2).y - tall
+				t.check(gap >= (tall * 0.6 if size.y >= 720.0 else 3.0), "%s: %.0f px between two rows" % [size, gap])
+			t.check((at[i][1] as Vector2).x == (at[0][1] as Vector2).x and (at[i][1] as Vector2).x > size.x * (0.4 if size.y >= 720.0 else 0.35), "%s: one left edge, off the middle" % size)
+			t.check((at[i][1] as Vector2).x + PixelFont.width(rows[i]) * float(at[i][2]) <= size.x * 0.95 and (at[i][1] as Vector2).y + tall < size.y * 0.94 - 23.0 * px, "%s: inside the picture, over the tape's corner" % size)
+		hud.free()
+	t.eq(rows[4], "BED 3  8564  27 FEB  NOT FALSE", "a bed's row: no word that says nothing")
+	t.eq([rows[5].length(), rows[2].length()], [19, 19], "a day of one figure takes as much room as one of two")
+
 func test_it_shows_on_change_and_on_tab_and_fades(t: T) -> void:
 	var hud := Hud.new()
 	hud.osd_on = true
-	hud.job_line = "BED COUNT 1/5"
-	hud.job_rows = PackedStringArray(["BED 2  NO 417  12 MAR"])
-	t.check("BED COUNT 1/5" in hud.visible_lines(1000) and "BED 2  NO 417  12 MAR" in hud.visible_lines(1000), "both show at first")
-	t.check(not "BED COUNT 1/5" in hud.visible_lines(20000) and not "BED 2  NO 417  12 MAR" in hud.visible_lines(20000), "and fade")
+	hud.job_line = "BANDS READ 1/5"
+	hud.job_rows = PackedStringArray(["BED 2  417  12 MAR"])
+	t.check("BANDS READ 1/5" in hud.visible_lines(1000) and "BED 2  417  12 MAR" in hud.visible_lines(1000), "both show at first")
+	t.check(not "BANDS READ 1/5" in hud.visible_lines(20000) and not "BED 2  417  12 MAR" in hud.visible_lines(20000), "and fade")
 	hud.display = true
-	t.check("BED 2  NO 417  12 MAR" in hud.visible_lines(21000), "Tab brings the list back")
+	t.check("BED 2  417  12 MAR" in hud.visible_lines(21000), "Tab brings the list back")
+	hud.warned = true
+	t.check(not "BED 2  417  12 MAR" in hud.visible_lines(21100) and "BANDS READ 1/5" in hud.visible_lines(21100), "never over a patient who stirs")
+	hud.warned = false
+	t.check("BED 2  417  12 MAR" in hud.visible_lines(21200), "and it is back after that")
 	hud.free()
 
 func test_the_panel_names_what_is_missing(t: T) -> void:

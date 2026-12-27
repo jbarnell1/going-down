@@ -1,9 +1,10 @@
 # The floor's required job on the screen (BC1; sim/assignment.gd). Everything here is read off the host's records in the
 # newest snapshot, so whoever joins late or comes back has the same line and the same list as the rest.
-#  - Beside the floor's pay: "BED COUNT 2/6", then "BED COUNT DONE" (client/hud.gd job_line).
+#  - Beside the floor's pay: "BANDS READ 2/6", then "BED COUNT DONE" (client/hud.gd job_line).
 #  - What anybody has read stays readable for everybody (job_rows): the register's numbers and each band's number and date.
 #    It shows for some seconds when something new is on it, and while DISPLAY (Tab) is held.
-#  - The announcer says it on arrival and when it is done, as a caption: no line is recorded for it.
+#  - On arrival, after the greeting, two lines say what to do (client/announcer.gd brief), and a caption when it is done:
+#    no line is recorded for either.
 #  - The lift's call panel names it (client/quota_view.gd panel_text).
 #  - The health bar on a floor that has no other use for it: only while the host says yours is below full (sim/run.gd health).
 # Which band is the false one is never said here: the two dates stand in the list, and the crew decides.
@@ -12,7 +13,8 @@ extends RefCounted
 const Assignment = preload("res://sim/assignment.gd")
 const Rules = preload("res://sim/dangers/bed_count.gd")
 
-const ARRIVED := "This floor has a required job. The bed count: one patient is written in twice. Find the register, read the bands, and void the later admission."
+## Two rows at the size of any caption (client/hud.gd BRIEF_COLS).
+const ARRIVED := "Bed count: find the register, check wristbands.\nOne number appears twice: void the later date."
 const DONE_CALL := "The bed count is done. The car may be called."
 const DONE_PAY := "The bed count is done. The floor's pay is still short."
 const MONTHS: Array[String] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
@@ -24,6 +26,7 @@ const IN_A_ROW := 3
 var job := {}
 var _told := ""
 var _told_done := false
+var _briefed := false
 
 ## Day `n` of the year (1 to 365) as it stands on a band.
 static func date_of(n: int) -> String:
@@ -41,13 +44,13 @@ static func rows_of(j: Dictionary) -> PackedStringArray:
 		return out
 	var listed: Array = ((j["register"] as Dictionary)["n"] as Array).filter(func(v: Variant) -> bool: return int(v) > 0)
 	for i in range(0, listed.size(), IN_A_ROW):
-		out.append(("REGISTER  " if i == 0 else "") + "  ".join(listed.slice(i, i + IN_A_ROW).map(func(v: Variant) -> String: return str(int(v)))))
+		out.append(("REGISTER  " if i == 0 else "          ") + "  ".join(listed.slice(i, i + IN_A_ROW).map(func(v: Variant) -> String: return str(int(v)))))
 	for b: Dictionary in j["beds"]:
 		var n: Array = b["n"]
 		var mark := int(n[Rules.MARK])
 		if mark == Rules.UNREAD:
 			continue
-		out.append("BED %d  NO %d  %s%s" % [int(n[Rules.PLATE]), int(n[Rules.NUMBER]), date_of(int(n[Rules.DAY])), "  VOID" if mark == Rules.VOIDED else ("  NOT FALSE" if mark == Rules.NOT_FALSE else "")])
+		out.append("BED %d  %d  %6s%s" % [int(n[Rules.PLATE]), int(n[Rules.NUMBER]), date_of(int(n[Rules.DAY])), "  VOID" if mark == Rules.VOIDED else ("  NOT FALSE" if mark == Rules.NOT_FALSE else "")])
 	if str((j["register"] as Dictionary)["state"]) == "jam":
 		out.append("STAMP JAMMED")
 	return out
@@ -59,15 +62,20 @@ func update(block: Variant, floor_key: String, phase: String, met: bool, hud: Ob
 	hud.set("job_line", Assignment.line(job))
 	hud.set("job_done", not job.is_empty() and bool(job["done"]))
 	hud.set("job_rows", rows_of(job))
+	if job.is_empty() and _briefed:
+		_briefed = false
+		announcer.call("brief", "")   # the floor is left: not a word of its job in the car
 	if job.is_empty() or phase == "arriving":
 		return
 	if _told != floor_key:
 		_told = floor_key
 		_told_done = bool(job["done"])
 		if not _told_done:
-			announcer.call("deal_say", ARRIVED)
+			_briefed = true
+			announcer.call("brief", ARRIVED)
 	elif bool(job["done"]) and not _told_done:
 		_told_done = true
+		announcer.call("brief", "")
 		if met:
 			announcer.call("job_done_said", DONE_CALL)
 		else:
@@ -88,3 +96,4 @@ func reset() -> void:
 	job = {}
 	_told = ""
 	_told_done = false
+	_briefed = false

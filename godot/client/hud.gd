@@ -147,6 +147,8 @@ var floor_quota_line := ""
 var job_line := ""
 var job_done := false
 var job_rows := PackedStringArray()
+## BC2: a danger beside this player gives its warning now (client/main.gd warned): the list is not drawn over it.
+var warned := false
 var mark_line := ""
 var floor_quota_met := false
 ## UX1: the floor line stays at full instead of fading (the practice floor, and a run's first floor until its first
@@ -226,6 +228,8 @@ func plan(now: int) -> Dictionary:
 	_a["floor"] = fades.see("floor", floor_quota_line, now, floor_quota_keep, display) if floor_quota_line != "" else 0.0
 	_a["job"] = fades.see("job", job_line, now, floor_quota_keep, display) if job_line != "" else 0.0
 	_a["jobs"] = fades.see("jobs", job_rows, now, false, display, JOB_ROWS_MS) if not job_rows.is_empty() else 0.0
+	if warned:
+		_a["jobs"] = 0.0
 	_a["day"] = fades.see("day", day_line, now, false, display) if day_line != "" else 0.0
 	if tenant_beat or display:
 		_tenant_beat_ms = now
@@ -475,10 +479,24 @@ func _draw_quota_corner(px: float, margin: Vector2) -> void:
 	# BC1: what the crew has read, last, so that no line above it moves when it comes and goes.
 	var ra := float(_a.get("jobs", 0.0))
 	if ra > 0.01 and down_head == "" and not out_on:
-		y += 4.0 * px
-		for row in job_rows:
-			PixelFont.draw_shadowed(self, row, Vector2(size.x - margin.x - PixelFont.width(row) * px, y), px, _fa(Color("#d8ddd9"), ra), _fa(Color(0, 0, 0, 0.55), ra))
-			y += 9.0 * px
+		for row: Array in job_rows_at(y + 6.0 * px):
+			PixelFont.draw_shadowed(self, row[0], row[1], row[2], _fa(Color("#d8ddd9"), ra), _fa(Color(0, 0, 0, 0.55), ra))
+
+## BC2: where each row of the crew's list is drawn from `y` down: [words, top left, size]. One left edge, so that the
+## numbers and the dates stand under each other to be compared; capitals a 45th of the picture or more; clear of the tape's
+## corner at the bottom, however many rows there are.
+func job_rows_at(y: float) -> Array:
+	var px := _scale()
+	var margin := Vector2(maxf(size.x * 0.06, 16.0), maxf(size.y * 0.06, 12.0))
+	var sc := maxf(px, ceilf(size.y / 45.0 / 7.0))
+	var wide := 0
+	for row in job_rows:
+		wide = maxi(wide, PixelFont.width(row))
+	var pitch := minf(12.0 * sc, floorf((size.y - margin.y - 25.0 * px - y) / maxi(1, job_rows.size())))
+	var out: Array = []
+	for i in job_rows.size():
+		out.append([job_rows[i], Vector2(floorf(size.x - margin.x - wide * sc), y + pitch * i), sc])
+	return out
 
 ## The call panel's words under the prompt: amber while counting, green once met, red (blinking) when a
 ## press was refused.
@@ -1128,8 +1146,14 @@ func _subtitle_rows() -> PackedStringArray:
 		for ch: String in part:
 			if ch == " " or _known(ch):
 				clean += ch
-		rows.append_array(PixelFont.wrap(clean, 38))
+		rows.append_array(PixelFont.wrap(clean, subtitle_cols))
 	return rows
+
+## Letters in a row of the caption. BC2: a job's briefing (client/announcer.gd brief) has BRIEF_COLS, the most that is still
+## drawn twice its size at 640 x 360, so that its two lines stay two.
+const SUBTITLE_COLS := 38
+const BRIEF_COLS := 48
+var subtitle_cols := SUBTITLE_COLS
 
 ## PT4-HOST: the line that says the host is moving the crew (client/main.gd sets and clears it).
 var move_note := ""

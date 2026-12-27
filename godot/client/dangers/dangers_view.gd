@@ -41,6 +41,9 @@ var press := -1
 ## PZ3: whether F is down (set by client/main.gd each frame), and how full that prompt's bar is (-1: it has none).
 var holding := false
 var press_fill := -1.0
+## BC2: whether a danger beside this player gives its warning now (a kind's warns()): client/main.gd then shows no prompt
+## and holds the voice.
+var warning := false
 ## PZ2: whether the lights where the camera is are cut (client/dangers/breakers_view.gd), so the tubes' hum is gone there.
 var hush := false
 ## SPD3: set by client/main.gd each frame: the car's doors are still shut on this floor, so nobody can see it. Then the
@@ -193,6 +196,7 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 				press_prompt = str(pr[0])
 				press = int(pr[1])
 				press_fill = float((_views[id] as Node).call("press_fill_of", _recs[id], holding))
+	warning = my_feet is Vector3 and _views.keys().any(func(id: int) -> bool: return seen.has(id) and bool((_views[id] as Node).call("warns", _recs[id], my_feet)))
 	prompt = ""
 	if my_feet is Vector3:
 		for p: Array in block.get("prompts", []):

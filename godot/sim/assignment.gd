@@ -47,11 +47,12 @@ static func title(_job: Dictionary) -> String:
 static func open_text(_job: Dictionary) -> String:
 	return "BEDS NOT DONE."
 
-## Its line beside the floor's pay.
+## Its line beside the floor's pay: what has been read, which is no count of what must be (two bands with one number are
+## enough), and once the false bed is void, that it is done.
 static func line(job: Dictionary) -> String:
 	if job.is_empty():
 		return ""
-	return title(job) + (" DONE" if bool(job["done"]) else " %d/%d" % [job["part"], job["of"]])
+	return title(job) + " DONE" if bool(job["done"]) else "BANDS READ %d/%d" % [job["part"], job["of"]]
 
 ## What the call panel says when only the job is missing, and when the pay is too.
 static func refusal(job: Dictionary, short := 0) -> String:

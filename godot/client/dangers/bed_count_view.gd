@@ -37,7 +37,19 @@ const ROUND := {&"breathe": 4.0, &"turn": 9.0, &"sunk": 5.0}
 const ONCE := {&"stir": 1.0, &"rise": 1.5, &"still": 0.0}
 ## Nearer than this a patient moves on this screen; further off it lies as it lay.
 const MOVES_WITHIN := 24.0
+## Whoever stands no further from the hips than this has the prompt gone and the voice held while the patient stirs and
+## swipes: more than the arm's reach and a step.
+const WARNS_WITHIN := 3.0
+## How each bed's curtain is played, by its number: [where in the recording it starts (s), how fast], so that no two on a
+## floor sound the same. Beds next to each other are furthest apart.
+const CURTAIN_TAKES := [[0.0, 1.0], [0.07, 0.90], [0.03, 1.06], [0.10, 0.95], [0.05, 1.10], [0.02, 1.03]]
 const FLESH: Array[Color] = [Color(1, 1, 1), Color(0.90, 0.93, 0.98), Color(1.0, 0.93, 0.84), Color(0.80, 0.76, 0.74)]
+## The little light beside a bed whose curtain is drawn back (client/dangers/bed_side.gdshader), so that a hand on the rail
+## and the eyes are seen in the darkest room: where (x to the arm's side), how strong, and the bed's own share of it, less,
+## so that the hand stands out from the sheet. The same in every bay, whoever lies in it and whatever they do.
+const SIDE_LIGHT := Vector3(0.85, 1.30, 0.62)
+const SIDE_STRENGTH := 3.0
+const SIDE_ON_BED := 0.25
 const INK := Color(0.10, 0.10, 0.12)
 const RED := Color(0.62, 0.10, 0.07)
 
@@ -52,11 +64,15 @@ var pages: Array[MeshInstance3D] = []
 ## The clip shown and the second of it (tests).
 var clip := &""
 var clip_at := 0.0
+## What the light beside the bed falls on: [material, its share].
+var side_lit: Array = []
 var _hand_on := -1.0
 var _breath: AudioStreamPlayer3D = null
 var _level: Variant = null
 var _lower := false
 var _tint := Color.WHITE
+var _side := 1.0
+var _open := -1.0
 
 static var _cloth_mesh: ArrayMesh = null
 
@@ -76,6 +92,7 @@ func build(rec: Dictionary, ctx: Dictionary) -> void:
 
 func _build_bed(rec: Dictionary) -> void:
 	var side := float((rec["n"] as Array)[Rules.SIDE])
+	_side = signf(side)
 	bed = Node3D.new()
 	bed.name = "Bed"
 	bed.scale = Vector3(signf(side), 1, 1)
@@ -113,6 +130,10 @@ func _build_bed(rec: Dictionary) -> void:
 	band.name = "Band"
 	add_child(band)
 	_written(rec)
+	_side_light(bed.get_node("Bed") as MeshInstance3D, SIDE_ON_BED)
+	if patient != null:
+		for mi: MeshInstance3D in patient.find_children("*", "MeshInstance3D", true, false):
+			_side_light(mi, 1.0)
 	_pose(rec, float(rec["since"]) + 100.0)
 
 func _build_patient(rec: Dictionary) -> void:
@@ -167,6 +188,12 @@ func _dress(mi: MeshInstance3D, col: Color, tex: Texture2D, rec: Dictionary) -> 
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if _lower:
 		mi.layers = Level.LOWER_LAYER
+
+## The light beside the bed falls on `mi` too, by `share`.
+func _side_light(mi: MeshInstance3D, share: float) -> void:
+	var m := mi.material_override as ShaderMaterial
+	m.shader = Level._shader("res://client/dangers/bed_side.gdshader")
+	side_lit.append([m, share])
 
 func _share(rec: Dictionary) -> float:
 	if not _level is Level:
@@ -264,6 +291,7 @@ func _written(rec: Dictionary) -> void:
 	if mark == Rules.UNREAD:
 		_write(chart, 72, 52, [[plate, INK, 1, 4]], Color("#d8d1b8"), [[8, 14, 56, 1, INK], [12, 23, 40, 2, faint], [12, 33, 30, 2, faint]])
 		_write(band, 40, 24, [], Color("#e9e7dc"), [[6, 7, 26, 2, faint], [6, 14, 20, 2, faint]])
+		_band_lit()
 		return
 	var no := "NO %d" % int(n[Rules.NUMBER])
 	var day := JobView.date_of(int(n[Rules.DAY]))
@@ -274,6 +302,20 @@ func _written(rec: Dictionary) -> void:
 		lines.append(["NOT FALSE", Color("#2c4a35"), 1, 41])
 	_write(chart, 72, 52, lines, Color("#d8d1b8"), [[8, 14, 56, 1, INK]])
 	_write(band, 40, 24, [[no, INK, 1, 3], [day, INK, 1, 13]], Color("#e9e7dc"))
+	_band_lit()
+
+## What is written on the band takes the light beside the bed, as the wrist it is on does.
+func _band_lit() -> void:
+	var m := ShaderMaterial.new()
+	m.shader = Level._shader("res://client/dangers/bed_side.gdshader")
+	m.set_shader_parameter("words", (band.material_override as ShaderMaterial).get_shader_parameter("tex"))
+	m.set_shader_parameter("written", 1.0)
+	band.material_override = m
+	_shine(m, 1.0)
+
+func _shine(m: ShaderMaterial, share: float) -> void:
+	m.set_shader_parameter("side_at", global_transform * Vector3(SIDE_LIGHT.x * _side, SIDE_LIGHT.y, SIDE_LIGHT.z))
+	m.set_shader_parameter("side_on", SIDE_STRENGTH * share * _open)
 
 # --- as it goes --------------------------------------------------------------------------------------------
 
@@ -287,7 +329,8 @@ func event(e: Dictionary, _ht: float) -> void:
 	var hip := to_global(Vector3(0, 1.0, Rules.HIP))
 	match str(e["cue"]):
 		"curtain":
-			play_cue(_sound("curtain"), to_global(Vector3(0, 1.7, Bay.DEEP)), &"effect")
+			var take := take_of(CURTAIN_TAKES)
+			play_cue(_sound("curtain"), to_global(Vector3(0, 1.7, Bay.DEEP)), &"effect", 0.0, take[0]).pitch_scale = take[1]
 		"stir":
 			play_cue(_sound("stir"), hip, &"effect")
 		"lunge":
@@ -300,9 +343,13 @@ func event(e: Dictionary, _ht: float) -> void:
 			play_cue(_sound("stamp"), to_global(Rules.FOOT_PLATE), &"effect")
 			play_cue(preload("res://assets/sfx/lift/refused.ogg"), to_global(Rules.FOOT_PLATE), &"effect")
 		"band":
-			play_cue(preload("res://assets/sfx/search/paper.ogg"), hip, &"item")
+			play_cue(preload("res://assets/sfx/search/paper.ogg"), hip, &"item").pitch_scale = take_of(CURTAIN_TAKES)[1]
 		"page":
 			play_cue(preload("res://assets/sfx/search/paper.ogg"), to_global(Rules.BOOK), &"item")
+
+## The bed's own of `takes`, by its number: the same on every screen, and nothing about who lies there.
+func take_of(takes: Array) -> Array:
+	return takes[posmod(int(((base._recs[rec_id] as Dictionary)["n"] as Array)[Rules.PLATE]) - 1, takes.size())]
 
 ## The patient's clip for the record, and the second of it, at host time `ht`: [clip, second].
 static func clip_of(rec: Dictionary, ht: float) -> Array:
@@ -335,6 +382,11 @@ static func open_of(rec: Dictionary, ht: float) -> float:
 func _pose(rec: Dictionary, ht: float) -> void:
 	var open := open_of(rec, ht)
 	cloth.set_shader_parameter("open", open)
+	if open != _open:
+		_open = open
+		for row: Array in side_lit:
+			_shine(row[0], row[1])
+		_shine(band.material_override as ShaderMaterial, 1.0)
 	# Behind a drawn curtain nobody is drawn at all, so no crouch under the hem and no gap shows one.
 	if patient != null:
 		patient.visible = open > 0.0
@@ -412,6 +464,10 @@ func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	if thing == Rules.thing_of(rec, true):
 		return [VOID_IT, thing]
 	return [DRAW if str(rec["state"]) == "drawn" else READ_BAND, thing]
+
+## From the breath's catch until the arm has sunk back, for whoever stands at the bed.
+func warns(rec: Dictionary, feet: Vector3) -> bool:
+	return StringName(str(rec["state"])) in [&"stir", &"rise"] and feet.distance_to(Rules.point_of(rec, Vector3(0, 0, Rules.HIP))) <= WARNS_WITHIN
 
 ## The bar while a hand is on the band or the chart; none for what one press does.
 func press_fill_of(rec: Dictionary, holding: bool) -> float:

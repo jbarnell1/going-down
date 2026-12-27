@@ -32,6 +32,8 @@ const Transport = preload("res://net/transport.gd")
 const PlayLink = preload("res://client/play_link.gd")
 const Bot = preload("res://sim/bot.gd")
 const Worker = preload("res://tests/bed_worker.gd")
+const Session = preload("res://net/session.gd")
+const Stamina = preload("res://sim/stamina.gd")
 
 const Me = preload("res://tests/prop_bed_count.gd")
 
@@ -493,7 +495,7 @@ func test_the_lift_asks_for_both(t: T) -> void:
 
 func test_the_words(t: T) -> void:
 	var rig := Rig.new("bc-words", ["a"] as Array[String])
-	t.eq(Assignment.line(rig.job()), "BED COUNT 0/5", "beside the pay")
+	t.eq(Assignment.line(rig.job()), "BANDS READ 0/5", "beside the pay")
 	t.eq([Assignment.line({}), Assignment.of([])], ["", {}], "nothing without a job")
 	for text: String in [Assignment.refusal(rig.job()), Assignment.refusal(rig.job(), 120), Assignment.line(rig.job())]:
 		for w: String in ["ORDERLY", "LOOK", "WATCH", "ALIVE", "STILL"]:
@@ -544,6 +546,88 @@ func test_the_warning_comes_first_and_a_step_back_is_enough(t: T) -> void:
 			t.eq([rig.bed(i)["n"][Rules.MARK], rig.bed(i)["state"], rig.count("dangerStartle")], [Rules.BAND_READ, &"sunk", 1], "then the band is read in peace")
 			seen += 1
 	t.note("%d springers" % seen)
+
+## BC2: how long after the warning's first moment it is to be seen that it has begun (the hand 5 cm off the sheet:
+## tests/test_bed_count_view.gd the_warning_is_seen measures it), and how long a person takes to move after that.
+const SEEN := 0.20
+const REACTION := 0.35
+
+## A reader at bed `i`, standing right against it at its side or its foot, who walks (3 m/s, as the keys do: the screen's
+## own walk, with walls, furniture and every bed and curtain in the way) backwards from the wrist once `after` seconds of
+## the warning are over; brought to a stop by something behind, after another reaction towards the bed's foot. Not
+## `straight`: past the foot at once, the way they came in. {out: when
+## they were out of the arm's reach (INF: never), blocked, hurt}.
+static func _back_out(rig: Rig, i: int, foot: bool, after: float, straight: bool) -> Dictionary:
+	var rec := rig.bed(i)
+	rec["k"]["springs"] = true
+	rig.open("a", i, foot)
+	var walk := func(b: Move.Body, dir: Vector2, metres: float) -> Move.Body:
+		return Session.move_local(rig.s.plan, &"away", b, dir.x * metres, dir.y * metres, Session.PLAYER_RADIUS, true, true, Dangers.block(rig.s))
+	var wrist := Rules.wrist_of(rec)
+	# Right against it: the nearest one can stand.
+	var body: Move.Body = rig.at["a"][0]
+	var n := Vector2(roundf(sin(float(rec["yaw"]))), roundf(cos(float(rec["yaw"]))))
+	var side := Vector2(n.y, -n.x) * float(rec["n"][Rules.SIDE])
+	for _k in 10:
+		body = walk.call(body, -n if foot else -side, 0.05)
+	rig.stand("a", body, wrist)
+	rig.press["a"] = Rules.thing_of(rec)
+	rig.use["a"] = true
+	for _k in 40:
+		rig.tick()
+		if rig.bed(i)["state"] == &"stir":
+			break
+	if rig.bed(i)["state"] != &"stir":
+		return {"out": INF, "blocked": false, "hurt": false, "asked": false}
+	rig.use["a"] = false
+	var t0 := rig.s.t
+	var hurts := rig.count("dangerHurt")
+	var hip := Rules.point_of(rec, Vector3(0, 0, Rules.HIP))
+	var out := INF
+	var turn := INF if straight else 0.0
+	while rig.bed(i)["state"] != &"sunk":
+		var t := rig.s.t - t0
+		if t >= after - 1e-6:
+			var from := body
+			var back := Vector2(body.x - wrist.x, body.z - wrist.z).normalized()
+			body = walk.call(body, (n + side * 0.2).normalized() if t >= turn - 1e-6 else back, Stamina.WALK_SPEED * DT)
+			if turn == INF and Vector2(body.x - from.x, body.z - from.z).length() < 0.5 * Stamina.WALK_SPEED * DT:
+				turn = t + REACTION
+			rig.stand("a", body, wrist)
+		rig.tick()
+		if out == INF and Vector2(body.x - hip.x, body.z - hip.z).length() > Rules.ARM:
+			out = rig.s.t - t0
+	return {"out": out, "blocked": straight and turn - REACTION < out, "hurt": rig.count("dangerHurt") > hurts, "asked": true}
+
+func test_a_reader_can_back_out_in_time(t: T) -> void:
+	var lands := Rules.WARN + Rules.SWIPE
+	for foot: bool in [false, true]:
+		for how: Array in [["hears it", REACTION], ["sees it, the sound off", SEEN + REACTION]]:
+			for straight: bool in [true, false]:
+				if foot and not straight:
+					continue
+				var worst := 0.0
+				var n := 0
+				var caught: Array[String] = []
+				var free := 0
+				for k in _seeds(t, 4, 30):
+					var rig := Rig.new("bc-out-%d" % k, ["a"] as Array[String], 1 + k % 2)
+					for i in (rig.job()["beds"] as Array).size():
+						var r := _back_out(rig, i, foot, float(how[1]), straight)
+						t.check(bool(r["asked"]), "%d bed %d: the band is read from there" % [k, i + 1])
+						n += 1
+						worst = maxf(worst, float(r["out"]))
+						if bool(r["hurt"]):
+							caught.append("%d bed %d: out after %.2f s" % [k, i + 1, r["out"]])
+							free += 0 if bool(r["blocked"]) else 1
+				var who := "%s, %s, %s" % ["foot" if foot else "side", how[0], "straight back" if straight else "past the foot"]
+				t.note("%s: %d beds, the slowest out of reach after %.2f s (the arm lands at %.2f s); %d caught %s" % [who, n, worst, lands, caught.size(), str(caught)])
+				# From the foot, and from the side past the foot, everybody gets away. Straight back from the side somebody may
+				# back into a wall or the next bed and lose the time it takes to notice: never but for that, and seldom.
+				if foot or not straight:
+					t.check(caught.is_empty(), "%s: %d of %d are caught: %s" % [who, caught.size(), n, str(caught.slice(0, 4))])
+				else:
+					t.check(free == 0 and caught.size() <= ceili(0.05 * n), "%s: %d of %d are caught, %d with nothing behind them: %s" % [who, caught.size(), n, free, str(caught.slice(0, 4))])
 
 func test_two_at_once_and_only_whom_it_can_touch(t: T) -> void:
 	var rig := Rig.new("bc-two", ["a", "b", "c"] as Array[String])

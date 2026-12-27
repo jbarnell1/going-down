@@ -246,6 +246,14 @@ var late_floor := ""
 var ward_called := false
 ## The ride-up reel or the prison's cassette is playing on this screen (client/main.gd, each frame): chatter waits.
 var hold_chatter := false
+## BC2: a danger beside this player gives its warning by sound (client/dangers/dangers_view.gd warning): no line of any
+## kind starts, and one being said stops and is said again afterwards.
+var hold_all := false
+const BRIEF_MS := 8000
+const BRIEF_AFTER_MS := 900
+var _brief := ""
+var _brief_until := -1
+var _silent_since := -1
 ## The floor quota still locks the call (from on_events' quota block).
 var call_locked := false
 var _held_last := -1
@@ -943,7 +951,7 @@ func play_clip(id: String) -> int:
 ## The deal's line on screen now ("" for none).
 func deal_shown() -> String:
 	var now := _ms()
-	if now >= _deal_until and not _deal_lines.is_empty():
+	if now >= _deal_until and not _deal_lines.is_empty() and not hold_all and not briefing():
 		_deal_caption = _deal_lines.pop_front()
 		var id: String = _deal_ids.pop_front()
 		# PT4-LIFT: a line not in the manifest is a caption; it is voiced only when nothing else is speaking.
@@ -956,6 +964,8 @@ func deal_shown() -> String:
 func shown(floor_quota: Variant = null) -> String:
 	if _search_protected(_ms()):
 		return _search_caption if _ms() < _search_caption_until else ""
+	if briefing():
+		return _brief
 	var deal := deal_shown()
 	if subtitle != "":
 		var own := subtitle.trim_suffix(FLOOR_STILL_NEEDED) if FloorQuota.floor_met(floor_quota) else subtitle
@@ -1300,13 +1310,14 @@ func update() -> void:
 		return
 	# The reel or the cassette is playing: chatter waits for it (its life stands still meanwhile), and a chatter
 	# line already speaking stops and waits again. Danger lines and the wipe still speak.
-	if hold_chatter:
+	_brief_step(now)
+	if hold_chatter or hold_all or briefing():
 		if _held_last >= 0:
 			for q: Dictionary in queue:
-				if not HOLD_EXEMPT.has(q.moment):
+				if not _may_speak_held(str(q.moment)):
 					q["expires"] = int(q.expires) + (now - _held_last)
 		_held_last = now
-		if not current.is_empty() and not HOLD_EXEMPT.has(str(current.moment)):
+		if not current.is_empty() and not _may_speak_held(str(current.moment)):
 			var again := current.duplicate()
 			again.erase("undo")
 			again["expires"] = now + EXPIRE_LONG_MS
@@ -1334,7 +1345,7 @@ func update() -> void:
 	var pick := -1
 	for i in queue.size():
 		var q: Dictionary = queue[i]
-		if hold_chatter and not HOLD_EXEMPT.has(q.moment):
+		if (hold_chatter or hold_all or briefing()) and not _may_speak_held(str(q.moment)):
 			continue
 		if bool(q.get("after_search", false)) and busy:
 			continue
@@ -1369,6 +1380,36 @@ func update() -> void:
 	if str(next.get("caption2", "")) != "":
 		subtitle += "\n" + str(next.caption2)
 	history.append({"id": next.id, "moment": next.moment, "at": now, "end": -1, "hint": bool(next.get("hint", false))})
+
+## BC2: the floor's required job in two lines with no voice (client/job_view.gd): once nothing has been said or shown for
+## BRIEF_AFTER_MS, so after the greeting and never under it; it stands alone, and chatter waits for it. A danger's line may
+## still speak: then it goes, and comes back whole when that is over. "" takes it away.
+func brief(text: String) -> void:
+	_brief = text
+	_brief_until = -1
+	_silent_since = -1
+
+func briefing() -> bool:
+	return _brief != "" and _brief_until >= 0
+
+func _brief_step(now: int) -> void:
+	if _brief == "":
+		return
+	var others := now < _deal_until or not _deal_lines.is_empty() or now < caption_until
+	if hold_all or not current.is_empty() or speaking() or _brief_until < 0 and others:
+		_brief_until = -1
+		_silent_since = -1
+	elif _brief_until >= 0:
+		if now >= _brief_until:
+			brief("")
+	elif _silent_since < 0:
+		_silent_since = now
+	elif now - _silent_since >= BRIEF_AFTER_MS:
+		_brief_until = now + BRIEF_MS
+
+## Whether a line of `moment` is said although the voice is held.
+func _may_speak_held(moment: String) -> bool:
+	return not hold_all and HOLD_EXEMPT.has(moment)
 
 ## HINTS: ON / OFF (the Esc menu). Off drops the hints waiting; a hint already playing finishes.
 func set_hints_on(on: bool) -> void:
