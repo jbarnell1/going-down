@@ -36,6 +36,8 @@ class Place:
 	var flares := false
 	## PZ5: how many players the floor's quota is set for.
 	var crew := 1
+	## MP1: whether the Playroom's required job is laid after this (sim/dangers/track_gap.gd).
+	var gap_job := false
 
 	## Whether a disc of radius r at (level, x, z) touches none of keep_clear.
 	func clear(level: int, x: float, z: float, r: float) -> bool:

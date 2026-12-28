@@ -169,9 +169,15 @@ static func load_stand(rec: Dictionary, out := 0.8) -> Vector3:
 
 # --- a real game ------------------------------------------------------------------------------------------
 
+## The Ward's required job is laid out after the weight, clear of it, so its records' ids count from the weight's: where a game with the
+## weight is held against one without it, neither has the job (tests/prop_wrong_address.gd has the two together).
+static var _alone := false
+
 ## The start arguments (HostRules.test_off) of a game with it, or without.
 static func _asked(on: bool) -> Array[String]:
 	var out: Array[String] = []
+	if _alone:
+		out.append("assignments")
 	if not on:
 		out.append("counterweight")
 	return out
@@ -385,6 +391,11 @@ static func _world(g: Game) -> String:
 ## Two games alike but for the switch, played alike: every tick of the world is the same. The Rigger comes twice, the
 ## players walk about, one records him, one is caught or not: whatever happens happens in both.
 func test_the_rest_of_the_game_is_what_it_was(t: T) -> void:
+	_alone = true
+	_same_beside_it(t)
+	_alone = false
+
+func _same_beside_it(t: T) -> void:
 	for seed: String in (["pz4-1"] if t.quick else ["pz4-1", "pz4-9", "pz4-23"]):
 		var a := Game.new(seed, ["a", "b"], false)
 		var b := Game.new(seed, ["a", "b"], true)
@@ -421,6 +432,11 @@ func test_the_rest_of_the_game_is_what_it_was(t: T) -> void:
 		t.eq(kinds.call(b), kinds.call(a), "%s: and every event" % seed)
 
 func test_off_the_wire_is_what_it_was(t: T) -> void:
+	_alone = true
+	_same_on_the_wire(t)
+	_alone = false
+
+func _same_on_the_wire(t: T) -> void:
 	var g := Game.new("pz4-1", ["a"])
 	var block: Dictionary = Dangers.block(g.host.state)
 	var row: Dictionary = (block["r"] as Array).filter(func(r: Dictionary) -> bool: return r["kind"] == String(PLACES))[0]

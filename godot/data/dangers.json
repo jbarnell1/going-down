@@ -16,8 +16,11 @@
     "standpipes": {"places": ["arboretum"], "active": false, "test_only": false, "extra": true},
     "steam":{"places": ["reactor"], "active": false, "test_only": false},
     "test_tile": {"places": ["clinic", "annex", "playroom", "arboretum", "reactor", "ward"], "active": false, "test_only": true},
+    "track_gap": {"places": ["playroom"], "active": false, "test_only": false, "extra": true, "every": true},
     "trapdoor": {"places": ["clinic", "annex"], "active": true, "test_only": false},
+    "trunk_tags": {"places": ["arboretum"], "active": false, "test_only": false, "extra": true, "every": true},
     "waking_toys": {"places": ["playroom"], "active": false, "test_only": false},
+    "wrong_address": {"places": ["ward"], "active": false, "test_only": false, "extra": true, "every": true},
     "~": {}
   }
 }

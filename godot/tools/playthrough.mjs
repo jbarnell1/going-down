@@ -199,6 +199,9 @@ const quotaN = opts.quota ?? 0;
 const JOB_WORDS = {
   1: { open: 'BEDS NOT DONE.', not: 'THE BED COUNT IS NOT DONE.' },
   3: { open: 'FORM NOT DONE.', not: 'TWO SIGNATURES ARE NOT DONE.' },
+  4: { open: 'TRACK NOT DONE.', not: 'MISSING PIECE NOT DONE.' },
+  5: { open: 'TAG NOT HUNG.', not: 'THE RING TEST IS NOT DONE.' },
+  6: { open: 'CALL LINE DEAD.', not: 'THE CALL LINE IS DEAD.' },
 };
 const refusedCall = async (where, landing) => {
   // BC1, AX1: with the floor's required job on, the panel and the refusal name both. Which floor has which job stands

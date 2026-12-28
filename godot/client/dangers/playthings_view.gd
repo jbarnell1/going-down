@@ -34,6 +34,7 @@ extends "res://client/dangers/kind_view.gd"
 const Rules = preload("res://sim/dangers/playthings.gd")
 const PlayroomView = preload("res://client/playroom_view.gd")
 const Toy = preload("res://client/dangers/waking_toys_view.gd")
+const MissingPiece = preload("res://sim/dangers/track_gap.gd")
 
 const DIR := "res://assets/props/playthings/"
 const WIND_PROMPT := "HOLD F  WIND"
@@ -70,6 +71,10 @@ const LEVER_BACK := 0.5
 ## A bar is lit this long; the bars jump this long at a wrong one.
 const LIT := 0.38
 const JUMP := 0.35
+
+## MP1: the wheel that a gap waits for, and where a ball falls into the chute under it (assets_src/blender/missing_piece).
+const LOST := "res://assets/props/missing_piece/elbow.glb"
+const CHUTE_Y := -0.20
 
 const QUIET_NEAR := 8.0
 const STOREY := Rules.Move.LEVEL_HEIGHT
@@ -130,7 +135,10 @@ var _lit_until: Array[float] = [-1.0, -1.0, -1.0, -1.0]
 var _jump_until := -1.0
 var _lever_at := -100.0
 var _drawn_layout := -1
+var _drawn_open := false
 var _ticked := -1
+## MP1: whether this track is the one with the gap: its lost wheel is the yellow one, once it is back.
+var lost: Node3D = null
 var _hv: Object = null
 var _hv_look := 0
 ## The floor's plan, for what a wall stands before (press_of).
@@ -166,6 +174,16 @@ func build(rec: Dictionary, ctx: Dictionary) -> void:
 					p.add_child(_shown("Run", _coloured("run", _run_mesh), _lit(null)))
 				add_child(p)
 				pieces.append(p)
+			if not _gap_rec(rec).is_empty():
+				var made: Array = preload("res://client/model_batch.gd").model(LOST)
+				var old := pieces[MissingPiece.WHEEL]
+				lost = _shown("Lost", made[0], _lit(made[1]))
+				lost.position = old.position
+				lost.rotation = old.rotation
+				remove_child(old)
+				old.free()
+				add_child(lost)
+				pieces[MissingPiece.WHEEL] = lost
 			rails = _shown("Rails", null, _lit(null))
 			add_child(rails)
 			ball = _shown("Ball", _coloured("ball", func(s: SurfaceTool) -> void: _ball(s, Vector3.ZERO, BALL_R, PlayroomView.RED * 1.1)), _lit(null))
@@ -431,9 +449,16 @@ static func track(layout: int) -> Array:
 		out.append(pts)
 	return out
 
-static func _rails_mesh(layout: int) -> Mesh:
-	return _coloured("rails%d" % layout, func(s: SurfaceTool) -> void:
-		for pts: PackedVector2Array in track(layout):
+## `gap` (MP1): the rail that leaves the lost wheel begins clear of the chute's mouth under it.
+static func _rails_mesh(layout: int, gap := false) -> Mesh:
+	return _coloured("rails%d%s" % [layout, ":gap" if gap else ""], func(s: SurfaceTool) -> void:
+		var all := track(layout)
+		if gap:
+			var cut := PackedVector2Array()
+			for k in range(4, 11):
+				cut.append(_along(all[MissingPiece.WHEEL + 1], k / 10.0))
+			all[MissingPiece.WHEEL + 1] = cut
+		for pts: PackedVector2Array in all:
 			for i in pts.size() - 1:
 				_rod(s, Vector3(pts[i].x, pts[i].y, RAIL_Z), Vector3(pts[i + 1].x, pts[i + 1].y, RAIL_Z), 0.022, PALE))
 
@@ -609,6 +634,46 @@ func _wind(rec: Dictionary, delta: float) -> void:
 static func wind_pitch(rec: Dictionary) -> float:
 	return lerpf(float(SOUNDS["wind"][3]), WOUND_PITCH, int((rec["n"] as Array)[2]) / 100.0)
 
+## MP1: the gap in this track as this screen has it, or {}.
+func _gap_rec(rec: Dictionary) -> Dictionary:
+	return Rules.gap_of(rec, (base.get("block") as Dictionary).get("r", [])) if base != null and base.get("block") is Dictionary else {}
+
+## MP1: where a ball is `t` seconds after it was sent down a track with a gap: along the rails, and over the last of them
+## into the chute's mouth. INF: it is in there.
+static func ball_to_gap(layout: int, t: float) -> Vector2:
+	var at := Rules.RUN_IN + Rules.RUN_STEP * MissingPiece.WHEEL
+	if t < at:
+		return ball_at(layout, MissingPiece.WHEEL, t)
+	var f := (t - at) / Rules.FALL
+	if f >= 1.0:
+		return Vector2.INF
+	var edge := _side(MissingPiece.WHEEL, Rules.sides(layout, MissingPiece.WHEEL)[0])
+	var mid := _mid(MissingPiece.WHEEL)
+	return Vector2(lerpf(edge.x, mid.x, minf(1.0, f * 1.6)), lerpf(edge.y, mid.y + CHUTE_Y, f * f))
+
+## MP1: the ball, the lever and the lost wheel while the gap's own record goes on (its state and since).
+func _roll_gap(gap: Dictionary, ht: float) -> void:
+	var state := str(gap["state"])
+	var t := ht - float(gap["since"])
+	lost.visible = not state in ["open", "run"]
+	var at := Vector2(0.0, 1.76)
+	if state == "run":
+		at = ball_to_gap(_drawn_layout, t)
+	elif state in ["last", "whole"]:
+		at = ball_at(_drawn_layout, 4, t if state == "last" else 100.0)
+	ball.visible = at.is_finite()
+	if ball.visible:
+		ball.position = Vector3(at.x, at.y, RAIL_Z + 0.03)
+	if state in ["run", "last"]:
+		var j := mini(int((t - Rules.RUN_IN) / Rules.RUN_STEP), 3) if t >= Rules.RUN_IN else -1
+		if j > _ticked and j < (MissingPiece.WHEEL if state == "run" else 4):
+			_ticked = j
+			_play("tick").pitch_scale += PIECE_PITCH * j
+	else:
+		_ticked = -1
+	lever.rotation.x = LEVER_BACK * clampf(1.0 - t / 0.4, 0.0, 1.0) if state in ["run", "last"] else 0.0
+	_brighten(Rules.LEVER, AIMED if int(base.get("press")) == MissingPiece.BALL else PLAIN)
+
 func _roll(rec: Dictionary, ht: float, delta: float) -> void:
 	var n: Array = rec["n"]
 	for j in 4:
@@ -616,9 +681,19 @@ func _roll(rec: Dictionary, ht: float, delta: float) -> void:
 		# Always on round the same way: the quarter it was asked for, never back.
 		var left := fposmod(pieces[j].rotation.z - want, TAU)
 		pieces[j].rotation.z = wrapf(pieces[j].rotation.z - minf(left, 9.0 * delta), -PI, PI) if left < TAU - 0.01 else want
-	if int(n[3]) != _drawn_layout:
+	var gap := _gap_rec(rec) if lost != null and Rules.gapped(rec) else {}
+	var open := not gap.is_empty() and str(gap["state"]) in ["open", "run"]
+	if int(n[3]) != _drawn_layout or open != _drawn_open:
 		_drawn_layout = int(n[3])
-		rails.mesh = _rails_mesh(_drawn_layout)
+		_drawn_open = open
+		rails.mesh = _rails_mesh(_drawn_layout, open)
+	if lost != null and Rules.gapped(rec):
+		if not gap.is_empty():
+			_roll_gap(gap, ht)
+			return
+	ball.visible = true
+	if lost != null:
+		lost.visible = true
 	var t := ht - float(rec["since"])
 	var running := StringName(str(rec["state"])) == &"run"
 	var to := int(n[4])

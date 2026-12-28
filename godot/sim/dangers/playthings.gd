@@ -17,6 +17,8 @@
 #   THE CHIMES     n = [2, stages, how many notes of the tune have been played back, how many it has]
 #     F at the key plays the stage's tune (3, 4, then 5 notes), each bar lighting as it sounds; F at a bar plays it. The
 #     tune played back in order ends the stage. After a wrong note the toy plays the tune once more by itself, the same tune.
+#     MP1: a sixth number, 1, says that a wheel of it is missing (sim/dangers/track_gap.gd): the floor's required job stands in
+#     for its first stage. Until that is done nothing here is worked at it, its wheels stand right, and then the stage pays.
 # States: &"idle"; &"run" (a ball on its way down) and &"tune" (the chimes playing by themselves), whose times since the
 # record's `since` are the host's (run_time, NOTE_GAP); &"done" (all three stages).
 #
@@ -135,16 +137,35 @@ func place(p: Api.Place) -> Array[Dictionary]:
 		sorts.append(p.rng.int_in(0, 2))
 	_shuffle(sorts, p.rng)
 	var zones := {}
+	var stood: Array[Dictionary] = []
 	for s: Dictionary in spots:
-		if out.size() >= int(many[0]):
+		if stood.size() >= int(many[0]):
 			break
 		var at: Vector2 = s["at"]
-		if zones.has(s["zone"]) or out.any(func(r: Dictionary) -> bool:
-				return int(r["level"]) == int(s["level"]) and Vector2(float(r["x"]), float(r["z"])).distance_to(at) < APART):
+		if zones.has(s["zone"]) or stood.any(func(o: Dictionary) -> bool:
+				return int(o["level"]) == int(s["level"]) and (o["at"] as Vector2).distance_to(at) < APART):
 			continue
 		zones[s["zone"]] = true
-		out.append(_record(p, int(sorts[out.size()]), s, int(many[1])))
+		stood.append(s)
+	if p.gap_job:
+		_marble_first(p, stood, sorts)
+	for i in stood.size():
+		out.append(_record(p, int(sorts[i]), stood[i], int(many[1])))
 	return out
+
+## MP1: on a floor with the missing piece the toy nearest the lift is a marble run (it changes places with one), so that a crew
+## who has never been there soon comes on the track with the gap. The floor has the same toys, in the same places.
+static func _marble_first(p: Api.Place, stood: Array[Dictionary], sorts: Array) -> void:
+	var near := -1
+	var run := -1
+	for i in stood.size():
+		if near < 0 or p.lift_steps[stood[i]["cell"]] < p.lift_steps[stood[near]["cell"]]:
+			near = i
+		if int(sorts[i]) == MARBLE:
+			run = i
+	if near >= 0 and run >= 0 and int(sorts[near]) != MARBLE:
+		sorts[run] = sorts[near]
+		sorts[near] = MARBLE
 
 static func _shuffle(a: Array, rng: Api.Rng) -> void:
 	for i in range(a.size() - 1, 0, -1):
@@ -309,6 +330,13 @@ static func right_way(layout: int, j: int) -> int:
 			return way
 	return -1
 
+## The code of a layout's four pieces all standing right.
+static func solved(layout: int) -> int:
+	var code := 0
+	for j in 4:
+		code |= right_way(layout, j) << (2 * j)
+	return code
+
 ## Where a ball dropped now gets to: the first piece that is not right (0 to 3), or 4, the bell.
 static func reaches(layout: int, code: int) -> int:
 	for j in 4:
@@ -325,7 +353,7 @@ static func run_time(to: int) -> float:
 ## The things of this toy that can be worked, by number: all of them until it is done, whether or not they do any good now.
 static func open_things(rec: Dictionary) -> Array[int]:
 	var n: Array = rec["n"]
-	if n.size() < 2 or int(n[1]) >= STAGES:
+	if n.size() < 2 or int(n[1]) >= STAGES or gapped(rec):
 		return []
 	match int(n[0]):
 		WINDUP:
@@ -333,6 +361,18 @@ static func open_things(rec: Dictionary) -> Array[int]:
 		MARBLE:
 			return [PIECE, PIECE + 1, PIECE + 2, PIECE + 3, LEVER]
 	return [LISTEN, BAR, BAR + 1, BAR + 2, BAR + 3]
+
+## MP1: whether one of this marble run's wheels is missing still.
+static func gapped(rec: Dictionary) -> bool:
+	return (rec["n"] as Array).size() > 5
+
+## MP1: the record of the gap in this toy among the floor's, or {}: it stands exactly where the toy does.
+static func gap_of(rec: Dictionary, records: Array) -> Dictionary:
+	for r: Dictionary in records:
+		if str(r["kind"]) == "track_gap" and int(r["level"]) == int(rec["level"]) and float(r["x"]) == float(rec["x"]) and float(r["z"]) == float(rec["z"]) \
+				and str(r["state"]) in ["open", "run", "fitted", "last", "whole"]:
+			return r
+	return {}
 
 static func thing_at(rec: Dictionary, i: int) -> Vector3:
 	return Vector3(float(rec["x"]), float(rec["y"]), float(rec["z"])) + Basis(Vector3.UP, float(rec["yaw"])) * (THINGS[i] as Vector3)
@@ -385,6 +425,16 @@ func step(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	if not bool(own["solid"]):
 		var b := box_of(rec)
 		own["solid"] = ask.solid(rec, 0, int(rec["level"]), b.position.x, b.position.y, b.end.x, b.end.y)
+		if int(rec["n"][0]) == MARBLE and not gap_of(rec, k.records).is_empty():
+			rec["n"][2] = solved(int(rec["n"][3]))
+			(rec["n"] as Array).append(1)
+	if gapped(rec):
+		var gap := gap_of(rec, k.records)
+		if str(gap["state"]) == "whole":
+			(rec["n"] as Array).resize(5)
+			_stage(rec, str(gap["k"]["by"]), k, ask)
+			_next_track(rec)
+		return
 	for w in k.players:
 		if not k.counting and w.press >= 0 and may_work(rec, w.press, w, k):
 			_press(rec, w, k, ask)
@@ -496,9 +546,14 @@ func _roll(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	_loud(rec, k, ask, by, _num(k, "drop", DROP))
 	if int(n[4]) == 4:
 		_stage(rec, by, k, ask)
-		if int(n[1]) < STAGES:
-			n[2] = int(rec["k"]["starts"][int(n[1])])
-			n[3] = int(rec["k"]["layouts"][int(n[1])])
+		_next_track(rec)
+
+## The next stage's track, every wheel of it wrong.
+static func _next_track(rec: Dictionary) -> void:
+	var n: Array = rec["n"]
+	if int(n[1]) < STAGES:
+		n[2] = int(rec["k"]["starts"][int(n[1])])
+		n[3] = int(rec["k"]["layouts"][int(n[1])])
 
 ## The tune playing by itself, a note at a time.
 func _sound(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
@@ -551,7 +606,7 @@ func _stage(rec: Dictionary, by: String, _k: Api.Tick, ask: Api.Asks) -> void:
 func force(rec: Dictionary, state: StringName, _k: Api.Tick, ask: Api.Asks) -> void:
 	if state == &"done":
 		rec["n"][1] = STAGES
-	elif state == &"idle":
+	elif state == &"idle" and not gapped(rec):
 		rec["n"][1] = 0
 		rec["n"][2] = int(rec["k"]["starts"][0]) if int(rec["n"][0]) == MARBLE else 0
 		if int(rec["n"][0]) == MARBLE:

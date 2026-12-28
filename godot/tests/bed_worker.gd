@@ -1,5 +1,6 @@
 # Somebody who does the floor's required job (sim/assignment.gd), one tick at a time: the bed count (BC1; sim/dangers/bed_count.gd)
-# or the two signatures (AX1; sim/dangers/signatures.gd, _sign below). Not a test file: tests/prop_bed_count.gd
+# or the two signatures (AX1; sim/dangers/signatures.gd, _sign below) or the missing piece (MP1; sim/dangers/track_gap.gd, _piece)
+# or the ring test (RT1; sim/dangers/trunk_tags.gd, _ring). Not a test file: tests/prop_bed_count.gd
 # and the crews of bots use it. It knows what a player's screen shows (a record's place, state and n, never its "k") and
 # finds its way as every bot of these tests does.
 extends RefCounted
@@ -10,6 +11,10 @@ const Follow = preload("res://sim/follow.gd")
 const Rules = preload("res://sim/dangers/bed_count.gd")
 const Bay = preload("res://sim/dangers/bed_bay.gd")
 const Sign = preload("res://sim/dangers/signatures.gd")
+const Gap = preload("res://sim/dangers/track_gap.gd")
+const Toys = preload("res://sim/dangers/playthings.gd")
+const Tags = preload("res://sim/dangers/trunk_tags.gd")
+const Line = preload("res://sim/dangers/wrong_address.gd")
 const Stamina = preload("res://sim/stamina.gd")
 const Assignment = preload("res://sim/assignment.gd")
 
@@ -35,6 +40,11 @@ var waits := false
 var straight := false
 var meets := false
 var pace := PACE
+## MP1: balls it sends before it goes to where they come out; how many it has sent, and what the gap was last.
+var balls := 1
+var _sent := 0
+var _was := "open"
+var _holding := 0.0
 ## How far it walked.
 var metres := 0.0
 
@@ -60,11 +70,19 @@ func step(s: Run.RunState, from: Move.Body, dt: float) -> bool:
 	var held := use
 	use = false
 	var job := Assignment.of_floor(s.dangers)
-	if job.is_empty() or bool(job["done"]):
+	if job.is_empty() or bool(job["done"]) or job["job"] == &"wrong_address":   # the Ward has ways of its own (whole_runs.gd _ward)
 		return false
 	if job["job"] == &"signatures":
 		pace = Stamina.WALK_SPEED if pace == PACE else pace
 		_sign(s, job, dt, held)
+		return true
+	if job["job"] == &"track_gap":
+		pace = Stamina.WALK_SPEED if pace == PACE else pace
+		_piece(s, job, dt, held)
+		return true
+	if job["job"] == &"trunk_tags":
+		pace = Stamina.WALK_SPEED if pace == PACE else pace
+		_ring(s, job, dt, held)
 		return true
 	var reg: Dictionary = job["register"]
 	var beds: Array = job["beds"]
@@ -154,6 +172,90 @@ func _sign(s: Run.RunState, job: Dictionary, dt: float, held: bool) -> void:
 		_face(Sign.aim_point(job["blot"]))
 		_hold(Sign.BLOT, held)
 
+## The missing piece: a ball down the track, to the flap for the elbow, back, the elbow in, and a ball again.
+func _piece(s: Run.RunState, parts: Dictionary, dt: float, held: bool) -> void:
+	var gap: Dictionary = parts["gap"]
+	var elbow: Dictionary = parts["elbow"]
+	var state := str(gap["state"])
+	if state != _was and state in ["run", "last"]:
+		_sent += 1
+	_was = state
+	# A hold the host broke off (a count began) is begun afresh.
+	_holding = _holding + dt if held else 0.0
+	if _holding > 3.0:
+		_holding = 0.0
+		return
+	var mine := str(elbow["state"]) == "carried" and (me == "" or Gap.carried_by(elbow, me))
+	if mine or state in ["fitted", "last"]:
+		if not _knows("toy", parts):
+			_wander(s, dt)
+			return
+		var thing := Gap.FIT if state in ["open", "run"] else Gap.BALL
+		if _go(s, _stand(gap, thing), "fit" if thing == Gap.FIT else "ball", dt):
+			_face(Gap.aim_point(gap, thing))
+			if state != "last" and state != "run":
+				_hold(thing, held)
+	elif str(elbow["state"]) != "carried" and _knows("elbow", parts):
+		if _go(s, _stand(elbow, Gap.TAKE), "elbow", dt):
+			_face(Gap.aim_point(elbow, Gap.TAKE))
+			press = Gap.TAKE
+	elif _knows("toy", parts) and _sent < balls:
+		if _go(s, _stand(gap, Gap.BALL), "ball", dt):
+			_face(Gap.aim_point(gap, Gap.BALL))
+			if state == "open":
+				_hold(Gap.BALL, held)
+	elif state != "run" or not _knows("toy", parts):   # (while a ball runs it stands and listens)
+		_wander(s, dt)
+
+## Whether it can go straight to a thing: the elbow once its balls have shown where it is, or where somebody dropped it.
+func _knows(what: String, parts: Dictionary) -> bool:
+	return what == "toy" or str(parts["elbow"]["state"]) == "lying" or _sent >= balls and str(parts["gap"]["state"]) != "run"
+
+func _wander(_s: Run.RunState, _dt: float) -> void:
+	pass
+
+static func _stand(rec: Dictionary, thing: int) -> Move.Body:
+	if str(rec["state"]) == "lying":
+		return Move.Body.make(rec["x"], rec["z"], int(rec["level"]), rec["y"])
+	var n := Vector3(sin(float(rec["yaw"])), 0, cos(float(rec["yaw"])))
+	var at := Gap.aim_point(rec, thing)
+	var out := Vector3(at.x - float(rec["x"]), 0, at.z - float(rec["z"])).dot(n)
+	at += n * (0.95 - out)
+	return Move.Body.make(at.x, at.z, int(rec["level"]), rec["y"])
+
+## The ring test: strikes the trunks in order, reads each gauge it stands at once its needle has swung, and hangs the tag where the
+## pointer stands in the marked part. `reads`: what it has read itself, by number.
+var reads := {}
+
+static func trunk_spot(s: Run.RunState, rec: Dictionary) -> Move.Body:
+	return Move.body_at_cell(s.plan, Move.cell_of(s.plan, Move.Body.make(rec["x"], rec["z"], 0, 0.0)))
+
+func read_gauges(trunks: Array) -> void:
+	for r: Dictionary in trunks:
+		if str(r["state"]) == "read" and Vector2(r["x"] - body.x, r["z"] - body.z).length() <= Tags.REACH:
+			reads[int(r["n"][Tags.NUMBER])] = int(r["n"][Tags.SWING])
+
+## Which of the three is hollow by what has been read ({}: not known yet): the one in the marked part, or the only one not read.
+func hollow_of(trunks: Array) -> Dictionary:
+	var left := trunks.filter(func(r: Dictionary) -> bool: return not reads.has(int(r["n"][Tags.NUMBER])) or int(reads[int(r["n"][Tags.NUMBER])]) >= Tags.MARKED)
+	for r: Dictionary in left:
+		if reads.has(int(r["n"][Tags.NUMBER])) or (left.size() == 1 and str(r["state"]) != "quiet"):
+			return r
+	return {}
+
+func _ring(s: Run.RunState, job: Dictionary, dt: float, held: bool) -> void:
+	var trunks: Array = job["trunks"]
+	read_gauges(trunks)
+	var at := hollow_of(trunks)
+	if at.is_empty():
+		var quiet := trunks.filter(func(r: Dictionary) -> bool: return str(r["state"]) == "quiet")
+		var unread := trunks.filter(func(r: Dictionary) -> bool: return str(r["state"]) != "quiet" and not reads.has(int(r["n"][Tags.NUMBER])))
+		at = quiet[0] if unread.is_empty() or (not quiet.is_empty() and not waits) else unread[0]
+	if _go(s, trunk_spot(s, at), "tag%d" % int(at["n"][Tags.NUMBER]), dt):
+		_face(Tags.point_of(at, Tags.GAUGE))
+		if str(at["state"]) != "struck":
+			_hold(Tags.thing_of(at), held)
+
 func _hold(thing: int, held: bool) -> void:
 	use = true
 	if not held:
@@ -184,12 +286,16 @@ func _step_to(s: Run.RunState, to: Move.Body, key: String, dt: float) -> void:
 	if went > 0.001 and key != "":
 		yaw = atan2(-(body.x - was.x), -(body.z - was.z))
 
-## Who of a crew works the job this tick: whoever carries the two signatures' form, else `first`.
+## Who of a crew works the job this tick: whoever carries the two signatures' form or the missing piece, else `first`.
 static func on_job(s: Run.RunState, first: String) -> String:
 	var job := Assignment.of_floor(s.dangers)
 	if job.has("form") and str(job["form"]["state"]) == "carried":
 		for p in s.players:
 			if p.status == &"ok" and Sign.carried_by(job["form"], p.id):
+				return p.id
+	if job.has("elbow") and str(job["elbow"]["state"]) == "carried":
+		for p in s.players:
+			if p.status == &"ok" and Gap.carried_by(job["elbow"], p.id):
 				return p.id
 	return first
 
@@ -203,3 +309,11 @@ static func sign_off(s: Run.RunState) -> void:
 			r["state"] = &"done"
 		elif str(r["kind"]) == Sign.KIND and Sign.part_of(r) == "form":
 			r["state"] = &"filed"
+		elif str(r["kind"]) == Gap.KIND and Gap.part_of(r) in ["gap", "elbow"]:
+			r["state"] = &"whole" if Gap.part_of(r) == "gap" else &"set"
+		elif str(r["kind"]) == "playthings" and Toys.gapped(r):
+			(r["n"] as Array).resize(5)   # and nobody is paid for it
+		elif str(r["kind"]) == Tags.KIND and bool(r["k"]["hollow"]):
+			r["state"] = &"hung"
+		elif str(r["kind"]) == Line.KIND:
+			r["state"] = &"done"

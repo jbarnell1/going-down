@@ -2292,6 +2292,9 @@ func _begin_roam(ward_seed: int, options: Dictionary) -> void:
 		return
 	_roam_key = key
 	_roam_build = RiggerRoam.kept(key)
+	# WA1: the Ward begun before is let go with its build: a graph already kept was stored again under that one's key, and he
+	# climbed there by another Ward's houses.
+	_roam_ward = null
 	if _roam_build == null:
 		_roam_ward = Ward.new(ward_seed, options)
 		_roam_build = RiggerRoam.begin_graph(_roam_ward)

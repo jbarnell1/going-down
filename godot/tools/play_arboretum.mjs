@@ -34,7 +34,7 @@ const escapeOnly = arg('scenario', 'all') === 'escape';
 const godot = process.env.GODOT || join(root, 'tools', 'godot', 'Godot_v4.7.2-stable_win64_console.exe');
 if (!existsSync(godot)) throw new Error(`no engine at ${godot}: set GODOT`);
 const testPorts = [port + 1, port + 2];
-for (const p of [port, ...testPorts]) if (!((p >= 4460 && p <= 4479) || (p >= 4490 && p <= 4499))) throw new Error(`port ${p} is outside 4460-4479 and 4490-4499`);
+for (const p of [port, ...testPorts]) if (!((p >= 4460 && p <= 4479) || (p >= 4490 && p <= 4499) || (p >= 5080 && p <= 5209))) throw new Error(`port ${p} is outside 4460-4479, 4490-4499 and 5080-5209`);
 const shots = resolve(project, 'export', 'shots', 'arboretum');
 mkdirSync(shots, { recursive: true });
 const SECRET = 'test-passphrase';
@@ -192,7 +192,7 @@ async function escapeGarden(A, B, st, plan, doorOut, lz) {
 
 async function runScenario(escape) {
   const verify = (name, ok, detail) => { if (!escape || escapeOnly || !ok) check(name, ok, detail); };
-  const server = launch(['--headless', '--path', project, '-s', 'res://tools/garden_server.gd', '--', `port=${port}`, `seed=${seed}`, 'depth=5'], { env: { GD_JOIN_SECRET: SECRET }, echo: 'server' });
+  const server = launch(['--headless', '--path', project, '-s', 'res://tools/garden_server.gd', '--', `port=${port}`, `seed=${seed}`, 'depth=5', 'assignments=0' /* RT1: the lift is called and the floor's job is not done */], { env: { GD_JOIN_SECRET: SECRET }, echo: 'server' });
   await until(async () => server.lines.join('\n'), (t) => t.includes('listening on') || server.exited, 30000);
   if (!server.lines.join('\n').includes('listening on')) { console.log('the server did not start'); process.exit(1); }
 

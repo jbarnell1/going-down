@@ -419,8 +419,10 @@ func test_a_line_said_under_the_smile_has_its_caption_after_it(t: T) -> void:
 	for id: String in ["grab_1", "grab_2", "grab_3"]:
 		var a := Stale._ann("smile-" + id, "playroom")
 		a.decks["grab"] = [id]
+		a.friend_up = false
 		a.under_the_smile(true)
-		t.eq(a.say_grab(HideView.LINE_MS), id, "the grab's line is said at once, with the smile")
+		t.eq(a.say_grab(HideView.LINE_MS, true), id, "alone the grab's line is said at once, with the smile")
+		t.check(a.speaking() and a.said_count.size() == 1, "%s: nobody else is up, so nothing waits" % id)
 		var text := str(a.lines[id].plain)
 		for i in 24:
 			a.clock_ms += 50
@@ -435,6 +437,75 @@ func test_a_line_said_under_the_smile_has_its_caption_after_it(t: T) -> void:
 			a.under_the_smile(false)
 		t.check(ms >= a._length_ms(id, 0) - 50 and ms >= HideView.LINE_MS - 50, "%s: for as long as the line is (%d ms)" % [id, ms])
 		a.free()
+	# With a friend still up voice and caption start together as the smile gives way to the friend's view, and end together.
+	for id: String in ["grab_1", "grab_2", "grab_3"]:
+		var f := Stale._ann("smile-friend-" + id, "playroom")
+		f.decks["grab"] = [id]
+		f.friend_up = true
+		t.eq(f.say_grab(HideView.LINE_MS, true), id, "the grab has its line")
+		f.under_the_smile(false)   # (the host's word can be here a frame or two before the smile)
+		for i in 24:
+			f.clock_ms += 50
+			f.under_the_smile(true)
+			f.update()
+			t.check(not f.speaking() and f.shown() == "" and f.said_count.is_empty(), "%s: nothing is said over the smile" % id)
+		f.clock_ms += 50
+		f.under_the_smile(false)
+		var words := str(f.lines[id].plain)
+		var ran := 0
+		while f.speaking() and ran < 9000:
+			t.eq(f.shown(), words, "%s: its caption stands while it is said (%d ms)" % [id, ran])
+			ran += 50
+			f.clock_ms += 50
+			f.under_the_smile(false)
+			f.update()
+		t.check(ran >= f._length_ms(id, 0) - 50 and f.said_count.size() == 1, "%s: said once, whole, from the cut (%d ms)" % [id, ran])
+		f.free()
+	# Whenever the host's word comes, and whenever the welcome falls: once, never over the smile, and at the latest with the
+	# friend's view (the smile has frames 10 to 79 here; the word comes in the frame, after the smile is told of).
+	for word: int in [9, 10, 11, 40, 79, 80, 81, 95]:
+		for welcome: int in [-1, 9, 10, 40, 79, 80]:
+			var g := Stale._ann("smile-when", "playroom")
+			g.friend_up = true
+			var at := -1
+			for i in 130:
+				g.clock_ms += 17
+				if i == welcome:
+					g.start_run()
+				g.under_the_smile(i >= 10 and i < 80)
+				if i == word:
+					g.say_grab(HideView.LINE_MS, true)
+				g.update()
+				if at < 0 and not g.said_count.is_empty():
+					at = i
+			t.eq([g.said_count.size(), at], [1, maxi(80, word)], "the word in frame %d, the welcome in %d: said once, in frame" % [word, welcome])
+			g.free()
+	# One long frame before the smile is no wait for it.
+	var l := Stale._ann("smile-long", "playroom")
+	l.friend_up = true
+	l.say_grab(HideView.LINE_MS, true)
+	l.clock_ms += 900
+	l.under_the_smile(false)
+	t.check(l.said_count.is_empty(), "a long frame, and the smile may still come")
+	l.under_the_smile(true)
+	l.drop_grab()
+	l.under_the_smile(false)
+	t.check(l.said_count.is_empty(), "another run does not begin with it")
+	l.free()
+	# Whoever only sees it happen hears it at once; and with no smile it is not lost.
+	var o := Stale._ann("smile-others", "playroom")
+	o.friend_up = true
+	o.say_grab(HideView.LINE_MS, false)
+	t.check(o.speaking() and o.shown() != "", "a friend who sees it hears it at once")
+	o.free()
+	var n := Stale._ann("smile-none", "playroom")
+	n.friend_up = true
+	n.say_grab(HideView.LINE_MS, true)
+	for i in 12:
+		n.clock_ms += 50
+		n.under_the_smile(false)
+	t.eq(n.said_count.size(), 1, "with no smile it is said all the same")
+	n.free()
 	# With nothing of the count being said, another line waits for the smile's end, and is then said.
 	var w := Stale._ann("smile-wait", "playroom")
 	w.under_the_smile(true)

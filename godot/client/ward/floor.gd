@@ -30,6 +30,10 @@ var view: View = null
 var model: Ward
 var phase := ""
 var clock_line := ""
+## WA1: see client/ward/view.gd line_dead.
+var line_dead := false
+## WA1: see client/ward/view.gd can_call.
+var can_call := false
 var clock_warn := false
 var prompt_line := ""
 var _event_index := 0
@@ -192,6 +196,8 @@ func update(ward: Dictionary, host_now: float, my_id: String, feet: Vector3, pla
 	if view != null:
 		view.player.position = feet
 		view.names = names
+		view.line_dead = line_dead
+		view.can_call = can_call
 		# AV7W: his grab ends on the player as drawn here: under this camera, or on the crewmate's own figure.
 		view.own_eye = eye if scene != null else null
 		view.drawn_crew = _drawn_crew(scene)
@@ -203,7 +209,7 @@ func update(ward: Dictionary, host_now: float, my_id: String, feet: Vector3, pla
 		prompt_line = view.prompt.text
 	else:
 		_sync(ward)
-		clock_line = lift_line(ward, host_now, my_id)
+		clock_line = lift_line(ward, host_now, my_id, line_dead)
 		prompt_line = ""
 	var extras: Dictionary = ward.get("extras", {})
 	if extras.get("called", false) == true:
@@ -241,9 +247,9 @@ func _sync(ward: Dictionary) -> void:
 		model.set_inner_doors_wire(inner)
 
 ## The lift's line without the view (the same words as client/ward/view.gd show_host).
-static func lift_line(ward: Dictionary, host_now: float, id: String) -> String:
+static func lift_line(ward: Dictionary, host_now: float, id: String, dead := false) -> String:
 	if (ward.get("extras", {}) as Dictionary).get("called", false) == true:
-		return View.called_line(ward.get("lift", {}), str(ward.get("phase", "")), ward, id, "")
+		return View.called_line(ward.get("lift", {}), str(ward.get("phase", "")), ward, id, "", dead)
 	match str(ward.get("phase", "")):
 		"away":
 			var seconds := maxi(0, ceili(float(ward.collectionAt) - host_now))

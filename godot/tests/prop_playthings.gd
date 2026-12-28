@@ -92,9 +92,9 @@ class Rig:
 	var raised := {}
 	var events: Array[Dictionary] = []
 
-	func _init(seed: String, crew: int, on := true, tuning := {}, entity := true, depth := DEPTH) -> void:
+	func _init(seed: String, crew: int, on := true, tuning := {}, entity := true, depth := DEPTH, more: Array = []) -> void:
 		ids = Me._ids(crew)
-		rules = Me._rules(on, entity, depth)
+		rules = Me._rules(on, entity, depth, more)
 		s = rules.prepare(Run.create_run(seed, ids, Places.FULL))
 		if not tuning.is_empty():
 			s = Run.with_tuning(s, tuning)
@@ -987,9 +987,9 @@ class Crew:
 	var careful := false
 	var _seen := 0
 
-	func _init(seed: String, crew: int, on := true, tuning := {}, careful_ := false) -> void:
+	func _init(seed: String, crew: int, on := true, tuning := {}, careful_ := false, more: Array = []) -> void:
 		careful = careful_
-		super(seed, crew, on, tuning)
+		super(seed, crew, on, tuning, true, DEPTH, more)
 		rng = Rng.make_rng(seed + ":crew")
 		until("doorsOpened", 5.0)
 		for id in ids:

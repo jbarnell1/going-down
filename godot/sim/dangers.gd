@@ -43,6 +43,15 @@
 #
 # AX1, the two signatures (sim/dangers/signatures.gd), is the Annex's job in the same way, with no ask of its own.
 #
+# MP1, the missing piece (sim/dangers/track_gap.gd), is the Playroom's job in the same way, with no ask of its own: a gap in one
+# of the playthings' marble runs, so it is placed and stepped after them (its name sorts after theirs).
+#
+# RT1, the ring test (sim/dangers/trunk_tags.gd), is the Arboretum's job in the same way, with no ask of its own. Its name comes after
+# every other kind of its place, so it is placed after everything else of its floor.
+#
+# WA1, the wrong address (sim/dangers/wrong_address.gd), is the Hanging Ward's job in the same way, with no ask of its own. Its
+# name is the last of all, so it is placed after everything else of its floor.
+#
 # PZ5, the Playroom's playthings (sim/dangers/playthings.gd), an extra on EVERY floor of its place ("every": true), and
 # two asks of its own: work (its noise: so much of the Minder's anger, blamed on who made it) and earn (a share of the
 # floor's quota, onto the floor's amount, the day's and the tape of who earned it). Nobody works one while a count runs
@@ -80,8 +89,11 @@ const KINDS := {
 	&"standpipes": "res://sim/dangers/standpipes.gd",
 	&"steam": "res://sim/dangers/steam.gd",
 	&"test_tile": "res://sim/dangers/test_tile.gd",
+	&"track_gap": "res://sim/dangers/track_gap.gd",
 	&"trapdoor": "res://sim/dangers/trapdoor.gd",
+	&"trunk_tags": "res://sim/dangers/trunk_tags.gd",
 	&"waking_toys": "res://sim/dangers/waking_toys.gd",
+	&"wrong_address": "res://sim/dangers/wrong_address.gd",
 }
 ## Kinds allowed to read the resident's feet (Api.Tick.resident(): its level, x and z). badge_doors: a door never shuts
 ## on the Temp, and the lead ruled it may see where the Temp stands to time its doors.
@@ -398,6 +410,7 @@ static func _asked(l: Laying, k: StringName, records: Array[Dictionary]) -> Api.
 		p.hides = _floor_hides(s)
 		p.flares = _flares(s)
 		p.crew = Run.quota_crew(s.players)
+		p.gap_job = l.extras.has(&"track_gap")
 	return p
 
 ## A placed record as the floor keeps it.
@@ -447,7 +460,7 @@ static func _laid_ahead(k: StringName, p: Api.Place) -> Array[Dictionary]:
 ## kind. The records before it are compared without their numbers and times, which no kind places by.
 static func _same_place(a: Api.Place, b: Api.Place) -> bool:
 	return is_same(a.plan, b.plan) and is_same(a.ward, b.ward) and a.place == b.place and a.depth == b.depth and a.floor_seed == b.floor_seed \
-		and is_same(a.tuning, b.tuning) and is_same(a.car, b.car) and a.flares == b.flares and a.crew == b.crew and a.lift_steps == b.lift_steps \
+		and is_same(a.tuning, b.tuning) and is_same(a.car, b.car) and a.flares == b.flares and a.crew == b.crew and a.gap_job == b.gap_job and a.lift_steps == b.lift_steps \
 		and a.keep_clear == b.keep_clear and a.pieces == b.pieces and a.hides == b.hides and _bare(a.taken) == _bare(b.taken)
 
 static func _bare(records: Array[Dictionary]) -> Array:

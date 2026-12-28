@@ -208,12 +208,16 @@ const FILES: Array[String] = [
 	# END counterweight
 	# PZ5 playthings
 	"prop_playthings", "test_danger_playthings", "test_playthings_view",
+	# MP1 track_gap, the Playroom's required job
+	"prop_track_gap", "test_danger_track_gap", "test_track_gap_view",
 	# END playthings
 	# BC1 bed_count, the first required job
 	"prop_bed_count", "test_danger_bed_count", "test_bed_count_view",
 	# END bed_count
 	# AX1 signatures, the Annex's required job
 	"prop_signatures", "test_danger_signatures", "test_signatures_view", "test_former_marks",
+	# WA1 wrong_address, the Hanging Ward's required job
+	"prop_wrong_address", "test_danger_wrong_address", "test_wrong_address_view", "test_ward_button",
 	# WALL1: no puzzle is worked through a wall
 	"prop_reach",
 	# SPD1: hides, badge doors and messages worked out faster, to the same end
@@ -223,6 +227,9 @@ const FILES: Array[String] = [
 	# DANGER roost
 	"test_danger_roost",
 	# END roost
+	# RT1 trunk_tags, the Arboretum's required job
+	"prop_trunk_tags", "test_danger_trunk_tags", "test_trunk_tags_view",
+	# END trunk_tags
 	# DANGER snare
 	"test_danger_snare",
 	# END snare

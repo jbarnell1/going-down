@@ -457,6 +457,10 @@ var pending_hide_fast := false
 var pending_hop := false
 ## WH1d: F was pressed for a Ward home's hide and is still held (it then works no door: _game_input).
 var _hide_f_held := false
+## WA1: F was pressed for the call button and is still held: it works no door meanwhile. And a call from the test channel, which asks
+## for no look.
+var _call_f_held := false
+var pending_call_asked := false
 var _reel_skip_at: Variant
 ## Whether S was held in a desk last frame (a new press of S crawls out).
 var _desk_back := false
@@ -1642,6 +1646,7 @@ func _clear_world() -> void:
 	cam_feed.reset()
 	_ward_caught_at = -1.0
 	_stop_caught_scene()
+	announcer.drop_grab()
 	search_view.reset()
 	note_reader.close()
 	inv_view.reset()
@@ -1700,6 +1705,7 @@ func _on_new_run() -> void:
 	_finds_seen = false
 	_turn_until = -1
 	_stop_caught_scene()
+	announcer.drop_grab()
 	# LOAD1: the run's first floor gets the stand-by card (no ride hides it).
 	_seen_phase = ""
 	# The welcome is held WELCOME_HOLD seconds (the car and the crew first, then the voice). In a browser
@@ -3219,6 +3225,13 @@ func _vote_reel() -> bool:
 	_reel_skip_at = reel["started"]
 	return true
 
+func _ward_prompt_on() -> bool:
+	return _ward_floor != null and is_instance_valid(_ward_floor)
+
+## The Ward's own line under the crosshair as the player last saw it ("" where it has none, and on every other floor).
+func _ward_prompt() -> String:
+	return str(_ward_floor.prompt_line) if _ward_prompt_on() else ""
+
 ## The player's intents this frame (keyboard and mouse, or the test's overrides).
 func _game_input(dt: float) -> Dictionary:
 	var ended := not hud.end_lines.is_empty() or str(snap.get("phase", "")) == "ended"
@@ -3243,7 +3256,16 @@ func _game_input(dt: float) -> Dictionary:
 	# mouth (sim/station.gd crawl_step_ok, the host's own check), with the prompt below.
 	var hold: bool = t_hold if t_hold != null else (mode == "game" and Input.is_action_pressed("use") and bool(me.get("nearHold", false)))
 	var use: bool = t_use if t_use != null else (mode == "game" and not kiosk.is_open() and not settings_panel.is_open() and Input.is_action_pressed("use"))
-	var call: bool = pending_call and bool(me.get("canCall", false))
+	var call: bool = (pending_call or pending_call_asked) and bool(me.get("canCall", false))
+	# WA1: on the Ward F is what its line says: a door's, a winch's or a crewmate's, or else the button's, never two at once.
+	if call and not pending_call_asked and _ward_prompt() != "":
+		call = false
+	if call and not pending_call_asked and _ward_prompt_on():
+		_call_f_held = true
+	if _call_f_held and use:
+		use = false
+	else:
+		_call_f_held = false
 	# The Playroom: F at a hide's front, or in a hide, is for the hide (the call wins at the lift).
 	var my_seek: Variant = snap.get("mySeek")
 	var in_hide := my_seek is Dictionary and str((my_seek as Dictionary)["phase"]) == "inside"
@@ -3280,6 +3302,7 @@ func _game_input(dt: float) -> Dictionary:
 	pending_mark = false
 	pending_peel = -1
 	pending_call = false
+	pending_call_asked = false
 	pending_pick = false
 	pending_hide = false
 	pending_hide_fast = false
@@ -4100,6 +4123,8 @@ func _ward_frame(_dt: float) -> void:
 		var drawn: Dictionary = c.rigger_drawn()
 		if not drawn.is_empty():
 			ward["rigger"] = drawn
+	_ward_floor.can_call = bool((snap.get("me", {}) as Dictionary).get("canCall", false))
+	_ward_floor.line_dead = JobView.missing_in(latest.get("dangers"))   # WA1: which house the button is in is said once its line is connected
 	_ward_floor.update(ward, host_now, link.my_id(), feet, latest["players"], c.events, link.names(), cam.global_transform, self)
 	# POL-C: placed in the Ward's lift (the arrival), face out of its doors as on every other floor (client/play_link.gd
 	# faces the floor plan's car, which is not drawn here).
@@ -5789,7 +5814,7 @@ func _command(c: String) -> String:
 			else:
 				return JSON.stringify(_peaklog)
 		"call":
-			pending_call = true
+			pending_call_asked = true
 		"pick":
 			pending_pick = true
 		"garden":

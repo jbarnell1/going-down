@@ -21,6 +21,23 @@ const DONE_PAY := "The bed count is done. The floor's pay is still short."
 const SIGN_ARRIVED := "Two signatures: stamp the form at both desks.\nThe ink dries. Stand at the second to warm it."
 const SIGN_CALL := "The form is signed. The car may be called."
 const SIGN_PAY := "The form is signed. The floor's pay is still short."
+const PIECE_ARRIVED := "Missing piece: send a ball down the marble run.\nHear where it lands, and bring the piece back."
+const PIECE_CALL := "The marble run is whole. The car may be called."
+const PIECE_PAY := "The marble run is whole. The floor's pay is still short."
+const RING_ARRIVED := "Ring test: paint marks the way to three trunks.\nStrike each, read its gauge, tag the hollow one."
+const RING_CALL := "The hollow trunk is tagged. The car may be called."
+const RING_PAY := "The hollow trunk is tagged. The floor's pay is still short."
+const LINE_ARRIVED := "Call line dead: follow the wire on white knobs.\nCrank both exchanges. Go where the bell answers."
+const LINE_CALL := "The call line is connected. The car may be called."
+const LINE_PAY := "The call line is connected. The floor's pay is still short."
+## What is said of each job: on arrival, and when it is done with the pay met and with it short.
+const SAID := {
+	&"bed_count": [ARRIVED, DONE_CALL, DONE_PAY],
+	&"signatures": [SIGN_ARRIVED, SIGN_CALL, SIGN_PAY],
+	&"track_gap": [PIECE_ARRIVED, PIECE_CALL, PIECE_PAY],
+	&"trunk_tags": [RING_ARRIVED, RING_CALL, RING_PAY],
+	&"wrong_address": [LINE_ARRIVED, LINE_CALL, LINE_PAY],
+}
 const MONTHS: Array[String] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 const DAYS: Array[int] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 ## The numbers of the register in one row.
@@ -65,6 +82,16 @@ static func rows_of(j: Dictionary, t := 0.0) -> PackedStringArray:
 		return out
 	if j["job"] == &"signatures":
 		return strip_rows(j, t)
+	if j["job"] == &"track_gap":
+		return out   # its line says it all
+	if j["job"] == &"trunk_tags":
+		# Which have been struck, and not a word of what they showed: that stands on their gauges.
+		for r: Dictionary in ([] if bool(j["done"]) else j["trunks"]):
+			if str(r["state"]) != "quiet":
+				out.append("TAG %d  STRUCK" % int(r["n"][0]))
+		return out
+	if j["job"] == &"wrong_address":
+		return out   # its line says it all
 	var listed: Array = ((j["register"] as Dictionary)["n"] as Array).filter(func(v: Variant) -> bool: return int(v) > 0)
 	for i in range(0, listed.size(), IN_A_ROW):
 		out.append(("REGISTER  " if i == 0 else "          ") + "  ".join(listed.slice(i, i + IN_A_ROW).map(func(v: Variant) -> String: return str(int(v)))))
@@ -85,31 +112,32 @@ func update(block: Variant, floor_key: String, phase: String, met: bool, hud: Ob
 	hud.set("job_line", Assignment.line(job))
 	hud.set("job_done", not job.is_empty() and bool(job["done"]))
 	hud.set("job_rows", rows_of(job, host_now))
-	var signs: bool = job.get("job") == &"signatures"
 	if job.is_empty() and _briefed:
 		_briefed = false
 		announcer.call("brief", "")   # the floor is left: not a word of its job in the car
 	if job.is_empty() or phase == "arriving":
 		return
+	var words: Array = SAID[job["job"]]
 	if _told != floor_key:
 		_told = floor_key
 		_told_done = bool(job["done"])
 		if not _told_done:
 			_briefed = true
-			announcer.call("brief", SIGN_ARRIVED if signs else ARRIVED)
+			announcer.call("brief", words[0])
 	elif bool(job["done"]) and not _told_done:
 		_told_done = true
 		announcer.call("brief", "")
 		if met:
-			announcer.call("job_done_said", SIGN_CALL if signs else DONE_CALL)
+			announcer.call("job_done_said", words[1])
 		else:
-			announcer.call("deal_say", SIGN_PAY if signs else DONE_PAY)
+			announcer.call("deal_say", words[2])
 
-## My health for the bar on a floor with a job, or -1 for no bar: only on my feet and only below full. `row`: the snapshot's
+## My health for the bar on a floor with a job, or -1 for no bar: only on my feet and only below full (the Playroom, the missing
+## piece's floor, has a bar of its own). `row`: the snapshot's
 ## mySeek.
 static func health_shown(j: Dictionary, row: Variant, status: String) -> float:
 	var h := float((row as Dictionary).get("health", 100.0)) if row is Dictionary else 100.0
-	return h if not j.is_empty() and status == "ok" and h < 100.0 else -1.0
+	return h if not j.is_empty() and j.get("job") != &"track_gap" and status == "ok" and h < 100.0 else -1.0
 
 ## Whether the block's job still keeps the lift away.
 static func missing_in(block: Variant) -> bool:

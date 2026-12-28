@@ -20,7 +20,7 @@
 // Ann's out screen, the red spot from Bob's view, and the resident bent over her from a step away. Prints `N passed, M failed`; exit code 1 on any failure.
 //   node godot/tools/play_down.mjs [--port=4466] [--seed=down-1] [--headless=1]
 //   --headless=1  a dry run with no windows (no pictures)
-// Ports 4460-4479 (or 7260-7279, CAM1's own block, or 4930-4959, AX1's) only: the server on port, the windows' test channels on port+1 and
+// Ports 4460-4479 (or 7260-7279, CAM1's own block, or 4930-4959, AX1's, or 5080-5209, the required jobs') only: the server on port, the windows' test channels on port+1 and
 // port+2, the server's control line on port+3. Start .local/guard-mouse.ps1 beside it. Every process it starts is stopped.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -39,7 +39,7 @@ const godot = process.env.GODOT || join(root, 'tools', 'godot', 'Godot_v4.7.2-st
 if (!existsSync(godot)) throw new Error(`no engine at ${godot}: set GODOT`);
 const testPorts = [port + 1, port + 2];
 const ctlPort = port + 3;
-for (const p of [port, ...testPorts, ctlPort]) if (!((p >= 4460 && p <= 4479) || (p >= 7260 && p <= 7279) || (p >= 4930 && p <= 4959))) throw new Error(`port ${p} is outside 4460-4479, 4930-4959 and 7260-7279`);
+for (const p of [port, ...testPorts, ctlPort]) if (!((p >= 4460 && p <= 4479) || (p >= 7260 && p <= 7279) || (p >= 4930 && p <= 4959) || (p >= 5080 && p <= 5209))) throw new Error(`port ${p} is outside 4460-4479, 4930-4959, 5080-5209 and 7260-7279`);
 const shots = resolve(project, 'export', 'shots', 'down');
 mkdirSync(shots, { recursive: true });
 const SECRET = 'test-passphrase';

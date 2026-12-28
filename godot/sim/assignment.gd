@@ -13,10 +13,23 @@ extends RefCounted
 
 const BedCount = preload("res://sim/dangers/bed_count.gd")
 const Signatures = preload("res://sim/dangers/signatures.gd")
+const TrackGap = preload("res://sim/dangers/track_gap.gd")
+const TrunkTags = preload("res://sim/dangers/trunk_tags.gd")
+const WrongAddress = preload("res://sim/dangers/wrong_address.gd")
 const Effects = preload("res://sim/dangers/effects.gd")
 
 ## The kinds that are jobs.
-const JOBS: Array[StringName] = [&"bed_count", &"signatures"]
+const JOBS: Array[StringName] = [&"bed_count", &"signatures", &"track_gap", &"trunk_tags", &"wrong_address"]
+
+## What the signs say of each: its name, the lift's panel while it is open (short, so its two rows are drawn tall; client/lift.gd
+## quota_layout), and a call refused for it.
+const WORDS := {
+	&"bed_count": ["BED COUNT", "BEDS NOT DONE.", "THE BED COUNT IS NOT DONE."],
+	&"signatures": ["TWO SIGNATURES", "FORM NOT DONE.", "TWO SIGNATURES ARE NOT DONE."],
+	&"track_gap": ["MISSING PIECE", "TRACK NOT DONE.", "MISSING PIECE NOT DONE."],
+	&"trunk_tags": ["RING TEST", "TAG NOT HUNG.", "THE RING TEST IS NOT DONE."],
+	&"wrong_address": ["CALL LINE", "CALL LINE DEAD.", "THE CALL LINE IS DEAD."],
+}
 
 ## The floor's job as its records have it, or {}: {job, done, part, of} (how far along, of how much) and what its own
 ## screen needs. `records`: a DangerFloor's, or those of a world's "dangers" block.
@@ -25,6 +38,10 @@ static func of(records: Array) -> Dictionary:
 	if reg.is_empty():
 		var parts := Signatures.parts_of(records)
 		if parts.is_empty():
+			for other: Callable in [_track, _ring, _line]:
+				var job: Dictionary = other.call(records)
+				if not job.is_empty():
+					return job
 			return {}
 		var filed := str(parts["form"]["state"]) == "filed"
 		return {"job": &"signatures", "done": filed, "part": 2 if filed else (1 if Signatures.signed(parts["form"]) else 0), "of": 2}.merged(parts)
@@ -36,6 +53,30 @@ static func of(records: Array) -> Dictionary:
 			read += 1 if int((r["n"] as Array)[BedCount.MARK]) != BedCount.UNREAD else 0
 	return {"job": &"bed_count", "done": str(reg["state"]) == "done", "part": read, "of": beds.size(), "register": reg, "beds": beds}
 
+## The missing piece: 1 while somebody has it or it lies where they left it, 2 once it is fitted.
+static func _track(records: Array) -> Dictionary:
+	var parts := TrackGap.parts_of(records)
+	if parts.is_empty():
+		return {}
+	var gap := str(parts["gap"]["state"])
+	var part := 2 if gap in ["fitted", "last", "whole"] else (0 if str(parts["elbow"]["state"]) == "home" else 1)
+	return {"job": &"track_gap", "done": gap == "whole", "part": part, "of": 2}.merged(parts)
+
+## The ring test: how many of its trunks have been struck. Which of them is hollow is said nowhere.
+static func _ring(records: Array) -> Dictionary:
+	var parts := TrunkTags.parts_of(records)
+	if parts.is_empty():
+		return {}
+	return {"job": &"trunk_tags", "done": TrunkTags.done_of(parts), "part": TrunkTags.struck_of(parts), "of": parts.size(), "trunks": parts}
+
+## The wrong address: how many of its exchanges are connected.
+static func _line(records: Array) -> Dictionary:
+	var parts := WrongAddress.parts_of(records)
+	if parts.is_empty():
+		return {}
+	var through := WrongAddress.done_of(parts)
+	return {"job": &"wrong_address", "done": through == parts.size(), "part": through, "of": parts.size(), "exchanges": parts}
+
 static func of_floor(d: Effects.DangerFloor) -> Dictionary:
 	return of(d.records) if d != null else {}
 
@@ -46,20 +87,24 @@ static func missing(d: Effects.DangerFloor) -> bool:
 
 ## Its name on every sign.
 static func title(job: Dictionary) -> String:
-	return "TWO SIGNATURES" if job.get("job") == &"signatures" else "BED COUNT"
+	return WORDS[job.get("job", &"bed_count")][0]
 
-## What the lift's panel says while it is open: short, so its two rows are drawn tall (client/lift.gd quota_layout).
+## What the lift's panel says while it is open.
 static func open_text(job: Dictionary) -> String:
-	return "FORM NOT DONE." if job.get("job") == &"signatures" else "BEDS NOT DONE."
+	return WORDS[job.get("job", &"bed_count")][1]
 
 ## Its line beside the floor's pay: what has been read, which is no count of what must be (two bands with one number are
 ## enough), and once the false bed is void, that it is done.
 static func line(job: Dictionary) -> String:
 	if job.is_empty():
 		return ""
-	return title(job) + " DONE" if bool(job["done"]) else ("SIGNED %d/%d" if job["job"] == &"signatures" else "BANDS READ %d/%d") % [job["part"], job["of"]]
+	if bool(job["done"]):
+		return title(job) + " DONE"
+	if job["job"] == &"track_gap":
+		return "PIECE DROPPED" if str(job["elbow"]["state"]) == "lying" else ["PIECE MISSING", "PIECE FOUND", "PIECE FITTED"][job["part"]]
+	return {&"signatures": "SIGNED %d/%d", &"trunk_tags": "TRUNKS STRUCK %d/%d", &"wrong_address": "EXCHANGES %d/%d"}.get(job["job"], "BANDS READ %d/%d") % [job["part"], job["of"]]
 
 ## What the call panel says when only the job is missing, and when the pay is too.
 static func refusal(job: Dictionary, short := 0) -> String:
-	var what := ("%s ARE NOT DONE." if job.get("job") == &"signatures" else "THE %s IS NOT DONE.") % title(job)
+	var what: String = WORDS[job.get("job", &"bed_count")][2]
 	return what if short <= 0 else "%d MORE TO RECORD. %s" % [short, what]

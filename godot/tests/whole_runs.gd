@@ -61,6 +61,8 @@ const HostRules = preload("res://net/host_rules.gd")
 const Walls = preload("res://sim/walls.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
 const Worker = preload("res://tests/bed_worker.gd")
+const Assignment = preload("res://sim/assignment.gd")
+const CallLine = preload("res://sim/dangers/wrong_address.gd")
 const M = preload("res://sim/jsmath.gd")
 
 const DT := 0.05
@@ -2098,7 +2100,7 @@ class Bot extends RefCounted:
 					if not seen.has(kind) and (hash("%s%s%d" % [g.seed, kind, s.depth]) % g.n == k):
 						list.push_front({"kind": String(kind), "most": 170.0, "wrong": rng.randf() < 0.3})
 					seen[kind] = true
-				elif rng.randf() < (0.08 if g.n == 1 and kind in [&"snare", &"grabber", &"trapdoor"] else (0.7 if careless else 0.3)):
+				elif rng.randf() < (0.08 if g.n == 1 and kind in [&"snare", &"grabber", &"trapdoor"] else (0.7 if careless else 0.3)) and kind != &"track_gap":   # MP1: it hangs on the wall, and the job goes there
 					list.append({"kind": "danger", "what": String(kind), "rec": int(rec["id"]), "at": Vector2(float(rec["x"]), float(rec["z"])), "level": int(rec["level"]), "most": 40.0})
 		# Not everything at once: a floor is not a list.
 		while list.size() > (4 if g.n == 1 else 6):
@@ -2410,6 +2412,22 @@ class Bot extends RefCounted:
 					inp["use"] = true
 				else:
 					_ward_go(Vector3(hung.x, body.y, hung.z), Run.HEAL_REACH - 0.35)
+				return
+		# WA1: the call line first: one cranks, the others wait by the lift. Not in a house he is at.
+		if Run.quota_reached(s) and Run.job_missing(s) and g.now - _floor_t < 600.0:
+			var line := Assignment.of_floor(s.dangers)
+			if line.get("job") == &"wrong_address" and (w.encounter == &"idle" or w.resident_house != int(line["exchanges"][int(line["part"])]["n"][CallLine.HOUSE])):
+				var ex: Dictionary = line["exchanges"][int(line["part"])]
+				if k != g.first_up():
+					_ward_go(door + Vector3(0.35 * float(k % 3 - 1), 0.0, 1.9 + 0.5 * float(k / 3)), 0.4)
+				elif _ward_go(CallLine.point_of(ex, Vector3(0, 0, CallLine.STAND)), 0.35):
+					aim(CallLine.hub_of(ex).x, CallLine.hub_of(ex).z, CallLine.hub_of(ex).y)
+					inp["use"] = true
+					if str(ex["state"]) == "lit" and g.now >= _press_at:
+						_press_at = g.now + 0.6
+						inp["invOp"] = "lock"
+						inp["invArg"] = CallLine.FIRST + int(line["part"])
+						g.done("cranked an exchange")
 				return
 		if Run.quota_reached(s) or g.now - _floor_t > 420.0:
 			if w.called and w.station != Vector3.INF and k == g.first_up():

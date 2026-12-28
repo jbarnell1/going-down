@@ -759,13 +759,38 @@ func later(id: String, delay_ms: int, unless := "") -> void:
 ## The Minder's grab outside a count (T15m: a "found" event with cause "grab"): a line of its own, not "Found
 ## you". One of the moment "grab"'s lines is dealt per grab, never the same twice running; the caption is the
 ## line, and it plays on the count's player. Returns the line's id ("" when none is recorded).
-func say_grab(ms: int) -> String:
+func say_grab(ms: int, mine := false) -> String:
 	var id := _deal("grab")
 	if id == "":
 		return ""
 	last_of["grab"] = id
-	say_count("grab", str(lines[id].plain), maxi(ms, _said_ms(id)), -1, 0, id)
+	var say := say_count.bind("grab", str(lines[id].plain), maxi(ms, _said_ms(id)), -1, 0, id)
+	if mine and friend_up and (_smile_ms >= 0 or _smile_gone < 0 or _ms() - _smile_gone > SMILE_GONE_MS):
+		_after_smile = say
+		_smile_by = _ms() + SMILE_COMES_MS
+		_smile_frames = SMILE_COMES_FRAMES
+	else:
+		say.call()
 	return id
+
+## MP1c: with a friend still up the smile gives way to that friend's view: what the Minder says then starts with that
+## view, voice and caption together, and the caption stands to the last word. Alone, and for everybody he does not take
+## (`mine` false), it is said at once. If no smile comes within SMILE_COMES_MS (and as many frames as that is at the least:
+## one long frame is no wait) it is said without one; if the host's word comes when the smile is over, at once.
+## The welcome (start_run) comes two seconds after the car, whatever is on the screen: it does not take this line away.
+## Only another run does (client/main.gd, drop_grab).
+const SMILE_COMES_MS := 500
+const SMILE_COMES_FRAMES := 5
+const SMILE_GONE_MS := 3000
+var _after_smile := Callable()
+var _smile_by := 0
+var _smile_frames := 0
+var _smile_gone := -1
+
+func drop_grab() -> void:
+	_after_smile = Callable()
+	_smile_ms = -1
+	_smile_gone = -1
 
 func _search_protected(now: int) -> bool:
 	return place == "playroom" and _search_caption_until > 0 and (now < _search_caption_until or _busy("count"))
@@ -1311,7 +1336,16 @@ func under_the_smile(on: bool) -> void:
 			if _deal_until > _smile_ms:
 				_deal_until += now - _smile_ms
 		hold_lines(100)
+	var ends := not on and _smile_ms >= 0
 	_smile_ms = now if on else -1
+	if ends:
+		_smile_gone = now
+	if not on:
+		_smile_frames -= 1
+	if _after_smile.is_valid() and (ends or not on and now >= _smile_by and _smile_frames <= 0):
+		var say := _after_smile
+		_after_smile = Callable()
+		say.call()
 
 func update() -> void:
 	var now := _ms()

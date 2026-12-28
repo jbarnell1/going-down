@@ -18,8 +18,11 @@ const VIEWS := {
 	&"standpipes": "res://client/dangers/standpipes_view.gd",
 	&"steam": "res://client/dangers/steam_view.gd",
 	&"test_tile": "res://client/dangers/test_tile_view.gd",
+	&"track_gap": "res://client/dangers/track_gap_view.gd",
 	&"trapdoor": "res://client/dangers/trapdoor_view.gd",
+	&"trunk_tags": "res://client/dangers/trunk_tags_view.gd",
 	&"waking_toys": "res://client/dangers/waking_toys_view.gd",
+	&"wrong_address": "res://client/dangers/wrong_address_view.gd",
 }
 
 static var _scripts := {}

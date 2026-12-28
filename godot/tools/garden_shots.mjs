@@ -24,7 +24,7 @@ const shots = resolve(project, 'export', 'shots', 'arboretum');
 mkdirSync(shots, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const game = spawn(godot, ['--path', project, '--resolution', size, '--position', '60,60', '--', 'auto=1', `testport=${port}`, `seed=${seed}`, 'floor=5', 'quota=0'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+const game = spawn(godot, ['--path', project, '--resolution', size, '--position', '60,60', '--', 'auto=1', `testport=${port}`, `seed=${seed}`, 'floor=5', 'quota=0', 'assignments=0' /* RT1: the lift is called */], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
 const lines = [];
 game.stdout.on('data', (b) => lines.push(...String(b).split(/\r?\n/)));
 game.stderr.on('data', (b) => lines.push(...String(b).split(/\r?\n/)));

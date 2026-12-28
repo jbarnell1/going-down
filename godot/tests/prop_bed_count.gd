@@ -370,9 +370,10 @@ func test_only_the_clinic(t: T) -> void:
 		var rules := _rules(true, depth)
 		var s := rules.prepare(Run.create_run("bc-place", ["a"] as Array[String], rules.deck))
 		s = rules.step(s, [] as Array[Run.PlayerInput], DT).state
-		# AX1: the Annex has a job of its own.
+		# AX1: the Annex has a job of its own; RT1: the Arboretum too.
 		var job: Variant = Assignment.of_floor(s.dangers).get("job")
-		t.eq([job, Run.job_missing(s)], [&"signatures", true] if s.plan != null and s.plan.place == &"annex" else [null, false], "floor %d (%s): no bed count" % [depth, s.plan.place])
+		var own: Variant = {&"annex": &"signatures", &"arboretum": &"trunk_tags"}.get(s.plan.place if s.plan != null else &"")
+		t.eq([job, Run.job_missing(s)], [own, own != null], "floor %d (%s): no bed count" % [depth, s.plan.place])
 		# The kind's own rule says no too, whatever the data allows (a floor without a cell plan has no lift steps to ask).
 		if s.plan != null:
 			var l := Dangers.Laying.new()

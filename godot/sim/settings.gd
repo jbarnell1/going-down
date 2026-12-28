@@ -114,8 +114,11 @@ const SECTIONS: Array = [
 	[&"danger_lens_lock", &"dangers", "THE TWO-VIEW LOCK (THE CLINIC)"],
 	[&"danger_breakers", &"dangers", "THE BREAKERS (THE ANNEX)"],
 	[&"danger_standpipes", &"dangers", "THE STANDPIPES (THE ARBORETUM)"],
+	[&"danger_trunk_tags", &"dangers", "THE RING TEST (THE ARBORETUM'S REQUIRED JOB)"],
 	[&"danger_counterweight", &"dangers", "THE COUNTERWEIGHT (THE WARD)"],
+	[&"danger_wrong_address", &"dangers", "THE CALL LINE (THE WARD'S REQUIRED JOB)"],
 	[&"danger_playthings", &"dangers", "THE PLAYTHINGS (THE PLAYROOM)"],
+	[&"danger_track_gap", &"dangers", "THE MISSING PIECE (THE PLAYROOM'S REQUIRED JOB)"],
 	[&"danger_roost", &"dangers", "ROOSTS (THE ARBORETUM)"],
 	[&"danger_snare", &"dangers", "SNARES (THE ARBORETUM)"],
 	[&"danger_steam", &"dangers", "STEAM (THE REACTOR)"],
@@ -606,6 +609,13 @@ const ROWS: Array = [
 	[&"danger.standpipes.walk", &"danger_standpipes", "ALONE, THE WORST WALK", "from the lift to every pipe, back to each in order and to the chest, by the shortest open way, walking", "s", 90.0, 40.0, 240.0, 5.0, &"floor", &"DG", F],
 	[&"danger.standpipes.jam", &"danger_standpipes", "A WRONG VALVE JAMS THEM ALL", "no valve turns for this long after the three shriek; the taps can still be tested", "s", 15.0, 2.0, 60.0, 1.0, &"now", &"DG", F],
 	# END standpipes rows
+	# DANGER trunk_tags rows (RT1: not a danger, the Arboretum's required job; sim/dangers/trunk_tags.gd)
+	[&"danger.trunk_tags.loud", &"danger_trunk_tags", "A STRIKE CARRIES", "how far the Groundskeeper hears a tagged trunk struck (a whistle is 18)", "m", 40.0, 0.0, 120.0, 1.0, &"now", &"DG", F],
+	[&"danger.trunk_tags.delay", &"danger_trunk_tags", "THE RETURN COMES AFTER", "the needle swings this long after the strike", "s", 6.0, 1.0, 20.0, 0.5, &"now", &"DG", F],
+	[&"danger.trunk_tags.strike", &"danger_trunk_tags", "A STRIKE TAKES", "with F held", "s", 1.0, 0.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.trunk_tags.hang", &"danger_trunk_tags", "HANGING THE TAG TAKES", "with F held", "s", 1.5, 0.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.trunk_tags.drop", &"danger_trunk_tags", "A DROPPED TAG CARRIES", "how far the Groundskeeper hears the tag fall from a sound trunk", "m", 14.0, 0.0, 60.0, 1.0, &"now", &"DG", F],
+	# END trunk_tags rows
 	# DANGER counterweight rows (PZ4, an extra: not one of the floor's dangers)
 	[&"danger.counterweight.hold", &"danger_counterweight", "SANDBAGS STAY ON", "after the last one was thrown; then the plate tips and all of them slide back", "s", 45.0, 10.0, 120.0, 1.0, &"now", &"DG", F],
 	[&"danger.counterweight.thud_loud", &"danger_counterweight", "A SANDBAG'S THUD CARRIES", "the Rigger hears it when it is this near the house he is at; so are the bags sliding back", "m", 15.0, 0.0, 80.0, 1.0, &"now", &"DG", F],
@@ -614,6 +624,10 @@ const ROWS: Array = [
 	[&"danger.counterweight.walk_min", &"danger_counterweight", "PLATE TO THE BUNDLE, AT LEAST", "this long on foot, walking, without the drawbridge", "s", 8.0, 4.0, 30.0, 1.0, &"floor", &"DG", F],
 	[&"danger.counterweight.walk_max", &"danger_counterweight", "PLATE TO THE BUNDLE, AT MOST", "the same; never less than the least", "s", 20.0, 8.0, 40.0, 1.0, &"floor", &"DG", F],
 	# END counterweight rows
+	# DANGER wrong_address rows (WA1: not a danger, the Hanging Ward's required job; sim/dangers/wrong_address.gd)
+	[&"danger.wrong_address.crank", &"danger_wrong_address", "AN EXCHANGE TAKES", "of cranking with F held; it may be done in parts", "s", 3.0, 1.0, 10.0, 0.5, &"floor", &"DG", F],
+	[&"danger.wrong_address.loud", &"danger_wrong_address", "A CRANK CARRIES", "the Rigger hears it when it is this near the house he is at (the lift's call is 80); 0 is silent", "m", 60.0, 0.0, 120.0, 5.0, &"now", &"DG", F],
+	# END wrong_address rows
 	# DANGER playthings rows (PZ5, an extra: not one of the floor's dangers)
 	[&"danger.playthings.wind", &"danger_playthings", "WINDING FILLS THE BAR IN", "seconds of winding the big wind-up that fill the Minder's empty bar", "s", 22.0, 3.0, 60.0, 1.0, &"now", &"DG", F],
 	[&"danger.playthings.stage", &"danger_playthings", "ONE STAGE IS WOUND IN", "seconds of winding a third of the big wind-up takes", "s", 9.0, 2.0, 20.0, 0.5, &"now", &"DG", F],
@@ -625,6 +639,12 @@ const ROWS: Array = [
 	[&"danger.playthings.hide_pay", &"danger_playthings", "ITS SEARCH PAYS A HIDER", "with the playthings on, in 100 of the usual pay, close by, for a crew of four (more or less with the size of the crew)", "in 100", 200.0, 50.0, 600.0, 5.0, &"now", &"DG", W],
 	[&"danger.playthings.hide_most", &"danger_playthings", "ONE COUNT PAYS HIDERS", "with the playthings on, of what the floor asks, shared out among those hidden; as a hider's part fills, it pays less and less, to next to nothing", "in 100", 20.0, 5.0, 100.0, 0.1, &"now", &"DG", W],
 	# END playthings rows
+	# DANGER track_gap rows (MP1: not a danger, the Playroom's required job; sim/dangers/track_gap.gd)
+	[&"danger.track_gap.ball", &"danger_track_gap", "A BALL DOWN THE GAP ADDS", "to the Minder's bar, in 100, as it falls into the climbing frame", "in 100", 50.0, 0.0, 100.0, 5.0, &"now", &"DG", F],
+	[&"danger.track_gap.push", &"danger_track_gap", "SENDING A BALL", "with F held", "s", 0.8, 0.3, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.track_gap.fit", &"danger_track_gap", "FITTING THE PIECE", "with F held", "s", 2.0, 0.5, 10.0, 0.5, &"now", &"DG", F],
+	[&"danger.track_gap.swing", &"danger_track_gap", "THE FLAP CLAPS FOR", "after a ball has come out of it, or until the piece is taken out of its tray", "s", 240.0, 10.0, 600.0, 10.0, &"now", &"DG", F],
+	# END track_gap rows
 	# DANGER roost rows
 	[&"danger.roost.count", &"danger_roost", "ROOSTS A FLOOR", "trees with a roost of birds on an Arboretum floor (fewer when fewer fit)", "", 4.0, 0.0, 8.0, 1.0, &"floor", &"DG", W],
 	[&"danger.roost.trigger", &"danger_roost", "SETS IT OFF WITHIN", "walking or sprinting this near the tree sends the roost up (the pale ground under it)", "m", 2.5, 1.5, 4.0, 0.1, &"floor", &"DG", F],
@@ -866,13 +886,22 @@ const WIRED_IDS: Array[StringName] = [
 	# DANGER standpipes wired
 	&"danger.standpipes.whistle_loud", &"danger.standpipes.tap_loud", &"danger.standpipes.pay", &"danger.standpipes.from", &"danger.standpipes.walk", &"danger.standpipes.jam",
 	# END standpipes wired
+	# DANGER trunk_tags wired
+	&"danger.trunk_tags.loud", &"danger.trunk_tags.delay", &"danger.trunk_tags.strike", &"danger.trunk_tags.hang", &"danger.trunk_tags.drop",
+	# END trunk_tags wired
 	# DANGER counterweight wired
 	&"danger.counterweight.hold", &"danger.counterweight.thud_loud", &"danger.counterweight.creak_loud", &"danger.counterweight.pay",
 	&"danger.counterweight.walk_min", &"danger.counterweight.walk_max",
 	# END counterweight wired
+	# DANGER wrong_address wired
+	&"danger.wrong_address.crank", &"danger.wrong_address.loud",
+	# END wrong_address wired
 	# DANGER playthings wired
 	&"danger.playthings.wind", &"danger.playthings.stage", &"danger.playthings.drop", &"danger.playthings.note", &"danger.playthings.wrong", &"danger.playthings.tune", &"danger.playthings.hide_reach", &"danger.playthings.hide_pay", &"danger.playthings.hide_most",
 	# END playthings wired
+	# DANGER track_gap wired
+	&"danger.track_gap.ball", &"danger.track_gap.push", &"danger.track_gap.fit", &"danger.track_gap.swing",
+	# END track_gap wired
 	# DANGER roost wired
 	&"danger.roost.count", &"danger.roost.trigger", &"danger.roost.stir", &"danger.roost.walk_floor", &"danger.roost.loud", &"danger.roost.cone", &"danger.roost.burst", &"danger.roost.away", &"danger.roost.settle", &"danger.roost.calm", &"danger.roost.lift_clear", &"danger.roost.spacing",
 	# END roost wired

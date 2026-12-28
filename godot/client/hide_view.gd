@@ -512,7 +512,7 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 					_found_ids[key] = true
 					# The Minder's grab outside a count has its own lines (announcer.gd say_grab); a count's
 					# find says "Found you".
-					if str(e.get("cause", "")) != "grab" or ann.say_grab(LINE_MS) == "":
+					if str(e.get("cause", "")) != "grab" or ann.say_grab(LINE_MS, who == my_id) == "":
 						ann.say_count("found", "FOUND YOU, %s!" % name_of.call(who), LINE_MS)
 					if who == my_id:
 						sfx.found_me()

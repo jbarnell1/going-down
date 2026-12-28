@@ -266,7 +266,7 @@ func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> vo
 				text = "LIFT DEPARTED"
 	if called:
 		# WC1: every floor's lift, called from the station: no clock to show.
-		text = called_line(ward.get("lift", {}), phase, ward, id, station_name)
+		text = called_line(ward.get("lift", {}), phase, ward, id, station_name, line_dead)
 		# The intercom says the call's two moments once each as the lift's phase changes.
 		var lift_phase := str((ward.get("lift", {}) as Dictionary).get("phase", ""))
 		if lift_phase != _spoken_lift_phase:
@@ -300,7 +300,7 @@ func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> vo
 			prompt.text = cut
 		elif not winch.is_empty():
 			prompt.text = "F   RAISE BRIDGE" if bridge_is_open else "F   LOWER BRIDGE"
-		elif int(door[0]) >= 0:
+		elif int(door[0]) >= 0 and not at_the_button():
 			prompt.text = "F   CLOSE DOOR" if door_open(ward, door) else "F   OPEN DOOR"
 	_my_id = id
 	_crew = crew
@@ -314,6 +314,15 @@ var webbed_me := false
 var _spoken_lift_phase := ""
 var _left_said := false
 var station_name := ""
+## WA1: the line to the call button is dead (the Ward's required job is open): which house it is in is the crew's to find out, so
+## the HUD does not say, and the button shows no light. Set by client/main.gd before show_host.
+var line_dead := false
+## WA1: whether the call can be pressed from here (client/play_link.gd canCall), set by client/main.gd before show_host. The button
+## stands within half a metre to two metres of its room's door in every house: whoever looks at it has it under F, else the door.
+var can_call := false
+const BUTTON := Vector3(0, 1.12, 0.12)
+const BUTTON_ACROSS := 20.0
+const BUTTON_UP := 60.0
 var cut_fill := -1.0
 var station_node: Node3D = null
 var station_light: ShaderMaterial = null
@@ -325,12 +334,14 @@ var carried: Node3D = null
 
 ## WC1: the HUD's line for the Ward's lift when it is called (every floor's words where they are true). `lift`: the run's
 ## own lift as the snapshot has it (client/main.gd: phase, floorsAway, bellLeft).
-static func called_line(lift: Dictionary, ward_phase: String, ward: Dictionary, id: String, house_name: String) -> String:
+static func called_line(lift: Dictionary, ward_phase: String, ward: Dictionary, id: String, house_name: String, dead := false) -> String:
 	var phase := str(lift.get("phase", ward_phase))
 	match phase:
 		"arriving", "unloading":
 			return "STEP OUT OF THE LIFT"
 		"away":
+			if dead:
+				return ""
 			return "THE LIFT'S CALL BUTTON IS IN THE %s" % house_name if house_name != "" else "CALL THE LIFT FROM THE FAR HOUSE"
 		"coming":
 			var away: Variant = lift.get("floorsAway")
@@ -394,7 +405,7 @@ func _show_station(extras: Dictionary) -> void:
 			if flat.distance_to(station_node.position) > 0.05:
 				station_node.look_at(flat, Vector3.UP, true)
 	if station_light != null:
-		station_light.set_shader_parameter("energy", 1.6 if local_phase == "away" and str(shown_lift.get("phase", "")) == "coming" else 0.25)
+		station_light.set_shader_parameter("energy", 1.6 if local_phase == "away" and str(shown_lift.get("phase", "")) == "coming" else (0.03 if line_dead else 0.25))
 	if car_paint == null:
 		car_paint = Node3D.new()
 		car_paint.name = "CarPaint"
@@ -2028,6 +2039,23 @@ func door_open(ward: Dictionary, door: Array) -> bool:
 	if int(door[1]) < 0:
 		return bool((ward.get("doors", []) as Array)[int(door[0])])
 	return walk_model.houses[int(door[0])].inner_open[int(door[1])] == 1
+
+## Whether F is the call button's here: it can be pressed, the look is on it, and nothing solid is between.
+func at_the_button() -> bool:
+	if not can_call or station_node == null or not station_node.visible or not own_eye is Transform3D:
+		return false
+	var eye: Transform3D = own_eye
+	var at := station_node.global_transform * BUTTON
+	if not looks_at(eye, at):
+		return false
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye.origin, at)).is_empty()
+
+static func looks_at(eye: Transform3D, at: Vector3) -> bool:
+	var to := at - eye.origin
+	var look := -eye.basis.z
+	var flat := Vector2(to.x, to.z)
+	var up := absf(atan2(to.y, flat.length()) - asin(clampf(look.y, -1.0, 1.0)))
+	return absf(Vector2(look.x, look.z).angle_to(flat)) <= deg_to_rad(BUTTON_ACROSS) and up <= deg_to_rad(BUTTON_UP)
 
 func _by_door() -> Array:
 	return door_in_reach(player.position)
