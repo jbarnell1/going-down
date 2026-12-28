@@ -298,6 +298,8 @@ func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> vo
 		var cut := _cut_prompt(extras, host_now, id)
 		if cut != "":
 			prompt.text = cut
+		elif f_taken:
+			pass
 		elif not winch.is_empty():
 			prompt.text = "F   RAISE BRIDGE" if bridge_is_open else "F   LOWER BRIDGE"
 		elif int(door[0]) >= 0 and not at_the_button():
@@ -320,6 +322,9 @@ var line_dead := false
 ## WA1: whether the call can be pressed from here (client/play_link.gd canCall), set by client/main.gd before show_host. The button
 ## stands within half a metre to two metres of its room's door in every house: whoever looks at it has it under F, else the door.
 var can_call := false
+## WA1: whether F is a danger's here (the look is on an exchange's crank), set by client/main.gd before show_host: then no door's and
+## no winch's line is said, and the host works none.
+var f_taken := false
 const BUTTON := Vector3(0, 1.12, 0.12)
 const BUTTON_ACROSS := 20.0
 const BUTTON_UP := 60.0
@@ -1000,6 +1005,23 @@ func _hears_him_rear(ward: Dictionary, host_now: float) -> bool:
 		return false
 	return Vector3(r.at[0], r.at[1], r.at[2]).distance_to(player.position) <= load_sound.max_distance
 
+## WA1b: his sounds besides the loaded line's own player: his weight on boards, the door his hand rattles.
+var _his: Array[AudioStreamPlayer3D] = []
+
+## How long ago (in the recording's own seconds) the newest of his sounds that carries to `ear` began, or INF when none sounds:
+## what is in the player's hands stands back for it (client/dangers/wrong_address_view.gd). Nothing of his is changed by it.
+func his_sound(ear: Vector3) -> float:
+	_his = _his.filter(func(p: Variant) -> bool: return is_instance_valid(p) and not (p as Node).is_queued_for_deletion())
+	var all: Array[AudioStreamPlayer3D] = [load_sound]
+	all.append_array(_his)
+	if watch != null:
+		all.append(watch.fracture)
+	var newest := INF
+	for p in all:
+		if p.playing and (not ear.is_finite() or p.global_position.distance_to(ear) <= p.max_distance):
+			newest = minf(newest, p.get_playback_position())
+	return newest
+
 func _exit_tree() -> void:
 	_room.leave()
 	rear_hush.leave()
@@ -1052,6 +1074,7 @@ func _shift_on_boards(event: Dictionary) -> void:
 		sound.global_position = best
 		sound.finished.connect(sound.queue_free)
 		sound.play()
+		_his.append(sound)
 		if event.type != "ward_rear":
 			rear_hush.knock(sound)
 
@@ -1081,6 +1104,7 @@ func _door_rattle(event: Dictionary) -> void:
 	player.finished.connect(player.queue_free)
 	if player.stream != null:
 		player.play()
+		_his.append(player)
 	else:
 		player.queue_free()
 

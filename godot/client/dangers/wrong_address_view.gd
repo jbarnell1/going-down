@@ -14,7 +14,7 @@
 #   The exchange: its lamp is on once it can be cranked; the crank stands where the crew has turned it to.
 #
 # Words: HOLD F  CRANK (its bar is how far the crank has been turned by anybody), and THIS LINE IS DEAD at the second while the
-# first is not connected.
+# first is not connected. The look on the crank has it under F, also with a door in reach (client/ward/view.gd f_taken).
 # Sounds (assets_src/sfx/dangers/wrong_address.py): tick, crank, ring. All of them stand back while the Rigger's own warning sounds.
 extends "res://client/dangers/kind_view.gd"
 
@@ -75,6 +75,14 @@ const FAR := [9.0, 60.0]
 const IN_THE_HOUSE := [3.0, 14.0]
 const NEAR := [2.2, 14.0]
 const CRANK_FAR := [5.0, 34.0]
+## WA1b: the Rigger's snap of a line is a click among the crank's own, and it is the only thing that tells of him before he can be
+## seen. So from the frame one of his sounds begins, for as long as it says anything (HIS_TELLS seconds of it), the crank stands back by
+## HUSH_DB, and what else would click or ring here with it. His own sounds are not touched. (The one who cranks has the hub at their
+## ear, where max_db is what holds the crank's loudness: it goes down as well, or only a third of the step would be heard.)
+const HUSH_DB := -20.0
+const HUSH_DOWN := 400.0
+const HUSH_UP := 50.0
+const HIS_TELLS := 0.7
 ## One turn of the crank is one turn of its sound.
 const TURN := 0.75
 
@@ -85,6 +93,7 @@ var lamp: ShaderMaterial = null
 var halo: MeshInstance3D = null
 var _grind: AudioStreamPlayer3D = null
 var _held := false
+var _hush := 0.0
 
 ## The line (the first exchange's view only).
 var legs: Array[Line.Leg] = []
@@ -406,7 +415,10 @@ static func rings_at(stop: int) -> bool:
 
 func event(e: Dictionary, _ht: float) -> void:
 	if str(e.get("type", "")) == "dangerCue" and str(e["cue"]) == "through":
-		_play(SND_TICK, _hub(), NEAR, 0.0)
+		var through := _play(SND_TICK, _hub(), NEAR, 0.0)
+		if _he_tells():
+			through.volume_db += HUSH_DB
+			through.max_db += HUSH_DB
 
 func _hub() -> Vector3:
 	return (global_transform if is_inside_tree() else transform) * Rules.HUB
@@ -419,8 +431,20 @@ func _play(stream: AudioStream, at: Vector3, reach: Array, trim: float, from := 
 
 ## Whether the Ward's own warning (client/ward/view.gd, his line loading) is sounding on this screen.
 func _he_is_heard() -> bool:
+	return is_finite(_his_sound())
+
+## How far into it the newest of his sounds that carries to this ear is (s), or INF.
+func _his_sound() -> float:
 	var node: Variant = _ward_node()
-	return node != null and (node.view.load_sound as AudioStreamPlayer3D).playing
+	if node == null:
+		return INF
+	if node.view.has_method(&"his_sound"):
+		return node.view.his_sound(_wall_ear())
+	var line: AudioStreamPlayer3D = node.view.load_sound
+	return line.get_playback_position() if line.playing else INF
+
+func _he_tells() -> bool:
+	return _his_sound() < HIS_TELLS
 
 func _ward_node() -> Variant:
 	var ctx: Variant = base.get("_ctx") if base != null else null
@@ -456,7 +480,15 @@ func _grinds(turning: bool, delta: float) -> void:
 		_grind = play_loop(loop, _hub(), &"effect")
 		_grind.unit_size = CRANK_FAR[0]
 		_grind.max_distance = CRANK_FAR[1]
-	elif not turning and _grind != null:
+		_hush = HUSH_DB if _he_tells() else 0.0
+		_grind.volume_db += _hush
+		_grind.max_db += _hush
+	if _grind != null:
+		var was := _hush
+		_hush = maxf(HUSH_DB, _hush - HUSH_DOWN * delta) if _he_tells() else minf(0.0, _hush + HUSH_UP * delta)
+		_grind.volume_db += _hush - was
+		_grind.max_db += _hush - was
+	if not turning and _grind != null:
 		_grind.volume_db -= 120.0 * delta
 		if _grind.volume_db < -60.0:
 			_grind.queue_free()
@@ -490,7 +522,7 @@ func _line(parts: Array[Dictionary], waits: int, ht: float, delta: float) -> voi
 			# Answered: cut off, before the crank under that hand can be taken for what rings.
 			_rings[i].volume_db -= 300.0 * delta
 		elif quiet:
-			_rings[i].volume_db -= 60.0 * delta
+			_rings[i].volume_db -= 300.0 * delta
 	_ticks(ht, quiet)
 
 ## The bell that waits, once a ring: at the house's door for the whole Ward, and at the thing itself for whoever is indoors.
@@ -543,15 +575,10 @@ func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	var held := _held
 	_held = false
 	if look.is_empty() or state == "done" or not Rules.looked_at(rec, look["at"], float(look["yaw"]), float(look["pitch"])) \
-			or absf((look["at"] as Vector3).y - House.STAND_EYE - float(rec["y"])) > 1.2 or walled_off(Rules.hub_of(rec), look["at"], held) or _at_a_door(rec, look["at"]):
+			or absf((look["at"] as Vector3).y - House.STAND_EYE - float(rec["y"])) > 1.2 or walled_off(Rules.hub_of(rec), look["at"], held):
 		return []
 	_held = true
 	return [DEAD if state == "dead" else CRANK, Rules.FIRST + index]
-
-func _at_a_door(rec: Dictionary, eye: Vector3) -> bool:
-	var ctx: Variant = base.get("_ctx")
-	var ward: Variant = (ctx as Dictionary).get("ward") if ctx is Dictionary else null
-	return ward != null and Rules.Weight.door_near(ward, Vector3(eye.x, float(rec["y"]), eye.z))
 
 ## How far the crank has been turned, whoever turned it: it stays there.
 func press_fill_of(rec: Dictionary, _holding: bool) -> float:

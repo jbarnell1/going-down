@@ -1,6 +1,6 @@
 // AV7F: films the real game, picture and sound, over its test channel, for review.
 //   node godot/tools/film.mjs <exe or engine console exe> --floor=1 --seed=N --out=<dir> --name=<clip>
-//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison|meet|beds|sign|piece|ring|address] [--panel=1] [--headless]
+//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison|meet|beds|sign|piece|ring|address|light] [--panel=1] [--headless]
 //     [--engine-arg=<x> (repeatable: passed to the engine, e.g. --engine-arg=--rendering-method --engine-arg=forward_plus)]
 // The engine's movie writer records at 24 frames a second (--write-movie, --fixed-fps). The test channel's `film 24`
 // makes the game's clock follow those frames and `wait N` steps it, so the same floor, seed and route give the same
@@ -22,9 +22,14 @@
 //   ring      RT1: the Arboretum's required job (floor 5) done by one player alone (tools/ring_job.mjs), the Groundskeeper awake: by the
 //             old paint, a strike, off the place, back to the gauge, the tag. --until=1: only to the first gauge. --stays=1: it waits at the first
 //             trunk for the needle. --parked=1: he is kept far off. --wrong=1: the tag is tried on a sound trunk first.
+//             --returns=1 (with --parked=1 --until=2): each return heard from some metres off, the gauge read after it, no tag hung.
 //   address   WA1: the Hanging Ward's required job (floor 6) done by one player alone (tools/address_job.mjs) from the lift to the
 //             call button. --until=1: only to the first exchange and through its crank. --flee=1: once the Rigger's line loads the player
 //             lets go and runs, and comes back when he is gone.
+//   light     BL1: the Reactor's required job from its second visit on (--floor=14), by one player alone (tools/light_job.mjs). The clip
+//             starts --lead seconds before the lights fail. --only=1: as far as the first lever. --tour=1: only the views, for stills.
+//             --ahead=1: a crewmate at the lever between C and B sends the light ahead and backs away from who gets up in it.
+//             --left=1: the player stays in the section behind while the light is sent to A, and crosses to it.
 //   beds      BC1: the Clinic's required job done by one player (tools/bed_job.mjs): the register, the bands, both patients
 //             that spring up (the first is let hit, from the second the player steps back), the false bed voided. As long as
 //             that takes, --seconds at the most. A picture's time of each step is in the .json (events).
@@ -44,17 +49,18 @@ import { doSignatures } from './sign_job.mjs';
 import { doPiece } from './piece_job.mjs';
 import { doRingTest } from './ring_job.mjs';
 import { doCallLine } from './address_job.mjs';
+import { doBorrowedLight } from './light_job.mjs';
 import { fileURLToPath } from 'node:url';
 
 const FPS = 24;
 const project = fileURLToPath(new URL('..', import.meta.url));
 const exe = process.argv[2];
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3) : d; };
-const headless = process.argv.includes('--headless');
+const headless = process.argv.some((x) => x === '--headless' || x === '--headless=1');
 const route = arg('route', 'approach');
 const floor = route === 'prison' ? 0 : Number(arg('floor', '1'));
 const seed = arg('seed', '1');
-let seconds = Number(arg('seconds', route === 'beds' || route === 'sign' || route === 'piece' || route === 'ring' || route === 'address' ? '150' : '40'));
+let seconds = Number(arg('seconds', route === 'beds' || route === 'sign' || route === 'piece' || route === 'ring' || route === 'address' || route === 'light' ? '150' : '40'));
 const res = arg('res', '1280x720');
 const port = Number(arg('port', '4970'));
 const out = resolve(arg('out', 'film-out'));
@@ -63,7 +69,7 @@ const bots = Number(arg('bots', '0'));
 const pace = arg('run', '0') === '1' ? 5 : 3;
 const lead = Number(arg('lead', '14')), skip = Number(arg('skip', '0'));
 const engineArgs = process.argv.filter((x) => x.startsWith('--engine-arg=')).map((x) => x.slice(13));
-if (!exe || !['approach', 'lift', 'prison', 'meet', 'beds', 'sign', 'piece', 'ring', 'address'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet|beds|sign|piece|ring|address]'); process.exit(2); }
+if (!exe || !['approach', 'lift', 'prison', 'meet', 'beds', 'sign', 'piece', 'ring', 'address', 'light'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet|beds|sign|piece|ring|address|light]'); process.exit(2); }
 mkdirSync(out, { recursive: true });
 const avi = join(out, `${name}.avi`), mp4 = join(out, `${name}.mp4`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -308,7 +314,7 @@ try {
   let stage = 'stand', stageAt = frame, last = null, heading = yaw, resident = null;
   const go = (k) => { stage = k; stageAt = frame; mark(`route_${k}`); };
 
-  if (route === 'beds' || route === 'sign' || route === 'piece' || route === 'ring' || route === 'address') {
+  if (route === 'beds' || route === 'sign' || route === 'piece' || route === 'ring' || route === 'address' || route === 'light') {
     const over = new Error('over');
     const tick = async (n = 1) => { for (let i = 0; i < n; i++) { if (frame >= end) throw over; await wait(1); } };
     let me = null;
@@ -321,8 +327,8 @@ try {
       await cmd(`look ${goal.toFixed(3)} ${up.toFixed(3)}`);
     };
     // The look follows the way walked, over a moment, a little down as somebody looks who watches the floor for marks.
-    const along = async (dx, dz) => {
-      yaw += (((Math.atan2(-dx, -dz) * 180 / Math.PI - yaw + 540) % 360) - 180) * 0.3; pitch += ((route === 'sign' ? -13 : -4) - pitch) * 0.25;
+    const along = async (dx, dz, down = route === 'sign' ? -13 : -4) => {
+      yaw += (((Math.atan2(-dx, -dz) * 180 / Math.PI - yaw + 540) % 360) - 180) * 0.3; pitch += (down - pitch) * 0.25;
       await cmd(`look ${yaw.toFixed(3)} ${pitch.toFixed(3)}`);
     };
     const gaze = async (l) => { await turn(l); await tick(14); };
@@ -331,8 +337,10 @@ try {
     const at = async (what, r) => {
       seen[what] = (seen[what] ?? 0) + 1;
       mark(`${what}_${seen[what]}${what === 'register' || route !== 'beds' ? '' : `_bed${r.n[0]}`}`);
+      if (what === 'cut' && route === 'light') { start = Math.max(start, frame - Math.round(lead * FPS)); end = start + Math.round(seconds * FPS); }
       if (what === 'stir') { stirred++; return stirred === 1 ? 'stay' : ''; }
-      await tick({ register: 12, read: 60, curtain: 24, open: 30, band: 48, swipe: 40, chart: 30, done: 60, one: 24, signed: 20, blotter: 8, cold: 48, wet: 8, warm: 6, track: 48, fell: 6, flap: 60, elbow: 36, taken: 24, fitted: 24, hidden: 12, over: 12, tag: 20, struck: 4, back: 6, hung: 60, ...(route === 'ring' ? { fell: 60 } : {}) }[what] ?? 0);
+      await tick({ register: 12, read: 60, curtain: 24, open: 30, band: 48, swipe: 40, chart: 30, done: 60, one: 24, signed: 20, blotter: 8, cold: 48, wet: 8, warm: 6, track: 48, fell: 6, flap: 60, elbow: 36, taken: 24, fitted: 24, hidden: 12, over: 12, tag: 20, struck: 4, back: 6, hung: 60, ...(route === 'ring' ? { fell: 60 } : {}),
+        ...(route === 'light' ? { taken: 6, sign: 24, lever: 10, sent: arg('only', '0') === '1' ? 150 : 40, panel: 14, view_a: 96, view_b: 96, view_c: 96 } : {}) }[what] ?? 0);
       return '';
     };
     try {
@@ -362,10 +370,10 @@ try {
         await tick(24); mark('panel'); await tick(30);
         await cmd('call'); mark('panel_refused'); await tick(60);
         q = await json('state');
-        check(String(q.quota?.view?.lastFlash ?? '').includes({ sign: 'TWO SIGNATURES', piece: 'MISSING PIECE', ring: 'RING TEST', address: 'CALL LINE' }[route] ?? 'BED COUNT'), `the call is refused for the job: "${q.quota?.view?.lastFlash}"`);
+        check(String(q.quota?.view?.lastFlash ?? '').includes({ sign: 'TWO SIGNATURES', piece: 'MISSING PIECE', ring: 'RING TEST', address: 'CALL LINE', light: 'NO POWER' }[route] ?? 'BED COUNT'), `the call is refused for the job: "${q.quota?.view?.lastFlash}"`);
         }
       }
-      const got = await ({ sign: doSignatures, piece: doPiece, ring: doRingTest, address: doCallLine }[route] ?? doBedCount)(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { pace: 3, count: arg('count', '0') === '1', straight: arg('straight', '0') === '1', arrows: arg('arrows', '0') === '1', until: Number(arg('until', '0')), stays: arg('stays', '0') === '1', parked: arg('parked', '0') === '1', wrong: arg('wrong', '0') === '1', flee: arg('flee', '0') === '1', sprint: arg('sprint', '0') === '1', unwired: arg('unwired', '0') === '1', look: async (y, p) => { yaw = y; pitch = p; await cmd(`look ${y.toFixed(3)} ${p.toFixed(3)}`); }, gaze, along, plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
+      const got = await ({ sign: doSignatures, piece: doPiece, ring: doRingTest, address: doCallLine, light: doBorrowedLight }[route] ?? doBedCount)(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { pace: 3, only: arg('only', '0') === '1', left: arg('left', '0') === '1', tour: arg('tour', '0') === '1', ahead: arg('ahead', '0') === '1', count: arg('count', '0') === '1', straight: arg('straight', '0') === '1', arrows: arg('arrows', '0') === '1', until: Number(arg('until', '0')), stays: arg('stays', '0') === '1', returns: arg('returns', '0') === '1', parked: arg('parked', '0') === '1', wrong: arg('wrong', '0') === '1', flee: arg('flee', '0') === '1', sprint: arg('sprint', '0') === '1', unwired: arg('unwired', '0') === '1', look: async (y, p) => { yaw = y; pitch = p; await cmd(`look ${y.toFixed(3)} ${p.toFixed(3)}`); }, gaze, along, plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
       check(got.ok, `the job: ${JSON.stringify(got)}`);
       events.told = got;
     } catch (e) { if (e !== over) throw e; check(false, `the job was not over in ${seconds} s`); }

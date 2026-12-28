@@ -35,6 +35,9 @@ var resident: Variant = null
 ## PZ5: whether this screen's count is on, the counting aloud or the search (client/hide_view.gd count_phase; set by
 ## client/main.gd each frame): as long as it is, no plaything can be worked.
 var counting := false
+## PO2: whether the search is on, and whether the local player sits in a hide (set by client/main.gd each frame).
+var searching := false
+var hidden := false
 ## PZ1: the thing F would work this frame: its prompt ("" for none) and its number (-1), from a kind's press_of.
 var press_prompt := ""
 ## AX1: the other players' figures (client/others_view.gd figures), for a view that puts something in their hands.

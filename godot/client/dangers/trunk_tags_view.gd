@@ -6,10 +6,12 @@
 #
 # WHAT IT SAYS WITHOUT WORDS. The dial has two parts: a thin plain line with a full round dot over it, and a broad striped field with an
 # empty ring over it. A sound trunk throws the needle a little way and it falls back; the hollow one throws it far into the stripes.
-# The red pointer the needle pushes before it stays where it got to. The return is a full round note or a low dull one.
+# The red pointer the needle pushes before it stays where it got to. The return is one firm note, soon over, or a low knock that comes
+# back twice over a note that wavers (assets_src/sfx/dangers/ring_test.py). While the one who hears the wood can be heard, the return
+# stands back for him (_he_sounds): it can be told by ear while he is away, and by the pointer always.
 #
 # The models are assets_src/blender/ring_test's (assets/props/ring_test). The dial is drawn here and gives a little light of its own:
-# it is read from REACH off with the lamp out. Sounds: recordings the game already has, at other speeds.
+# it is read from REACH off with the lamp out. Sounds: made of recordings the game already has.
 extends "res://client/dangers/kind_view.gd"
 
 const Rules = preload("res://sim/dangers/trunk_tags.gd")
@@ -22,21 +24,28 @@ const Wood = preload("res://client/arboretum_view.gd")
 const DIR := "res://assets/props/ring_test/"
 const STRIKE := "HOLD F  STRIKE"
 const HANG := "HOLD F  HANG THE TAG"
-## No advice to stand there: he may be on his way.
-const WAIT := "NO ANSWER YET"
+## An answer comes and does not go again. No advice to stand there: he may be on his way.
+const WAIT := "THE NEEDLE WILL HOLD"
 
 const SND_IRON := preload("res://assets/sfx/dangers/grabber/clang.wav")
 const SND_KNOCK := preload("res://assets/sfx/ward/flex_pop.ogg")
-const SND_FULL := preload("res://assets/sfx/dangers/playthings/playthings_bar.ogg")
-const SND_LOW := preload("res://assets/sfx/search/drawer_1.ogg")
-const SND_BOOM := preload("res://assets/sfx/prison/bunk.ogg")
+const SND_FULL := preload("res://assets/sfx/dangers/ring_test/full.ogg")
+const SND_LOW := preload("res://assets/sfx/dangers/ring_test/low.ogg")
 const SND_RATTLE := preload("res://assets/sfx/dangers/playthings/playthings_clatter.ogg")
 const SND_HOLD := preload("res://assets/sfx/annex/staple_1.ogg")
 ## [unit size, how far heard (m)]: a strike, as he hears it, across the wood; its return, for whoever is near; the tag.
 const FAR := [14.0, 100.0]
 ## Close by it is as loud as the voice, not over it.
 const STRIKE_TOP := -6.0
-const NEAR := [4.0, 26.0]
+const NEAR := [6.0, 26.0]
+## Close by the return is as loud as its recording, no louder.
+const NEAR_TOP := 0.0
+## By how much the return stands back while he is heard (dB), how fast it goes and comes again (dB a second), and how long after a clink
+## of his he still is.
+const HUSH_DB := -12.0
+const HUSH_DOWN := 400.0
+const HUSH_UP := 24.0
+const HIS_TELLS := 1.0
 const TAG := [3.0, 16.0]
 
 ## The gauge's pivot and the dial's face, the plate, the two hooks (assets_src/blender/ring_test).
@@ -81,6 +90,8 @@ var paint: Node3D = null
 var _struck_at := -100.0
 var _fell_at := -100.0
 var _hand_on := -1.0
+var _return: AudioStreamPlayer3D = null
+var _hush := 0.0
 static var _dial: ImageTexture = null
 
 func build(rec: Dictionary, ctx: Dictionary) -> void:
@@ -271,24 +282,47 @@ func event(e: Dictionary, ht: float) -> void:
 			_far(SND_IRON, at, FAR, 0.80, STRIKE_TOP)
 			_far(SND_KNOCK, at, FAR, 0.72, STRIKE_TOP)
 		"full":
-			_far(SND_FULL, at, NEAR, 0.50)
+			_answer(SND_FULL, at)
 		"low":
-			_far(SND_LOW, at, NEAR, 0.46)
-			_far(SND_BOOM, at, NEAR, 0.46, 3.0, 0.40)   # from where the bunk lands
+			_answer(SND_LOW, at)
 		"fall":
 			_fell_at = ht
 			_far(SND_RATTLE, at, TAG, 1.0)
 		"hung":
 			_far(SND_HOLD, at, TAG, 0.8)
 
-func _far(stream: AudioStream, at: Vector3, reach: Array, pitch: float, top := 3.0, from := 0.0) -> void:
-	var p := play_cue(stream, at, &"effect", 0.0, from)
+func _far(stream: AudioStream, at: Vector3, reach: Array, pitch: float, top := 3.0) -> AudioStreamPlayer3D:
+	var p := play_cue(stream, at, &"effect")
 	p.unit_size = reach[0]
 	p.max_db = top
 	p.max_distance = reach[1]
 	p.pitch_scale = pitch
+	return p
 
-func frame(rec: Dictionary, ht: float, _delta: float) -> void:
+## The return, already back if he is heard as it begins.
+func _answer(stream: AudioStream, at: Vector3) -> void:
+	_return = _far(stream, at, NEAR, 1.0, NEAR_TOP)
+	_hush = 0.0
+	_stand_back(HUSH_DB if _he_sounds() else 0.0)
+
+func _stand_back(to: float) -> void:
+	_return.volume_db += to - _hush
+	_return.max_db += to - _hush
+	_hush = to
+
+## Whether the Groundskeeper can be heard here: on a charge, clinking on his way, or at the end of one with his shears.
+func _he_sounds() -> bool:
+	var level: Variant = (base.get("_ctx") as Dictionary).get("level") if base != null else null
+	if not is_instance_valid(level) or not (level as Object).has_meta(&"arboretum"):
+		return false
+	var him: Variant = (level as Object).get_meta(&"arboretum").get(&"keeper")
+	if not is_instance_valid(him):
+		return false
+	return him.charge or him.ringing < HIS_TELLS or (str(him.drawn.get("anim", "")) in ["lean", "catch"] and _wall_ear().distance_to(him.global_position) < him.CLINK_NEAR)
+
+func frame(rec: Dictionary, ht: float, delta: float) -> void:
+	if is_instance_valid(_return) and not _return.is_queued_for_deletion():
+		_stand_back(maxf(HUSH_DB, _hush - HUSH_DOWN * delta) if _he_sounds() else minf(0.0, _hush + HUSH_UP * delta))
 	var state := str(rec["state"])
 	var swing := float((rec["n"] as Array)[Rules.SWING])
 	var t := ht - float(rec["since"])

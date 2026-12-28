@@ -32,6 +32,9 @@ const DT := 0.05
 const LIMIT := 420.0
 ## Prints the run every half second (tools/station_crews.gd trace=...); tests leave it off.
 static var trace := false
+## BL1: the floor these runs are on, and whether with its required job (tools/station_crews.gd depth=, jobs=1).
+static var depth := 7
+static var jobs := false
 
 static func _ids(n: int) -> Array[String]:
 	var out: Array[String] = []
@@ -41,7 +44,8 @@ static func _ids(n: int) -> Array[String]:
 
 ## The rules for a crew run: floor 7 with the Reactor, and RX3's seek fix as the game's rooms run it (`seek`).
 static func crew_rules(seek: bool) -> HostRules:
-	var r := PS.rules(7, true)
+	var r := PS.rules(depth, true)
+	r.assignments = jobs
 	# The rooms pass reactor_seek_ as HostRules' last parameter; PS.rules stops before it, so it is set here as
 	# _init would (only with the Reactor as a place).
 	r.reactor_seek = seek and r.reactor_place

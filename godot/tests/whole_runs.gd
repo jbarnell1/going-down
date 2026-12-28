@@ -2329,6 +2329,10 @@ class Bot extends RefCounted:
 		pitch = want_in.pitch
 		raised = want_in.raised == true
 		inp["use"] = want_in.use
+		if want_in.inv_op == &"lock":
+			inp["invOp"] = "lock"
+			inp["invArg"] = int(want_in.inv_arg)
+			g.done("sent the light on")
 		inp["hold"] = want_in.hold_doors
 		if want_in.call and g.now >= _press_at:
 			_press_at = g.now + 1.0

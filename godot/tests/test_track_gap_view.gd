@@ -23,6 +23,7 @@ const Way = preload("res://client/dangers/way_heard.gd")
 const Hud = preload("res://client/hud.gd")
 const PixelFont = preload("res://client/pixel_font.gd")
 const Lift = preload("res://client/lift.gd")
+const HideView = preload("res://client/hide_view.gd")
 const Beds = preload("res://tests/test_bed_count_view.gd")
 
 const EYE := 1.65
@@ -341,6 +342,51 @@ func test_the_lists_and_the_panel(t: T) -> void:
 		jv.update(Dangers.block(rig.s), "0/4", "away", true, hud, say)
 	t.eq(say.said.slice(1), ["VOICE " + JobView.PIECE_CALL], "and once when it is done")
 	hud.free()
+
+## PO2: for somebody in a hide the clap and the open gap's rattle stand far back while the Minder searches, and for nobody else and at no other time.
+func test_the_clap_steps_back_for_whoever_hides_from_the_search(t: T) -> void:
+	var count := HideView.new()
+	count.name = "HideView"
+	(Engine.get_main_loop() as SceneTree).root.add_child(count)
+	var rig := Prop.Rig.new("mp1-view", 1)
+	rig.out_of_car()
+	var v := _show(rig)
+	var flap: View = _of(v, rig.job()["flap"])
+	var gap: View = _of(v, rig.job()["gap"])
+	var at := Rules.point_of(rig.job()["flap"], Vector3(0, 1.2, 0.3))
+	var loud := func(phase: String, hidden: bool, secs: float) -> float:
+		count.count_phase = phase
+		v.counting = phase in ["hide", "seek"]
+		v.searching = phase == "seek"
+		v.hidden = hidden
+		for _k in roundi(secs / 0.05):
+			_update(v, rig)
+		flap._say("crack", at, 1.0, at + Vector3(0, 0, 6.0))
+		gap._say("rattle", at, 1.0, at + Vector3(0, 0, 6.0))
+		return (flap._players.back()[0] as AudioStreamPlayer3D).volume_db
+	var rattle := func() -> float: return (gap._players.back()[0] as AudioStreamPlayer3D).volume_db
+	var plain: float = loud.call("", false, 2.0)
+	t.check(absf(plain - View.level_of("crack", 6.0)) < 0.01, "(no count: as loud as the way is long)")
+	var others: float = loud.call("seek", false, 2.0)
+	var rattled: float = rattle.call()
+	t.check(absf(plain - others - View.Toy.DUCK_SEARCH_DB) < 0.01, "a search, on their feet: %.1f dB back, as every toy" % (plain - others))
+	var mine: float = loud.call("seek", true, 1.0)
+	t.check(others - mine >= 12.0, "in a hide: %.1f dB further back within a second" % (others - mine))
+	t.check(rattled - float(rattle.call()) >= 12.0, "the open gap's rattle as far: %.1f dB" % (rattled - float(rattle.call())))
+	# One already sounding steps back with it.
+	count.count_phase = "over"
+	v.searching = false
+	for _k in 20:
+		_update(v, rig)
+	var p: AudioStreamPlayer3D = flap._players.back()[0]
+	t.check(absf(p.volume_db - plain) < 0.01, "the search over: back within a second")
+	t.check(absf(float(rattle.call()) - rattled - View.Toy.DUCK_SEARCH_DB) < 0.01, "and the rattle")
+	t.check(absf(float(loud.call("seek", true, 1.0)) - mine) < 0.01, "(back again)")
+	t.check(absf(float(loud.call("seek", false, 1.0)) - others) < 0.01, "out of the hide: back within a second")
+	t.check(absf(float(loud.call("hide", true, 2.0)) - float(loud.call("hide", false, 2.0))) < 0.01, "before the search: in a hide as on their feet")
+	t.check(absf(float(loud.call("", true, 2.0)) - plain) < 0.01, "no count: in a hide as on their feet")
+	v.free()
+	count.free()
 
 func test_the_open_gap_is_heard(t: T) -> void:
 	var rig := Prop.Rig.new("mp1-view", 1)

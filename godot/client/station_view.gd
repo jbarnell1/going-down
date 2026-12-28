@@ -46,6 +46,7 @@ const RESTORED := 2
 ## Prompts (the main game's use key).
 const FUSE_PROMPT := "F  TAKE FUSE"
 const INSTALL_PROMPT := "F  INSTALL FUSE"
+const UNFED_PROMPT := "NO POWER IN A. SEND THE LIGHT HERE"
 const TAPE_PROMPT := "F  PICK UP CASSETTE"
 ## Paint and light.
 const C_GREEN := Color(0.31, 0.5, 0.37)
@@ -115,6 +116,8 @@ var crew: Node3D
 var dresser: Dress
 var sfx: Node = null
 var link: Object = null
+## BL1: the station in three sections (client/station_sections.gd), on a floor with that job; null on any other.
+var sections: Node3D = null
 
 var _hall := Rect2()
 var _gallery := Rect2()
@@ -778,11 +781,15 @@ func _apply() -> void:
 	var on := lit() or test_break == "lights"
 	var level_k := clampf(lv._level, 0.0, 1.0)
 	for i in lv.main_lights.size():
+		if sections != null and power == EMERGENCY and _applied == power:
+			break   # BL1: the sections have them
 		var l := lv.main_lights[i]
 		l.visible = on and level_k > 0.02
 		l.light_energy = lv._base_energy[i] * level_k if on else 0.0
 	# LA8: the side rooms' fill goes with the battens, frame by frame (the blink included).
 	fill_k = level_k if on and level_k > 0.02 and test_break != "fill" else 0.0
+	if sections != null and power == EMERGENCY and _applied == power:
+		fill_k = 1.0   # BL1: by the sections' own cells
 	for e: Array in _fill_mats:
 		var want: float = float(e[2]) * fill_k
 		var m: ShaderMaterial = e[0]
@@ -790,6 +797,9 @@ func _apply() -> void:
 			m.set_shader_parameter(e[1], want)
 	FloorDress.light_turbine(lv, on, level_k)
 	if _applied == power:
+		if sections != null and power == EMERGENCY:
+			sections.call(&"apply")
+			_socket_light()
 		return
 	_applied = power
 	for m in _batten_mats:
@@ -810,6 +820,22 @@ func _apply() -> void:
 	lv.set_meta(&"near_light", 0.0 if on else NEAR_CUT)
 	if socket_lamp != null:
 		socket_lamp.set_shader_parameter("color", Color(0.3, 1.0, 0.4) if power == RESTORED else Color(1.0, 0.2, 0.1))
+	if sections != null:
+		sections.call(&"begin" if power == EMERGENCY else &"rest")
+		_socket_light()
+
+## BL1: the station's sections, from the lever's view as it is built; null as it goes.
+func take_sections(s: Node3D) -> void:
+	sections = s
+	_applied = -1
+
+## BL1: the panel's lamp is dead while its section has no light.
+func _socket_light() -> void:
+	if socket_lamp != null:
+		var dead: bool = power == EMERGENCY and sections.call(&"panel_dark")
+		var want := 0.06 if dead else 1.2
+		if socket_lamp.get_shader_parameter("energy") != want:
+			socket_lamp.set_shader_parameter("energy", want)
 
 ## What a test reads of the lights now.
 func lights() -> Dictionary:
@@ -1166,6 +1192,8 @@ func show_block(block: Variant, me: String) -> void:
 	else:
 		cassette_node.visible = false
 	prompt = prompt_for(b, me, _socket)
+	if prompt == INSTALL_PROMPT and sections != null and sections.call(&"panel_dark"):
+		prompt = UNFED_PROMPT
 	if crew != null:
 		crew.call(&"set_power", power)
 

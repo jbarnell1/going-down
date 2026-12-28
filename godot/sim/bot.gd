@@ -485,6 +485,7 @@ static func step_wait_bot(st: Run.RunState, bot: WaitBot, dt: float) -> void:
 
 const SR = preload("res://sim/station_floor.gd")
 const StationPlan = preload("res://sim/station.gd")
+const BorrowedLight = preload("res://sim/dangers/borrowed_light.gd")
 const Sight = preload("res://sim/sight.gd")
 const Settings = preload("res://sim/settings.gd")
 
@@ -966,6 +967,7 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 	var use := false
 	var call := false
 	var hall: Rect2 = plan.station["hall"]
+	var lever := {}
 	var heal_for: Run.RunPlayer = null
 	for q in s.players:
 		if m.healer.get(q.id, "") == p.id:
@@ -998,6 +1000,14 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 				goal = Vector2(StationPlan.wc(mc % plan.width), StationPlan.wc(mc / plan.width))
 			else:
 				goal = hall.get_center()
+		elif st.holder == p.id and st.panel_dark:
+			# BL1: no light at the panel: to the first lever's far side, whose push sends it there.
+			lever = BorrowedLight.levers_of((s.dangers as Object).get("records"))[0]
+			goal = BorrowedLight.stand(lever, false)
+			if M.hypot2(goal.x - b.x, goal.y - b.z) < 0.7:
+				use = true
+			else:
+				lever = {}
 		elif st.holder == p.id:
 			goal = m.cab_goal
 			use = M.hypot2(st.cabinet.x - b.x, st.cabinet.z - b.z) < 1.8
@@ -1122,6 +1132,11 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 	var inp := Run.PlayerInput.make(p.id, b, 0.9 if gait == &"creep" else BOT_EYE, 0.0, 0.0, 90.0, 70.0)
 	inp.gait = gait
 	inp.use = use
+	if not lever.is_empty():
+		var hand := BorrowedLight.point_of(lever, BorrowedLight.LEVER_AT)
+		inp.yaw = atan2(b.x - hand.x, b.z - hand.z)
+		inp.inv_op = &"lock"
+		inp.inv_arg = BorrowedLight.thing(0, BorrowedLight.A)
 	inp.call = call
 	# RX3: the draw whistles to pull the four off the carrier (a sound emote), at most every STATION_SHOUT_GAP s,
 	# when one the crew knows of is near the carrier and none near itself.

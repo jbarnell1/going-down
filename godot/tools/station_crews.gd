@@ -3,7 +3,7 @@
 # (power restored and at least one rides up), tape carried out, players lost, cut to restore, chased, and where and
 # when the catches come. Headless, no window:
 #   "$GODOT" --headless --path godot --script res://tools/station_crews.gd -- seeds=200 [sizes=1,2,4,6]
-#       [skills=careless,sensible,expert] [first=0] [set=reactor.run_speed:3.0,...] [trace=seed:size:skill] [seek=0] [engine=1: RX4, the stopped engine is solid]
+#       [skills=careless,sensible,expert] [first=0] [set=reactor.run_speed:3.0,...] [trace=seed:size:skill] [seek=0] [engine=1: RX4, the stopped engine is solid] [depth=14] [jobs=1: BL1, with the required job]
 extends SceneTree
 
 const C = preload("res://tests/prop_station_crews.gd")
@@ -37,6 +37,8 @@ func _init() -> void:
 				for kv in val.split(","):
 					given[kv.get_slice(":", 0)] = float(kv.get_slice(":", 1))
 			"trace": trace = val
+			"depth": C.depth = int(val)
+			"jobs": C.jobs = val == "1"
 			"seek": seek = val != "0"
 			"engine": engine = val == "1"
 			"still":

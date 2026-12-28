@@ -20,6 +20,11 @@ const Move = preload("res://sim/move.gd")
 const LocalRoom = preload("res://net/local_room.gd")
 const Frames = preload("res://tests/test_main_frames.gd")
 const Prop = preload("res://tests/prop_trunk_tags.gd")
+const KeeperView = preload("res://client/groundskeeper_view.gd")
+
+## Where the danger's views look for whom they stand back for: the garden's view, on the level.
+class Garden:
+	var keeper: Node3D = null
 
 static func _tree() -> SceneTree:
 	return Engine.get_main_loop() as SceneTree
@@ -134,6 +139,9 @@ func test_the_crews_list_and_the_words(t: T) -> void:
 		for line in text.split("\n"):
 			t.check(line.length() <= (Hud.BRIEF_COLS if text == JobView.RING_ARRIVED else 64), "short enough: \"%s\"" % line)
 	t.check(JobView.RING_ARRIVED.count("\n") == 1, "two rows")
+	# What the job never showed plainly: the pointer stays, so nobody has to stand there. In no more words than it took without that (18).
+	t.check(JobView.RING_ARRIVED.contains("holds its mark") and JobView.RING_ARRIVED.replace("\n", " ").split(" ").size() <= 18, "the briefing says that the mark stays, in no more words")
+	t.check(View.WAIT.contains("WILL HOLD") and View.WAIT.length() <= View.HANG.length(), "and so does the gauge while it is waited for, on one line")
 	# The list says what was struck and never what it showed: the same words for a hollow one and a sound one.
 	var said: Array = []
 	for swing: int in [30, 90]:
@@ -149,6 +157,124 @@ func test_the_sounds_are_other_things_than_his(t: T) -> void:
 	var src := FileAccess.get_file_as_string("res://client/dangers/trunk_tags_view.gd")
 	for path: String in ["sfx/arboretum/", "sfx/dangers/standpipes/", "sfx/orderly/"]:
 		t.check(not src.contains(path), "none of %s" % path)
+
+## A recording as it is heard, in one channel.
+static func _wave(stream: AudioStream) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var want := int(stream.get_length() * AudioServer.get_mix_rate())
+	var pb := stream.instantiate_playback()
+	pb.call(&"start", 0.0)
+	while out.size() < want:
+		var got: PackedVector2Array = pb.call(&"mix_audio", 1.0, mini(4096, want - out.size()))
+		if got.is_empty():
+			break
+		for f in got:
+			out.append((f.x + f.y) * 0.5)
+	return out
+
+## {last: seconds until it stays 20 dB under its loudest, knocks: how often it comes on again, hz: the pitch of its first quarter second,
+## loud: its loudest quarter second, dB}.
+static func _told_by_ear(stream: AudioStream) -> Dictionary:
+	var a := _wave(stream)
+	var rate := AudioServer.get_mix_rate()
+	var step := int(rate * 0.05)
+	var level: Array[float] = []
+	for i in a.size() / step:
+		var sum := 0.0
+		for k in step:
+			sum += a[i * step + k] * a[i * step + k]
+		level.append(linear_to_db(sqrt(sum / step) + 1e-6))
+	var top: float = level.max()
+	var knock := 0
+	var out := {"last": 0.0, "knocks": 1, "hz": 0.0, "loud": -INF}
+	for i in level.size():
+		if level[i] > top - 20.0:
+			out["last"] = (i + 1) * 0.05
+		# (A wavering note swells too, but not by so much, nor straight after a knock.)
+		if i - knock >= 8 and level[i] > top - 20.0 and level[i] - minf(level[i - 1], level[i - 2]) > 6.0:
+			out["knocks"] += 1
+			knock = i
+		if i >= 4:
+			var sum := 0.0
+			for k in 5:
+				sum += db_to_linear(level[i - k]) * db_to_linear(level[i - k])
+			out["loud"] = maxf(out["loud"], linear_to_db(sqrt(sum / 5.0)))
+	var best := 0.0
+	for hz in range(80, 1200, 4):
+		var re := 0.0
+		var im := 0.0
+		for i in range(0, int(rate * 0.25), 4):
+			re += a[i] * cos(TAU * hz * i / rate)
+			im += a[i] * sin(TAU * hz * i / rate)
+		if re * re + im * im > best:
+			best = re * re + im * im
+			out["hz"] = float(hz)
+	return out
+
+## With the eyes shut: one is short, one note and no more, the other long, low, and comes back. Neither is the louder.
+func test_the_two_returns_are_told_apart_by_ear(t: T) -> void:
+	var full := _told_by_ear(View.SND_FULL)
+	var low := _told_by_ear(View.SND_LOW)
+	t.note("full %s, low %s" % [full, low])
+	t.check(low["last"] > 2.2 * full["last"] and full["last"] < 0.8, "by length: %.2f s and %.2f s" % [full["last"], low["last"]])
+	t.check(low["hz"] < 0.65 * full["hz"], "by pitch: %.0f Hz and %.0f Hz" % [full["hz"], low["hz"]])
+	t.eq([full["knocks"], low["knocks"]], [1, 3], "by what they do: one knock, and one that comes back twice")
+	t.check(absf(low["loud"] - full["loud"]) < 3.0, "not by loudness: %.1f dB and %.1f dB" % [full["loud"], low["loud"]])
+	for k: Dictionary in [full, low]:
+		t.check(k["hz"] < 500.0, "%.0f Hz is under where the Groundskeeper's badges ring" % k["hz"])
+		for pipe: float in [174.6, 293.7, 493.9]:
+			t.check(absf(12.0 * log(k["hz"] / pipe) / log(2.0)) > 2.0, "%.0f Hz is none of the pipes' notes" % k["hz"])
+
+## He is heard over the return, never the other way round, and the gauge says the same whatever is heard.
+func test_the_return_stands_back_while_he_is_heard(t: T) -> void:
+	var level := Node3D.new()
+	_tree().root.add_child(level)
+	var garden := Garden.new()
+	garden.keeper = KeeperView.new()
+	level.add_child(garden.keeper)
+	level.set_meta(&"arboretum", garden)
+	var him: KeeperView = garden.keeper
+	var recs := [_rec(1, "read", 88, 10.0), _rec(2), _rec(3)]
+	for cue: String in ["full", "low"]:
+		# Nobody about: as loud as it is, and it stays so.
+		him.charge = false
+		him.ringing = INF
+		var b := _base(recs, 10.0, {"level": level})
+		var v := _view(b, 1)
+		v.event({"type": "dangerCue", "cue": cue, "x": 0.0, "z": 0.0}, 10.0)
+		var p: AudioStreamPlayer3D = v._return
+		var loud := p.volume_db
+		var top := p.max_db
+		t.check(top <= 0.0, "%s: never louder than its recording (%.0f dB)" % [cue, top])
+		b.update({"r": recs}, 10.1, null, 0.1)
+		t.eq([p.volume_db, p.max_db], [loud, top], "%s: he is away, it is as loud as ever" % cue)
+		# He sets off in the middle of it.
+		var badge: float = him._clinks[0].volume_db
+		him.charge = true
+		him.ringing = 0.0
+		for k in 3:
+			b.update({"r": recs}, 10.52 + k / 60.0, null, 1.0 / 60.0)
+		t.check(absf(p.volume_db - loud - View.HUSH_DB) < 0.01 and absf(p.max_db - top - View.HUSH_DB) < 0.01, "%s: within three frames of his first clink it stands back (%.1f dB)" % [cue, p.volume_db - loud])
+		t.eq(him._clinks[0].volume_db, badge, "%s: he is as loud as he was" % cue)
+		t.eq(_view(b, 1).pointer_at, 88.0, "%s: and the gauge says what it said" % cue)
+		# The clinks' gaps do not let it up; once he is still it comes again.
+		him.charge = false
+		him.ringing = 0.5   # (on his way he clinks every quarter of a second or so)
+		b.update({"r": recs}, 10.6, null, 0.1)
+		t.check(absf(p.volume_db - loud - View.HUSH_DB) < 0.01, "%s: between two clinks it stays back" % cue)
+		him.ringing = INF
+		b.update({"r": recs}, 10.7, null, 0.1)
+		t.check(p.volume_db > loud + View.HUSH_DB and p.volume_db < loud, "%s: it comes again bit by bit" % cue)
+		b.update({"r": recs}, 11.7, null, 1.0)
+		t.check(absf(p.volume_db - loud) < 0.01, "%s: to where it was" % cue)
+		b.free()
+		# It begins while he is heard: back from its first moment.
+		him.charge = true
+		b = _base(recs, 10.0, {"level": level})
+		_view(b, 1).event({"type": "dangerCue", "cue": cue, "x": 0.0, "z": 0.0}, 10.0)
+		t.check(absf(_view(b, 1)._return.volume_db - loud - View.HUSH_DB) < 0.01, "%s: beginning under his clinks it begins back" % cue)
+		b.free()
+	level.free()
 
 func test_the_whole_job_in_the_real_game(t: T) -> void:
 	var original := Session.deck
@@ -212,6 +338,18 @@ func test_the_whole_job_in_the_real_game(t: T) -> void:
 			Frames._frames(game, 40)
 			t.eq(str(trunks.call()[i]["state"]), "read", "%d: it has answered" % i)
 			var v: Node = (game.dangers_view.get("_views") as Dictionary)[int(trunks.call()[i]["id"])]
+			if i == 0:
+				# It finds the one who walks this garden, and hears him the moment his badges do.
+				var was := bool(game.orderly.charge)
+				var rang := float(game.orderly.ringing)
+				game.orderly.charge = false
+				game.orderly.ringing = INF
+				game.orderly.drawn = {}
+				var still: bool = v._he_sounds()
+				game.orderly.ringing = 0.0
+				t.eq([still, v._he_sounds()], [false, true], "the return stands back for the garden's own Groundskeeper")
+				game.orderly.charge = was
+				game.orderly.ringing = rang
 			if float(v.get("pointer_at")) >= Rules.MARKED:
 				found = i
 				break

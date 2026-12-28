@@ -4,6 +4,8 @@
 # input): whatever the line under the crosshair says is what F does, and nothing else:
 #   the look on the button: "CALL", the call is asked for once, and the door stays as it is, also while F is held;
 #   the look elsewhere (or a wall or the shut door between): "CLOSE DOOR" or "OPEN DOOR", the door is worked, and no call.
+#   And at an exchange (F at its crank, held) the same: the look on the crank and a door in reach, "HOLD F  CRANK", it is cranked
+#   through and no door moves; the look elsewhere, the door's.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -15,6 +17,8 @@ const Places = preload("res://sim/places.gd")
 const QuotaView = preload("res://client/quota_view.gd")
 const WardView = preload("res://client/ward/view.gd")
 const HostRules = preload("res://net/host_rules.gd")
+const Rules = preload("res://sim/dangers/wrong_address.gd")
+const WrongView = preload("res://client/dangers/wrong_address_view.gd")
 
 static func _frames(game: Game, secs: float) -> void:
 	var end := Time.get_ticks_msec() + int(secs * 1000.0)
@@ -38,9 +42,8 @@ static func _look(game: Game, at: Vector3) -> void:
 	game.yaw = atan2(-to.x, -to.z)
 	game.pitch = atan2(to.y, Vector2(to.x, to.z).length())
 
-func test_f_is_what_the_line_says(t: T) -> void:
-	var deck := Session.deck
-	Session.deck = Places.FULL
+## The real game on the Ward, alone, the lift gone; null (and it is said) when it does not come to that.
+static func _on_the_ward(t: T) -> Game:
 	var game := GameScene.instantiate() as Game
 	game.automated = true
 	(Engine.get_main_loop() as SceneTree).root.add_child(game)
@@ -49,7 +52,7 @@ func test_f_is_what_the_line_says(t: T) -> void:
 	game._select_playtest(str(HostRules.WARD_DEPTH))
 	if not t.check(game.link != null and game.link.rc is LocalRoom, "the Ward was picked (%s)" % game.start.error):
 		game.free()
-		return
+		return null
 	game._test_port = 1   # (for its `wardat` alone: no port is opened)
 	var lr := game.link.rc as LocalRoom
 	for _k in 80:
@@ -59,7 +62,64 @@ func test_f_is_what_the_line_says(t: T) -> void:
 		if str(lr.host.state.phase) == "unloading" and game._ward_floor != null:
 			var out: Vector3 = lr.host._ward_review.lift_door() + Vector3(0, 0, 1.6)
 			game._ward_test_command(PackedStringArray(["wardat", str(out.x), str(out.y), str(out.z)]))
-	if t.check(str(lr.host.state.phase) == "away", "on the Ward, the lift gone (%s)" % lr.host.state.phase):
+	if not t.check(str(lr.host.state.phase) == "away", "on the Ward, the lift gone (%s)" % lr.host.state.phase):
+		game.free()
+		return null
+	return game
+
+static func _exchange(lr: LocalRoom) -> String:
+	return str(Rules.parts_of(lr.host.state.dangers.records)[0]["state"])
+
+## Every door of the Ward as the host has it: the front doors, then the inner ones.
+static func _doors(ward: Variant) -> Array:
+	return [ward.requested_doors.duplicate(), ward.houses.map(func(h: Variant) -> Array: return Array(h.inner_open))]
+
+func test_f_at_the_crank_is_the_cranks(t: T) -> void:
+	var deck := Session.deck
+	Session.deck = Places.FULL
+	var game := _on_the_ward(t)
+	if game != null:
+		var lr := game.link.rc as LocalRoom
+		var ward: Variant = lr.host._ward_review
+		var rec: Dictionary = Rules.parts_of(lr.host.state.dangers.records)[0]
+		var hub := Rules.hub_of(rec)
+		var spot := Vector3.INF
+		for i in 400:
+			var at := Vector3(hub.x + 0.15 * float(i % 20 - 10), float(rec["y"]), hub.z + 0.15 * float(i / 20 - 10))
+			var eye := at + Vector3.UP * 1.65
+			var door: Array = ward._inner_door_near(at)
+			if eye.distance_to(hub) < Rules.REACH - 0.1 and ward.walk_clear(at, at) and ward._walls_clear(at + Vector3.UP, Vector3(hub.x, at.y + 1.0, hub.z)) and int(ward.hide_in_reach(at)[0]) < 0 \
+					and (int(door[0]) >= 0 or Rules.Weight.door_near(ward, at)):
+				spot = at
+				break
+		if t.check(spot.is_finite(), "somebody can stand with the crank and a door both in reach"):
+			game._ward_test_command(PackedStringArray(["wardat", str(spot.x), str(spot.y), str(spot.z)]))
+			_frames(game, 0.4)
+			_look(game, hub)
+			_frames(game, 0.3)
+			var was := _doors(ward)
+			t.eq(game.hud.prompt, WrongView.CRANK, "the look on the crank: the line says so")
+			_f(game, true)
+			for _k in 60:
+				_frames(game, 0.2)
+				if _exchange(lr) == "done":
+					break
+			_f(game, false)
+			_frames(game, 0.3)
+			t.eq([_exchange(lr), _doors(ward) == was], ["done", true], "F held to the end: it is through, and no door has moved")
+			_look(game, game.cam.global_position * 2.0 - hub)
+			_frames(game, 0.3)
+			t.check(game.hud.prompt in ["F   CLOSE DOOR", "F   OPEN DOOR"], "the look elsewhere: the door's line (%s)" % game.hud.prompt)
+		Input.action_release("use")
+		game.free()
+	Session.deck = deck
+
+func test_f_is_what_the_line_says(t: T) -> void:
+	var deck := Session.deck
+	Session.deck = Places.FULL
+	var game := _on_the_ward(t)
+	if game != null:
+		var lr := game.link.rc as LocalRoom
 		var ward: Variant = lr.host._ward_review
 		var button: Vector3 = ward.station
 		var h: Variant = ward.houses[ward.station_house]
@@ -99,8 +159,8 @@ func test_f_is_what_the_line_says(t: T) -> void:
 					if row[0] == "by the door":
 						worked = got[2] == 1
 		t.check(worked, "and by the door it is worked")
-	Input.action_release("use")
-	game.free()
+		Input.action_release("use")
+		game.free()
 	Session.deck = deck
 
 ## A place where the door and the button are both in reach and no hide is (its F comes first): with the button in sight and before the

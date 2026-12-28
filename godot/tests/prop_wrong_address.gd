@@ -37,6 +37,7 @@ const Protocol = preload("res://net/protocol.gd")
 const LocalRoom = preload("res://net/local_room.gd")
 const Roam = preload("res://sim/ward/roam.gd")
 const Route = preload("res://client/ward/route.gd")
+const RiggerGraph = preload("res://sim/ward/rigger_graph.gd")
 const View = preload("res://client/dangers/wrong_address_view.gd")
 
 const DT := 0.05
@@ -745,6 +746,104 @@ func test_the_button_is_heard_on_the_way(t: T) -> void:
 		t.check(under_way and at_door, "%s: heard under way %s and at the door %s, %.1f s off" % [seed, under_way, at_door, secs])
 	ways.sort()
 	t.note("from the last exchange to the button's door %.0f to %.0f s, %.0f in the middle" % [ways[0], ways[-1], ways[ways.size() / 2]])
+
+## F pressed on a crank with a door in reach is the crank's, on the host too, and held to the end; F pressed there with the look
+## elsewhere is the door's.
+func test_the_look_says_which(t: T) -> void:
+	var met := 0
+	for k in 2 if t.quick else 6:
+		var g := game(400 + 10 * k, ["a"], true, QUIET)
+		var w := g.ward()
+		var rec: Dictionary = g.recs()[0]
+		var hub := Rules.hub_of(rec)
+		var spot := Vector3.INF
+		for i in 400:
+			var at := Vector3(hub.x + 0.15 * float(i % 20 - 10), float(rec["y"]), hub.z + 0.15 * float(i / 20 - 10))
+			# (A front door: an inner one does not shut on whoever stands in it.)
+			if (at + Vector3.UP * EYE).distance_to(hub) < Rules.REACH and w.walk_clear(at, at) and w._walls_clear(at + Vector3.UP, Vector3(hub.x, at.y + 1.0, hub.z)) \
+					and int(w._inner_door_near(at)[0]) < 0 and int(w.hide_in_reach(at)[0]) < 0 and Rules.Weight.door_near(w, at):
+				spot = at
+				break
+		if not spot.is_finite():
+			continue
+		met += 1
+		g.go("a", spot, hub)
+		g.tick(4)
+		var was := w.requested_doors.duplicate()
+		g.crank("a", 0)
+		t.eq([g.states()[0], w.requested_doors == was], ["done", true], "Ward %d: cranked through, and the door is as it was" % k)
+		g.go("a", spot, spot * 2.0 - hub)
+		g.tick(4)
+		g.held["a"] = true
+		g.tick(4)
+		g.held.erase("a")
+		g.tick(4)
+		t.check(w.requested_doors != was, "Ward %d: the look elsewhere, it is the door's" % k)
+	t.check(met > 0, "(somebody can stand with both in reach)")
+
+## Whoever stands at a crank, and whoever goes the way they came when it is through, has had one of his sounds within its reach, and its
+## snap over, before any of him can be seen past the houses' walls (in whatever direction they look). How the crank stands back for it is
+## the screen's (test_wrong_address_view). Only what sounds near them is counted (CARRIES): his lair's own line, far down, is a help and no more.
+const SNAP := 0.3
+const CARRIES := 25.0
+
+static func _sees(boxes: Array, a: Vector3, b: Vector3) -> bool:
+	for row: Array in boxes:
+		var p: Vector3 = row[0].to_local(a)
+		var q: Vector3 = row[0].to_local(b)
+		for box: AABB in row[1]:
+			if box.intersects_segment(p, q) != null:
+				return false
+	return true
+
+func test_he_is_heard_before_he_is_seen(t: T) -> void:
+	var leads := PackedFloat32Array()
+	# The Wards where he has the least way to come first, as measured over these twenty-four.
+	var nearest := [21, 18, 12, 2, 19, 10, 7, 8]
+	for k: int in nearest.slice(0, 2) if t.quick else (range(24) if t.full else nearest):
+		for goes: bool in [false, true]:
+			var g := game(300 + 10 * k, ["a"])
+			var w := g.ward()
+			var boxes: Array = w.houses.map(func(h: House) -> Array: return [h, h.solid_boxes()])
+			var rec: Dictionary = g.recs()[0]
+			var stand := stand_of(rec)
+			var last: Array = Line.crossings(w, 0, int(rec["n"][Rules.HOUSE]))[-1]
+			var edge: Dictionary = w.layout.bridges[last[0]]
+			var far: Array = edge.path[0] if last[1] else edge.path[-1]
+			var way := Route.find(w, stand, Vector2(far[0], far[1]), 0.8, 25000, 0, null, far[2])
+			g.at("a", 0)
+			var t0 := g.now
+			g.ops["a"] = Rules.FIRST
+			g.held["a"] = true
+			var seen := -1.0
+			var i := 0
+			while g.now - t0 < 15.0 and seen < 0.0 and not g.taken("a") and str(g.host.state.phase) == "away":
+				g.tick()
+				if g.states().is_empty():
+					break   # (alone and taken: the floor is over)
+				if g.states()[0] == "done":
+					g.held.erase("a")
+					if goes and i < way.size():
+						g.bodies["a"] = (g.bodies["a"] as Vector3).move_toward(way[i], Stamina.WALK_SPEED * Game.STEP)
+						i += int((g.bodies["a"] as Vector3).distance_to(way[i]) < 0.01)
+				if w.roam.out():
+					var eye: Vector3 = g.bodies["a"] + Vector3.UP * EYE
+					var him: Array = RiggerGraph.spheres(w.roam.at, w.roam.turn).map(func(s: Array) -> Vector3: return s[0])
+					if him.any(func(p: Vector3) -> bool: return _sees(boxes, eye, p)):
+						seen = g.now - t0
+			if seen < 0.0:
+				continue
+			var first := INF
+			for type: String in ["ward_line_loaded", "ward_weight"]:
+				for e: Dictionary in g.events(type):
+					if Vector3(float(e["x"]), float(e["y"]), float(e["z"])).distance_to(stand) <= CARRIES:
+						first = minf(first, float(e["at"]) - t0 + SNAP)
+			leads.append(seen - first)
+			t.check(seen - first >= 0.3, "Ward %d, %s: in view after %.1f s, first heard at %.1f" % [k, "going" if goes else "standing", seen, first])
+	leads.sort()
+	t.check(leads.size() > 0, "(he came into view)")
+	if leads.size() > 0:
+		t.note("heard before he can be seen: %.1f s at the least, %.1f in the middle, %d times" % [leads[0], leads[leads.size() / 2], leads.size()])
 
 ## A climbing graph is kept under its own Ward's key, also where the host has begun another Ward's before (net/host.gd _begin_roam):
 ## found here, where the same floor was played three times over and his third visit read another Ward's houses.

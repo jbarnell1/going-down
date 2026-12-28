@@ -52,6 +52,8 @@
 # WA1, the wrong address (sim/dangers/wrong_address.gd), is the Hanging Ward's job in the same way, with no ask of its own. Its
 # name is the last of all, so it is placed after everything else of its floor.
 #
+# BL1, borrowed light (sim/dangers/borrowed_light.gd), is the Reactor's from the second visit on, with no ask of its own either.
+#
 # PZ5, the Playroom's playthings (sim/dangers/playthings.gd), an extra on EVERY floor of its place ("every": true), and
 # two asks of its own: work (its noise: so much of the Minder's anger, blamed on who made it) and earn (a share of the
 # floor's quota, onto the floor's amount, the day's and the tape of who earned it). Nobody works one while a count runs
@@ -76,6 +78,7 @@ const DangerFloor = Effects.DangerFloor
 const KINDS := {
 	&"badge_doors": "res://sim/dangers/badge_doors.gd",
 	&"bed_count": "res://sim/dangers/bed_count.gd",
+	&"borrowed_light": "res://sim/dangers/borrowed_light.gd",
 	&"breakers": "res://sim/dangers/breakers.gd",
 	&"counterweight": "res://sim/dangers/counterweight.gd",
 	&"failing_lights": "res://sim/dangers/failing_lights.gd",

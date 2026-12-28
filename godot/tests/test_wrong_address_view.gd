@@ -16,6 +16,8 @@ const WardView = preload("res://client/ward/view.gd")
 const WardFloor = preload("res://client/ward/floor.gd")
 const QuotaView = preload("res://client/quota_view.gd")
 const Sfx = preload("res://client/sfx.gd")
+const Api = preload("res://sim/dangers/api.gd")
+const Move = preload("res://sim/move.gd")
 const Weight = preload("res://tests/test_counterweight_view.gd")
 
 const SEED := "wa-1"
@@ -335,6 +337,112 @@ func test_it_steps_back_for_his_warning(t: T) -> void:
 	(b._ctx as Dictionary).erase("ward_node")
 	his.free()
 	b.free()
+
+## From every place within the crank's reach where somebody can stand, with nothing solid between: the look on it has it under F (the
+## line says so, and the host takes the hand), whatever door, winch or hide is in reach as well; the look away has not.
+func test_from_everywhere_in_reach(t: T) -> void:
+	var step := 0.1 if t.full else 0.2
+	var all := 0
+	var both := 0
+	var wrong: Array = []
+	var k := 0
+	var wards := 0
+	while wards < (60 if t.full else (3 if t.quick else 12)):
+		var seed := "wa-ways-%d" % k
+		k += 1
+		var w := Prop.ward_of(seed)
+		var recs := Prop.place_on(w, seed).map(func(r: Dictionary) -> Dictionary: return Prop._plain(r))
+		if recs.is_empty():
+			continue
+		wards += 1
+		recs[1]["state"] = "lit"
+		var b := DangersView.new()
+		_tree().root.add_child(b)
+		b.setup({"ward": w})
+		b.me = "a"
+		b.update({"r": recs}, 0.0, null, 0.016)
+		var tick := Api.Tick.new()
+		tick.ward = w
+		for i in 2:
+			var v := _of(b, i)
+			var hub := Rules.hub_of(recs[i])
+			var n := int(Rules.REACH / step) + 1
+			for x in range(-n, n + 1):
+				for z in range(-n, n + 1):
+					var at := Vector3(hub.x + step * x, float(recs[i]["y"]), hub.z + step * z)
+					var eye := at + Vector3.UP * 1.65
+					var d := hub - eye
+					if d.length() > Rules.REACH or not w.walk_clear(at, at) or v.walled_off(hub, eye, false):
+						continue
+					all += 1
+					both += int(Rules.Weight.door_near(w, at))
+					var yaw := atan2(-d.x, -d.z)
+					var pitch := atan2(d.y, Vector2(d.x, d.z).length())
+					var who := Api.Who.new()
+					who.up = true
+					who.body = Move.Body.make(at.x, at.z, 0, at.y)
+					who.yaw = yaw
+					v._held = false
+					var on := v.press_of(recs[i], {"at": eye, "yaw": yaw, "pitch": pitch, "level": 0})
+					v._held = false
+					var off := v.press_of(recs[i], {"at": eye, "yaw": yaw + PI, "pitch": pitch, "level": 0})
+					if on != [View.CRANK, Rules.FIRST + i] or not off.is_empty() or not Rules.may_crank(recs[i], who, tick):
+						wrong.append([seed, i, at])
+		b.free()
+	t.check(all > 100 * wards and both > 0, "(%d places in %d Wards, %d of them with a door, a winch or a hide in reach)" % [all, wards, both])
+	t.eq(wrong.size(), 0, "of %d places %s" % [all, wrong.slice(0, 4)])
+
+## His snap of a line is a click among the crank's own: the crank stands back for it at once, by enough, and comes back when it has been
+## heard; what of his sounds does not carry to this ear changes nothing; and his own are as they were.
+func test_the_crank_stands_back_for_him(t: T) -> void:
+	var recs := _recs("turning", "dead", 0.0, 10.0)
+	var b := _base(recs, 10.0)
+	var v := _of(b, 0)
+	var his := Weight.FakeWard.new()
+	_tree().root.add_child(his)
+	(b._ctx as Dictionary)["ward_node"] = his
+	var ht := 10.0
+	var run := func(secs: float) -> void:
+		var end := ht + secs
+		while ht < end - 1e-6:
+			ht += 1.0 / 60.0
+			b.update({"r": recs}, ht, null, 1.0 / 60.0)
+	run.call(0.3)
+	# As whoever cranks has it at the ear, 0.6 m from the hub: its level there, held at max_db.
+	var at_ear := func() -> float: return minf(v._grind.volume_db + linear_to_db(v._grind.unit_size / 0.6), v._grind.max_db)
+	var loud: float = at_ear.call()
+	var line: AudioStreamPlayer3D = his.view.load_sound
+	var was := [line.volume_db, line.max_db, line.unit_size, line.pitch_scale]
+	line.play()
+	run.call(0.06)
+	t.check(at_ear.call() <= loud - 18.0, "within 0.06 s the crank is %.0f dB down at the ear" % (loud - at_ear.call()))
+	t.check(line.playing and [line.volume_db, line.max_db, line.unit_size, line.pitch_scale] == was, "his own sound is as it was")
+	line.stop()
+	run.call(0.5)
+	t.check(absf(at_ear.call() - loud) < 0.1, "and then it is back (%.1f)" % (at_ear.call() - loud))
+	(b._ctx as Dictionary).erase("ward_node")
+	his.free()
+	b.free()
+
+## What the Ward says of his sounds: each of them while it sounds, at an ear it carries to.
+func test_the_ward_tells_of_every_sound_of_his(t: T) -> void:
+	var w := Prop.ward_of(SEED)
+	var view := WardView.new(hash(SEED) & 0x7fffffff, Vector3.ZERO, w.layout_wire())
+	view.own_hud = false
+	view.own_camera = false
+	view.own_environment = false
+	_tree().root.add_child(view)
+	t.eq(view.his_sound(Vector3.ZERO), INF, "nothing at first")
+	var at := Vector3(5, 0, 5)
+	var row := {"type": "ward_weight", "at": 1.0, "surface": "house", "x": at.x, "y": at.y, "z": at.z}
+	view.play_event(row)
+	t.check(view.his_sound(at + Vector3(0, 0, 18)) < View.HIS_TELLS, "his weight on a line, eighteen metres off")
+	t.eq(view.his_sound(at + Vector3(0, 0, 60)), INF, "not at sixty: nobody hears it there")
+	view.load_sound.stop()
+	t.eq(view.his_sound(at), INF, "nor when it is over")
+	view.play_event({"type": "ward_door_rattle", "at": 1.0, "house": 1, "door": 0, "x": at.x, "y": at.y, "z": at.z})
+	t.check(view.his_sound(at) < View.HIS_TELLS, "a door his hand rattles")
+	view.free()
 
 ## Which house the button is in is where the wire leads: the HUD says it from the moment the last exchange is through, and the
 ## button has no light before. Whoever walks there first is told why it does nothing. Without the job all of it is as it was.

@@ -332,6 +332,18 @@ is 18 m off, no line starts for that player, and one being said stops and is sai
 charge_heard). A player further off, or already down, hears the voice as ever. For 4 s after such a hold only a
 danger's own lines start; a player who is down by then does not hear the broken line again (client/announcer.gd CALM_MS).
 
+## The ring test's two returns (28 Dec)
+
+Two recordings at one loudness (assets_src/sfx/dangers/ring_test.py), to be told apart with the eyes shut: `full` is one steady note at
+392 Hz, over in 0.55 s; `low` a knock at about 220 Hz that comes back twice, weaker and lower, over a note that wavers, 1.95 s. Worked
+out from the files and the engine's distance rule, loudest 50 ms at the ear, dBFS (the garden's bed is -36):
+
+- The return alone: full -14 at 1 m, -17 at 4 m, -23 at 7 m; low -12, -15, -21. Before: -12 at 1 m, -21 at 4 m: no louder close by,
+  heard farther off.
+- A clink of the Groundskeeper's: -24 from 15 m, -19 from 10 m, -12 from 5 m; above 500 Hz, where his badges are, -30, -24 and -19.
+- While he can be heard the return stands back 12 dB: then -24 at 1 m and at most -45 above 500 Hz, 15 dB or more under his badges
+  even from 15 m. He is not touched. So by ear it can be told while he is away, and the gauge tells it always.
+
 ## Method
 
 Each WAV is decoded to mono 44.1 kHz with a 30 Hz high-pass, cut to its best part, silence trimmed, faded (4 ms in, 40-400 ms out), loops made seamless with an equal-power crossfade of their tail into their head, then normalised: files of 3 s and more by two-pass `loudnorm` (pass 1 measures; pass 2 with the measured values, `linear=true`, TP -1.5), shorter ones by the same linear gain from `ebur128` (loudnorm cannot gate them). Where the gain would push peaks past -1.5 dBTP a sample-peak limiter takes them down first. Encoded Ogg Vorbis q3; any encoder overshoot past -1.5 dBTP is taken off. Where loudnorm refused to stay linear, plain gain was used instead (never its dynamic mode).

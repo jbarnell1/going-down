@@ -5,10 +5,11 @@
 //   doRingTest(cmd, wait, { plan, log, at, now, turn, gaze, along, pace, until, parked, stays }) -> { ok, why, struck, came, prompts, seconds }
 // `at(stage, record)` is called at each step (mark, tag, struck, aside, back, read, hung); `now`, `turn`, `gaze` and `along` are a film's own clock
 // and looks (tools/film.mjs). `until`: stop once so many trunks are read. `parked`: he is kept far off (a check of the job alone). `stays`:
-// it stands at the first trunk until the needle swings.
+// it stands at the first trunk until the needle swings. `returns` (with `parked`): each return is heard from some metres off, the gauge read
+// after it, and no tag hung, so that two trunks (`until`: 2) come one after the other.
 const CELL = 2, MARKED = 62, STAND = 1.1, KEEPS_OFF = 3.6, AWAY = 5;
 
-export async function doRingTest(cmd, wait, { plan, log = () => {}, at = async () => {}, now = Date.now, turn = null, gaze = null, along = null, pace = 3, until = 0, parked = false, stays = false, wrong = false }) {
+export async function doRingTest(cmd, wait, { plan, log = () => {}, at = async () => {}, now = Date.now, turn = null, gaze = null, along = null, pace = 3, until = 0, parked = false, stays = false, wrong = false, returns = false }) {
   const json = async (c) => JSON.parse(await cmd(c));
   const t0 = now(), prompts = new Set();
   let struck = 0, came = 0, was = null;
@@ -185,6 +186,24 @@ export async function doRingTest(cmd, wait, { plan, log = () => {}, at = async (
       if (!(await wary(cellOf(spot(v[i], STAND))))) { const q = await json('state'); return answer(false, `not back at tag ${i + 1} (${q.me.status} at ${q.me.x.toFixed(0)} ${q.me.z.toFixed(0)}, he is ${flat(q.orderly, v[i]).toFixed(1)} m from it)`); };
       await stand(v[i]);
     }
+    if (returns) {
+      const c = cellOf(place), off = [];
+      for (let y = c[1] - 4; y <= c[1] + 4; y++) for (let x = c[0] - 4; x <= c[0] + 4; x++) {
+        const d = open(x, y) ? flat(mid([x, y]), place) : 0;
+        if (d >= 3.5 && d < 7 && Math.abs(plan.liftDist[y * plan.width + x] - plan.liftDist[c[1] * plan.width + c[0]]) <= 3) off.push([x, y]);
+      }
+      off.sort((a, b) => flat(mid(a), place) - flat(mid(b), place));
+      if (off.length) await walk(off[0], { speed: 2.4 });
+      const g = spot(v[i], 0.17);
+      if (turn) await turn({ x: g.x, y: 1.4, z: g.z });
+      await at('aside', v[i]);
+      const heard = now() + 12000;
+      do { await wait(84); v = await tags(); } while (v[i].state !== 'read' && now() < heard);
+      await at('return', v[i]);
+      await wait(2600);
+      await walk(cellOf(spot(v[i], STAND)), { speed: 2.4 });
+      await stand(v[i]);
+    }
     const end = now() + 12000;
     do { await wait(120); v = await tags(); } while (v[i].state !== 'read' && now() < end);
     if (v[i].state !== 'read' || v[i].n[1] < 0) return answer(false, `tag ${i + 1} never answered`);
@@ -192,7 +211,7 @@ export async function doRingTest(cmd, wait, { plan, log = () => {}, at = async (
     log(`tag ${i + 1} reads ${v[i].n[1]}`);
     if (until && i + 1 >= until) return answer(true, 'as far as asked');
     if (v[i].n[1] < MARKED && wrong && i === 0) { await hold(i, 'hung'); await at('fell', v[i]); }
-    if (v[i].n[1] >= MARKED) {
+    if (v[i].n[1] >= MARKED && !returns) {
       if (!(await hold(i, 'hung'))) return answer(false, `the tag did not hold (${JSON.stringify(await json('lock look'))})`);
       await at('hung', v[i]);
       return answer(true, 'the tag hangs');

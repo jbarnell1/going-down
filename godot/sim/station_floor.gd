@@ -204,6 +204,12 @@ class StationFloor:
 	var seek_fix: bool = false
 	## RX4 (see the header): set by the run from its engine_solid. Off: the four walk through the engine.
 	var engine_solid: bool = false
+	## BL1: set by the run from the floor's job (sim/dangers/borrowed_light.gd): no light where the panel is, so it takes no fuse.
+	var panel_dark: bool = false
+	## BL1: with that job in the cut the lamps that count are those that burn (`burning`, their x and z, set by the run each tick
+	## from what the screens draw them by), not the plan's emergency ones.
+	var lamps_follow: bool = false
+	var burning := PackedVector2Array()
 
 	func copy() -> StationFloor:
 		var c := StationFloor.new()
@@ -235,6 +241,9 @@ class StationFloor:
 		c.seq_t = seq_t
 		c.seek_fix = seek_fix
 		c.engine_solid = engine_solid
+		c.panel_dark = panel_dark
+		c.lamps_follow = lamps_follow
+		c.burning = burning
 		return c
 
 ## One player as the rules see them this tick.
@@ -365,7 +374,7 @@ static func step(st: StationFloor, crew: Array[Crew], t: float, dt: float, tunin
 		if st.power == Power.EMERGENCY and st.holder.is_empty() and _flat(st.fuse, c.body) < USE_REACH:
 			st.holder = c.id
 			action = "fuseTaken"
-		elif st.power == Power.EMERGENCY and st.holder == c.id and _flat(st.cabinet, c.body) < USE_REACH:
+		elif st.power == Power.EMERGENCY and st.holder == c.id and not st.panel_dark and _flat(st.cabinet, c.body) < USE_REACH:
 			st.power = Power.RESTORED
 			st.holder = ""
 			st.fuse_uses += 1
@@ -553,7 +562,7 @@ static func _noises_drawn(st: StationFloor, crew: Array[Crew], t: float, tuning:
 ## reactor.hear_walk (straight distance, through walls: only while they move); a creep, never. It sees them with a
 ## clear line (eye to chest) within reactor.sight_dark in the emergency light (reactor.sight_lit once the power is
 ## back), at least reactor.sight_glow when their lamp is on, they carry the glowing tape or stand within
-## reactor.lamp_glow of an emergency lamp, and no further than reactor.sight_creep while they creep.
+## reactor.lamp_glow of an emergency lamp (BL1: of a lamp that burns), and no further than reactor.sight_creep while they creep.
 static func senses_player(st: StationFloor, b: Body4, crawl: bool, c: Crew, moving: bool, tuning: Settings.Values) -> bool:
 	if c.body.level != b.body.level:
 		return false
@@ -592,6 +601,11 @@ static func senses_player(st: StationFloor, b: Body4, crawl: bool, c: Crew, movi
 
 static func _under_lamp(st: StationFloor, at: Move.Body, r: float) -> bool:
 	if r <= 0.0:
+		return false
+	if st.lamps_follow:
+		for q in st.burning:
+			if M.hypot2(q.x - at.x, q.y - at.z) <= r:
+				return true
 		return false
 	for l: Dictionary in st.plan.station.get("lamps", []):
 		if bool(l.get("emergency", false)):

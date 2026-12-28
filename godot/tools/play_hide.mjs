@@ -8,9 +8,11 @@
 //     snapshot, 0.05 s);
 //   - both hide in the ball pit (F, the slow way): each is inside on both screens, sat back, and sees the
 //     other drawn inside it;
-//   - the bell: the Voice bus peaks once a second through the count (and Master with it: it is heard);
+//   - the bell: the Voice bus peaks once a second through the count (and Master with it: it is heard). Bob has HINTS off
+//     for it: "It is hunting now. I would not run." is said on the same bus 2 s into the search, and its words count as strokes;
 //   - Ann climbs out and stands in its view: she is found by sight at 1.0 s on both screens; the catch
-//     fills her screen with its mask; she wakes at the party table in a paper hat;
+//     fills her screen with its mask (the Minder's own figure, its face at her lens: client/caught_scene.gd); she wakes at
+//     the party table in a paper hat;
 //   - after the count, Bob walks: the health bar shows, equal to the host's number for that snapshot
 //     (Ann's screen's copy of it), falling at the printed rate;
 //   - in another hide, peeking, the camera turns only within the gap;
@@ -141,6 +143,7 @@ try {
   let b = await until(B.state, inGame, 30000);
   await A.cmd('click');
   await B.cmd('click');
+  await B.cmd('hints off');   // (kept by nobody: auto=1 saves no setting)
   a = await until(A.state, (s) => s.phase === 'unloading' && s.client.doors > 0.95, 30000);
   b = await until(B.state, (s) => s.phase === 'unloading' || s.phase === 'away', 30000);
   const idA = a.me.id;
@@ -248,6 +251,7 @@ try {
   let foundA = null;
   let foundB = null;
   let catchShot = false;
+  let smile = {};
   let steer = 0;
   const t4 = Date.now();
   while (Date.now() - t4 < 32000) {
@@ -257,14 +261,17 @@ try {
     const rb = row(b, idA);
     if (!foundA && ra && ra.status !== 'ok') foundA = { ...ra };
     if (!foundB && rb && rb.status !== 'ok') foundB = { ...rb };
+    // Its own figure, drawn, its face as near the lens as the scene brings it: three quarters of the picture's height.
+    const sc = a.client.caughtScene ?? {};
+    if (sc.on) smile = { kind: sc.kind, own: sc.own, shown: sc.shown, skinned: sc.skinned, dist: Math.min(smile.dist ?? 99, sc.dist) };
+    if (!catchShot && sc.on && sc.kind === 'minder' && sc.own && sc.shown && sc.skinned > 0 && sc.dist > 0 && sc.dist <= 0.3) { catchShot = true; await A.shot('05-found-the-mask-fills-the-screen.png'); }
     if (foundA && foundB && a.mySeek?.status === 'taken') break;
-    if (a.mySeek?.status === 'found' && !catchShot && a.hide.catch > 0.7) { catchShot = true; await A.shot('05-found-the-mask-fills-the-screen.png'); }
     const o = b.orderly;
     if (!bobPeekShot && b.mySeek?.phase === 'inside' && o.pose && o.distance < 12 && o.distance > 7) {
       await B.cmd('peek 1');
       await B.cmd(`face ${o.x} ${o.z} ${o.pose.y + 1.5}`);
-      await sleep(250);
-      const bb = await B.state();
+      // (The host's answer comes over his link and back: 0.64 s.)
+      const bb = await until(B.state, (s) => s.mySeek?.peek === true, 1200, 30);
       if (bb.mySeek?.peek && (bb.mySeek?.gap ?? 0) < 0.8) { await B.shot('03-peeking-the-minders-mask.png'); bobPeekShot = true; }
       await B.cmd('peek 0');
     }
@@ -294,7 +301,7 @@ try {
   a = await A.state();
   b = await B.state();
   check('FOUND YOU, ANN! on both screens', a.captions.includes('FOUND YOU, ANN!') && b.captions.includes('FOUND YOU, ANN!'), `A: ${a.captions.slice(-4).join(' / ')}; B: ${b.captions.slice(-4).join(' / ')}`);
-  check('the catch: her screen filled with its mask', catchShot, `catch ${a.hide.catch}`);
+  check('the catch: her screen filled with its mask', catchShot, `its scene ${JSON.stringify(smile)}`);
   check('Bob peeked at it coming, its mask in view, and was not found', bobPeekShot && b.mySeek?.status === 'ok', `Bob ${b.mySeek?.status}, gap ${b.mySeek?.gap}`);
   a = await until(A.state, (s) => s.mySeek?.status === 'taken', 15000);
   await sleep(1500);

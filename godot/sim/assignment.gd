@@ -16,10 +16,11 @@ const Signatures = preload("res://sim/dangers/signatures.gd")
 const TrackGap = preload("res://sim/dangers/track_gap.gd")
 const TrunkTags = preload("res://sim/dangers/trunk_tags.gd")
 const WrongAddress = preload("res://sim/dangers/wrong_address.gd")
+const BorrowedLight = preload("res://sim/dangers/borrowed_light.gd")
 const Effects = preload("res://sim/dangers/effects.gd")
 
 ## The kinds that are jobs.
-const JOBS: Array[StringName] = [&"bed_count", &"signatures", &"track_gap", &"trunk_tags", &"wrong_address"]
+const JOBS: Array[StringName] = [&"bed_count", &"signatures", &"track_gap", &"trunk_tags", &"wrong_address", &"borrowed_light"]
 
 ## What the signs say of each: its name, the lift's panel while it is open (short, so its two rows are drawn tall; client/lift.gd
 ## quota_layout), and a call refused for it.
@@ -29,6 +30,7 @@ const WORDS := {
 	&"track_gap": ["MISSING PIECE", "TRACK NOT DONE.", "MISSING PIECE NOT DONE."],
 	&"trunk_tags": ["RING TEST", "TAG NOT HUNG.", "THE RING TEST IS NOT DONE."],
 	&"wrong_address": ["CALL LINE", "CALL LINE DEAD.", "THE CALL LINE IS DEAD."],
+	&"borrowed_light": ["BORROWED LIGHT", "POWER NOT BACK.", "THE POWER IS NOT BACK."],
 }
 
 ## The floor's job as its records have it, or {}: {job, done, part, of} (how far along, of how much) and what its own
@@ -38,7 +40,7 @@ static func of(records: Array) -> Dictionary:
 	if reg.is_empty():
 		var parts := Signatures.parts_of(records)
 		if parts.is_empty():
-			for other: Callable in [_track, _ring, _line]:
+			for other: Callable in [_track, _ring, _line, _light]:
 				var job: Dictionary = other.call(records)
 				if not job.is_empty():
 					return job
@@ -77,6 +79,13 @@ static func _line(records: Array) -> Dictionary:
 	var through := WrongAddress.done_of(parts)
 	return {"job": &"wrong_address", "done": through == parts.size(), "part": through, "of": parts.size(), "exchanges": parts}
 
+## Borrowed light: `part` is the section with light, 0 to 2, or -1 while all have it.
+static func _light(records: Array) -> Dictionary:
+	var levers := BorrowedLight.levers_of(records)
+	if levers.is_empty():
+		return {}
+	return {"job": &"borrowed_light", "done": str(BorrowedLight.newest(levers)["state"]) == "done", "part": BorrowedLight.lit(levers), "of": 3, "levers": levers}
+
 static func of_floor(d: Effects.DangerFloor) -> Dictionary:
 	return of(d.records) if d != null else {}
 
@@ -102,6 +111,8 @@ static func line(job: Dictionary) -> String:
 		return title(job) + " DONE"
 	if job["job"] == &"track_gap":
 		return "PIECE DROPPED" if str(job["elbow"]["state"]) == "lying" else ["PIECE MISSING", "PIECE FOUND", "PIECE FITTED"][job["part"]]
+	if job["job"] == &"borrowed_light":
+		return "LIGHT IN " + ("A B C" if int(job["part"]) < 0 else BorrowedLight.LETTERS[int(job["part"])])
 	return {&"signatures": "SIGNED %d/%d", &"trunk_tags": "TRUNKS STRUCK %d/%d", &"wrong_address": "EXCHANGES %d/%d"}.get(job["job"], "BANDS READ %d/%d") % [job["part"], job["of"]]
 
 ## What the call panel says when only the job is missing, and when the pay is too.

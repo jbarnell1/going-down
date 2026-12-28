@@ -2556,6 +2556,13 @@ func charge_near() -> bool:
 			break
 	return GroundskeeperView.comes_for(o, heard, link.my_id(), Vector3(float(me["x"]), 0.0, float(me["z"])))
 
+## PO2: whether this player keeps F down on something a hand works, or stands before a thing of the floor's open job.
+func job_at_hand() -> bool:
+	if dangers_view == null or not is_instance_valid(dangers_view):
+		return false
+	return dangers_view.holding and dangers_view.press >= 0 \
+		or HintCues.at_a_job(job_view.job, snap.get("me", {}), null if announcer.late_floor == "ward" else link.plan)
+
 ## PZ1: F at the two-view lock: asks the host to work the thing the prompt is about (sim/dangers/lens_lock.gd). False when
 ## the prompt on screen is not the lock's.
 func press_lock() -> bool:
@@ -3631,6 +3638,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	announcer.hold_chatter = reel != null or (deck != null and deck.has_method("playing") and deck.playing())
 	announcer.hold_all = warned() or charge_heard()   # BC2, AV7A
 	announcer.hold_start = charge_near()   # PO1
+	announcer.at_a_job = job_at_hand()   # PO2
 	announcer.me_down = str(me.get("status", "ok")) != "ok"
 	announcer.catch_on = _noise_on() or (caught_scene != null and bool(caught_scene.call(&"playing", now)))
 	announcer.under_the_smile(_picture_held(now))   # AV7A
@@ -4124,6 +4132,7 @@ func _ward_frame(_dt: float) -> void:
 		if not drawn.is_empty():
 			ward["rigger"] = drawn
 	_ward_floor.can_call = bool((snap.get("me", {}) as Dictionary).get("canCall", false))
+	_ward_floor.f_taken = dangers_view != null and is_instance_valid(dangers_view) and dangers_view.press >= 0 and hud.prompt == dangers_view.press_prompt
 	_ward_floor.line_dead = JobView.missing_in(latest.get("dangers"))   # WA1: which house the button is in is said once its line is connected
 	_ward_floor.update(ward, host_now, link.my_id(), feet, latest["players"], c.events, link.names(), cam.global_transform, self)
 	# POL-C: placed in the Ward's lift (the arrival), face out of its doors as on every other floor (client/play_link.gd
@@ -4557,6 +4566,8 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 	dangers_view.flares = flare_view.lights
 	dangers_view.resident = (s.get("orderly", {}) as Dictionary).get("pose") if s.get("orderly") is Dictionary else null   # PZ5
 	dangers_view.counting = hide_view != null and hide_view.count_phase in ["hide", "seek"]   # PZ5
+	dangers_view.searching = hide_view != null and hide_view.count_phase == "seek"   # PO2
+	dangers_view.hidden = my_hide is Dictionary and str((my_hide as Dictionary)["phase"]) == "inside"
 	dangers_view.update(dg, float(s.get("hostNow", 0.0)), feet, dt)
 
 ## DG0: the down screen's words for a danger's pinned player (sim/dangers.gd pins): the helper's prompt says cut down

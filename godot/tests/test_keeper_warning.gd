@@ -10,8 +10,10 @@
 #   6. After any such hold (announcer.gd hold_all): the danger's own lines at once, the rest CALM_MS later; for a player
 #      who is down by then what was broken off is dropped, and the rest waits until CALM_MS after the catch's scene.
 #   7. No chatter begins while he is on his way to this player (announcer.gd hold_start, from the host's own word): from
-#      the tilt for a noise of theirs, or from his first step at them, to the clink. Danger's own lines do begin, what is
-#      being said goes on, and with him bound elsewhere the voice is as ever.
+#      the tilt for a noise of theirs, or from his first step at them, to the clink. Danger's own lines do begin, and with
+#      him bound elsewhere the voice is as ever.
+#   8. What is being said as he turns to them goes down in a quarter of a second and is over before the clink, voice and
+#      caption (announcer.gd _turn_step), and is said again after it all. Danger's own lines go on.
 # How loud each is over the player's own feet was measured on the recorded buses: MIX.md, "The Arboretum's warning".
 extends RefCounted
 
@@ -240,16 +242,26 @@ func _over_a_line(t: T, near: bool) -> void:
 	t.eq(str(a.current.get("id", "")), "ride_3", "%s: a line is being said" % said)
 	k = game.link.rc.host.state.garden.keeper   # the rules make a new one every tick
 	var goal := here if near else Move.Body.make((at[1].x + 0.5) * 2.0, (at[1].y + 0.5) * 2.0, 0, 0.0)
-	var none: Array[Dictionary] = []
-	Hearing._tilt(k, Noises.Sound.make("", goal.x, goal.z, 0, 18.0, &"whistle"), none, null)
+	var word: Array[Dictionary] = []   # (it goes to the screen the way every event does)
+	Hearing._tilt(k, Noises.Sound.make("", goal.x, goal.z, 0, 18.0, &"whistle"), word, null)
+	game.link.client().events.append_array(word)
 	var over := 0
 	var held := 0
 	var leaned := 0
 	var before := false
 	var asked := false
+	var own: float = a.player.volume_db
+	var lower := 0
+	var over_before := false
+	var still := 0
 	for i in 900:
+		var quiet: bool = not a.speaking() and game.hud.subtitle == ""
 		Frames._frames(game, 1)
 		var keeper: KeeperView = game.orderly
+		still = still + 1 if quiet and held == 0 else (0 if held == 0 else still)
+		lower += int(a.speaking() and a.player.volume_db < own - 1.0)
+		if keeper.charge and held == 0:
+			over_before = quiet
 		if keeper._anim == "tilt" and not a.current.is_empty():
 			before = true
 		if keeper.charge and game.charge_heard():
@@ -265,8 +277,10 @@ func _over_a_line(t: T, near: bool) -> void:
 				over += 1
 		elif held > 0 or (not near and game.link.rc.host.state.garden.keeper.mode == &"sweep"):
 			break
-	t.check(before, "%s: it goes on while he only tilts his head" % said)
 	if near:
+		t.check(lower >= 3 and over_before, "%s: it goes down as he turns (%d frames) and is over before his first clink (%s)" % [said, lower, over_before])
+		t.note("silent for %.2f s of the game's time before the clink" % (still / 60.0))
+		t.eq(a.player.volume_db, own, "%s: and the voice has its level again" % said)
 		t.check(leaned >= 60 and held > leaned + 60, "%s: held from his first clink into the lean (%d frames, %d of them the lean)" % [said, held, leaned])
 		t.eq(over, 0, "%s: and not a word or caption over it" % said)
 		var over_at: int = a._ms()
@@ -284,6 +298,7 @@ func _over_a_line(t: T, near: bool) -> void:
 		t.check(a.history.any(func(h: Dictionary) -> bool: return h.moment == "taken"), "and the one that waited")
 		t.eq(early, 0, "but not in the first %d ms" % Announcer.CALM_MS)
 	else:
+		t.check(before and lower == 0, "%s: it goes on, as loud, while he tilts his head" % said)
 		t.eq(held, 0, "%s: nothing is held" % said)
 		t.eq(a.history.filter(func(h: Dictionary) -> bool: return h.id == "ride_3").size(), 1, "%s: the line was not broken off" % said)
 	game.free()
@@ -375,9 +390,12 @@ func test_what_a_coming_holds_back_and_what_it_leaves(t: T) -> void:
 	a.request("ride", Announcer.EXPIRE_LONG_MS, "", "ride_1")
 	a.update()
 	a.hold_start = true
-	_run(a, 700)
-	t.eq(str(a.current.get("id", "")), "ride_1", "a line being said goes on")
-	t.check(not a.hush(), "and is not hushed for a new one")
+	t.check(not a.hush(), "a line being said is not hushed for a new one")
+	_run(a, Announcer.FADE_MS)
+	t.eq([str(a.current.get("id", "")), a.shown()], ["ride_1", str(a.lines["ride_1"].plain)], "it goes down first")
+	_run(a, 50)
+	t.eq([a.current, a.shown()], [{}, ""], "and is over a quarter of a second after he turned, its caption with it")
+	t.check(a.queue.any(func(q: Dictionary) -> bool: return str(q.id) == "ride_1"), "it waits to be said again")
 	a.request("arrived", 2000)
 	a.deal_say("Words with no recording.")
 	var seen: Array = []
@@ -387,7 +405,17 @@ func test_what_a_coming_holds_back_and_what_it_leaves(t: T) -> void:
 	a.hold_start = false
 	_run(a, 600, seen)
 	t.eq(_times(a, "arrived"), 1, "when he has gone elsewhere it is said, and not after a calm")
+	_run(a, 12000, seen)
+	t.eq(_times(a, "ride"), 2, "and then the one he broke off, from its start")
 	t.check(seen.any(func(x: String) -> bool: return x.contains("Words with no recording.")), "the dealt one too")
+	a.free()
+	a = preload("res://tests/test_intercom.gd").new()._make("danger")
+	a.place = "arboretum"
+	a.request("taken", Announcer.EXPIRE_LONG_MS)
+	a.update()
+	a.hold_start = true
+	_run(a, 700)
+	t.eq(str(a.current.get("moment", "")), "taken", "a danger's own line goes on")
 	a.free()
 	a = preload("res://tests/test_intercom.gd").new()._make("a brief")
 	a.brief("THE JOB")

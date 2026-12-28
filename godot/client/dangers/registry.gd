@@ -5,6 +5,7 @@ extends RefCounted
 const VIEWS := {
 	&"badge_doors": "res://client/dangers/badge_doors_view.gd",
 	&"bed_count": "res://client/dangers/bed_count_view.gd",
+	&"borrowed_light": "res://client/dangers/borrowed_light_view.gd",
 	&"breakers": "res://client/dangers/breakers_view.gd",
 	&"counterweight": "res://client/dangers/counterweight_view.gd",
 	&"failing_lights": "res://client/dangers/failing_lights_view.gd",

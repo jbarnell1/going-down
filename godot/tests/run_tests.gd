@@ -218,6 +218,8 @@ const FILES: Array[String] = [
 	"prop_signatures", "test_danger_signatures", "test_signatures_view", "test_former_marks",
 	# WA1 wrong_address, the Hanging Ward's required job
 	"prop_wrong_address", "test_danger_wrong_address", "test_wrong_address_view", "test_ward_button",
+	# BL1 borrowed_light, the Reactor's required job
+	"prop_borrowed_light", "test_danger_borrowed_light", "test_borrowed_light_view",
 	# WALL1: no puzzle is worked through a wall
 	"prop_reach",
 	# SPD1: hides, badge doors and messages worked out faster, to the same end
@@ -301,6 +303,7 @@ const FILES: Array[String] = [
 	# UX1: a brand-new player's first five minutes (arrival facing, one-time key prompts, goal lines, fits at 640x360).
 	"test_new_player",
 	"test_first_night_lines",
+	"test_line_moments",
 	"test_warm_floor",
 	# SPD3: a floor made on the ride, a little a frame, is the very floor made in one go; dropped, nothing of it is left.
 	"test_build_ahead",

@@ -64,6 +64,9 @@ const LIFT_TO := 55.0
 const SWAY := 9.0
 const SWAY_TIME := 1.3
 const SWAY_CALMS := 2.0
+## PO2: how much further back (dB) the clap and the open gap's rattle stand for somebody who sits in a hide while the Minder searches: they listen for him.
+## For them alone, and it comes and goes with _hush, in a third of a second.
+const HIDDEN_DB := 14.0
 const DOOR_BALL := Vector3(0.12, 0.83, 0.19)
 ## The elbow in its tray, in its carrier's own hand from their camera, in a friend's hands from their feet, on the floor.
 const IN_TRAY := Vector3(0.0, 0.925, 0.165)
@@ -214,6 +217,11 @@ static func door_angle(age: float) -> float:
 ## How many parts of claps there were by then.
 static func _clap_of(age: float) -> int:
 	return 0 if age < 0.0 else floori(age / CLAP_EVERY) * CLAP.size() + CLAP.filter(func(at: float) -> bool: return at <= fposmod(age, CLAP_EVERY)).size()
+
+## PO2: (see HIDDEN_DB.)
+func _count_quiet() -> float:
+	var searched: bool = base != null and base.get("hidden") == true and base.get("searching") == true
+	return super() + (HIDDEN_DB if searched else 0.0)
 
 # --- every frame ------------------------------------------------------------------------------------------------------
 

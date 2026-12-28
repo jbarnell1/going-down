@@ -182,8 +182,9 @@ const WARD_LINES := {
 }
 const WARD_PRIORITY := 3
 ## Lines whose words are no longer true anywhere: "Welcome back to the surface" (the prison is under the lid) and
-## "storage halls" (there are none). Kept as recordings, never dealt.
-const RETIRED := ["banked_3", "ride_2"]
+## "storage halls" (there are none). PO2: and one that says how the Minder finds people, which is for a crew to find out.
+## Kept as recordings, never dealt.
+const RETIRED := ["banked_3", "ride_2", "hint_play_no_run_2"]
 ## AV7A: "keep your arms, legs and hopes inside the car. Going down shortly" was one of the greetings, and a greeting is
 ## said as the doors open: the crew walked off under it. It is a line of the ride down, said only while the car is shut:
 ## it starts early enough to be over when the doors open (IN_THE_CAR, _in_time), or another ride line is said instead.
@@ -258,8 +259,20 @@ var hold_chatter := false
 ## kind starts, and one being said stops and is said again afterwards.
 var hold_all := false
 ## PO1: something is on its way to this player and its warning comes any moment (client/main.gd charge_near): no chatter
-## begins, by voice or as a dealt line; its life stands still. What is being said goes on, and HOLD_EXEMPT starts.
+## begins, by voice or as a dealt line; its life stands still. What is being said fades (_turn_step), and HOLD_EXEMPT starts.
 var hold_start := false
+## PO2: this player works something by hand, or stands before a thing of the floor's open job (client/main.gd, each frame;
+## client/hint_cues.gd at_a_job): the lines of WAITS_FOR_JOB begin only JOB_AFTER_MS after that, so that the stamp is heard.
+## client/hint_cues.gd asks for them then, if what they are about is before the player still.
+const WAITS_FOR_JOB: Array[String] = ["hint_hide"]
+const JOB_AFTER_MS := 1500
+var at_a_job := false
+## PO2: this player sits in a hide that is furniture (client/hint_cues.gd): only then is "we do not pay for furniture" dealt.
+var in_furniture := false
+var _job_until := -1
+
+func job_holds() -> bool:
+	return at_a_job or _ms() < _job_until
 ## AV7A: after such a hold only the HOLD_EXEMPT moments may start for CALM_MS; everything else waits, its life standing
 ## still, so that no old line comes back over a strike. And for a player who is down, taken or out by then (me_down) the
 ## lines the hold broke off are dropped, not repeated, and the rest wait until CALM_MS after the catch's scene (catch_on)
@@ -1247,7 +1260,7 @@ func line_ok(id: String) -> bool:
 	# The fifth BANK refusal says only "the quota", just after floor quota let the crew call.
 	if day_lock_on and id == "bank_refused_5":
 		return false
-	if RETIRED.has(id):
+	if RETIRED.has(id) or (id == "hint_hide_idle_2" and not in_furniture):
 		return false
 	# PO1: "works when the floor quota is met. Not before." is not all of it while the floor's job is open.
 	if id == "hint_call_dead_1" and job_missing:
@@ -1350,6 +1363,9 @@ func under_the_smile(on: bool) -> void:
 func update() -> void:
 	var now := _ms()
 	_hold_step(now)
+	_turn_step(now)
+	if at_a_job:
+		_job_until = now + JOB_AFTER_MS
 	if fake and not current.is_empty() and now >= int(_fake_until["main"]):
 		_on_finished()
 	# What is due: hints asked for later, and hints waiting for a count line to end.
@@ -1427,14 +1443,7 @@ func update() -> void:
 					q["expires"] = int(q.expires) + (now - _held_last)
 		_held_last = now
 		if held and not current.is_empty() and not _may_speak_held(str(current.moment)):
-			var again := current.duplicate()
-			again.erase("undo")
-			again["expires"] = now + EXPIRE_LONG_MS
-			if hold_all:
-				again["held_cut"] = true
-			_cut()
-			queue.append(again)
-			_sort_queue()
+			_put_back(now, hold_all)
 	else:
 		_held_last = -1
 	# VC2: the hush's silence: nothing starts until it is over; then its caption goes.
@@ -1459,6 +1468,8 @@ func update() -> void:
 		if (held or hold_start) and not _may_speak_held(str(q.moment)):
 			continue
 		if bool(q.get("after_search", false)) and busy:
+			continue
+		if WAITS_FOR_JOB.has(str(q.moment)) and job_holds():
 			continue
 		if bool(q.get("hint", false)) and hints.may_start(str(q.moment), now, place, busy, count_ctx) != "":
 			continue
@@ -1499,6 +1510,47 @@ func update() -> void:
 		subtitle += "\n" + str(next.caption2)
 	history.append({"id": next.id, "moment": next.moment, "at": now, "end": -1, "hint": bool(next.get("hint", false))})
 
+## The line being said stops and waits its turn again. `broken`: a danger broke it off (_hold_step drops it for the downed).
+func _put_back(now: int, broken: bool) -> void:
+	var again := current.duplicate()
+	again.erase("undo")
+	again["expires"] = now + EXPIRE_LONG_MS
+	if broken:
+		again["held_cut"] = true
+	_cut()
+	queue.append(again)
+	_sort_queue()
+
+## PO2: what is being said as he turns to this player (hold_start) goes down over FADE_MS and then waits, voice and caption,
+## as a line does that his first clink breaks off (hold_all): so no cut word runs into the clink. A line that may start on
+## his way (HOLD_EXEMPT) goes on. A caption with no voice stays: nothing on the screen tells of him.
+const FADE_MS := 250
+var _fade_at := -1
+var _fade_db := {}   # player -> its own level
+
+func _turn_step(now: int) -> void:
+	var line := not current.is_empty() and not HOLD_EXEMPT.has(str(current.moment))
+	var clip := _busy("clip")
+	if _fade_at < 0:
+		if not hold_start or hold_all or not (line or clip):
+			return
+		_fade_at = now
+		for p: AudioStreamPlayer in [player if line else null, clip_player if clip else null]:
+			if p != null:
+				_fade_db[p] = p.volume_db
+	if now - _fade_at < FADE_MS and not hold_all:
+		for p: AudioStreamPlayer in _fade_db:
+			p.volume_db = float(_fade_db[p]) + linear_to_db(maxf(0.001, 1.0 - float(now - _fade_at) / FADE_MS))
+		return
+	_fade_at = -1
+	if line:
+		_put_back(now, true)
+	if clip:
+		_break_clip(now)
+	for p: AudioStreamPlayer in _fade_db:
+		p.volume_db = _fade_db[p]
+	_fade_db.clear()
+
 ## BC2: the floor's required job in two lines with no voice (client/job_view.gd): once nothing has been said or shown for
 ## BRIEF_AFTER_MS, so after the greeting and never under it; it stands alone, and chatter waits for it. A danger's line may
 ## still speak: then it goes, and comes back whole when that is over. "" takes it away.
@@ -1533,15 +1585,7 @@ func _calming(now: int) -> bool:
 ## (update): a dealt line and its clip (they come back whole), a hush, and a caption with no voice (it stands still).
 func _hold_step(now: int) -> void:
 	if hold_all and not _holding:
-		if now < _deal_until:
-			_deal_lines.push_front(_deal_caption)
-			_deal_ids.push_front(_deal_id)
-			_deal_until = 0
-			_deal_cut = _deal_caption
-			_stop_clip()
-		if now < _hush_until:
-			_stop_clip()
-			_hush_until = now
+		_break_clip(now)
 		_caption_cut = caption if _caption_mute and now < caption_until else ""
 	elif _holding and not hold_all:
 		_calm_until = now + CALM_MS
@@ -1563,6 +1607,18 @@ func _hold_step(now: int) -> void:
 			caption_until = 0
 		_deal_cut = ""
 		_caption_cut = ""
+
+## A dealt line goes back to be said again whole, and a hush is over.
+func _break_clip(now: int) -> void:
+	if now < _deal_until:
+		_deal_lines.push_front(_deal_caption)
+		_deal_ids.push_front(_deal_id)
+		_deal_until = 0
+		_deal_cut = _deal_caption
+		_stop_clip()
+	if now < _hush_until:
+		_stop_clip()
+		_hush_until = now
 
 func _stop_clip() -> void:
 	if not fake and clip_player != null:

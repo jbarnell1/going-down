@@ -546,6 +546,7 @@ const LastStand = preload("res://sim/last_stand.gd")
 ## DG0: the dangers' state and its questions (no stepping here; sim/dangers.gd steps them).
 const DangerFx = preload("res://sim/dangers/effects.gd")
 const Assignment = preload("res://sim/assignment.gd")
+const BorrowedLight = preload("res://sim/dangers/borrowed_light.gd")
 ## ED1, the elevator deal (with_deal; see "The elevator deal" below and sim/deal.gd).
 const Deal = preload("res://sim/deal.gd")
 ## K1, the lift's terminal (with_terminal; see "The terminal" below and sim/contract.gd).
@@ -4282,6 +4283,14 @@ static func _step_station(s: RunState, players: Array[RunPlayer], input_of: Dict
 	# RX3 seek fix: the run's flag, read by the four's senses (off: today's seek).
 	st.seek_fix = s.reactor_seek
 	st.engine_solid = s.engine_solid
+	# BL1: the light sent away from the panel (the records of the last tick: dangers step after this).
+	var levers: Array[Dictionary] = []
+	if s.dangers != null:
+		levers = BorrowedLight.levers_of((s.dangers as DangerFx.DangerFloor).records)
+	st.panel_dark = not levers.is_empty() and BorrowedLight.lit(levers) > BorrowedLight.A
+	# And the four see further only to somebody under a lamp that burns.
+	st.lamps_follow = not levers.is_empty() and st.power == StationRules.Power.EMERGENCY
+	st.burning = BorrowedLight.burning(levers[0]["k"]["lamps"], levers, t) if st.lamps_follow else PackedVector2Array()
 	var crew: Array[StationRules.Crew] = []
 	for p in players:
 		var inp: PlayerInput = input_of.get(p.id)
@@ -5365,7 +5374,8 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 					short["line"] = Assignment.refusal(Assignment.of_floor(s.dangers), s.floor_needed - floori(s.floor_earned))
 				events.append(short)
 				caller = null
-			if caller != null and job_missing(s):
+			# BL1: the Reactor's job is the power itself, and it has a refusal of its own below.
+			if caller != null and job_missing(s) and s.station == null:
 				# BC1: the pay is there; the floor's job is not.
 				events.append({"type": "callRefused", "t": t, "playerId": caller.id, "earned": floori(s.floor_earned), "needed": s.floor_needed,
 					"reason": "job", "line": Assignment.refusal(Assignment.of_floor(s.dangers))})

@@ -16,7 +16,8 @@
 #   n = [INDEX: 0 or 1, HOUSE, BEFORE: seconds cranked when the state began, TOTAL: how many it takes, LIT_AT: host time its lamp
 #        came on]. How far it is follows from the state, since and n (cranked): the same on every screen.
 #
-# F asks with the inventory request "lock" and a number, FIRST + INDEX. It is held.
+# F asks with the inventory request "lock" and a number, FIRST + INDEX. It is held. Whoever looks at the crank has it under F, also
+# where a door, a winch or a hide is in reach as well (has_f): the look says which is meant.
 #
 # A crank is loud where the one who turns it stands, and that is all the Rigger learns of any of this: he hears it as he hears
 # every noise (net/host.gd, sim/ward/state.gd hear_loud). The bells ring for the crew alone.
@@ -244,7 +245,7 @@ static func looked_at(rec: Dictionary, eye: Vector3, yaw: float, pitch: float) -
 	return rad_to_deg(absf(angle_difference(yaw, atan2(-d.x, -d.z)))) <= VIEW_ACROSS and rad_to_deg(absf(atan2(d.y, Vector2(d.x, d.z).length()) - pitch)) <= VIEW_UP
 
 ## Whether the host takes a hand of this player on it: they are up, free, on its floor, in reach, about facing it, with no wall between
-## and at no door, winch or hide.
+## (a door, a winch or a hide in reach as well changes nothing: has_f).
 static func may_crank(rec: Dictionary, w: Api.Who, k: Api.Tick) -> bool:
 	if not Weight.at_large(w, k):
 		return false
@@ -252,7 +253,20 @@ static func may_crank(rec: Dictionary, w: Api.Who, k: Api.Tick) -> bool:
 	var d := Vector2(at.x - w.body.x, at.z - w.body.z)
 	if absf(w.body.y - float(rec["y"])) > FLOOR_NEAR or d.length() > REACH + REACH_SLACK or absf(angle_difference(w.yaw, atan2(-d.x, -d.y))) > deg_to_rad(75.0):
 		return false
-	return k.ward == null or not (Reach.refused(k, at, w.body) or Weight.door_near(k.ward, Vector3(w.body.x, w.body.y, w.body.z)))
+	return k.ward == null or not Reach.refused(k, at, w.body)
+
+## Whether this press of F (the input's request and number, and where they look from) is an exchange's: the Ward then works no door and
+## no winch with it (net/host.gd). `op` comes with the press; if it came a tick before, they are at the crank already.
+static func has_f(records: Array, id: String, op: StringName, arg: Variant, eye: Vector3, yaw: float, pitch: float) -> bool:
+	for rec in parts_of(records):
+		if str(rec["state"]) == "done":
+			continue
+		if op == &"lock" and arg != null and int(arg) == FIRST + int(rec["n"][INDEX]):
+			return true
+		var hold: Array = rec["k"]["hold"]
+		if not hold.is_empty() and str(hold[0]) == id and looked_at(rec, eye, yaw, pitch):
+			return true
+	return false
 
 # --- the rules -----------------------------------------------------------------------------------------------------
 

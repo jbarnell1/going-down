@@ -72,6 +72,8 @@ func step(s: Run.RunState, from: Move.Body, dt: float) -> bool:
 	var job := Assignment.of_floor(s.dangers)
 	if job.is_empty() or bool(job["done"]) or job["job"] == &"wrong_address":   # the Ward has ways of its own (whole_runs.gd _ward)
 		return false
+	if job["job"] == &"borrowed_light":
+		return false   # the Reactor's crews do it themselves (sim/bot.gd)
 	if job["job"] == &"signatures":
 		pace = Stamina.WALK_SPEED if pace == PACE else pace
 		_sign(s, job, dt, held)
@@ -315,5 +317,5 @@ static func sign_off(s: Run.RunState) -> void:
 			(r["n"] as Array).resize(5)   # and nobody is paid for it
 		elif str(r["kind"]) == Tags.KIND and bool(r["k"]["hollow"]):
 			r["state"] = &"hung"
-		elif str(r["kind"]) == Line.KIND:
+		elif str(r["kind"]) in [Line.KIND, "borrowed_light"]:
 			r["state"] = &"done"

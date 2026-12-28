@@ -11,7 +11,8 @@
 #                        panel's CAR WAITING FOR: NAMES is the second caption line
 #   hint_car_no_record   you hold the instrument up while aboard the waiting car
 #   hint_quiet_needle    120 s on a floor, nothing earned there, an instrument raised at least once
-#   hint_hide            a hide's prompt shows on your screen (not on the Playroom)
+#   hint_hide            the prompt of a hide that is furniture shows on your screen (not on the Playroom), and nothing is
+#                        being worked by hand (announcer.gd job_holds): it waits for that
 #   hint_hide_idle       25 s in a hide with no count running
 #   hint_play_no_run     you sprint during a Playroom search (after the crew's own first one)
 #   hint_last_miss       a new day with two misses this night
@@ -24,6 +25,8 @@
 extends RefCounted
 
 const DayView = preload("res://client/day_view.gd")
+const Floor = preload("res://sim/floor.gd")
+const Sight = preload("res://sim/sight.gd")
 
 const STRAGGLER_AT := 14.0
 const CAR_STAY_S := 10.0
@@ -37,6 +40,10 @@ const FLOOR_NOT_DAY_DELAY_MS := 4500
 const STAKES_DELAY_MS := 12000
 ## A condition that holds is asked again this often while the gate refuses it.
 const RETRY_MS := 3000
+## PO2: the hides "beds, cabinets, desks" is said of: not the garden's sheds, benches and logs, nor a bath.
+const FURNITURE: Array[String] = ["bed", "cabinet", "desk", "table", "wardrobe"]
+## A thing of the floor's job this near (m) and in sight is about to be worked: a line begun now would run into it.
+const JOB_NEAR := 8.0
 
 var _status := {}
 var _winded := false
@@ -188,13 +195,14 @@ func update(ann: Announcer, s: Dictionary, latest: Variant, quota: Variant, car_
 		_try(ann, "hint_quiet_needle", now)
 
 	# The hides: a prompt showing (off the Playroom), and sitting in one.
-	var near := int(s.get("nearHide", -1)) >= 0
+	var near := int(s.get("nearHide", -1)) >= 0 and is_furniture(str(s.get("nearHideKind", "")), place) and not ann.job_holds()
 	if near and not _near_hide:
 		ann.hint("hint_hide")
 	_near_hide = near
 	var my_seek: Variant = s.get("mySeek")
 	var inside := my_seek is Dictionary and str((my_seek as Dictionary).get("phase", "")) == "inside"
 	var counting := str(ann.count_ctx.get("phase", "")) in ["hide", "seek"]
+	ann.in_furniture = inside and is_furniture(str((s.get("hideCam", {}) as Dictionary).get("kind", "")), place)
 	if inside and not counting:
 		if _hide_since < 0:
 			_hide_since = now
@@ -208,6 +216,27 @@ func update(ann: Announcer, s: Dictionary, latest: Variant, quota: Variant, car_
 	if sprinting and not _sprinting and place == "playroom":
 		ann.hint("hint_play_no_run")
 	_sprinting = sprinting
+
+## PO2: whether a hide of `kind` on `place` may be called furniture (hint_hide, and the one line of hint_hide_idle that does).
+static func is_furniture(kind: String, place: String) -> bool:
+	return FURNITURE.has(kind) and place != "playroom"
+
+## PO2: whether a player at `me` (x, z, level) stands before a thing of the open job (sim/assignment.gd of). `plan`: null on
+## the Ward, where walls are not asked.
+static func at_a_job(job: Dictionary, me: Dictionary, plan: Floor.FloorPlan) -> bool:
+	if job.is_empty() or bool(job["done"]) or not me.has("x"):
+		return false
+	var level := int(me.get("level", 0))
+	var eye := Sight.Point3.make(float(me["x"]), float(me.get("y", 0.0)) + 1.65, float(me["z"]), level)
+	for part: Variant in job.values():
+		for r: Variant in (part if part is Array else [part]):
+			if not r is Dictionary or int(r["level"]) != level:
+				continue
+			# (A little out of the wall it stands at.)
+			var at := Vector2(float(r["x"]) + sin(float(r["yaw"])) * 0.5, float(r["z"]) + cos(float(r["yaw"])) * 0.5)
+			if at.distance_to(Vector2(eye.x, eye.z)) <= JOB_NEAR and (plan == null or Sight.has_line_of_sight(plan, eye, Sight.Point3.make(at.x, float(r["y"]) + 1.0, at.y, level))):
+				return true
+	return false
 
 func _try(ann: Announcer, id: String, now: int) -> void:
 	if _tried.has(id) and now - int(_tried[id]) < RETRY_MS:

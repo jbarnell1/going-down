@@ -24,19 +24,22 @@ const SIGN_PAY := "The form is signed. The floor's pay is still short."
 const PIECE_ARRIVED := "Missing piece: send a ball down the marble run.\nHear where it lands, and bring the piece back."
 const PIECE_CALL := "The marble run is whole. The car may be called."
 const PIECE_PAY := "The marble run is whole. The floor's pay is still short."
-const RING_ARRIVED := "Ring test: paint marks the way to three trunks.\nStrike each, read its gauge, tag the hollow one."
+const RING_ARRIVED := "Ring test: strike three trunks along the paint.\nThe needle holds its mark. Tag the hollow one."
 const RING_CALL := "The hollow trunk is tagged. The car may be called."
 const RING_PAY := "The hollow trunk is tagged. The floor's pay is still short."
 const LINE_ARRIVED := "Call line dead: follow the wire on white knobs.\nCrank both exchanges. Go where the bell answers."
 const LINE_CALL := "The call line is connected. The car may be called."
 const LINE_PAY := "The call line is connected. The floor's pay is still short."
-## What is said of each job: on arrival, and when it is done with the pay met and with it short.
+const LIGHT_ARRIVED := "Borrowed light: one section at a time has power.\nSend it on at the levers. The panel is in A."
+## What is said of each job: on arrival, and when it is done with the pay met and with it short ("": nothing; on the Reactor
+## the car is there the moment the power is, and says so itself).
 const SAID := {
 	&"bed_count": [ARRIVED, DONE_CALL, DONE_PAY],
 	&"signatures": [SIGN_ARRIVED, SIGN_CALL, SIGN_PAY],
 	&"track_gap": [PIECE_ARRIVED, PIECE_CALL, PIECE_PAY],
 	&"trunk_tags": [RING_ARRIVED, RING_CALL, RING_PAY],
 	&"wrong_address": [LINE_ARRIVED, LINE_CALL, LINE_PAY],
+	&"borrowed_light": [LIGHT_ARRIVED, "", ""],
 }
 const MONTHS: Array[String] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 const DAYS: Array[int] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -90,7 +93,7 @@ static func rows_of(j: Dictionary, t := 0.0) -> PackedStringArray:
 			if str(r["state"]) != "quiet":
 				out.append("TAG %d  STRUCK" % int(r["n"][0]))
 		return out
-	if j["job"] == &"wrong_address":
+	if j["job"] in [&"wrong_address", &"borrowed_light"]:
 		return out   # its line says it all
 	var listed: Array = ((j["register"] as Dictionary)["n"] as Array).filter(func(v: Variant) -> bool: return int(v) > 0)
 	for i in range(0, listed.size(), IN_A_ROW):
@@ -127,9 +130,9 @@ func update(block: Variant, floor_key: String, phase: String, met: bool, hud: Ob
 	elif bool(job["done"]) and not _told_done:
 		_told_done = true
 		announcer.call("brief", "")
-		if met:
+		if met and words[1] != "":
 			announcer.call("job_done_said", words[1])
-		else:
+		elif not met and words[2] != "":
 			announcer.call("deal_say", words[2])
 
 ## My health for the bar on a floor with a job, or -1 for no bar: only on my feet and only below full (the Playroom, the missing

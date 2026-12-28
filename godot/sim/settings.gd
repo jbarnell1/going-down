@@ -111,6 +111,7 @@ const SECTIONS: Array = [
 	[&"danger_gusts", &"dangers", "GUSTS (THE WARD)"],
 	[&"danger_bed_count", &"dangers", "THE BED COUNT (THE CLINIC'S REQUIRED JOB)"],
 	[&"danger_signatures", &"dangers", "TWO SIGNATURES (THE ANNEX'S REQUIRED JOB)"],
+	[&"danger_borrowed_light", &"dangers", "BORROWED LIGHT (THE REACTOR'S REQUIRED JOB)"],
 	[&"danger_lens_lock", &"dangers", "THE TWO-VIEW LOCK (THE CLINIC)"],
 	[&"danger_breakers", &"dangers", "THE BREAKERS (THE ANNEX)"],
 	[&"danger_standpipes", &"dangers", "THE STANDPIPES (THE ARBORETUM)"],
@@ -587,6 +588,10 @@ const ROWS: Array = [
 	[&"danger.signatures.wet", &"danger_signatures", "WETTING THE INK TAKES", "at the blotter, with F held", "s", 1.0, 0.5, 5.0, 0.1, &"now", &"DG", F],
 	[&"danger.signatures.loud", &"danger_signatures", "A STAMP CARRIES", "how far a resident that hunts by sound hears it (the Temp does not)", "m", 8.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
 	# END signatures rows
+	# DANGER borrowed_light rows (BL1: not a danger, the Reactor's required job; sim/dangers/borrowed_light.gd)
+	[&"danger.borrowed_light.hold", &"danger_borrowed_light", "A LEVER TAKES", "with F held", "s", 1.5, 0.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.borrowed_light.from", &"danger_borrowed_light", "FROM THE REACTOR'S VISIT", "1 is the first Reactor of a run", "", 2.0, 1.0, 9.0, 1.0, &"floor", &"DG", W],
+	# END borrowed_light rows
 	# DANGER lens_lock rows (PZ1: not a danger, a locked cabinet; sim/dangers/lens_lock.gd)
 	[&"danger.lens_lock.pay", &"danger_lens_lock", "THE ENVELOPE PAYS", "in drawers: what one drawer with credits holds on that floor, this many times over", "drawers", 3.0, 0.5, 10.0, 0.5, &"now", &"DG", F],
 	[&"danger.lens_lock.stuck", &"danger_lens_lock", "HANDLE STUCK AFTER A WRONG PULL", "the drums still turn", "s", 5.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
@@ -877,6 +882,9 @@ const WIRED_IDS: Array[StringName] = [
 	# DANGER signatures wired
 	&"danger.signatures.slack", &"danger.signatures.warm", &"danger.signatures.stamp", &"danger.signatures.wet", &"danger.signatures.loud",
 	# END signatures wired
+	# DANGER borrowed_light wired
+	&"danger.borrowed_light.hold", &"danger.borrowed_light.from",
+	# END borrowed_light wired
 	# DANGER lens_lock wired
 	&"danger.lens_lock.pay", &"danger.lens_lock.stuck", &"danger.lens_lock.buzz_loud", &"danger.lens_lock.scrape_loud", &"danger.lens_lock.from",
 	# END lens_lock wired

@@ -129,6 +129,7 @@ const Run = preload("res://sim/run.gd")
 const Split = preload("res://sim/split.gd")
 ## DG0: the dangers (sim/dangers.gd) and their questions (sim/dangers/effects.gd).
 const Dangers = preload("res://sim/dangers.gd")
+const WrongAddress = preload("res://sim/dangers/wrong_address.gd")
 const DangerFx = preload("res://sim/dangers/effects.gd")
 ## G1: the Recreation Room (sim/recreation.gd).
 const Recreation = preload("res://sim/recreation.gd")
@@ -1084,6 +1085,9 @@ func _step_ward_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> Run.R
 		var able_rp := Run._player_in(s.players, i.id)
 		row.able = row.active and able_rp != null and able_rp.status == &"ok"
 		row.use = i.use and not _ward_use.get(i.id, false)
+		# WA1: F on an exchange's crank is the crank's alone, whatever door is in reach beside it.
+		if row.use and s.dangers != null and WrongAddress.has_f(s.dangers.records, i.id, i.inv_op, i.inv_arg, row.position + Vector3.UP * i.eye, i.yaw, i.pitch):
+			row.use = false
 		# WC1: F held (a cut down from the web).
 		row.hold = i.use
 		row.sprint = i.gait == &"sprint"

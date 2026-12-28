@@ -3,6 +3,7 @@
   "kinds": {
     "badge_doors": {"places": ["annex"], "active": false, "test_only": false},
     "bed_count": {"places": ["clinic"], "active": false, "test_only": false, "extra": true, "every": true},
+    "borrowed_light": {"places": ["reactor"], "active": false, "test_only": false, "extra": true, "every": true},
     "breakers": {"places": ["annex"], "active": false, "test_only": false, "extra": true},
     "counterweight": {"places": ["ward"], "active": false, "test_only": false, "extra": true},
     "failing_lights": {"places": ["clinic"], "active": false, "test_only": false},

@@ -4,7 +4,8 @@
 //   doCallLine(cmd, wait, { log, at, now, turn, look, gaze, pace, until, flee }) -> { ok, why, cranks, prompts, seconds, parts, fled }
 // `at(stage, record)` is called at each step (exchange, cranked, station); `now`, `turn`, `look` are a film's own clock and looks
 // (tools/film.mjs); `pace` how fast it walks (m/s). `until`: stop after so many exchanges. `flee`: where the crank has drawn the
-// Rigger, run from it over the walkway they came by, look back, and wait until he has gone. `signs` in the answer: what the screen says of
+// Rigger, run from it over the walkway they came by, look back, and once he has come close and searches, creep on (he hears no
+// creeping) to a few metres from him, and wait there until he has gone. `signs` in the answer: what the screen says of
 // the lift at the start and after each exchange (which house the button is in is said after the last one only); `rang`: each ring this
 // screen has played, [stop, seconds after its lamp]. `unwired`: on the last leg the look is on the way alone, never on the wire.
 const SPEED = 3;
@@ -28,8 +29,8 @@ export async function doCallLine(cmd, wait, { log = () => {}, at = async () => {
     yaw += (((goal - yaw + 540) % 360) - 180) * by; pitch += (up - pitch) * by;
     if (look) await look(yaw, pitch); else await cmd(`look ${yaw.toFixed(3)} ${pitch.toFixed(3)}`);
   };
-  /** Walks there, the look on the wire a few metres on where there is one, else the way it goes. `sprint`, `stop()`: ends it early. */
-  const goTo = async (to, { wire = [], sprint = false, stop = null, radius = 0.35 } = {}) => {
+  /** Walks there, the look on the wire a few metres on where there is one, else the way it goes. `sprint`, `creep`, `stop()`: ends it early. */
+  const goTo = async (to, { wire = [], sprint = false, creep = false, stop = null, radius = 0.35 } = {}) => {
     let way = [], leg = 0, s = await json('state'), still = 0, last = null;
     const route = async () => {
       const r = await json(`wardroute ${to.x} ${to.z} ${radius} ${to.y}`);
@@ -58,7 +59,7 @@ export async function doCallLine(cmd, wait, { log = () => {}, at = async () => {
       }
       if (flat(seen, s.me) > 0.2) await aim(Math.atan2(-(seen.x - s.me.x), -(seen.z - s.me.z)) * 180 / Math.PI, up, 0.18);
       const a = yaw * Math.PI / 180, dx = p.x - s.me.x, dz = p.z - s.me.z, n = Math.hypot(dx, dz) || 1, v = Math.min(1, pace / SPEED);
-      await cmd(`move ${((-Math.sin(a) * dx - Math.cos(a) * dz) / n * v).toFixed(3)} ${((Math.cos(a) * dx - Math.sin(a) * dz) / n * v).toFixed(3)} ${sprint ? 1 : 0} 0`);
+      await cmd(`move ${((-Math.sin(a) * dx - Math.cos(a) * dz) / n * v).toFixed(3)} ${((Math.cos(a) * dx - Math.sin(a) * dz) / n * v).toFixed(3)} ${sprint ? 1 : 0} ${creep ? 1 : 0}`);
       await wait(42);
     }
     await cmd('stopmove');
@@ -110,7 +111,25 @@ export async function doCallLine(cmd, wait, { log = () => {}, at = async () => {
       if (turn) { await turn(door); yaw = null; } else await cmd(`face ${door.x} ${door.z} ${door.y}`);
       await at('away', ex[i]);
       const calm = now() + 90000;
+      const on = i === 0 ? point(ex[1].stand) : { x: line[2].at(-1).x, y: line[2].at(-1).y - 1.22, z: line[2].at(-1).z };
+      // Where his arm goes in at (it may be drawn in for a while: then where it last was).
+      let arm = null;
+      const him = async () => { const q = (await json('late')).ward?.armPoints?.[0]; if (q) arm = point(q); return arm; };
+      let came = false, since = now(), crept = false;
       for (let e = await encounter(), was = ''; now() < calm && e !== 'idle'; e = await encounter()) {
+        if (e !== was) since = now();
+        came ||= e === 'climbing';
+        // His hand is in the house and he hears no creeping: whoever stands still now does it for nothing.
+        if (e === 'searching' && !crept && now() - since > (came ? 4000 : 14000)) {
+          crept = true;
+          log(`${((now() - t0) / 1000).toFixed(1)} s: creeps on`);
+          yaw = null;
+          let k = 0;
+          await goTo(on, { creep: true, radius: i === 0 ? 0.35 : 0.9, stop: async (s) => { if (k++ % 6) return false; const q = await him(); return (q && flat(q, s.me) < 5) || (await encounter()) !== 'searching'; } });
+          const q = await him(), m = (await json('state')).me;
+          log(`${((now() - t0) / 1000).toFixed(1)} s: stops at ${m.x.toFixed(1)},${m.y.toFixed(1)},${m.z.toFixed(1)}, ${q ? flat(q, m).toFixed(1) + ' m from his arm' : 'his arm was not out'}`);
+          if (turn) { await turn(q ? q : door); yaw = null; }
+        }
         if (e !== was) { const m = (await json('state')).me; log(`${((now() - t0) / 1000).toFixed(1)} s: ${m?.status !== 'ok' ? JSON.stringify(((await json('late')).events ?? []).filter((x) => /caught|web|line|hear|down|grab/i.test(x.type)).slice(-5)).slice(0, 700) : ''} he is ${e || 'gone, and the floor'}; me ${m?.x?.toFixed(1)},${m?.y?.toFixed(1)},${m?.z?.toFixed(1)} ${m?.status}`); was = e; }
         await wait(250);
       }
