@@ -86,11 +86,7 @@ if (!existsSync(godot)) throw new Error(`no engine at ${godot}: set GODOT`);
 /** PY1: --hung=0 leaves out the hung-crewmate scenario that runs after the main session. */
 const doHung = arg('hung', doMain ? '1' : '0') === '1';
 const P = { server: port, A: port + 1, B: port + 2, C: port + 3, fa: port + 6, fa1: port + 7, fb: port + 8, fb1: port + 9, hs: port + 10, hs1: port + 11, hs2: port + 12 };
-<<<<<<< ours
-for (const p of [...(doMain ? [P.server, P.A, P.B, P.C] : []), ...(doHung ? [P.hs, P.hs1, P.hs2] : []), ...(doFallback ? [P.fa, P.fa1, P.fb, P.fb1] : [])]) if (!((p >= 4740 && p <= 4879) || (p >= 4930 && p <= 4959))) throw new Error(`port ${p} is outside 4740-4879 and 4930-4959`);
-=======
 for (const p of [...(doMain ? [P.server, P.A, P.B, P.C] : []), ...(doHung ? [P.hs, P.hs1, P.hs2] : []), ...(doFallback ? [P.fa, P.fa1, P.fb, P.fb1] : [])]) if (!(p >= 4740 && p <= 5079)) throw new Error(`port ${p} is outside 4740-5079`);
->>>>>>> theirs
 if (!(liftMinutes >= 1 && liftMinutes <= 20 && Number.isInteger(liftMinutes))) throw new Error(`--lift-minutes=${liftMinutes}: a whole number from 1 to 20 (the setting's range)`);
 const SECRET = 'test-passphrase';
 
