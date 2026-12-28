@@ -479,4 +479,4 @@ func press_fill_of(rec: Dictionary, holding: bool) -> float:
 		return 0.0
 	if _hand_on < 0.0:
 		_hand_on = ht
-	return clampf((ht - _hand_on) / (Rules.VOID if int(base.get("press")) == Rules.thing_of(rec, true) else Rules.READ), 0.0, 1.0)
+	return clampf((ht - _hand_on) / (Rules.VOID if int(base.get("press")) == Rules.thing_of(rec, true) else host_number(Rules.S_READ, Rules.READ)), 0.0, 1.0)

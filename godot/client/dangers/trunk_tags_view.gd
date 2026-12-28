@@ -386,7 +386,7 @@ func press_fill_of(rec: Dictionary, holding: bool) -> float:
 	var ht := float(base.get("ht"))
 	if _hand_on < 0.0:
 		_hand_on = ht
-	return clampf((ht - _hand_on) / (Rules.STRIKE if state == "quiet" else Rules.HANG), 0.0, 1.0)
+	return clampf((ht - _hand_on) / (host_number(Rules.S_STRIKE, Rules.STRIKE) if state == "quiet" else host_number(Rules.S_HANG, Rules.HANG)), 0.0, 1.0)
 
 ## While the needle swings nothing is said over it to whoever stands there.
 func warns(rec: Dictionary, feet: Vector3) -> bool:

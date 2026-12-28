@@ -26,6 +26,8 @@ const Lift = preload("res://client/lift.gd")
 const HideView = preload("res://client/hide_view.gd")
 const Beds = preload("res://tests/test_bed_count_view.gd")
 
+const Settings = preload("res://sim/settings.gd")
+
 const EYE := 1.65
 
 static func _show(rig: Prop.Rig, me := "p0") -> DangersView:
@@ -405,6 +407,170 @@ func test_the_open_gap_is_heard(t: T) -> void:
 		rig.tick()
 		_update(v, rig)
 	t.eq(int(gap.said["rattle"]), had, "and no more once the wheel is back")
+	v.free()
+
+## MP1c: the piece on the floor calls as the open gap does, and then the gap does not; before a hide with somebody in it, it is quiet;
+## and the box it came from calls nobody any more, not by its flap nor by a ball in the pipes.
+func test_the_piece_on_the_floor_calls(t: T) -> void:
+	var rig := Prop.Rig.new("mp1-view", 2)
+	rig.out_of_car()
+	rig.take("p0")
+	rig.s.players.remove_at(0)
+	rig.tick(3)
+	t.eq(rig.state("elbow"), "lying", "(dropped)")
+	var v := _show(rig, "p1")
+	var gap: View = _of(v, rig.job()["gap"])
+	var elbow: View = _of(v, rig.job()["elbow"])
+	var flap: View = _of(v, rig.job()["flap"])
+	var run := func(hushed: bool) -> Array:
+		var had := [int(gap.said.get("rattle", 0)), int(elbow.said.get("lies", 0))]
+		for _k in roundi(2.0 * View.RATTLE_EVERY / 0.05):
+			rig.tick()
+			if hushed:
+				rig.job()["elbow"]["n"][0] = Rules.HUSHED
+			_update(v, rig)
+		return [int(gap.said.get("rattle", 0)) - had[0], int(elbow.said.get("lies", 0)) - had[1]]
+	var each := 2 * View.RATTLE_TICKS.size()
+	t.eq(run.call(false), [0, each], "it rattles from the floor every %s s, and the gap waits" % View.RATTLE_EVERY)
+	t.eq(run.call(true), [each, 0], "quiet before a hide with somebody in it, and then the gap calls")
+	var e: Dictionary = rig.job()["elbow"]
+	t.check(elbow._at().distance_to(Vector3(e["x"], e["y"], e["z"])) < 0.5, "from where it lies")
+	# The gap's own sound, no louder near by; only its reach is longer.
+	t.check(range(0, 46).all(func(far: int) -> bool: return is_equal_approx(View.level_of("lies", far), View.level_of("rattle", far))) and View.SAYS["lies"][0] == View.SAYS["rattle"][0], "as loud as the gap's as far as that is heard")
+	t.check(View.level_of("lies", Prop.Worker.LIES_HEARD) >= -12.0 and View.level_of("rattle", Prop.Worker.LIES_HEARD) < -30.0, "and at the end of %.0f m: %.1f dB" % [Prop.Worker.LIES_HEARD, View.level_of("lies", Prop.Worker.LIES_HEARD)])
+	# From every cell: from the first opening on the way. Under it (or over it), where the way is long, louder than that and dull.
+	var plan := rig.s.plan
+	var at := elbow._at()
+	var said := {"way": 0, "floor": 0}
+	for c in range(0, plan.width * plan.height * 2, 23):
+		@warning_ignore("integer_division")
+		var cell := Floor.Pos.make(c / (plan.width * plan.height), c % plan.width, c % (plan.width * plan.height) / plan.width)
+		if not Floor.is_walkable(plan, cell.level, cell.x, cell.y):
+			continue
+		var body := Move.body_at_cell(plan, cell)
+		var ear := Vector3(body.x, body.y + EYE, body.z)
+		var from := Way.heard(plan, ear, at)
+		elbow._say("lies", at, 1.0, ear)
+		var p: AudioStreamPlayer3D = elbow._players.back()[0]
+		var way := ear.distance_to(from)
+		var near := ear.distance_to(at) + Way.SLAB
+		var by_floor := (ear.y >= Move.LEVEL_HEIGHT) != (at.y >= Move.LEVEL_HEIGHT) and near < way
+		said["floor" if by_floor else "way"] += 1
+		if p.global_position.distance_to(from) >= 0.01 or absf(p.volume_db - View.level_of("lies", near if by_floor else way)) >= 0.01 or (p.attenuation_filter_db < -20.0) != by_floor:
+			t.check(false, "%s: from %s, %.1f dB, %.0f dB dull" % [str(ear), str(p.global_position), p.volume_db, p.attenuation_filter_db])
+	t.check(said["floor"] > 20 and said["way"] > 20, "from the opening on the way there, as loud as that is long; through the floor dull, and louder (%s)" % str(said))
+	# Whoever stands over it hears the Minder first: it steps back from further off than a toy does.
+	v.resident = {"x": e["x"] + 13.0, "y": e["y"], "z": e["z"]}
+	for _k in 20:
+		_update(v, rig)
+	t.check(elbow.quiet >= 19.0, "the Minder 13 m off: %.0f dB back" % elbow.quiet)
+	v.resident = null
+	for _k in 20:
+		_update(v, rig)
+	t.eq(elbow.quiet, 0.0, "(and he is gone)")
+	v.counting = true
+	v.searching = true
+	for _k in 40:
+		_update(v, rig)
+	var plain := elbow.quiet
+	v.hidden = true
+	for _k in 40:
+		_update(v, rig)
+	t.check(elbow.quiet - plain >= 12.0, "%.0f dB back for a listener in a hide" % (elbow.quiet - plain))
+	v.counting = false
+	v.searching = false
+	v.hidden = false
+	rig.ball("p1")
+	for _k in roundi((Rules.ARRIVED + 2.0 * View.CLAP_EVERY) / 0.05):
+		rig.tick()
+		_update(v, rig)
+	t.eq([gap.said.get("fall", 0), gap.said.get("knock", 0), flap.said.get("crack", 0), flap.said.get("thump", 0)], [gap.said.get("fall", 0), 0, 0, 0], "a ball leads nobody to the empty box")
+	rig.take("p1")
+	_update(v, rig)
+	t.eq((run.call(false) as Array)[1], 0, "in a hand it is quiet")
+	v.free()
+
+## MP1c: what F says at a friend who carries it, its bar, and what goes first.
+func test_from_a_friends_hands(t: T) -> void:
+	var rig := Prop.Rig.new("mp1-hand", 2)
+	rig.out_of_car()
+	rig.take("p0")
+	Prop._before(rig, "p1", "p0", 1.2)
+	var v := _show(rig, "p1")
+	var body := Node3D.new()
+	v.add_child(body)
+	var o: Move.Body = rig.at["p0"][0]
+	body.global_position = Vector3(o.x, o.y, o.z)
+	v.figures = {"p0": {"view": body}}
+	var b: Array = rig.at["p1"]
+	var look := func(turn: float, off := 0.0) -> Dictionary:
+		var out := Vector2(b[0].x - o.x, b[0].z - o.z).normalized() * off
+		return {"at": Vector3(b[0].x + out.x, b[0].y + EYE, b[0].z + out.y), "yaw": b[1] + turn, "pitch": -0.2, "level": b[0].level}
+	v.look = look.call(0.0)
+	_update(v, rig)
+	t.eq([v.press_prompt, v.press], [View.HAND, Rules.HAND], "at arm's length")
+	t.check(View.HAND.length() <= 24, "one short line")
+	v.holding = true
+	_update(v, rig)
+	v.ht += Rules.HAND_FOR * 0.5
+	var elbow: View = _of(v, rig.job()["elbow"])
+	t.check(absf(elbow.press_fill_of(rig.job()["elbow"], true) - 0.5) < 0.01, "the bar fills with the hold")
+	v.holding = false
+	v.counting = true
+	_update(v, rig)
+	t.eq(v.press, Rules.HAND, "in a count too")
+	v.at_hide = true
+	_update(v, rig)
+	t.eq(v.press, -1, "but before a hide F hides")
+	v.counting = false
+	_update(v, rig)
+	t.eq(v.press, Rules.HAND, "(with no count it is the piece)")
+	v.at_hide = false
+	for row: Array in [[look.call(PI), "looking away"], [look.call(0.0, 0.6), "too far"], [{}, "while they can work nothing"]]:
+		v.look = row[0]
+		_update(v, rig)
+		t.eq(v.press, -1, "not %s" % row[1])
+	v.look = look.call(0.0)
+	v.me = "p0"
+	_update(v, rig)
+	t.check(v.press != Rules.HAND, "nor from oneself")
+	v.free()
+	# Helping up and cutting down go before it, giving a thing after it.
+	var main := FileAccess.get_file_as_string("res://client/main.gd")
+	var order := [main.find("prompt = down_view.prompt"), main.find("prompt = dangers_view.press_prompt"), main.find("elif inv_view.f_op == \"give\"")]
+	t.check(order[0] >= 0 and order[0] < order[1] and order[1] < order[2], "helping, then the piece, then giving: %s" % str(order))
+
+## S1: in a count F before a hide is the hide's, also with the piece lying there.
+func test_in_a_count_the_hide_goes_first(t: T) -> void:
+	var rig := Prop.Rig.new("mp1-view", 1)
+	rig.out_of_car()
+	var v := _show(rig)
+	v.look = _look(rig, Rules.TAKE)
+	var got: Array = []
+	for row: Array in [[false, false], [false, true], [true, false], [true, true]]:
+		v.counting = row[0]
+		v.at_hide = row[1]
+		_update(v, rig)
+		got.append(v.press)
+	t.eq(got, [Rules.TAKE, Rules.TAKE, Rules.TAKE, -1], "no count, by a hide, a count, both")
+	v.free()
+
+## S2: the bar is full when the host is satisfied, whatever its live setting.
+func test_the_bar_follows_the_hosts_setting(t: T) -> void:
+	var rig := Prop.Rig.new("mp1-view", 1)
+	rig.out_of_car()
+	var v := _show(rig)
+	var gap: View = _of(v, rig.job()["gap"])
+	for row: Array in [[Rules.BALL, Rules.S_PUSH, 4.0], [Rules.FIT, Rules.S_SET, 6.0]]:
+		if row[0] == Rules.FIT:
+			rig.take("p0")
+			_update(v, rig)
+		v.tuning = Settings.make({row[1]: row[2]})
+		t.eq(gap.press_of(rig.job()["gap"], _look(rig, row[0]))[1], row[0], "(at thing %d)" % row[0])
+		gap.press_fill_of(rig.job()["gap"], true)
+		v.ht += float(row[2]) * 0.5
+		t.check(absf(gap.press_fill_of(rig.job()["gap"], true) - 0.5) < 0.01, "%s at %s s: half full after half of it" % [row[1], row[2]])
+		gap.press_fill_of(rig.job()["gap"], false)
 	v.free()
 
 func test_every_sound_is_there(t: T) -> void:

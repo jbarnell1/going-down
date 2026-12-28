@@ -3,6 +3,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const LiveSettings = preload("res://sim/settings.gd")
 const Rules = preload("res://sim/dangers/trunk_tags.gd")
 const Blazes = preload("res://sim/blazes.gd")
 const Assignment = preload("res://sim/assignment.gd")
@@ -62,6 +63,18 @@ func test_the_words_at_a_trunk(t: T) -> void:
 	var b2 := _base(over, 20.0)
 	t.eq([_prompt(b2, over, 0, 20.0)[0], _prompt(b2, over, 1, 20.0)[0], _prompt(b2, over, 2, 20.0)[0]], ["", "", ""], "nothing any more once the tag hangs")
 	b2.free()
+
+## MP1c: the bar is full when the host is satisfied, whatever its live setting.
+func test_the_bar_follows_the_hosts_setting(t: T) -> void:
+	for row: Array in [["quiet", Rules.S_STRIKE, 4.0], ["read", Rules.S_HANG, 6.0]]:
+		var recs := [_rec(1), _rec(2, row[0], 30), _rec(3)]
+		var b := _base(recs, 20.0)
+		b.tuning = LiveSettings.make({row[1]: row[2]})
+		b.holding = true
+		_prompt(b, recs, 1, 20.0)
+		_prompt(b, recs, 1, 20.0 + float(row[2]) * 0.5)
+		t.check(absf(b.press_fill - 0.5) < 0.01, "%s at %s s: half full after half of it (%.2f)" % [row[1], row[2], b.press_fill])
+		b.free()
 
 func test_the_needle_and_the_pointer(t: T) -> void:
 	t.check(View.turn_of(0.0) > View.turn_of(Rules.SOUND.y) and View.turn_of(Rules.SOUND.y) > View.turn_of(Rules.MARKED) and View.turn_of(Rules.MARKED) > View.turn_of(Rules.HOLLOW.x), "from the left to the right")

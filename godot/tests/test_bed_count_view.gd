@@ -3,6 +3,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const LiveSettings = preload("res://sim/settings.gd")
 const Me = preload("res://tests/test_bed_count_view.gd")
 const Rules = preload("res://sim/dangers/bed_count.gd")
 const Bay = preload("res://sim/dangers/bed_bay.gd")
@@ -88,6 +89,18 @@ func test_the_words_at_each_thing(t: T) -> void:
 			t.eq(ask.call(rec, beside, Vector3(0.36 * side, 0.78, 1.12)), ["", -1, false], "the band is not read twice")
 			t.eq(ask.call(reg, Vector3(0, 1.6, 1.0), Rules.BOOK), [View.READ_BOOK, Rules.REGISTER, false], "at the register")
 			b.free()
+
+## MP1c: the bar is full when the host is satisfied, whatever its live setting.
+func test_the_bar_follows_the_hosts_setting(t: T) -> void:
+	var rec := _bed(&"open", [1, 0, 0, 0, 1, 1])
+	var b := _base([rec, _reg()])
+	b.tuning = LiveSettings.make({Rules.S_READ: 3.0})
+	b.holding = true
+	b.look = _look(rec, Vector3(Bay.HALF + 0.45, 1.6, 1.15), Vector3(0.36, 0.78, 1.12))
+	for at: float in [20.0, 21.5]:
+		b.update({"r": [rec, _reg()]}, at, null, 0.016)
+	t.check(b.press == 0 and absf(b.press_fill - 0.5) < 0.01, "a band read in 3 s: half full after half of it (%.2f)" % b.press_fill)
+	b.free()
 
 func test_what_was_read_stands_on_the_band_and_the_chart(t: T) -> void:
 	for side: int in [1, -1]:

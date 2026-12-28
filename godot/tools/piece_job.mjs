@@ -68,6 +68,15 @@ export async function doPiece(cmd, wait, { plan, log = () => {}, at = async () =
     const end = now() + 4000;
     do { await wait(84); q = await json('state'); } while (q.mySeek?.phase !== 'out' && now() < end);
   };
+  // The piece goes into no hide: it lies before it, and F takes it again.
+  const pickUp = async () => {
+    const e = (await parts()).elbow;
+    if (e?.state !== 'lying') return;
+    await cmd(`standme ${e.x} ${e.z} ${e.level}`);
+    await cmd(`face ${e.x + 0.3} ${e.z} ${e.y}`);
+    await wait(200);
+    log(`the piece again: ${await hold((q) => q.elbow.state === 'carried')}`);
+  };
   const look = async (r, to) => {
     const l = spotOf(r, to);
     if (turn) await turn(l);
@@ -86,6 +95,7 @@ export async function doPiece(cmd, wait, { plan, log = () => {}, at = async () =
         const t = now();
         await cmd('stopwalk');
         await cover();
+        await pickUp();
         end += now() - t;
         continue;
       }

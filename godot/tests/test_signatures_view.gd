@@ -3,6 +3,7 @@
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
+const LiveSettings = preload("res://sim/settings.gd")
 const Rules = preload("res://sim/dangers/signatures.gd")
 const Assignment = preload("res://sim/assignment.gd")
 const View = preload("res://client/dangers/signatures_view.gd")
@@ -75,6 +76,18 @@ func test_the_words_at_each_thing(t: T) -> void:
 		b.free()
 	for text: String in [View.TAKE_FIRST, View.STAMP, View.STAMP_AGAIN, View.WET, View.TAKE, View.WARMING, View.FIND]:
 		t.check(text.length() <= 24, "few words: \"%s\"" % text)
+
+## MP1c: the bar is full when the host is satisfied, whatever its live setting.
+func test_the_bar_follows_the_hosts_setting(t: T) -> void:
+	for row: Array in [[0, Rules.S_STAMP, 4.0], [2, Rules.S_WET, 6.0]]:
+		var recs := _recs("warm", "carried", 30.0, "a")
+		var b := _base(recs, 31.0)
+		b.tuning = LiveSettings.make({row[1]: row[2]})
+		b.holding = true
+		_prompt(b, recs, row[0], 31.0)
+		_prompt(b, recs, row[0], 31.0 + float(row[2]) * 0.5)
+		t.check(absf(b.press_fill - 0.5) < 0.01, "%s at %s s: half full after half of it (%.2f)" % [row[1], row[2], b.press_fill])
+		b.free()
 
 func test_the_lamps_go_by_their_desks_alone(t: T) -> void:
 	t.eq([View.lamp_of(_rec(0, "one"), 5.0), View.lamp_of(_rec(1, "cold", [12.0]), 5.0), View.lamp_of(_rec(1, "warm", [12.0]), 5.0)], [1.0, 0.0, 1.0], "lit, dark, lit")

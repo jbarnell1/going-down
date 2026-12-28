@@ -2,7 +2,7 @@
 # and tests/bed_worker.gd use it. It walks as every bot of these tests does. As it stands it knows the way; with `searches` it
 # knows only what it has seen and heard since it left the lift: that is how long a crew needs who was never on the floor.
 #   What it sees: open floor FLOOR_SEEN metres off, the toy with the gap and the elbow SEES metres, with nothing between.
-#   What it hears: the gap's rattle (GAP_HEARD metres of way off) and the flap's clap (HEARS), and only at the moments the screen makes
+#   What it hears: the gap's rattle (GAP_HEARD metres of way off), the piece's on the floor (LIES_HEARD, or as near through the floor) and the flap's clap (HEARS), and only at the moments the screen makes
 #   them (tests/test_track_gap_view.gd holds both distances against how loud they are there): from about where the screen lets it be
 #   heard (client/dangers/way_heard.gd), never how far, and never on which storey.
 extends "res://tests/bed_worker.gd"
@@ -16,6 +16,7 @@ const FLOOR_SEEN := 20.0
 const SEES := 14.0
 const HEARS := 70.0
 const GAP_HEARD := 45.0
+const LIES_HEARD := 70.0
 ## How often the screen makes each (client/dangers/track_gap_view.gd CLAP_EVERY, RATTLE_EVERY).
 const CLAP_EVERY := 7.0
 const RATTLE_EVERY := 6.0
@@ -92,8 +93,12 @@ func _notice(s: Run.RunState, parts: Dictionary) -> void:
 		_elbow = true
 		_led = false
 		marks["elbow"] = s.t
+	# (MP1c: the piece rattles where it lies, and then the gap does not.)
 	var rattle := floori(s.t / RATTLE_EVERY)
-	if rattle != _rattle and not _toy and str(parts["gap"]["state"]) == "open":
+	if rattle != _rattle and Gap.calls(parts["elbow"]):
+		if not _elbow:
+			_hear(plan, parts["elbow"], LIES_HEARD)
+	elif rattle != _rattle and not _toy and str(parts["gap"]["state"]) == "open":
 		_hear(plan, parts["gap"], GAP_HEARD)
 	_rattle = rattle
 	var f: Dictionary = parts["flap"]
@@ -106,8 +111,9 @@ func _notice(s: Run.RunState, parts: Dictionary) -> void:
 ## that way as it can see, and listens there for the next.
 func _hear(plan: Floor.FloorPlan, f: Dictionary, far: float) -> void:
 	var ear := Vector3(body.x, body.y + Way.EAR, body.z)
-	var from := Way.heard(plan, ear, Vector3(float(f["x"]), float(f["y"]) + 1.2, float(f["z"])) + _out(f, 0.3))
-	if ear.distance_to(from) > far:
+	var at := Vector3(float(f["x"]), float(f["y"]) + 1.2, float(f["z"])) + _out(f, 0.3)
+	var from := Way.heard(plan, ear, at)
+	if minf(ear.distance_to(from), Way.through(ear, at) if str(f["state"]) == "lying" else INF) > far:
 		return
 	var yaw_ := atan2(-(from.x - ear.x), -(from.z - ear.z)) + deg_to_rad(DEAF) * (rng.next() * 2.0 - 1.0)
 	_far = reach_after(_far, _way, yaw_)

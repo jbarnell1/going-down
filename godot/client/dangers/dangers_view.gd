@@ -38,6 +38,10 @@ var counting := false
 ## PO2: whether the search is on, and whether the local player sits in a hide (set by client/main.gd each frame).
 var searching := false
 var hidden := false
+## MP1c: whether F would get the local player into a hide here, and the run's live settings as this client has them, null for
+## none (set by client/main.gd each frame).
+var at_hide := false
+var tuning: Variant = null
 ## PZ1: the thing F would work this frame: its prompt ("" for none) and its number (-1), from a kind's press_of.
 var press_prompt := ""
 ## AX1: the other players' figures (client/others_view.gd figures), for a view that puts something in their hands.

@@ -45,6 +45,13 @@ static func heard(plan: Floor.FloorPlan, ear: Vector3, at: Vector3) -> Vector3:
 	var to := Vector3(steps[k].x - ear.x, 0.0, steps[k].z - ear.z)
 	return ear + to.normalized() * (to.length() + float(plan.cell_size) * (steps.size() - 1 - k))
 
+## MP1c: how far off (m) something on the other storey is heard to be straight through the floor: as far as it is, and what the
+## floor takes. INF on the same storey. For whoever stands under it, where the way there is long: it is louder there than its
+## way says, and dull, so that it can be told to be on the other storey; where to go, the way still says (heard).
+const SLAB := 20.0
+static func through(ear: Vector3, at: Vector3) -> float:
+	return ear.distance_to(at) + SLAB if ear.is_finite() and _level(ear.y) != _level(at.y) else INF
+
 ## How much louder the left ear has a sound at `at` than the right (dB), as the engine pans it for two speakers.
 static func lead(ear: Vector3, yaw: float, at: Vector3, strength: float) -> float:
 	var to := Vector2(at.x - ear.x, at.z - ear.z).normalized()

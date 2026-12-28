@@ -252,9 +252,17 @@ func test_every_garden_has_them_in_fair_places(t: T) -> void:
 		t.eq(bad[k], 0, "%d floors: %s" % [seeds, k])
 	t.check(none * 100 <= seeds, "%d of %d floors go without" % [none, seeds])
 	if not t.quick:
-		t.check(which.min() >= seeds / 5, "each of the three is the hollow one as often (%s)" % str(which))
+		t.check(which[0] * 14 >= seeds and which[0] * 11 <= seeds * 2, "the first is the hollow one on about one floor in %d (%s)" % [Rules.FIRST_HOLLOW, str(which)])
+		t.check(mini(which[1], which[2]) * 20 >= seeds * 7, "and the other two on as many as each other")
 	ms.sort()
 	t.note("%d of %d floors without; hollow %s; from where he stands at first he would hear %d in 100 strikes; laying a floor %d ms in the middle, %d at the most" % [none, seeds, which, drawn * 100 / maxi(1, places), ms[ms.size() / 2], ms[-1]])
+
+## MP1c: the first trunk alone ends the job on one floor in eight, the others on as many as each other.
+func test_the_first_is_seldom_the_hollow_one(t: T) -> void:
+	var which := [0, 0, 0]
+	for drawn in 2 * Rules.FIRST_HOLLOW:
+		which[Rules.hollow_of(drawn)] += 1
+	t.eq(which, [2, 7, 7], "of sixteen")
 
 # --- off --------------------------------------------------------------------------------------------------------------
 
@@ -430,7 +438,7 @@ static func _off(s: Run.RunState, b: Move.Body) -> Move.Body:
 func test_alone_never_having_seen_the_floor(t: T) -> void:
 	var secs: Array[float] = []
 	var not_done: Array[String] = []
-	var floors := 5 if t.quick else 40
+	var floors := 11 if t.quick else 40   # of five the middle one is chance: 194 s where forty give 153
 	for i in floors:
 		var got := alone("rt1-%d" % (i + 3), true, 600.0)
 		if got["how"] == "done":

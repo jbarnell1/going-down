@@ -7,7 +7,8 @@
 # chute and knock by knock along the way it takes. Then a moment of nothing, and the flap: a clap in two parts, a crack and a
 # lower thump, like nothing else on the floor. It claps again every CLAP_EVERY s, in its place, until the wheel is taken, loud
 # enough for the whole floor and through walls (its thump is what a wall lets through), quieter in a count and with the Minder
-# near (_hush). And a track with a gap is never quite still: a wheel ticks now and then, near enough to be found by.
+# near (_hush). And a track with a gap is never quite still: a wheel ticks now and then, near enough to be found by. The wheel
+# itself does the same where somebody left it on the floor, and then it alone: one thing calls at a time (_calls).
 #
 # WHERE TO. With nothing between, each of these is heard from where it is. Behind walls and floors it is heard from the first
 # opening on the way there (client/dangers/way_heard.gd), clearly to one side, and louder the shorter that way is.
@@ -25,6 +26,7 @@ const MINE := "res://assets/props/missing_piece/"
 const PUSH := "HOLD F  SEND A BALL"
 const TAKE := "F  TAKE"
 const FIT := "HOLD F  FIT"
+const HAND := "HOLD F  TAKE PIECE"
 
 ## [file, category, trim, pitch, unit size, how far heard (m)]; for the clap and the rattle,
 ## which have to be followed (CALLS), the dB each metre of the way takes off and how far it is before more is taken.
@@ -35,12 +37,14 @@ const SAYS := {
 	"crack": ["shop/stamp_2.ogg", &"effect", 0.0, 1.2, 0.08, 70.0],
 	"thump": ["dangers/bed_count/stamp.ogg", &"effect", 0.0, 0.75, 0.16, 70.0],
 	"rattle": [OWN + "tick.ogg", &"effect", -3.0, 1.3, 0.11, 45.0],
+	"lies": [OWN + "tick.ogg", &"effect", -3.0, 1.3, 0.11, 70.0],
 	"take": ["search/handoff.ogg", &"item", 0.0, 1.0, 1.5, 8.0],
 	"drop": ["search/drop_1.ogg", &"item", 0.0, 1.0, 1.5, 12.0],
+	"lay": ["search/drop_1.ogg", &"item", -10.0, 1.0, 1.5, 5.0],
 	"fit": ["recreation/payroll/stop.wav", &"effect", 0.0, 0.8, 3.0, 16.0],
 	"bell": [OWN + "bell.ogg", &"effect", 0.0, 1.0, 4.0, 26.0],
 }
-const CALLS: Array[String] = ["crack", "thump", "rattle"]
+const CALLS: Array[String] = ["crack", "thump", "rattle", "lies"]
 const BEYOND := 1.0   # dB a metre past that
 ## The engine pans every sound at half strength (project setting): one at 25 degrees is 2 dB louder in the nearer ear, which
 ## nobody turns for. These are panned nearly whole.
@@ -48,6 +52,13 @@ const PAN := 1.7
 ## How much of the bright part a wall and the way take off at the most (dB; the engine's own is 24): it is the bright part
 ## that says where to.
 const DULL := -6.0
+## MP1c: and what comes straight through a floor loses (Way.through): nearly all of it.
+const DULL_FLOOR := -24.0
+const DULL_HZ := 1300.0
+## MP1c: the wheel on the floor steps back for the Minder from further off than a toy does (m), and further (dB): whoever stands
+## over it hears him, also his hands and feet, which are not loud.
+const LIES_QUIET_NEAR := 20.0
+const LIES_QUIET_DB := 20.0
 ## The knocks between the chute and the flap, and the seconds between them (the last leaves a lull before the flap); the rattle at
 ## the open gap.
 const KNOCKS := 8
@@ -154,7 +165,7 @@ func _at() -> Vector3:
 	if part == "gap":
 		up = Rules.THINGS[Rules.PIECE + Gap.WHEEL]
 	elif part == "elbow":
-		up = Vector3.ZERO
+		return global_position + Vector3(0, 0.3, 0) if is_inside_tree() else position
 	return (global_transform if is_inside_tree() else transform) * up
 
 func _say(what: String, at: Vector3, pitch := 1.0, ear := _wall_ear()) -> void:
@@ -174,7 +185,12 @@ func _from_the_way(p: AudioStreamPlayer3D, what: String, at: Vector3, ear: Vecto
 	if what in CALLS and ear.is_finite():
 		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
 		p.max_distance = 0.0
-		p.volume_db = level_of(what, ear.distance_to(from)) - quiet
+		var far := ear.distance_to(from)
+		if what == "lies" and Way.through(ear, at) < far:
+			far = Way.through(ear, at)
+			p.attenuation_filter_db = DULL_FLOOR
+			p.attenuation_filter_cutoff_hz = DULL_HZ
+		p.volume_db = level_of(what, far) - quiet
 
 ## How loud a call is at the end of so many metres of way (dB).
 static func level_of(what: String, far: float) -> float:
@@ -183,7 +199,7 @@ static func level_of(what: String, far: float) -> float:
 
 func event(e: Dictionary, _ht: float) -> void:
 	if str(e.get("type", "")) == "dangerCue" and SAYS.has(str(e["cue"])):
-		_say(str(e["cue"]), _at())
+		_say(str(e["cue"]), Vector3(float(e["x"]), float(e["y"]) + 0.3, float(e["z"])) if part == "elbow" and e.has("x") else _at())
 
 ## Which knock on the way a ball sent `age` seconds ago has had (-1 none), and where it is.
 static func _knock_of(age: float) -> int:
@@ -198,6 +214,20 @@ static func knock_at(way: PackedVector3Array, k: int) -> Vector3:
 func _pipes(from: Vector3, to: Vector3) -> PackedVector3Array:
 	var way := Way.way(plan, from, to) if plan != null else PackedVector3Array()
 	return way if way.size() > 1 else PackedVector3Array([from, to])
+
+## MP1c: whether this part rattles now: the wheel where it lies on the floor (sim/dangers/track_gap.gd calls), else the open gap.
+func _calls(rec: Dictionary) -> bool:
+	if part == "elbow":
+		return Gap.calls(rec)
+	var elbow: Dictionary = _parts().get("elbow", {})
+	return str(rec["state"]) == "open" and (elbow.is_empty() or not Gap.calls(elbow))
+
+func _rattles(rec: Dictionary, ht: float) -> void:
+	var r := _rattle_of(ht)
+	if r != _rattled:
+		_rattled = r
+		if _calls(rec):
+			_say("lies" if part == "elbow" else "rattle", _at(), 1.0 + 0.08 * (r % RATTLE_TICKS.size()))
 
 static func _rattle_of(ht: float) -> int:
 	return floori(ht / RATTLE_EVERY) * RATTLE_TICKS.size() + RATTLE_TICKS.filter(func(at: float) -> bool: return at <= fposmod(ht, RATTLE_EVERY)).size()
@@ -217,6 +247,9 @@ static func door_angle(age: float) -> float:
 ## How many parts of claps there were by then.
 static func _clap_of(age: float) -> int:
 	return 0 if age < 0.0 else floori(age / CLAP_EVERY) * CLAP.size() + CLAP.filter(func(at: float) -> bool: return at <= fposmod(age, CLAP_EVERY)).size()
+
+func _near_quiet(resident: Variant) -> float:
+	return quiet_for(_at(), resident, LIES_QUIET_NEAR) * LIES_QUIET_DB / QUIET_DB if part == "elbow" else super(resident)
 
 ## PO2: (see HIDDEN_DB.)
 func _count_quiet() -> float:
@@ -245,6 +278,7 @@ func frame(rec: Dictionary, ht: float, delta: float) -> void:
 				_say("crack" if _clapped % 2 == 1 else "thump", _at())
 		"elbow":
 			_place_elbow(rec)
+			_rattles(rec, ht)
 	_hush(delta)
 
 func _frame_gap(rec: Dictionary, ht: float, age: float) -> void:
@@ -254,18 +288,16 @@ func _frame_gap(rec: Dictionary, ht: float, age: float) -> void:
 		var k := _knock_of(age)
 		if k > _knocked:
 			_knocked = k
-			var flap: Dictionary = _parts().get("flap", {})
-			if not flap.is_empty():
+			var parts := _parts()
+			var flap: Dictionary = parts.get("flap", {})
+			# (An empty box calls nobody: then the ball is gone with the chute.)
+			if not flap.is_empty() and str(parts["elbow"]["state"]) == "home":
 				if _way.is_empty():
 					_way = _pipes(_at(), Gap.point_of(flap, Vector3(0, 1.2, 0.3)))
 				_say("knock", knock_at(_way, k), 1.0 + 0.06 * (k * 5 % 4))
 	else:
 		_knocked = -1
-	var r := _rattle_of(ht)
-	if r != _rattled:
-		_rattled = r
-		if state == "open":
-			_say("rattle", _at(), 1.0 + 0.08 * (r % RATTLE_TICKS.size()))
+	_rattles(rec, ht)
 
 func _place_elbow(rec: Dictionary) -> void:
 	held_by = ""
@@ -280,6 +312,15 @@ func _place_elbow(rec: Dictionary) -> void:
 		"carried":
 			_in_hands(rec)
 
+## The figure of the friend who carries it, or null.
+func _friend(rec: Dictionary) -> Node3D:
+	var figures: Variant = base.get("figures") if base != null else null
+	if figures is Dictionary:
+		for id: String in figures:
+			if Gap.carried_by(rec, id) and figures[id].get("view") is Node3D:
+				return figures[id]["view"]
+	return null
+
 func _in_hands(rec: Dictionary) -> void:
 	var me := str(base.get("me")) if base != null else ""
 	if Gap.carried_by(rec, me):
@@ -289,16 +330,12 @@ func _in_hands(rec: Dictionary) -> void:
 		if cam != null:
 			global_transform = cam.global_transform * Transform3D((Basis(Vector3.UP, 0.45) * Basis(Vector3.RIGHT, -0.35) * Basis(Vector3.BACK, 0.4)).scaled(Vector3.ONE * HAND_SCALE), IN_HAND)
 		return
-	visible = false
-	var figures: Variant = base.get("figures") if base != null else null
-	if not figures is Dictionary:
-		return
-	for id: String in figures:
-		if Gap.carried_by(rec, id) and figures[id].get("view") is Node3D and (figures[id]["view"] as Node3D).visible:
-			held_by = id
-			visible = true
-			# Held up before the chest, its face to whoever they come towards.
-			global_transform = (figures[id]["view"] as Node3D).global_transform.orthonormalized() * Transform3D(Basis(Vector3.UP, PI), HELD_OUT)
+	var friend := _friend(rec)
+	visible = friend != null and friend.visible
+	if visible:
+		held_by = str((base.get("figures") as Dictionary).keys().filter(func(id: String) -> bool: return Gap.carried_by(rec, id))[0])
+		# Held up before the chest, its face to whoever they come towards.
+		global_transform = friend.global_transform.orthonormalized() * Transform3D(Basis(Vector3.UP, PI), HELD_OUT)
 
 # --- the aim ----------------------------------------------------------------------------------------------------------
 
@@ -306,18 +343,22 @@ func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	var thing := -1
 	if part != "flap" and not look.is_empty() and base != null:
 		var parts := _parts()
-		thing = Gap.aimed(parts, str(base.get("me")), look["at"], int(look["level"]), float(look["yaw"]), float(look["pitch"]))
-		if thing >= 0 and ((thing == Gap.TAKE) != (part == "elbow") or thing != Gap.TAKE and base.get("counting") == true
-				or walled_off(Gap.aim_point(rec, thing) + Vector3(0, 0.2, 0), look["at"], aimed_at == thing)):
-			thing = -1
+		var friend: Node3D = _friend(parts["elbow"]) if not parts.is_empty() else null
+		thing = Gap.aimed(parts, str(base.get("me")), look["at"], int(look["level"]), float(look["yaw"]), float(look["pitch"]), friend.global_position if friend != null else null)
+		if thing >= 0:
+			var piece := thing in [Gap.TAKE, Gap.HAND]
+			var at := friend.global_position + Gap.HANDS if thing == Gap.HAND else Gap.aim_point(rec, thing) + Vector3(0, 0.2, 0)
+			# (In a count F before a hide is the hide's, as with whatever else lies there.)
+			if piece != (part == "elbow") or base.get("counting") == true and (not piece or base.get("at_hide") == true) or walled_off(at, look["at"], aimed_at == thing):
+				thing = -1
 	if thing != aimed_at:
 		aimed_at = thing
 		_hand_on = -1.0
-		(shell.material_override as ShaderMaterial).set_shader_parameter("self_light", AIMED if thing in [Gap.TAKE, Gap.FIT] else PLAIN)
-	return [] if thing < 0 else [{Gap.BALL: PUSH, Gap.FIT: FIT, Gap.TAKE: TAKE}[thing], thing]
+		(shell.material_override as ShaderMaterial).set_shader_parameter("self_light", AIMED if thing in [Gap.TAKE, Gap.FIT, Gap.HAND] else PLAIN)
+	return [] if thing < 0 else [{Gap.BALL: PUSH, Gap.FIT: FIT, Gap.TAKE: TAKE, Gap.HAND: HAND}[thing], thing]
 
 func press_fill_of(_rec: Dictionary, holding: bool) -> float:
-	if part != "gap":
+	if aimed_at not in [Gap.BALL, Gap.FIT, Gap.HAND]:
 		return -1.0
 	if not holding:
 		_hand_on = -1.0
@@ -325,4 +366,4 @@ func press_fill_of(_rec: Dictionary, holding: bool) -> float:
 	var ht := float(base.get("ht"))
 	if _hand_on < 0.0:
 		_hand_on = ht
-	return clampf((ht - _hand_on) / (Gap.SET if aimed_at == Gap.FIT else Gap.PUSH), 0.0, 1.0)
+	return clampf((ht - _hand_on) / (Gap.HAND_FOR if aimed_at == Gap.HAND else host_number(Gap.S_SET, Gap.SET) if aimed_at == Gap.FIT else host_number(Gap.S_PUSH, Gap.PUSH)), 0.0, 1.0)

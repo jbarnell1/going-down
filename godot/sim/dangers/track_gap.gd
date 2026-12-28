@@ -12,16 +12,21 @@
 #   the gap      stands exactly where its toy does (that is what binds them). open -> run (a ball on its way) -> open ... ->
 #                fitted -> last (the ball that gets through) -> whole, for good. Times count from `since`: FALLEN, ARRIVED, THROUGH.
 #   the flap     on a wall, yaw facing out of it. still -> swing (since: when the ball came; on every screen it claps on by that
-#                time) -> still, once the elbow is out of its tray or `swing` seconds are over.
-#   the elbow    home (in the flap's tray) -> carried -> lying (where its carrier was found, fell or left the game) -> carried ...
-#                -> set. n = [tag() of who has it, 0 for nobody]. Never lost: it lies only where somebody stood.
+#                time) -> still, once the elbow is out of its tray or `swing` seconds are over. An empty tray calls nobody.
+#   the elbow    home (in the flap's tray) -> carried -> lying (where its carrier was found, fell, left the game, or last stood
+#                before they got into a hide or the lift) -> carried ... -> set. n = [tag() of who has it; lying: 1 while somebody
+#                sits in a hide by it (HUSHED), else 0]. Never lost: it lies only where somebody stood, and calls from there.
 #
-# F asks with the inventory request "lock" and a number: BALL and FIT are held (PUSH and SET seconds, Who.use), TAKE is a press.
+# F asks with the inventory request "lock" and a number: BALL, FIT and HAND are held (PUSH, SET and HAND_FOR seconds, Who.use),
+# TAKE is a press.
+#
+# HAND TO HAND (MP1c). Whoever stands within arm's reach of its carrier can take it from them, so nobody who stops playing keeps
+# it from the crew. And it goes into no hide and not into the lift: it stays on the floor before them.
 #
 # WHAT IT COSTS. The ball that falls is a noise of `ball` in 100 of the Minder's bar, by the bar's own rule and blamed on who
 # sent it, as every toy's (Asks.work); the last one is a toy's ball. While a count runs neither the ball nor the gap can be worked;
-# a ball on its way lands. The elbow can be taken up at any time, and stays with whoever hides. Nothing here is told where the
-# Minder is, and nothing here tells it anything.
+# a ball on its way lands. The elbow can be taken up at any time. Nothing here is told where the Minder is, and nothing here
+# tells it anything: not that the elbow lies before a hide either.
 #
 # WHERE (place): any toy's kind of wall (Toys.spots_in: a hide near enough to run to in the time to hide, none at hand, off the
 # doors, stairs and squeakers), on the frame's upper deck; where that has none, in one of the crawl dens below. Far from the lift
@@ -48,6 +53,7 @@ const SWING := 240.0
 const BALL := 11
 const FIT := 12
 const TAKE := 13
+const HAND := 14
 const STATES: Array[StringName] = [&"open", &"run", &"fitted", &"last", &"whole", &"still", &"swing", &"home", &"carried", &"lying", &"set"]
 
 ## Which of the track's four wheels is gone.
@@ -55,14 +61,22 @@ const WHEEL := 2
 ## Seconds from the push: the ball falls into the chute, comes out at the flap, and (through) rings the bell.
 const FALLEN := Toys.RUN_IN + Toys.RUN_STEP * WHEEL + Toys.FALL
 const ARRIVED := FALLEN + 3.9
-## With no elbow in its tray the flap only jumps once.
-const JUMP := 1.5
 const THROUGH := Toys.RUN_IN + Toys.RUN_STEP * 4
 
 ## Where the elbow lies in the flap's tray, from the flap's record.
 const TRAY := Vector3(0.0, 0.92, 0.17)
 const TAKE_FROM := 1.6
 const REACH_SLACK := 0.5
+## From a friend's hands: how long F is held; how much further off the host lets them be (a screen shows a friend where they were
+## a moment ago); how far above or below, for the stairs; and where their hands are.
+const HAND_FOR := 0.5
+const HAND_SLACK := 1.0
+const HAND_UP := 1.3
+const HANDS := Vector3(0, 1.16, 0)
+## Whoever sits in a hide this near to where it lies is not given away by its rattle on a friend's screen, nor kept from listening.
+const BY_HIDE := 2.5
+const HUSHED := 1
+const EYE := 1.65
 const VIEW_ACROSS := 34.0
 const VIEW_UP := 60.0
 ## A hand off F no longer than this is still on it; a carrier the host has not heard from for SILENT has left.
@@ -132,7 +146,7 @@ static func _records(plan: Floor.FloorPlan, toy: Dictionary, s: Dictionary) -> A
 	var elbow := flap.duplicate(true)
 	elbow["state"] = &"home"
 	elbow["n"] = [0]
-	elbow["k"] = {"who": "", "at": null, "seen": -1.0}
+	elbow["k"] = {"who": "", "at": null, "seen": -1.0, "hands": {}}
 	return [{"x": toy["x"], "y": toy["y"], "z": toy["z"], "level": toy["level"], "yaw": toy["yaw"], "state": &"open", "n": [],
 		"k": {"hold": null, "by": "", "fell": false}}, flap, elbow]
 
@@ -161,6 +175,10 @@ static func tag(id: String) -> int:
 static func carried_by(elbow: Dictionary, id: String) -> bool:
 	return str(elbow["state"]) == "carried" and int((elbow["n"] as Array)[0]) == tag(id)
 
+## Whether it calls from where it lies.
+static func calls(elbow: Dictionary) -> bool:
+	return str(elbow["state"]) == "lying" and int((elbow["n"] as Array)[0]) != HUSHED
+
 static func point_of(rec: Dictionary, local: Vector3) -> Vector3:
 	return Vector3(float(rec["x"]), float(rec["y"]), float(rec["z"])) + Basis(Vector3.UP, float(rec["yaw"])) * local
 
@@ -184,10 +202,12 @@ static func offered(parts: Dictionary, thing: int, id: String) -> bool:
 			return str(parts["gap"]["state"]) == "open" and carried_by(parts["elbow"], id)
 		TAKE:
 			return str(parts["elbow"]["state"]) in ["home", "lying"]
+		HAND:
+			return str(parts["elbow"]["state"]) == "carried" and not carried_by(parts["elbow"], id)
 	return false
 
 static func _holder(parts: Dictionary, thing: int) -> Dictionary:
-	return parts["elbow"] if thing == TAKE else parts["gap"]
+	return parts["elbow"] if thing in [TAKE, HAND] else parts["gap"]
 
 ## Whether somebody whose eye (or feet) are at `from` is where the thing is worked from.
 static func _placed(rec: Dictionary, thing: int, from: Vector3, slack: float) -> bool:
@@ -196,21 +216,29 @@ static func _placed(rec: Dictionary, thing: int, from: Vector3, slack: float) ->
 		return false
 	return str(rec["state"]) == "lying" or (Basis(Vector3.UP, float(rec["yaw"])).inverse() * (from - at)).z > 0.0
 
+## Whether somebody whose feet are at `from` can reach the hands of a friend whose feet are at `to`.
+static func _at_hand(to: Vector3, from: Vector3, slack: float) -> bool:
+	return Vector2(to.x - from.x, to.z - from.z).length() <= TAKE_FROM + slack and absf(to.y - from.y) <= HAND_UP
+
 ## The thing a player `id` looking so from `eye` (on storey `level`) would work, or -1: the one nearest the middle of the view.
-static func aimed(parts: Dictionary, id: String, eye: Vector3, level: int, yaw: float, pitch: float) -> int:
+## `carrier`: the feet of the friend who has the elbow, as the screen draws them, or null.
+static func aimed(parts: Dictionary, id: String, eye: Vector3, level: int, yaw: float, pitch: float, carrier: Variant = null) -> int:
 	var best := -1
 	var best_off := INF
-	for thing: int in [BALL, FIT, TAKE]:
+	for thing: int in [BALL, FIT, TAKE, HAND]:
 		if not offered(parts, thing, id):
 			continue
 		var rec := _holder(parts, thing)
-		if int(rec["level"]) != level or not _placed(rec, thing, eye, 0.0):
+		if thing == HAND:
+			if not carrier is Vector3 or not _at_hand(carrier, eye - Vector3(0, EYE, 0), 0.0):
+				continue
+		elif int(rec["level"]) != level or not _placed(rec, thing, eye, 0.0):
 			continue
-		var d := aim_point(rec, thing) - eye
+		var d: Vector3 = (carrier + HANDS if thing == HAND else aim_point(rec, thing)) - eye
 		var flat := Vector2(d.x, d.z).length()
 		var across := rad_to_deg(absf(angle_difference(yaw, atan2(-d.x, -d.z))))
 		var up := rad_to_deg(absf(atan2(d.y, flat) - pitch))
-		if flat < 0.35 and str(rec["state"]) == "lying":
+		if flat < 0.35 and (thing == HAND or str(rec["state"]) == "lying"):
 			across = 0.0   # at their feet
 		if across > VIEW_ACROSS or up > VIEW_UP:
 			continue
@@ -222,8 +250,10 @@ static func aimed(parts: Dictionary, id: String, eye: Vector3, level: int, yaw: 
 
 ## Whether the host takes an ask (or a hand kept there) from `w` for this thing.
 static func may_work(parts: Dictionary, thing: int, w: Api.Who, k: Api.Tick) -> bool:
-	if not w.up or w.hidden or w.aboard or w.body == null or not offered(parts, thing, w.id) or (k.counting and thing != TAKE):
+	if not w.up or w.hidden or w.aboard or w.body == null or not offered(parts, thing, w.id) or (k.counting and thing not in [TAKE, HAND]):
 		return false
+	if thing == HAND:
+		return _may_hand(parts["elbow"], w, k)
 	var rec := _holder(parts, thing)
 	if w.body.level != int(rec["level"]) or not _placed(rec, thing, Vector3(w.body.x, w.body.y, w.body.z), REACH_SLACK):
 		return false
@@ -232,6 +262,19 @@ static func may_work(parts: Dictionary, thing: int, w: Api.Who, k: Api.Tick) -> 
 	if d.length() > 0.5 and absf(angle_difference(w.yaw, atan2(-d.x, -d.y))) > deg_to_rad(80.0):
 		return false
 	return not Reach.refused(k, at + Vector3(0, 0.2, 0), w.body)
+
+## From the hands of whoever has it, where the host has them now.
+static func _may_hand(elbow: Dictionary, w: Api.Who, k: Api.Tick) -> bool:
+	var other := k.who(str(elbow["k"]["who"]))
+	if other == null or other.body == null:
+		return false
+	var to := Vector3(other.body.x, other.body.y, other.body.z)
+	if not _at_hand(to, Vector3(w.body.x, w.body.y, w.body.z), HAND_SLACK):
+		return false
+	var d := Vector2(to.x - w.body.x, to.z - w.body.z)
+	if d.length() > 0.5 and absf(angle_difference(w.yaw, atan2(-d.x, -d.y))) > deg_to_rad(80.0):
+		return false
+	return not Reach.refused(k, to + HANDS, w.body)
 
 # --- the rules ------------------------------------------------------------------------------------------
 
@@ -295,12 +338,12 @@ func _step_gap(rec: Dictionary, parts: Dictionary, k: Api.Tick, ask: Api.Asks) -
 
 func _step_flap(rec: Dictionary, parts: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	var gap: Dictionary = parts["gap"]
-	var most := Settings.f(k.tuning, S_SWING, SWING) if str(parts["elbow"]["state"]) == "home" else JUMP
+	var there := str(parts["elbow"]["state"]) == "home"
 	# The gap was stepped just before: it is open again from the very tick its ball came out here.
-	if bool(gap["k"]["fell"]) and str(gap["state"]) == "open" and float(gap["since"]) >= k.t - 1e-9:
+	if there and bool(gap["k"]["fell"]) and str(gap["state"]) == "open" and float(gap["since"]) >= k.t - 1e-9:
 		ask.set_state(rec, &"still")
 		ask.set_state(rec, &"swing")
-	elif str(rec["state"]) == "swing" and k.t - float(rec["since"]) >= most - 1e-9:
+	elif str(rec["state"]) == "swing" and (not there or k.t - float(rec["since"]) >= Settings.f(k.tuning, S_SWING, SWING) - 1e-9):
 		ask.set_state(rec, &"still")
 
 func _step_elbow(rec: Dictionary, parts: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
@@ -312,31 +355,62 @@ func _step_elbow(rec: Dictionary, parts: Dictionary, k: Api.Tick, ask: Api.Asks)
 		return
 	if str(rec["state"]) == "carried":
 		_keep(rec, k, ask)
+	if str(rec["state"]) == "lying":
+		rec["n"][0] = HUSHED if k.players.any(_sits_by.bind(rec)) else 0
 	for w in k.players:
-		if w.press == TAKE and may_work(parts, TAKE, w, k):
+		if (w.press == TAKE and may_work(parts, TAKE, w, k)) or _takes_over(rec, parts, w, k):
 			rec["k"]["who"] = w.id
-			rec["k"]["at"] = w.body
+			rec["k"]["at"] = _floor_under(k, w.body, _body_at(rec) if str(rec["state"]) == "home" else rec["k"]["at"])
 			rec["k"]["seen"] = k.t
+			rec["k"]["hands"] = {}
 			rec["n"][0] = tag(w.id)
 			ask.set_state(rec, &"carried")
 			ask.cue(rec, &"take", w.body)
 			return
 
+static func _sits_by(w: Api.Who, rec: Dictionary) -> bool:
+	return w.hidden and w.body != null and w.body.level == int(rec["level"]) and Vector2(w.body.x - float(rec["x"]), w.body.z - float(rec["z"])).length() <= BY_HIDE
+
+## Whether `w` has now held F long enough at the friend who carries it. Everybody's hold counts for itself (id -> [since when,
+## when their hand was last on it]); the first to be done has it, and the others' are over.
+static func _takes_over(rec: Dictionary, parts: Dictionary, w: Api.Who, k: Api.Tick) -> bool:
+	var hands: Dictionary = rec["k"]["hands"]
+	if w.press >= 0:
+		hands.erase(w.id)
+	if w.press == HAND:
+		hands[w.id] = [k.t, k.t]
+	if not hands.has(w.id):
+		return false
+	if w.use:
+		hands[w.id][1] = k.t
+	if not may_work(parts, HAND, w, k) or k.t - float(hands[w.id][1]) > OFF + 1e-9:
+		hands.erase(w.id)
+		return false
+	return w.use and k.t - float(hands[w.id][0]) >= HAND_FOR - 1e-9
+
 static func _let_go(rec: Dictionary) -> void:
 	rec["k"]["who"] = ""
+	rec["k"]["hands"] = {}
 	rec["n"][0] = 0
 
-## The carrier: where they last stood on open floor (never the inside of a hide), and there the elbow stays when they are found,
-## fall, leave the game or are not heard from.
+## The floor under a body (also of one who jumps), or `other` where there is none.
+static func _floor_under(k: Api.Tick, b: Move.Body, other: Move.Body) -> Move.Body:
+	if k.plan == null:
+		return b
+	var c := Move.cell_of(k.plan, b)
+	return Move.Body.make(b.x, b.z, b.level, Move.feet_height(k.plan, b.level, b.x, b.z)) if Floor.is_walkable(k.plan, c.level, c.x, c.y) else other
+
+## The carrier: where they last stood on open floor (never the inside of a hide or of the lift). There the elbow stays when they
+## are found, fall, leave the game or are not heard from, and, laid down quietly, when they are in a hide or in the lift.
 static func _keep(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	var own: Dictionary = rec["k"]
 	var w := k.who(str(own["who"]))
 	if w != null and w.up:
 		own["seen"] = k.t
 		if not w.hidden and not w.aboard:
-			own["at"] = w.body
-		return
-	if w != null and not (w.down or w.out or w.pinned) and k.t - float(own["seen"]) < SILENT:
+			own["at"] = _floor_under(k, w.body, own["at"])
+			return
+	elif w != null and not (w.down or w.out or w.pinned) and k.t - float(own["seen"]) < SILENT:
 		return
 	var at: Move.Body = own["at"]
 	_let_go(rec)
@@ -345,7 +419,7 @@ static func _keep(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	rec["z"] = at.z
 	rec["level"] = at.level
 	ask.set_state(rec, &"lying")
-	ask.cue(rec, &"drop", at)
+	ask.cue(rec, &"lay" if w != null and w.up else &"drop", at)
 
 static func _body_at(rec: Dictionary) -> Move.Body:
 	var at := point_of(rec, Vector3(0, 0, 0.4))

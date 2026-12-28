@@ -545,7 +545,7 @@ static func stream(file: String, loop := false) -> AudioStream:
 	return _streams[k]
 
 ## How much quieter a toy at `at` plays now (dB): the Minder near it, or the count being spoken.
-static func quiet_for(at: Vector3, resident: Variant) -> float:
+static func quiet_for(at: Vector3, resident: Variant, near := QUIET_NEAR) -> float:
 	if not resident is Dictionary:
 		return 0.0
 	var r: Dictionary = resident
@@ -553,7 +553,10 @@ static func quiet_for(at: Vector3, resident: Variant) -> float:
 	if absf(float(r.get("y", 0.0)) + 1.0 - at.y) > STOREY * 0.5:
 		return 0.0
 	var d := at.distance_to(Vector3(float(r.get("x", INF)), float(r.get("y", 0.0)) + 1.0, float(r.get("z", INF))))
-	return QUIET_DB * (1.0 - clampf((d - QUIET_NEAR) / QUIET_EASE, 0.0, 1.0))
+	return QUIET_DB * (1.0 - clampf((d - near) / QUIET_EASE, 0.0, 1.0))
+
+func _near_quiet(resident: Variant) -> float:
+	return quiet_for(_at(), resident)
 
 func _count_quiet() -> float:
 	if _hv == null or not is_instance_valid(_hv):
@@ -568,7 +571,7 @@ func _count_quiet() -> float:
 
 ## Every playing sound of the toy brought to `quiet` under its own level.
 func _hush(delta: float) -> void:
-	var want := maxf(quiet_for(_at(), base.get("resident") if base != null else null), _count_quiet())
+	var want := maxf(_near_quiet(base.get("resident") if base != null else null), _count_quiet())
 	quiet = move_toward(quiet, want, QUIET_DB / 0.25 * delta) if delta > 0.0 else want
 	var kept: Array = []
 	for row: Array in _players:

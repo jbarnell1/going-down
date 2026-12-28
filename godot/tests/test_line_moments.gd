@@ -177,5 +177,16 @@ func test_the_real_game_tells_them(t: T) -> void:
 			s["mySeek"] = {"phase": row[1], "status": "ok"}
 			game._dangers_frame(s, s["me"], 0.016)
 			t.eq([game.dangers_view.searching, game.dangers_view.hidden], [row[2], row[3]], "count \"%s\", %s" % [row[0], row[1]])
+		# MP1c: whether F would hide here, and the host's live settings.
+		for near: int in [-1, 0, 7]:
+			var s: Dictionary = game.snap.duplicate()
+			s["nearHide"] = near
+			game._dangers_frame(s, s["me"], 0.016)
+			t.eq(game.dangers_view.at_hide, near >= 0, "hide %d in reach" % near)
+		var had: Variant = game.link.client().tuning
+		game.link.client().tuning = load("res://sim/settings.gd").make({&"danger.track_gap.fit": 7.0})
+		game._dangers_frame(game.snap, game.snap["me"], 0.016)
+		t.check(game.dangers_view.tuning != null and game.dangers_view.tuning == game.link.client().tuning, "the live settings as the client has them")
+		game.link.client().tuning = had
 	game.free()
 	Session.deck = original

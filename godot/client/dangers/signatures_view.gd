@@ -500,4 +500,4 @@ func press_fill_of(rec: Dictionary, holding: bool) -> float:
 		return 0.0
 	if _hand_on < 0.0:
 		_hand_on = ht
-	return clampf((ht - _hand_on) / (Rules.WET if part == "blot" else Rules.STAMP), 0.0, 1.0)
+	return clampf((ht - _hand_on) / (host_number(Rules.S_WET, Rules.WET) if part == "blot" else host_number(Rules.S_STAMP, Rules.STAMP)), 0.0, 1.0)

@@ -5,7 +5,7 @@
 #   3. The ball: it falls, it is heard, the flap swings; one at a time; what it costs the bar; nothing in a count.
 #   3b. As the floor's required job (sim/assignment.gd): the lift asks for it and the pay, its words, off by the flag for jobs.
 #   4. The elbow: taken, carried, fitted, the ball gets through, the toy pays its first stage once and goes on.
-#   5. It is never lost: found, fallen, gone, aboard.
+#   5. It is never lost: found, fallen, gone; it goes into no hide and not into the lift; a friend takes it from a hand (MP1c).
 #   6. Alone on foot; and by somebody who was never there.
 #   7. The network: bytes, and whoever comes late.
 # Its live settings are tests/test_danger_track_gap.gd's.
@@ -177,10 +177,11 @@ func test_a_ball_falls_and_the_flap_answers(t: T) -> void:
 	rig.tick(2)
 	t.eq(rig.state("flap"), "still", "taken: it hangs still")
 	rig.ball("p1")
-	rig.tick(Prop._ticks(Rules.ARRIVED) + 2)
-	t.eq(rig.state("flap"), "swing", "another ball moves it")
-	rig.tick(Prop._ticks(Rules.JUMP) + 2)
-	t.eq(rig.state("flap"), "still", "once")
+	var moved := false
+	for _k in Prop._ticks(Rules.ARRIVED) + 2:
+		rig.tick()
+		moved = moved or rig.state("flap") != "still"
+	t.eq([rig.state("gap"), moved], ["open", false], "another ball comes through, and the empty box calls nobody")
 
 func test_in_a_count_only_the_elbow(t: T) -> void:
 	var rig := Rig.new("mp1-count", 1, {}, true)
@@ -211,7 +212,7 @@ func test_fitted_it_runs_and_the_toy_pays_as_ever(t: T) -> void:
 	rig.take("p0")
 	t.eq([rig.state("elbow"), Rules.carried_by(rig.job()["elbow"], "p0"), Rules.carried_by(rig.job()["elbow"], "p1")], ["carried", true, false], "taken without a ball")
 	rig.take("p1")
-	t.check(Rules.carried_by(rig.job()["elbow"], "p0"), "nobody takes it out of a hand")
+	t.check(Rules.carried_by(rig.job()["elbow"], "p0"), "one press takes it out of nobody's hand")
 	rig.hold("p1", Rules.FIT, Rules.SET + 0.2)
 	t.eq(rig.state("gap"), "open", "only its carrier fits it")
 	rig.hold("p0", Rules.FIT, Rules.SET + 0.2)
@@ -347,16 +348,6 @@ func test_the_elbow_is_never_lost(t: T) -> void:
 	t.check(Vector2(e["x"] - stood.x, e["z"] - stood.z).length() < 0.5, "where they stood")
 	rig.take("p1")
 	t.check(Rules.carried_by(rig.job()["elbow"], "p1"), "and a friend takes it up")
-	# In a hide it stays with them, and never lies in there.
-	var out: Move.Body = rig.at["p1"][0]
-	rig.sp("p1").hide = Playroom.hides(rig.s.plan, rig.s.plan.seed)[0].id
-	rig.sp("p1").phase = &"inside"
-	rig.tick(3)
-	t.eq(rig.state("elbow"), "carried", "whoever hides keeps it")
-	rig.sp("p1").status = &"found"
-	rig.tick(3)
-	e = rig.job()["elbow"]
-	t.check(rig.state("elbow") == "lying" and Vector2(e["x"] - out.x, e["z"] - out.z).length() < 0.5, "found in there: it lies before it")
 	# Gone from the game, and not heard from.
 	for gone: bool in [true, false]:
 		rig = Rig.new("mp1-gone", 2)
@@ -373,6 +364,228 @@ func test_the_elbow_is_never_lost(t: T) -> void:
 					t.eq(rig.state("elbow"), "carried", "a second of silence is only the network")
 		e = rig.job()["elbow"]
 		t.check(rig.state("elbow") == "lying" and Vector2(e["x"] - stood.x, e["z"] - stood.z).length() < 0.5, "whoever has %s leaves it there" % ["fallen silent", "left"][int(gone)])
+
+static func _front(rig: Rig, i: int) -> Move.Body:
+	var hides := Playroom.hides(rig.s.plan, rig.s.plan.seed)
+	var h: Playroom.Hide = hides[i % hides.size()]
+	return Move.Body.make(h.front.x / 100.0, h.front.y / 100.0, h.level, Move.feet_height(rig.s.plan, h.level, h.front.x / 100.0, h.front.y / 100.0))
+
+## MP1c: into no hide: it lies on the open floor before it, laid down quietly, is quiet as long as somebody sits in there, and
+## is there to be taken. The Minder is told nothing of it. And not into the lift.
+func test_it_goes_into_no_hide_and_no_lift(t: T) -> void:
+	for i in 3 if t.quick else 12:
+		var bar: Array = []
+		for carries: bool in [true, false]:
+			var rig := Rig.new("mp1-hide-%d" % i, 2, {}, true)
+			rig.out_of_car()
+			if rig.job().is_empty():
+				break
+			if carries:
+				rig.take("p0")
+			var front := _front(rig, i * 5)
+			rig.at["p0"][0] = front
+			rig.tick(2)
+			rig.hide["p0"] = true
+			rig.tick(Prop._ticks(3.0))
+			t.eq(rig.sp("p0").phase, &"inside", "(floor %d: in the hide)" % i)
+			bar.append(rig.anger())
+			if not carries:
+				continue
+			var e: Dictionary = rig.job()["elbow"]
+			t.eq([rig.state("elbow"), rig.cues().count("lay"), rig.cues().count("drop")], ["lying", 1, 0], "it does not go in, and is laid down quietly")
+			t.check(Vector2(e["x"] - front.x, e["z"] - front.z).length() < 0.05 and e["level"] == front.level and absf(e["y"] - front.y) < 0.05, "it lies on the floor before it")
+			t.check(not Rules.calls(e), "and is quiet while somebody is in there")
+			rig.tick(20)
+			t.eq([rig.state("elbow"), rig.cues().count("lay")], ["lying", 1], "once")
+			rig.hide["p0"] = true
+			rig.tick(Prop._ticks(3.0))
+			t.eq(rig.sp("p0").phase, &"out", "(out again)")
+			t.check(Rules.calls(rig.job()["elbow"]), "with nobody in there it rattles")
+			rig.at["p1"] = [front, 0.0, 0.0]
+			rig.press["p1"] = Rules.TAKE
+			rig.tick()
+			t.check(Rules.carried_by(rig.job()["elbow"], "p1"), "and is there for whoever takes it")
+		t.check(bar.size() != 2 or bar[0] == bar[1], "the Minder's bar is the same with it and without (%s)" % str(bar))
+	# Aboard.
+	var rig := Rig.new("mp1-lift-in", 1)
+	rig.until("doorsOpened", 5.0)
+	var inside: Move.Body = rig.at["p0"][0]
+	t.check(rig.s.players[0].aboard, "(aboard)")
+	rig.take("p0")
+	t.eq(rig.state("elbow"), "carried", "(taken)")
+	var out: Move.Body = Move.body_at_cell(rig.s.plan, rig.s.plan.landing)
+	rig.at["p0"][0] = out
+	rig.tick(2)
+	rig.at["p0"][0] = inside
+	rig.tick(2)
+	var e: Dictionary = rig.job()["elbow"]
+	t.check(rig.s.players[0].aboard and rig.state("elbow") == "lying" and Vector2(e["x"] - out.x, e["z"] - out.z).length() < 0.05, "it does not go into the lift: it lies before it")
+
+## MP1c: F held at a friend who carries it takes it.
+static func _give(seed: String, crew := 3, entity := false) -> Rig:
+	var rig := Rig.new(seed, crew, {}, entity)
+	rig.out_of_car()
+	rig.take("p0")
+	return rig
+
+## `id` so far from `other`, looking at them, with nothing between, and floor for `other` to step back `room` metres.
+static func _before(rig: Rig, id: String, other: String, far: float, room := 0.0) -> void:
+	var b: Move.Body = rig.at[other][0]
+	var solids := Run.solids_in(rig.s)
+	for k in 24:
+		var a := TAU * k / 24.0
+		var x := b.x + sin(a) * far
+		var z := b.z + cos(a) * far
+		if Move.clear_at(rig.s.plan, solids, b.level, x, z, 0.3) and range(-roundi(far / 0.1), roundi(room / 0.1) + 1).all(func(i: int) -> bool:
+				return Move.clear_at(rig.s.plan, solids, b.level, b.x - sin(a) * 0.1 * i, b.z - cos(a) * 0.1 * i, 0.3)):
+			rig.at[id] = [Move.Body.make(x, z, b.level, Move.feet_height(rig.s.plan, b.level, x, z)), atan2(x - b.x, z - b.z), 0.0]
+			return
+
+static func _hold_hand(rig: Rig, id: String, secs: float) -> void:
+	rig.press[id] = Rules.HAND
+	rig.held[id] = true
+	rig.tick(Prop._ticks(secs))
+	rig.held.erase(id)
+	rig.tick()
+
+func test_a_friend_takes_it_from_a_hand(t: T) -> void:
+	var rig := _give("mp1-hand")
+	_before(rig, "p1", "p0", 1.2)
+	_hold_hand(rig, "p1", 0.35)
+	t.check(Rules.carried_by(rig.job()["elbow"], "p0"), "a tap takes nothing")
+	rig.tick(10)
+	rig.held["p1"] = true
+	rig.tick(30)
+	rig.held.erase("p1")
+	rig.tick(10)
+	t.check(Rules.carried_by(rig.job()["elbow"], "p0"), "nor does F that was not pressed at them")
+	_hold_hand(rig, "p1", Rules.HAND_FOR + 0.1)
+	t.check(Rules.carried_by(rig.job()["elbow"], "p1"), "held for %s s it changes hands" % Rules.HAND_FOR)
+	rig.at["p1"][0] = Move.body_at_cell(rig.s.plan, rig.s.plan.landing)
+	rig.tick(5)
+	t.eq([rig.state("elbow"), Rules.carried_by(rig.job()["elbow"], "p1")], ["carried", true], "and stays with whoever took it")
+	_hold_hand(rig, "p1", Rules.HAND_FOR + 0.1)
+	t.check(Rules.carried_by(rig.job()["elbow"], "p1"), "nobody takes it from themselves")
+	# From too far, looking away, from the other storey.
+	for row: Array in [[2.9, 0.0, 0.0, "too far"], [1.2, PI, 0.0, "looking away"], [1.2, 0.0, Move.LEVEL_HEIGHT, "from the other storey"]]:
+		rig = _give("mp1-hand")
+		rig.at["p0"][0] = Move.body_at_cell(rig.s.plan, rig.s.plan.landing)
+		rig.tick()
+		_before(rig, "p1", "p0", row[0])
+		var m: Move.Body = rig.at["p1"][0]
+		t.check(absf(Vector2(m.x - rig.at["p0"][0].x, m.z - rig.at["p0"][0].z).length() - row[0]) < 0.01, "(%.1f m off)" % row[0])
+		rig.at["p1"] = [Move.Body.make(m.x, m.z, m.level if row[2] == 0.0 else 1 - m.level, m.y if row[2] == 0.0 else (1 - m.level) * Move.LEVEL_HEIGHT), rig.at["p1"][1] + row[1], 0.0]
+		_hold_hand(rig, "p1", Rules.HAND_FOR + 0.3)
+		t.check(Rules.carried_by(rig.job()["elbow"], "p0"), "not %s" % row[3])
+	# A step further off than the screen shows, which is some moments behind: the host lets it be.
+	rig = _give("mp1-hand")
+	rig.at["p0"][0] = Move.body_at_cell(rig.s.plan, rig.s.plan.landing)
+	rig.tick()
+	_before(rig, "p1", "p0", Rules.TAKE_FROM, 1.0)
+	var far: Move.Body = rig.at["p1"][0]
+	var near: Move.Body = rig.at["p0"][0]
+	var away := Vector2(near.x - far.x, near.z - far.z).normalized()
+	rig.press["p1"] = Rules.HAND
+	rig.held["p1"] = true
+	var k := 0
+	while k < 12 and Rules.carried_by(rig.job()["elbow"], "p0"):
+		rig.at["p0"][0] = Move.Body.make(near.x + away.x * 0.07 * k, near.z + away.y * 0.07 * k, near.level, near.y)
+		rig.tick()
+		k += 1
+	t.check(Rules.carried_by(rig.job()["elbow"], "p1"), "from a friend who walks slowly off, too")
+	# Two at once: one has it, whoever is first in the crew; the other's hand is over.
+	rig = _give("mp1-hand")
+	_before(rig, "p1", "p0", 1.0)
+	rig.at["p2"] = rig.at["p1"].duplicate()
+	for id: String in ["p1", "p2"]:
+		rig.press[id] = Rules.HAND
+		rig.held[id] = true
+	rig.tick(40)
+	t.eq([Rules.carried_by(rig.job()["elbow"], "p1"), rig.cues().count("take")], [true, 2], "two at once: one gets it, once")
+
+## MP1c: no way for a carrier to keep it from a crew: silent, on the stairs, in a count, and through no wall.
+func test_nobody_keeps_it_from_the_crew(t: T) -> void:
+	var rig := _give("mp1-hand", 2, true)
+	rig.s.seek.anger = 0.95
+	rig.ball("p1")
+	for _k in Prop._ticks(8.0):
+		if not rig.counting():
+			rig.tick()
+	_before(rig, "p1", "p0", 1.0)
+	_hold_hand(rig, "p1", Rules.HAND_FOR + 0.1)
+	t.check(rig.counting() and Rules.carried_by(rig.job()["elbow"], "p1"), "in a count too")
+	# On the stairs, one some steps above the other.
+	var stairs := 0
+	var got := 0
+	rig = _give("mp1-hand", 2)
+	var plan := rig.s.plan
+	for y in plan.height:
+		for x in plan.width:
+			if Floor.cell_at(plan, 0, x, y) != Floor.STAIR:
+				continue
+			var a := Move.body_at_cell(plan, Floor.Pos.make(0, x, y))
+			for d: Vector2 in [Vector2(1.2, 0), Vector2(-1.2, 0), Vector2(0, 1.2), Vector2(0, -1.2)]:
+				for level in 2:
+					if not Move.clear_at(plan, Run.solids_in(rig.s), level, a.x + d.x, a.z + d.y, 0.3):
+						continue
+					var by := Move.feet_height(plan, level, a.x + d.x, a.z + d.y)
+					if absf(by - a.y) > Rules.HAND_UP:
+						continue
+					stairs += 1
+					rig = _give("mp1-hand", 2)
+					rig.at["p0"][0] = a
+					rig.at["p1"] = [Move.Body.make(a.x + d.x, a.z + d.y, level, by), atan2(d.x, d.y), 0.0]
+					rig.tick(2)
+					_hold_hand(rig, "p1", Rules.HAND_FOR + 0.1)
+					got += 1 if Rules.carried_by(rig.job()["elbow"], "p1") else 0
+	t.check(stairs > 0 and got == stairs, "on the stairs from every step beside them (%d of %d)" % [got, stairs])
+	# Silent, but not yet given up.
+	rig = _give("mp1-hand", 2)
+	_before(rig, "p1", "p0", 1.0)
+	var me := func(press: bool) -> Run.PlayerInput:
+		var i := Run.PlayerInput.make("p1", rig.at["p1"][0], 1.65, rig.at["p1"][1], 0.0, 90.0, 70.0)
+		i.use = true
+		if press:
+			i.inv_op = &"lock"
+			i.inv_arg = Rules.HAND
+		return i
+	for k in 15:
+		rig.s = rig.rules.step(rig.s, [me.call(k == 0)] as Array[Run.PlayerInput], DT).state
+	t.check(Rules.carried_by(rig.job()["elbow"], "p1"), "from somebody who is not heard from")
+	# Through no wall.
+	var w := Dangers.Api.Who.new()
+	w.up = true
+	w.id = "p1"
+	var other := Dangers.Api.Who.new()
+	other.up = true
+	other.id = "p0"
+	var would := 0
+	var through := 0
+	for i in 2 if t.quick else 12:
+		rig = Rig.new("mp1-wall-%d" % i, 1)
+		if rig.job().is_empty():
+			continue
+		var here := Prop.Reach._tick_of(rig.s)
+		here.players.assign([other, w])
+		var open := Dangers.Api.Tick.new()
+		open.players.assign([other, w])
+		var parts := rig.job().duplicate(true)
+		parts["elbow"]["state"] = &"carried"
+		parts["elbow"]["n"] = [Rules.tag("p0")]
+		parts["elbow"]["k"]["who"] = "p0"
+		var cs := float(rig.s.plan.cell_size)
+		for level in 2:
+			for y in rig.s.plan.height:
+				for x in rig.s.plan.width - 1:
+					if not Floor.is_walkable(rig.s.plan, level, x, y) or not Floor.is_walkable(rig.s.plan, level, x + 1, y) or Floor.can_step_xy(rig.s.plan, level, x, y, level, x + 1, y):
+						continue
+					var h := float(level) * Move.LEVEL_HEIGHT
+					w.body = Move.Body.make((x + 1) * cs - 0.5, (y + 0.5) * cs, level, h)
+					other.body = Move.Body.make((x + 1) * cs + 0.5, (y + 0.5) * cs, level, h)
+					w.yaw = -PI / 2.0
+					would += 1 if Rules.may_work(parts, Rules.HAND, w, open) else 0
+					through += 1 if Rules.may_work(parts, Rules.HAND, w, here) else 0
+	t.check(would > 0 and through == 0, "through no wall (%d of %d)" % [through, would])
 
 func test_only_from_before_it(t: T) -> void:
 	var rig := Rig.new("mp1-reach", 1)

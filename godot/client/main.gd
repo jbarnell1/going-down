@@ -4568,6 +4568,8 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 	dangers_view.counting = hide_view != null and hide_view.count_phase in ["hide", "seek"]   # PZ5
 	dangers_view.searching = hide_view != null and hide_view.count_phase == "seek"   # PO2
 	dangers_view.hidden = my_hide is Dictionary and str((my_hide as Dictionary)["phase"]) == "inside"
+	dangers_view.at_hide = int(s.get("nearHide", -1)) >= 0   # MP1c: in a count F there hides
+	dangers_view.tuning = c.tuning if c != null else null
 	dangers_view.update(dg, float(s.get("hostNow", 0.0)), feet, dt)
 
 ## DG0: the down screen's words for a danger's pinned player (sim/dangers.gd pins): the helper's prompt says cut down

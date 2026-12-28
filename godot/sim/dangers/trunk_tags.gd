@@ -97,6 +97,8 @@ const OPEN := 10
 const OPEN_FROM := 9.0
 const LOOKED_AT := 26
 const TRIES := 20
+## The trunk nearest the lift is the hollow one on one floor in so many; the others are as often as each other.
+const FIRST_HOLLOW := 8
 
 func kind_name() -> StringName:
 	return &"trunk_tags"
@@ -119,7 +121,7 @@ func place(p: Api.Place) -> Array[Dictionary]:
 		three = _three(p, wood, NEARER, WIDER, false)
 	if three.is_empty():
 		return out
-	var hollow := p.rng.int_in(0, TAGS - 1)
+	var hollow := hollow_of(p.rng.int_in(0, 2 * FIRST_HOLLOW - 1))
 	for i in TAGS:
 		var at: Vector2 = wood.trunks[int(three[i]["trunk"])]
 		var face := (wood.mid(int(three[i]["cell"])) - at).normalized()
@@ -127,6 +129,11 @@ func place(p: Api.Place) -> Array[Dictionary]:
 		out.append({"x": snappedf(at.x, 0.01), "y": 0.0, "z": snappedf(at.y, 0.01), "level": 0, "yaw": snappedf(atan2(face.x, face.y), 0.001),
 			"state": &"quiet", "n": [i + 1, NONE], "k": {"swing": p.rng.int_in(span.x, span.y), "hollow": i == hollow, "hold": [], "tried": -100.0}})
 	return out
+
+## Which is hollow (0 the first) for a number drawn from 2 * FIRST_HOLLOW. MP1c: seldom the first, or the job is over at one
+## strike; but not never, or nobody would strike it.
+static func hollow_of(drawn: int) -> int:
+	return 0 if drawn < 2 else 1 + drawn % (TAGS - 1)
 
 ## The three trunks in order ({trunk, cell, at}), or []. The first is the nearest to the lift.
 static func _three(p: Api.Place, wood: Blazes.Wood, deep: int, tour: Vector2i, apart_only: bool) -> Array[Dictionary]:

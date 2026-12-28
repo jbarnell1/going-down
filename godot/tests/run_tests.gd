@@ -62,6 +62,7 @@ const FILES: Array[String] = [
 	"test_clear_view",
 	"prop_ward_reach",
 	"test_station_view",
+	"test_crew_rise",
 	"test_floor_media",
 	"test_rigger_v2",
 	"test_rigger_look",

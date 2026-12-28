@@ -28,6 +28,8 @@ const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may
 const Point = preload("res://client/station_point.gd")
 ## How the four look the second and the third time the Reactor comes (client/worn_figure.gd; wear() below).
 const Worn = preload("res://client/worn_figure.gd")
+const Rise = preload("res://client/crew_rise.gd")
+const Way = preload("res://client/dangers/way_heard.gd")
 const WORN_KIT := "res://assets/entities/worn/crew_worn.glb"
 const WORN_SUIT := "res://assets/entities/worn/crew_%d_%d.webp"
 const ZOMBIE_MOTION := "res://assets/station/crew_zombie.glb"
@@ -60,6 +62,12 @@ var seats: Array[int] = []
 var _dist: Array[float] = []
 var _last: Array[Vector3] = []
 var _steps: Array[float] = []
+## How each gets from one clip to the next (client/crew_rise.gd): up from the floor, onto its front, between walk and run.
+var _ways: Array[Rise] = []
+var _yaw: Array[float] = [0.0, 0.0, 0.0, 0.0]
+const TURN_RATE := 9.0   # radians a second, as the players' own figures turn on the spot
+const TURN_LOW := 3.6    # and along the floor, or with its hands or one foot on it: its feet are a metre from its middle
+var _part: Array[float] = []   # how much of its clip each has played (0 to 1), as drawn
 var _crawl: Array[AudioStreamPlayer3D] = []
 var _breath: Array[AudioStreamPlayer3D] = []
 var _cue: AudioStreamPlayer3D
@@ -89,12 +97,16 @@ func _build() -> void:
 		_dist.append(0.0)
 		_last.append(Vector3.INF)
 		_steps.append(0.0)
-		_crawl.append(_audio(CRAWL_SND, &"Entity", 2.0, 14.0, true))
+		_crawl.append(_drag_player())
 		_breath.append(_audio(BREATH_SND, &"Entity", 1.5, 8.0, true))
 		v.add_child(_crawl[i])
 		v.add_child(_breath[i])
 		_dress(v, i + 1)
 		_make_glint(v)
+		_part.append(0.0)
+		_ways.append(Rise.new())
+		_ways[i].active = false
+		v.skel.add_child(_ways[i])
 	_cue = _audio(CUE_SND, &"Entity", 6.0, 45.0, false)
 	add_child(_cue)
 	zombie_clips = _add_zombie_clips()
@@ -308,6 +320,7 @@ func _set_seat(i: int, n: int) -> void:
 	if n >= 1 and n <= 4 and seats[i] != n:
 		seats[i] = n
 		_dress(figures[i], n)
+		figures[i].skel.move_child(_ways[i], -1)   # after what draws it thinner: it reaches with the limbs as they are drawn
 
 func set_power(p: int) -> void:
 	if p == 1 and power != 1:
@@ -361,9 +374,15 @@ static func lerp_pose(a: Dictionary, b: Dictionary, alpha: float) -> Dictionary:
 	var out := b.duplicate()
 	out["at"] = pa.lerp(pb, alpha)
 	out["yaw"] = lerp_angle(float(a["yaw"]), float(b["yaw"]), alpha)
-	if str(a["phase"]) == str(b["phase"]) and float(b["clock"]) >= float(a["clock"]):
-		out["clock"] = lerpf(float(a["clock"]), float(b["clock"]), alpha)
+	if str(a["phase"]) == str(b["phase"]):
+		# (Over the end of its loop it goes on, it does not stand still for a snapshot.)
+		var round_again: float = LOOPS.get(str(b["phase"]), 0.0) if float(b["clock"]) < float(a["clock"]) else 0.0
+		if float(b["clock"]) + round_again >= float(a["clock"]):
+			out["clock"] = lerpf(float(a["clock"]), float(b["clock"]) + round_again, alpha)
 	return out
+
+## How long the host's clock runs in each phase before it begins again (sim/station_floor.gd CRAWL_CLIP, RUN_CLIP).
+const LOOPS := {"zombie_crawl": 5.13, "zombie_run": 0.8, "zombie_walk": 0.8}
 
 ## The four states from the host's phase names (today's "still", "zombie_crawl", "zombie_run", and plain ones).
 static func state_of(phase: String) -> String:
@@ -410,7 +429,7 @@ func show_blocks(a: Variant, b: Variant, alpha: float) -> void:
 			_set_seat(i, int(p["seat"]))
 		elif i < seat_list.size():
 			_set_seat(i, int(seat_list[i]))
-		_draw(i, p)
+		_draw(i, p, true)
 
 ## AV7V: where this screen's own player lies downed (Vector3.INF: on their feet, or out), and whether a body may be
 ## drawn at a point (x, z). The one who struck stays right over them by the rules (sim/station_floor.gd `feeding`), less
@@ -459,12 +478,13 @@ func _step_glint(i: int, v: CrewView, state: String) -> void:
 		return
 	var ends: Array[Vector3] = []
 	var hand := Vector3.ZERO
+	var turning := _ways[i].arm if _ways[i].busy() else {}   # while it turns over: where the arm was drawn last
 	for b: String in GLINT_BONES:
 		var id := v.skel.find_bone(b)
 		if id < 0:
 			m.set_shader_parameter("strength", 0.0)
 			return
-		var x := v.skel.global_transform * v.skel.get_bone_global_pose(id)
+		var x := v.skel.global_transform * (turning.get(b, v.skel.get_bone_global_pose(id)) as Transform3D)
 		ends.append(x.origin)
 		hand = x.basis.y.normalized()   # the rig's bones point along their own +Y
 	var near := em_lamps[0]
@@ -476,14 +496,21 @@ func _step_glint(i: int, v: CrewView, state: String) -> void:
 	m.set_shader_parameter("tips", ends[1] + hand * 0.16)
 	m.set_shader_parameter("lamp", near)
 
-func _draw(i: int, p: Dictionary) -> void:
+## Whether each has been drawn as a block has it: before that it lies where the floor's plan has it, and whoever joins late
+## sees it at once as it is, not getting up from there.
+var _met: Array[bool] = [false, false, false, false]
+
+func _draw(i: int, p: Dictionary, sent := false) -> void:
 	var v := figures[i]
 	var at: Vector3 = p["at"]
 	var state := state_of(str(p["phase"]))
+	var jumped := not _met[i] or _last[i] == Vector3.INF or Vector2(at.x - _last[i].x, at.z - _last[i].z).length() > 2.0
+	var shown := sent
 	if state != "lying" and not heard():
 		_scrape()
 		if not heard():
 			state = "lying"
+			shown = false
 			at = _last[i] if _last[i] != Vector3.INF else at
 	var d := 0.0
 	if _last[i] != Vector3.INF:
@@ -491,7 +518,9 @@ func _draw(i: int, p: Dictionary) -> void:
 		if d > 2.0:
 			d = 0.0
 	_last[i] = at
-	_dist[i] += d
+	_dist[i] += minf(d, float(FASTEST.get(state, 0.0)) * frame_dt) if frame_dt > 0.0 else d
+	if state != states[i]:
+		_change(i, states[i], state, jumped, float(p["clock"]))
 	states[i] = state
 	var clip := clip_for(state)
 	var length := v.ap.get_animation(clip).length if v.ap.has_animation(clip) else 1.0
@@ -502,19 +531,67 @@ func _draw(i: int, p: Dictionary) -> void:
 		"standing":
 			t = clampf(float(p["clock"]), 0.0, length)
 		_:
-			if zombie_clips:
-				t = fposmod(float(p["clock"]), length)
+			if zombie_clips and state != "searching":   # (that clip is not the host's: its clock is shorter)
+				t = _follow(i, fposmod(float(p["clock"]), length), length, state, jumped)
 			else:
 				t = fposmod(_dist[i] / maxf(0.05, CrewView.stride(clip)), length)
+	_part[i] = t / length
 	v.debug_pose(clip, t)
 	# The block lifts a resting body a little (the old pack's lying pose); the crew rig's clips stand on the floor.
 	at.y = floorf((at.y + 0.5) / Level.LH) * Level.LH
 	var off := stand_off(at, lying_at, spot_free) if state != "lying" and state != "crawling" else Vector3.ZERO
 	_off[i] = _off[i].move_toward(off, KEEP_PACE * frame_dt)
-	v.set_body(at + _off[i], float(p["yaw"]))
+	# The host turns a body from one tick to the next: the figure comes round after it, its place stays the host's.
+	_yaw[i] = float(p["yaw"]) if jumped or frame_dt <= 0.0 else rotate_toward(_yaw[i], float(p["yaw"]), (TURN_LOW if state in ["lying", "crawling"] or _ways[i].kind == "rise" else TURN_RATE) * frame_dt)
+	v.set_body(at + _off[i], _yaw[i])
 	v.visible = true
+	_ways[i].step(frame_dt)
+	_met[i] = _met[i] or shown
 	_step_glint(i, v, state)
 	_sound(i, state, d, at)
+
+## The host's clock as drawn: after lost messages it comes after the host's a little faster, and does not leap.
+var _clock: Array[float] = [-1.0, -1.0, -1.0, -1.0]
+const FASTEST := {"crawling": 0.8, "searching": 2.0, "pursuing": 5.0}   # metres a second the clips that go by the way are played at
+func _follow(i: int, host: float, length: float, state: String, jumped: bool) -> float:
+	if _clock[i] < 0.0 or jumped or frame_dt <= 0.0:
+		_clock[i] = host
+	var behind := fposmod(host - _clock[i], length)
+	if behind < length * 0.8:
+		_clock[i] = fposmod(_clock[i] + minf(behind, frame_dt * Rise.HURRY * (RUN_RATE if state == "pursuing" else 1.0)), length)
+	return _clock[i]
+
+## The host's clock of a run, per second (sim/station_floor.gd RUN_CLIP_RATE).
+const RUN_RATE := 3.4 / 3.03
+const TICK := 0.05
+## Where in the walk, and in the rig's own run, a body that has just got up sets its second foot down.
+const FIRST_STEP := {"searching": 0.17, "pursuing": 0.84}
+
+## It does something else from this frame on: the way there is drawn over the clip (client/crew_rise.gd). A body put
+## somewhere else altogether (a late joiner's first sight of it) is simply there.
+func _change(i: int, was: String, now: String, jumped: bool, clock: float) -> void:
+	var way := _ways[i]
+	if jumped:
+		way.stop()
+		_clock[i] = -1.0
+		return
+	_clock[i] = -1.0
+	var up := not now in ["lying", "crawling"]
+	var was_up := not was in ["lying", "crawling"]
+	if up and FIRST_STEP.has(now):
+		var clip := clip_for(now)
+		var from: float = FIRST_STEP[now]
+		if was_up:   # the same foot in front as in the run it leaves
+			from = fposmod(_part[i] + 0.09, 1.0) * figures[i].ap.get_animation(clip).length
+		_dist[i] = from * CrewView.stride(clip)
+	if up and not was_up:
+		way.begin("rise", Rise.RISE, maxf(0.0, clock / RUN_RATE - TICK) if now == "pursuing" else 0.0)
+	elif up:
+		way.begin("blend", Rise.FADE if zombie_clips else 0.45)
+	elif was == "lying" or now == "lying":
+		way.begin("blend", Rise.TURN, 0.0, true)
+	else:
+		way.begin("blend", Rise.DROP)
 
 func _sound(i: int, state: String, d: float, at: Vector3) -> void:
 	var crawl := _crawl[i]
@@ -523,6 +600,8 @@ func _sound(i: int, state: String, d: float, at: Vector3) -> void:
 	# RX3: a searching body breathes too (it is always heard), but only a pursuing one runs on loud steps.
 	var up := state == "standing" or state == "pursuing" or state == "searching"
 	if crawl.stream != null and crawl.is_inside_tree():
+		if crawling:
+			_place_drag(i, at)
 		if crawling and not crawl.playing:
 			crawl.play()
 		elif not crawling and crawl.playing:
@@ -537,6 +616,107 @@ func _sound(i: int, state: String, d: float, at: Vector3) -> void:
 		if _steps[i] >= 1.0:
 			_steps[i] -= floorf(_steps[i])
 			sfx.call(&"step_at", at + Vector3(0, 0.05, 0), -6.0)
+
+# --- the crawl, heard -----------------------------------------------------------------------------------------------
+
+## Their crawling, as the ear has it. Up to DRAG_NEAR metres it is as loud as it was (the engine's fall from 2 m, nothing at 14);
+## from there it falls more slowly, DRAG_FAR_DB at DRAG_FAR metres, and is gone DRAG_END metres off. The engine pans at half
+## strength, 2.7 dB between the ears for one 30 degrees aside: this is panned nearly whole and its place drawn a little out
+## to its side (6 dB). Behind something solid it is heard from the first opening on the way to it, further back and duller,
+## and never less than WALL_LEAST_DB while it is within DRAG_FAR.
+const DRAG_NEAR := 3.0
+const DRAG_FAR := 20.0
+const DRAG_FAR_DB := -17.0
+const DRAG_END := 22.0
+const DRAG_PAN := 1.7
+const DRAG_SIDE := 0.7
+const WALL_DB := -4.0
+const WALL_LEAST_DB := -23.0
+const WALL_DULL := -16.0
+const FAR_DULL := -8.0
+## Several at once: each after the loudest stands this much further back (dB), the nearest ones never.
+const CROWD_DB := -3.0
+const CROWD_FROM := Vector2(3.0, 5.0)
+const DRAG_LOOK := 0.2      # seconds between two looks for a wall, each
+const DRAG_EASE := 12.0     # dB a second the wall and the crowd come and go
+var _drags: Array[Dictionary] = [{}, {}, {}, {}]
+
+func _drag_player() -> AudioStreamPlayer3D:
+	var p := _audio(CRAWL_SND, &"Entity", 2.0, 0.0, true)
+	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED   # drag_db says how loud
+	p.panning_strength = DRAG_PAN
+	return p
+
+## How loud one is so many metres off with nothing between (dB, over the file and Sfx.BASE_DB).
+static func drag_db(d: float) -> float:
+	var old := func(x: float) -> float: return linear_to_db(2.0 / maxf(x, 0.05)) + linear_to_db(maxf(1e-4, 1.0 - x / 14.0))
+	if d <= DRAG_NEAR:
+		return old.call(d)
+	var near: float = old.call(DRAG_NEAR)
+	var db := near + (DRAG_FAR_DB - near) * log(d / DRAG_NEAR) / log(DRAG_FAR / DRAG_NEAR)
+	return db + linear_to_db(maxf(1e-4, 1.0 - clampf((d - DRAG_FAR) / (DRAG_END - DRAG_FAR), 0.0, 1.0)))
+
+## The same behind a wall: `way` metres of way to it, `straight` metres off.
+static func walled_db(way: float, straight: float) -> float:
+	var db := maxf(WALL_LEAST_DB, drag_db(way) + WALL_DB)
+	return db + linear_to_db(maxf(1e-4, 1.0 - clampf((straight - DRAG_FAR) / (DRAG_END - DRAG_FAR), 0.0, 1.0)))
+
+## Where the player that sounds from `from` is put for an ear at `ear` whose right is `right`: as far off, further to its side.
+static func aside(ear: Vector3, right: Vector3, from: Vector3) -> Vector3:
+	var to := Vector3(from.x - ear.x, 0.0, from.z - ear.z)
+	var far := to.length()
+	var r := Vector3(right.x, 0.0, right.z).normalized()
+	if far < 0.05 or r == Vector3.ZERO:
+		return from
+	var side := to.dot(r) / far
+	var ahead := (to - r * side * far)
+	var wide := signf(side) * pow(absf(side), DRAG_SIDE)
+	var k := smoothstep(0.3, 1.5, far)   # right beside you it is where it is
+	wide = lerpf(side, wide, k)
+	var on := ahead.normalized() * sqrt(maxf(0.0, 1.0 - wide * wide))
+	return Vector3(ear.x, from.y, ear.z) + (r * wide + on) * far
+
+func _place_drag(i: int, at: Vector3) -> void:
+	var p := _crawl[i]
+	var cam: Camera3D = get_viewport().get_camera_3d() if get_viewport() != null else null
+	var mouth := at + Vector3(0, 0.5, 0)
+	if cam == null:
+		p.volume_db = Sfx.BASE_DB + drag_db(DRAG_NEAR)
+		return
+	hear(i, cam.global_position, cam.global_basis.x, global_transform * mouth, not p.playing or frame_dt <= 0.0)
+	var d := _drags[i]
+	p.global_position = d["put"]
+	p.volume_db = minf(p.max_db, Sfx.BASE_DB + float(d["db"]))
+	p.attenuation_filter_db = float(d["dull"])
+
+## What the ear has of figure i's crawl from `mouth`: kept in _drags[i] (db, dull, put: how loud, how dull, from where).
+func hear(i: int, ear: Vector3, right: Vector3, mouth: Vector3, at_once: bool) -> void:
+	var d := _drags[i]
+	var plan: Variant = get_parent().get("fp") if get_parent() != null else null
+	d["wait"] = float(d.get("wait", 0.0)) - frame_dt
+	if at_once or float(d["wait"]) <= 0.0:
+		d["wait"] = DRAG_LOOK
+		var from := Way.heard(plan, ear, mouth) if plan is Way.Floor.FloorPlan else mouth
+		d["seen"] = from == mouth
+		d["round"] = from - ear
+	var straight := Vector2(mouth.x - ear.x, mouth.z - ear.z).length()
+	var open := bool(d["seen"])
+	var to: Vector3 = mouth - ear if open else d["round"]
+	var was: Vector3 = to if at_once else d["to"]
+	d["to"] = was.lerp(to, 1.0 if at_once else minf(1.0, frame_dt * 10.0))
+	var clear := drag_db(straight)
+	var level := clear if open else walled_db(Vector2(to.x, to.z).length(), straight)
+	# Its place among those that crawl now, loudest first.
+	d["clear"] = level
+	var before := 0
+	for k in SEATS:
+		if k != i and _crawl[k].playing and (float(_drags[k].get("clear", -INF)) > level or (float(_drags[k].get("clear", -INF)) == level and k < i)):
+			before += 1
+	var less := level - clear + CROWD_DB * before * smoothstep(CROWD_FROM.x, CROWD_FROM.y, straight)
+	d["less"] = less if at_once else move_toward(float(d["less"]), less, DRAG_EASE * frame_dt)
+	d["db"] = clear + float(d["less"])
+	d["dull"] = lerpf(-24.0, FAR_DULL if open else WALL_DULL, smoothstep(DRAG_NEAR, 8.0, straight))
+	d["put"] = aside(ear, right, ear + (d["to"] as Vector3))
 
 ## What a test reads of seat index i: the state drawn, the clip, the seat on the patch, the face on the screen.
 func describe(i: int) -> Dictionary:

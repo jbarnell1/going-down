@@ -7,6 +7,7 @@ extends Node3D
 const _WALL_SIGHT = preload("res://sim/sight.gd")
 const _WALL_MOVE = preload("res://sim/move.gd")
 const _WALL_REACH = preload("res://sim/dangers/reach.gd")
+const _LIVE = preload("res://sim/settings.gd")
 
 ## Set by the base before build(): the base node (helpers), the record's id and kind.
 var base: Node = null
@@ -57,6 +58,11 @@ func walled_off(at: Vector3, eye: Vector3, held: bool) -> bool:
 ## a word over it: the prompt under the crosshair goes and the voice waits for as long as this says so.
 func warns(_rec: Dictionary, _feet: Vector3) -> bool:
 	return false
+
+## MP1c: the host's live setting `id` as this screen has it (the base's tuning), or the game's own number: the bar under HOLD F
+## is full when the host says so.
+func host_number(id: StringName, usual: float) -> float:
+	return _LIVE.f(base.get("tuning") if base != null else null, id, usual)
 
 ## PZ3, optional: how full the prompt's bar is at what press_of gave (-1: no bar); `holding`: F is down.
 func press_fill_of(_rec: Dictionary, _holding: bool) -> float:
