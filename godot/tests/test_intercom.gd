@@ -111,6 +111,44 @@ func test_a_call_refused_for_power_says_no_quota_line(t: T) -> void:
 	a.free()
 	b.free()
 
+## PO1: while the floor's required job is open, "that button works when the floor quota is met" is not all of it.
+func test_a_call_refused_with_a_job_open_says_what_is_true(t: T) -> void:
+	for paid: bool in [false, true]:
+		for i in 12:
+			var a := _make("job-%d" % i)
+			a.place = "clinic"
+			a.job_missing = true
+			var e := {"type": "callRefused", "t": 10.0, "playerId": "ann", "earned": 900 if paid else 100, "needed": 900}
+			if paid:
+				e["reason"] = "job"
+			a.on_events([e], 1, {"needed": 900, "earned": e["earned"]})
+			_wait(a, 3000)
+			t.eq(str(_heard(a, "hint_call_dead").get("id", "")), "hint_call_dead_2", "pay %s, job open: the panel shows what is owed" % ("there" if paid else "short"))
+			a.free()
+	# The job done and the pay short: either line is true, and both are dealt.
+	var got := {}
+	for i in 24:
+		var b := _make("no-job-%d" % i)
+		b.place = "clinic"
+		b.on_events([{"type": "callRefused", "t": 10.0, "playerId": "ann", "earned": 100, "needed": 900}], 1, {"needed": 900, "earned": 100})
+		_wait(b, 3000)
+		got[str(_heard(b, "hint_call_dead").get("id", ""))] = true
+		b.free()
+	t.eq(got.size(), 2, "with no job open both lines are said, as before: %s" % [got.keys()])
+	# Done while the line waits its turn: nothing is owed, so it is not said.
+	var c := _make("done")
+	c.place = "clinic"
+	c.job_missing = true
+	c.request("ride", 9000)
+	_wait(c, 200)
+	c.on_events([{"type": "callRefused", "t": 10.0, "playerId": "ann", "earned": 900, "needed": 900, "reason": "job"}], 1, {"needed": 900, "earned": 900})
+	t.check(_queued(c, "hint_call_dead"), "it waits for the line being said")
+	c.job_missing = false
+	c.job_done_said("JOB DONE")
+	_wait(c, 9000)
+	t.check(_heard(c, "hint_call_dead").is_empty(), "and goes when the job is done first")
+	c.free()
+
 func test_the_ward_quota_met_says_nothing_about_calling(t: T) -> void:
 	var a := _make("ward-quota")
 	a.late_floor = "ward"

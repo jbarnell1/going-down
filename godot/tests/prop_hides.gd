@@ -623,6 +623,7 @@ func test_seen_getting_in_is_caught(t: T) -> void:
 	var sat_not_held := 0
 	var n := 4 if t.quick else 16
 	for place: StringName in Plans.places([&"clinic", &"annex"]):
+		var before := tried
 		for i in n:
 			var ids: Array[String] = ["a"]
 			var sc := scene(place, "hide-scene-%d" % i, ids)
@@ -693,7 +694,9 @@ func test_seen_getting_in_is_caught(t: T) -> void:
 			if not sc.s.orderly.held:
 				sat_not_held += 1
 			t.check(absf(Run._wrap_pi(to_it - gap_yaw)) < 0.2, "%s seed %d: the resident is not in the gap" % [place, i])
-	t.check(tried >= (4 if t.quick else 24), "only %d scenes could be set up" % tried)
+		# PO1: asked of each place on its own (it was 24 of the two together, which the second skeleton's Clinic, the only
+		# place there, could never give): three in four of its floors must yield a scene.
+		t.check(tried - before >= n * 3 / 4, "%s: only %d of %d scenes could be set up" % [place, tried - before, n])
 	t.eq(seen_caught, tried, "scenes where a player seen getting in was caught")
 	t.eq(unseen_safe, tried, "scenes where a player not seen getting in was left alone")
 	t.eq(peek_held, tried, "scenes where peeking at it held it")

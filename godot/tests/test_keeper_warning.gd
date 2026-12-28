@@ -9,6 +9,9 @@
 #      caption, and is said whole after it; one asked for meanwhile waits. For a charge far off nothing is held.
 #   6. After any such hold (announcer.gd hold_all): the danger's own lines at once, the rest CALM_MS later; for a player
 #      who is down by then what was broken off is dropped, and the rest waits until CALM_MS after the catch's scene.
+#   7. No chatter begins while he is on his way to this player (announcer.gd hold_start, from the host's own word): from
+#      the tilt for a noise of theirs, or from his first step at them, to the clink. Danger's own lines do begin, what is
+#      being said goes on, and with him bound elsewhere the voice is as ever.
 # How loud each is over the player's own feet was measured on the recorded buses: MIX.md, "The Arboretum's warning".
 extends RefCounted
 
@@ -187,10 +190,8 @@ func test_only_the_players_own_steps_go_back_and_only_for_the_clinks(t: T) -> vo
 	if before != null and is_instance_valid(before):
 		before.current = true
 
-## The real game on the Arboretum's floor, a line being said, and a noise at `heard_at` that he comes to.
-func _over_a_line(t: T, near: bool) -> void:
-	var said := "at the player" if near else "far off"
-	var original := Session.deck
+## The real game, just arrived on the Arboretum's floor.
+static func _garden_game() -> Node:
 	Session.deck = Places.FULL
 	var game := GameScene.instantiate()
 	game.automated = true
@@ -203,6 +204,13 @@ func _over_a_line(t: T, near: bool) -> void:
 		Frames._frames(game, 30)
 		if str(game.snap.get("phase", "")) in ["unloading", "away"]:
 			break
+	return game
+
+## The real game on the Arboretum's floor, a line being said, and a noise at `heard_at` that he comes to.
+func _over_a_line(t: T, near: bool) -> void:
+	var said := "at the player" if near else "far off"
+	var original := Session.deck
+	var game := _garden_game()
 	var state: Variant = game.link.rc.host.state
 	if not t.check(state.garden != null and game.orderly is KeeperView, "%s: the Arboretum, and its Groundskeeper" % said):
 		game.free()
@@ -286,6 +294,129 @@ func test_no_voice_over_a_charge_at_the_player(t: T) -> void:
 
 func test_the_voice_goes_on_for_a_charge_far_off(t: T) -> void:
 	_over_a_line(t, false)
+
+## PO1: the real game, a line of chatter asked for while he is on his way and still further off than a clink is heard: for
+## the player's own horn, for a noise where the player stands, and for one elsewhere.
+func test_no_chatter_begins_while_he_is_on_his_way(t: T) -> void:
+	var original := Session.deck
+	for kind: String in ["their own horn", "where they stand", "elsewhere"]:
+		var game := _garden_game()
+		var state: Variant = game.link.rc.host.state
+		if not t.check(state.garden != null and game.orderly is KeeperView, "%s: the Arboretum" % kind):
+			game.free()
+			continue
+		var lift := Move.Body.make(game.link.body.x, game.link.body.z, 0, 0.0)
+		var from: Move.Body = null
+		var goal: Move.Body = null
+		for i in 60:
+			var at := _places(state.plan, Arboretum.garden_of(state.plan), i, 16.8, 17.6) if kind == "their own horn" else _places(state.plan, Arboretum.garden_of(state.plan), i, 26.0, 38.0)
+			if at.is_empty():
+				continue
+			from = Move.Body.make((at[0].x + 0.5) * 2.0, (at[0].y + 0.5) * 2.0, 0, 0.0)
+			goal = Move.Body.make((at[1].x + 0.5) * 2.0, (at[1].y + 0.5) * 2.0, 0, 0.0)
+			var way := Vector2(goal.x - from.x, goal.z - from.z)
+			var aside := Vector2(lift.x - from.x, lift.z - from.z)
+			if kind != "elsewhere" or aside.length() > 24.0 and absf(way.angle_to(aside)) > 1.6:
+				break
+			from = null
+		if not t.check(from != null, "%s: two places in the garden for it" % kind):
+			game.free()
+			continue
+		state.garden.keeper.body = from
+		game.link.body = lift if kind == "elsewhere" else goal
+		game.link.rc.place(game.link.body)
+		Frames._frames(game, 10)
+		var a: Node = game.announcer
+		game._welcome_armed = false
+		a._cut()
+		a.queue.clear()
+		a._gap_until = 0
+		if kind == "their own horn":
+			game._send_emote("button")   # the horn
+		else:   # a friend's, put to the rules themselves; the word of it goes the way every event does
+			var k: Hearing.Keeper = game.link.rc.host.state.garden.keeper
+			var said: Array[Dictionary] = []
+			Hearing._tilt(k, Noises.Sound.make("somebody", goal.x, goal.z, 0, 40.0, &"sprint"), said, null)
+			game.link.client().events.append_array(said)
+		var asked := false
+		var waited := 0
+		var begun := 0
+		var danger := false
+		for i in 900:
+			Frames._frames(game, 1)
+			var mode := str(game.link.client().latest["orderly"]["mode"])
+			if not asked and mode == "tilt":
+				asked = true
+				a.request("ride", Announcer.EXPIRE_LONG_MS, "", "ride_3")
+			elif asked and (game.orderly.charge or not mode in ["tilt", "coming"]):
+				break
+			elif asked:
+				waited += 1
+				begun += int(str(a.current.get("id", "")) == "ride_3")
+				if kind == "where they stand" and waited == 20:
+					a.request("taken", Announcer.EXPIRE_LONG_MS)
+				danger = danger or str(a.current.get("moment", "")) == "taken"
+		t.check(asked and waited >= 40, "%s: %d frames from the asking to his clink" % [kind, waited])
+		if kind == "elsewhere":
+			t.check(begun >= 30, "elsewhere: the voice is as ever (%d of %d frames)" % [begun, waited])
+		else:
+			t.eq(begun, 0, "%s: no chatter begins" % kind)
+			t.check(a.queue.any(func(q: Dictionary) -> bool: return str(q.id) == "ride_3"), "%s: it waits its turn" % kind)
+			if kind == "where they stand":
+				t.check(danger, "a danger's own line does begin")
+			else:
+				t.eq(game.hud.subtitle, "", "and nothing of it is on the screen")
+		game.free()
+	Session.deck = original
+
+func test_what_a_coming_holds_back_and_what_it_leaves(t: T) -> void:
+	var a: Node = preload("res://tests/test_intercom.gd").new()._make("on his way")
+	a.place = "arboretum"
+	a.request("ride", Announcer.EXPIRE_LONG_MS, "", "ride_1")
+	a.update()
+	a.hold_start = true
+	_run(a, 700)
+	t.eq(str(a.current.get("id", "")), "ride_1", "a line being said goes on")
+	t.check(not a.hush(), "and is not hushed for a new one")
+	a.request("arrived", 2000)
+	a.deal_say("Words with no recording.")
+	var seen: Array = []
+	_run(a, 9000, seen)
+	t.eq(_times(a, "arrived"), 0, "no line begins")
+	t.check(not "Words with no recording." in seen, "nor a dealt one: %s" % [seen])
+	a.hold_start = false
+	_run(a, 600, seen)
+	t.eq(_times(a, "arrived"), 1, "when he has gone elsewhere it is said, and not after a calm")
+	t.check(seen.any(func(x: String) -> bool: return x.contains("Words with no recording.")), "the dealt one too")
+	a.free()
+	a = preload("res://tests/test_intercom.gd").new()._make("a brief")
+	a.brief("THE JOB")
+	a.hold_start = true
+	_run(a, 4000)
+	t.eq(a.shown(), "", "the job's two lines do not come up")
+	a.hold_start = false
+	_run(a, 1500)
+	t.eq(a.shown(), "THE JOB", "they do after it")
+	a.hold_start = true
+	_run(a, 1000)
+	t.eq(a.shown(), "THE JOB", "and once up they stay: nothing on the screen tells of him")
+	a.free()
+
+func test_whom_he_comes_for(t: T) -> void:
+	var o := {"x": 10.0, "z": 10.0, "yaw": 0.0, "mode": "coming"}   # facing the way z falls
+	var bobs := {"by": "bob", "x": 10.0, "z": 0.0}
+	var hers := {"by": "ann", "x": 10.0, "z": 0.0}
+	t.check(KeeperView.comes_for(o, bobs, "ann", Vector3(10, 0, -20)), "walking straight at her")
+	t.check(not KeeperView.comes_for(o, bobs, "ann", Vector3(10, 0, -31)), "not from further off than %d m" % int(KeeperView.COMES_NEAR))
+	t.check(not KeeperView.comes_for(o, bobs, "ann", Vector3(30, 0, 10)), "for bob, past her")
+	t.check(KeeperView.comes_for(o, {"by": "bob", "x": 27.0, "z": 10.0}, "ann", Vector3(30, 0, 10)), "for bob beside her, round a hedge")
+	t.check(KeeperView.comes_for(o, hers, "ann", Vector3(30, 0, 10)), "for her own noise, wherever she is by now")
+	o["mode"] = "tilt"
+	t.check(KeeperView.comes_for(o, hers, "ann", Vector3(30, 0, 10)), "from the tilt on")
+	t.check(not KeeperView.comes_for(o, bobs, "ann", Vector3(10, 0, -20)), "a tilt for bob is not for her")
+	t.check(not KeeperView.comes_for(o, {}, "ann", Vector3(10, 0, -20)), "nor one nothing is known of")
+	o["mode"] = "listening"
+	t.check(not KeeperView.comes_for(o, hers, "ann", Vector3(10, 0, 5)), "and not once he listens again")
 
 ## The announcer alone, by a clock of its own: a ride line cut by a hold, with a hint, a caption and a dealt line waiting.
 static func _held(ann_seed: String) -> Node:

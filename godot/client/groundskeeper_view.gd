@@ -3,6 +3,7 @@
 extends Node3D
 
 const GardenSound = preload("res://client/garden_sound.gd")
+const Entity = preload("res://sim/entity.gd")
 const MODEL := "res://assets/entities/groundskeeper.glb"
 ## The Meshy figure (MG1), drawn unless the game was started with `figures=old` (client/figures.gd), or its
 ## file is missing. Same clips, bones and timings.
@@ -27,6 +28,12 @@ const HUSH_AUDIBLE := 0.75
 ## AV7A: and it has to be one a player can make out: the garden at half its sound, or a badge's clink within CLINK_NEAR.
 const HUSH_PLAIN := 0.5
 const CLINK_NEAR := 16.0
+## PO1: as far off as his coming holds the chatter, how close to the player the noise he goes to was, and how nearly at
+## them he walks (radians), comes_for.
+const COMES_NEAR := 40.0
+const COMES_BY := 6.0
+const COMES_AT := 0.5
+const COMING_MODES: Array[String] = ["tilt", "coming", "lean"]
 
 var drawn := {}
 var _last := Vector3.INF
@@ -195,6 +202,22 @@ func heard_hush(gain: float, dt: float) -> void:
 ## Whether his charge goes on for a player at `ear` (a noise in the lean turns his head, and he comes on again).
 func _charge_goes_on(ear: Vector3) -> bool:
 	return charge and _anim in ["walk", "lean", "tilt"] and ear.distance_to(global_position) <= CLINK_NEAR + 2.0
+
+## PO1: whether by the host's newest word (`o`, its "orderly" block) he is on his way to the player `me` at `at`. `heard`:
+## the last noise he turned to ("keeperTilt"; {} for none): it was theirs, or made where they stand, or he walks straight
+## at them. His first clink is under a second off, and no chatter may begin just before it (client/main.gd charge_near).
+static func comes_for(o: Dictionary, heard: Dictionary, me: String, at: Vector3) -> bool:
+	var mode := str(o.get("mode", ""))
+	if not mode in COMING_MODES:
+		return false
+	var to := Vector2(at.x - float(o["x"]), at.z - float(o["z"]))
+	if to.length() > COMES_NEAR:
+		return false
+	if str(heard.get("by", "")) == me:
+		return true
+	if heard.has("x") and Vector2(at.x - float(heard["x"]), at.z - float(heard["z"])).length() <= COMES_BY:
+		return true
+	return mode == "coming" and absf(angle_difference(float(o["yaw"]), Entity.yaw_toward(to.x, to.y))) < COMES_AT
 
 ## Whether his warning has led by long enough for him to be drawn: the hush has begun, and it or his badges were plain.
 func warned() -> bool:

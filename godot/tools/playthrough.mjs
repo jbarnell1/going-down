@@ -196,9 +196,15 @@ if (only === 'first') { await finish(); }
 
 // ---- 3b. With the floor quota on: at the lift with nothing recorded, the panel counts from nothing and the call is refused.
 const quotaN = opts.quota ?? 0;
+const JOB_WORDS = {
+  1: { open: 'BEDS NOT DONE.', not: 'THE BED COUNT IS NOT DONE.' },
+  3: { open: 'FORM NOT DONE.', not: 'TWO SIGNATURES ARE NOT DONE.' },
+};
 const refusedCall = async (where, landing) => {
-  // BC1: with the floor's required job on, the panel and the refusal name both.
-  const missing = opts.job && where === 'floor 1' ? { panel: `PAY 0 OF ${quotaN}. BEDS NOT DONE.`, flash: `${quotaN} MORE TO RECORD. THE BED COUNT IS NOT DONE.` }
+  // BC1, AX1: with the floor's required job on, the panel and the refusal name both. Which floor has which job stands
+  // here on its own, not read from the game, so that a floor that loses its job is found.
+  const job = opts.job ? JOB_WORDS[(await state()).depth] : undefined;
+  const missing = job ? { panel: `PAY 0 OF ${quotaN}. ${job.open}`, flash: `${quotaN} MORE TO RECORD. ${job.not}` }
     : { panel: `RECORDED 0 OF ${quotaN}`, flash: `NOT YET: 0 OF ${quotaN}` };
   await until((s) => s.phase === 'away', 20000, 100);
   await cmd(`teleport ${landing.level} ${landing.x} ${landing.y}`);

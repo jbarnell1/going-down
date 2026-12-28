@@ -608,3 +608,121 @@ func test_the_crawl_shines_on_one_arm_and_the_room_stays_dark(t: T) -> void:
 		worn += int((v._mats[mname] as ShaderMaterial).next_pass == m)
 	t.check(worn > 0 and (v._mats["face_screen"] as ShaderMaterial).next_pass == null, "on its clothes and hands (%d), not its face" % worn)
 	level.free()
+
+# 9. PO1: what a catch leaves to be read comes after its picture: in the Arboretum how many more times a friend can get you
+#    up, with the downed view; on the Hanging Ward, alone, the end of the run, once the static over the hand is gone.
+
+const Hearing = preload("res://sim/hearing.gd")
+
+## The real game alone or with `friends`, on floor `key`, its clock by the frame.
+static func _on_floor(key: String, friends: int) -> Node:
+	Session.deck = Places.FULL
+	var game := GameScene.instantiate()
+	game.automated = true
+	(Engine.get_main_loop() as SceneTree).root.add_child(game)
+	game.start.playtest_available = true
+	if friends > 0:
+		game._test_port = 1
+		game._solo_bots = friends
+	Frames._frames(game, 20)
+	game._open_playtest()
+	game.start.press(key)
+	for i in 60:
+		Frames._frames(game, 30)
+		if str(game.snap.get("phase", "")) in ["unloading", "away"]:
+			break
+	game._film_ms0 = game._ticks()
+	game._film_t = game._now()
+	game._film_from = game._film_t
+	game._film_fps = 60.0
+	game._welcome_armed = false
+	return game
+
+func test_the_downed_note_waits_for_the_downed_view(t: T) -> void:
+	var original := Session.deck
+	var game := _on_floor("5", 1)
+	var host: Object = game.link.rc.host
+	if not t.check(host.state.garden != null, "the Arboretum is on screen"):
+		game.free()
+		Session.deck = original
+		return
+	for i in 1500:   # out of the lift, which has left
+		if not bool((game.snap.get("me", {}) as Dictionary).get("aboard", true)):
+			break
+		var car: Dictionary = game.link.plan_dict["car"]
+		var out := Move.Body.make(float(car["doorX"]) - float(car["inX"]) * 4.0, float(car["doorZ"]) - float(car["inZ"]) * 4.0, 0, 0.0)
+		game.link.body = out
+		game.link.rc.place(out)
+		Frames._frames(game, 1)
+	host.state.garden.keeper.body = Move.Body.make(game.link.body.x + 1.2, game.link.body.z, 0, 0.0)
+	game._send_emote("button")   # within his reach
+	Frames._frames(game, 1)
+	game._note_until = 0   # the horn's own word
+	var early := {}
+	var picture := 0
+	var first := ""
+	var ring := false
+	for i in 900:
+		Frames._frames(game, 1)
+		var over: bool = game._noise_on() or bool(game.caught_scene.call(&"playing", game._ticks())) or game.hud.black
+		if over:
+			picture += 1
+			if game.hud.note != "":
+				early[game.hud.note] = int(early.get(game.hud.note, 0)) + 1
+		elif game.hud.down_head != "":
+			ring = true
+			first = game.hud.note
+			break
+	t.check(picture >= 40, "the catch has the picture (%d frames)" % picture)
+	t.eq(early, {}, "with no note over it")
+	t.check(ring and first.begins_with("DOWN. "), "the note comes with the downed view: \"%s\"" % first)
+	Frames._frames(game, 300)
+	t.eq(game.hud.note, first if game.hud.down_head != "" else "", "and stays to be read")
+	game.free()
+	Session.deck = original
+
+func test_on_the_ward_the_end_is_said_after_the_static(t: T) -> void:
+	var original := Session.deck
+	var game := _on_floor("6", 0)
+	var host: Object = game.link.rc.host
+	var w: Variant = host._ward_review
+	if not t.check(w != null and game._ward_floor != null, "the Hanging Ward is on screen"):
+		game.free()
+		Session.deck = original
+		return
+	var path: Array = w.layout.bridges[0].path
+	var mid: Variant = path[path.size() / 2]
+	var at := mid as Vector3 if mid is Vector3 else Vector3(float(mid[0]), float(mid[1]), float(mid[2]))
+	var here := Move.Body.make(at.x, at.z, 0, at.y)
+	game.link.body = here
+	game.link.rc.place(here)
+	Frames._frames(game, 30)
+	var a: Node = game.announcer
+	a._cut()
+	a.queue.clear()
+	w.roam.near = false
+	w.roam.trip = &""
+	w.roam.chase_id = game.link.my_id()
+	w.roam.reach_at = 0.0
+	w.encounter = &"rearing"
+	var caught := -1
+	var said := -1
+	var gone := -1
+	var over := 0
+	for i in 600:
+		Frames._frames(game, 1)
+		if caught < 0 and game.caught_at >= 0:
+			caught = i
+		if caught < 0:
+			continue
+		var static_on: bool = game._noise_on() and not game.wipe_on
+		if not static_on and gone < 0:
+			gone = i
+		if str(a.current.get("moment", "")) == "wipe" and said < 0:
+			said = i
+		over += int(static_on and (a.speaking() or game.hud.subtitle != ""))
+	t.check(caught >= 0 and gone > caught + 30, "he takes the player, and the static has the picture for %d frames" % (gone - caught))
+	t.eq(over, 0, "without a word or a caption over it")
+	t.check(said >= gone and said - gone <= 20, "the end is said %d frames after it" % (said - gone))
+	game.free()
+	Session.deck = original

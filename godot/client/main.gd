@@ -544,6 +544,9 @@ var _stats_bytes := [0, 0]
 # the report board's lines as shown; whether it is lights out on this screen.
 var _no_resident := false
 var _day_note_until := -1
+## PO1: how many more times a friend can get this player up, kept until the downed view has the picture (_show_down):
+## never over the catch or the black after it. "" for none waiting.
+var _down_note := ""
 var _board: Array[String] = []
 var _remission_index := -1
 var _remission_readable := false
@@ -1634,6 +1637,7 @@ func _clear_world() -> void:
 	sfx.clear_floor()
 	hide_view.reset()
 	down_view.reset()
+	_down_note = ""
 	crew_watch.clear()
 	cam_feed.reset()
 	_ward_caught_at = -1.0
@@ -1684,6 +1688,7 @@ func _on_new_run() -> void:
 	announcer.brief("")   # BC2: a run left before it was shown
 	first_steps.reset()
 	down_view.reset()
+	_down_note = ""
 	crew_watch.clear()
 	cam_feed.reset()
 	_ward_caught_at = -1.0
@@ -2527,6 +2532,23 @@ func warned() -> bool:
 ## down it is over for them, and what the voice tells the downed is said.
 func charge_heard() -> bool:
 	return orderly is GroundskeeperView and (orderly as GroundskeeperView).charge and str((snap.get("me", {}) as Dictionary).get("status", "")) == "ok"
+
+## PO1: whether the host has him coming for this player, clink or no clink yet: no chatter begins (announcer.gd
+## hold_start). Taken from the host's newest word, a little ahead of what is drawn. Nothing on screen reads it.
+func charge_near() -> bool:
+	var c: Variant = link.client() if link != null else null
+	var me: Dictionary = snap.get("me", {})
+	if not orderly is GroundskeeperView or c == null or not c.latest is Dictionary or str(me.get("status", "")) != "ok":
+		return false
+	var o: Dictionary = c.latest.get("orderly", {})
+	if not str(o.get("mode", "")) in GroundskeeperView.COMING_MODES:
+		return false   # nothing to look for while he only listens
+	var heard := {}
+	for i in range(c.events.size() - 1, maxi(-1, c.events.size() - 400), -1):
+		if str(c.events[i].get("type", "")) == "keeperTilt":
+			heard = c.events[i]
+			break
+	return GroundskeeperView.comes_for(o, heard, link.my_id(), Vector3(float(me["x"]), 0.0, float(me["z"])))
 
 ## PZ1: F at the two-view lock: asks the host to work the thing the prompt is about (sim/dangers/lens_lock.gd). False when
 ## the prompt on screen is not the lock's.
@@ -3585,9 +3607,14 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var deck := get_node_or_null("ReactorStation")
 	announcer.hold_chatter = reel != null or (deck != null and deck.has_method("playing") and deck.playing())
 	announcer.hold_all = warned() or charge_heard()   # BC2, AV7A
+	announcer.hold_start = charge_near()   # PO1
 	announcer.me_down = str(me.get("status", "ok")) != "ok"
 	announcer.catch_on = _noise_on() or (caught_scene != null and bool(caught_scene.call(&"playing", now)))
 	announcer.under_the_smile(_picture_held(now))   # AV7A
+	# PO1: on the Hanging Ward the hand is over the lens as the run ends: the catch's static comes and goes before the
+	# voice says so, with its caption.
+	if snap.get("wipe") is Dictionary and _noise_on() and not wipe_on and announcer.late_floor == "ward":
+		announcer.hold_lines(100)
 	hud.warned = warned()
 	# Nothing is said before the welcome (findables-and-day.md section 2: the car and the crew come first).
 	if not _welcome_armed:
@@ -4528,6 +4555,10 @@ func _show_down(s: Dictionary, now: int, dt: float, noise: bool) -> void:
 	_strip_said_captions()
 	var shown := not noise and hud.end_lines.is_empty()
 	hud.down_head = down_view.head if shown else ""
+	if _down_note != "" and hud.down_head != "":
+		hud.note = _down_note
+		_note_until = now + 7000
+		_down_note = ""
 	hud.down_left = down_view.left
 	hud.down_line = down_view.line
 	hud.down_line2 = down_view.line2
@@ -5007,10 +5038,10 @@ func _present(events: Array, now: int) -> void:
 					# The Arboretum (sim/run.gd): how many more times a friend can get you up on this floor.
 					if e.has("more"):
 						var more := int(e["more"])
-						hud.note = "DOWN. %d MORE." % more if more > 0 else "DOWN. NO MORE AFTER THIS."
-						_note_until = now + 7000
+						_down_note = "DOWN. %d MORE." % more if more > 0 else "DOWN. NO MORE AFTER THIS."
 			"healed":
 				if mine:
+					_down_note = ""
 					_annex_note_at = -1
 					_turn_until = -1
 					hud.note = "> BACK ON YOUR FEET"
@@ -5020,6 +5051,7 @@ func _present(events: Array, now: int) -> void:
 					_note_until = now + 2000
 			"out":
 				if mine:
+					_down_note = ""
 					_annex_note_at = -1
 					_turn_until = -1
 					raise_latch = false

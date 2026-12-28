@@ -257,6 +257,9 @@ var hold_chatter := false
 ## BC2: a danger beside this player gives its warning by sound (client/dangers/dangers_view.gd warning): no line of any
 ## kind starts, and one being said stops and is said again afterwards.
 var hold_all := false
+## PO1: something is on its way to this player and its warning comes any moment (client/main.gd charge_near): no chatter
+## begins, by voice or as a dealt line; its life stands still. What is being said goes on, and HOLD_EXEMPT starts.
+var hold_start := false
 ## AV7A: after such a hold only the HOLD_EXEMPT moments may start for CALM_MS; everything else waits, its life standing
 ## still, so that no old line comes back over a strike. And for a player who is down, taken or out by then (me_down) the
 ## lines the hold broke off are dropped, not repeated, and the rest wait until CALM_MS after the catch's scene (catch_on)
@@ -556,7 +559,8 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 					request("called", EXPIRE_LONG_MS)
 			"callRefused":
 				# Refused for the Reactor's power, not the quota: no quota line (the panel's buzz is the answer).
-				if str(e.get("reason", "")) != "power" and not FloorQuota.floor_met(floor_quota):
+				# PO1: with the pay there and the floor's job open it says so too (line_ok: only the line that is true).
+				if str(e.get("reason", "")) != "power" and (not FloorQuota.floor_met(floor_quota) or job_missing):
 					hint("hint_call_dead")
 				elif str(e.get("reason", "")) == "power":
 					no_power_said()
@@ -656,6 +660,7 @@ var job_missing := false
 
 ## BC1: the job done with the pay met already: now the quota's own line is true, so it is said, with `text` under it.
 func job_done_said(text: String) -> void:
+	drop_stale(["hint_call_dead"])   # PO1: nothing is owed any more
 	if by_moment.has("quota"):
 		request("quota", EXPIRE_LONG_MS, text)
 	else:
@@ -985,7 +990,7 @@ func play_clip(id: String) -> int:
 ## The deal's line on screen now ("" for none).
 func deal_shown() -> String:
 	var now := _ms()
-	if now >= _deal_until and not _deal_lines.is_empty() and not _calming(now) and not briefing():
+	if now >= _deal_until and not _deal_lines.is_empty() and not _calming(now) and not hold_start and not briefing():
 		_deal_caption = _deal_lines.pop_front()
 		var id: String = _deal_ids.pop_front()
 		_deal_id = id
@@ -1164,7 +1169,7 @@ func request(moment: String, expire_ms := EXPIRE_MS, caption2 := "", only_id := 
 ## VC2: whether the playing line may be hushed now (see HUSH_INTO_MS).
 func hushable() -> bool:
 	var now := _ms()
-	if current.is_empty() or bool(current.get("hint", false)) or bool(current.get("hushed", false)):
+	if current.is_empty() or hold_start or bool(current.get("hint", false)) or bool(current.get("hushed", false)):
 		return false
 	if int(current.get("priority", 1)) > 3 or DANGER.has(str(current.moment)) or HUSH_NEVER.has(str(current.moment)):
 		return false
@@ -1218,6 +1223,9 @@ func line_ok(id: String) -> bool:
 	if day_lock_on and id == "bank_refused_5":
 		return false
 	if RETIRED.has(id):
+		return false
+	# PO1: "works when the floor quota is met. Not before." is not all of it while the floor's job is open.
+	if id == "hint_call_dead_1" and job_missing:
 		return false
 	# FT1: it says what windows three and four do.
 	if id == "hint_home_2" and not skills_open:
@@ -1377,13 +1385,14 @@ func update() -> void:
 	# The reel or the cassette is playing: chatter waits for it (its life stands still meanwhile), and a chatter
 	# line already speaking stops and waits again. Danger lines and the wipe still speak.
 	_brief_step(now)
-	if hold_chatter or _calming(now) or briefing():
+	var held := hold_chatter or _calming(now) or briefing()
+	if held or hold_start:
 		if _held_last >= 0:
 			for q: Dictionary in queue:
 				if not _may_speak_held(str(q.moment)):
 					q["expires"] = int(q.expires) + (now - _held_last)
 		_held_last = now
-		if not current.is_empty() and not _may_speak_held(str(current.moment)):
+		if held and not current.is_empty() and not _may_speak_held(str(current.moment)):
 			var again := current.duplicate()
 			again.erase("undo")
 			again["expires"] = now + EXPIRE_LONG_MS
@@ -1413,7 +1422,7 @@ func update() -> void:
 	var pick := -1
 	for i in queue.size():
 		var q: Dictionary = queue[i]
-		if (hold_chatter or _calming(now) or briefing()) and not _may_speak_held(str(q.moment)):
+		if (held or hold_start) and not _may_speak_held(str(q.moment)):
 			continue
 		if bool(q.get("after_search", false)) and busy:
 			continue
@@ -1477,7 +1486,7 @@ func _brief_step(now: int) -> void:
 	elif _brief_until >= 0:
 		if now >= _brief_until:
 			brief("")
-	elif _silent_since < 0:
+	elif _silent_since < 0 or hold_start:
 		_silent_since = now
 	elif now - _silent_since >= BRIEF_AFTER_MS:
 		_brief_until = now + BRIEF_MS
