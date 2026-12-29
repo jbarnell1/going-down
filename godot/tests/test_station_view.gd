@@ -13,6 +13,9 @@ const Crew = preload("res://client/station_crew_view.gd")
 const Faces = preload("res://client/station_faces.gd")
 const Main = preload("res://client/main.gd")
 const Floor = preload("res://sim/floor.gd")
+const Move = preload("res://sim/move.gd")
+const Reach = preload("res://sim/dangers/reach.gd")
+const Light = preload("res://tests/prop_borrowed_light.gd")
 
 static func _level(plan: RefCounted) -> Level:
 	var level := Level.new()
@@ -187,3 +190,76 @@ func test_the_four_wear_the_tapes_faces_and_its_crawl_from_the_game(t: T) -> voi
 	t.eq(str(crew.call(&"clip_for", "pursuing")), "station/zombie_run", "pursuing plays the downloaded run")
 	Faces._cache.clear()
 	level.free()
+
+## WR2: the fuse goes in within two metres of the panel whichever way one looks (sim/station_floor.gd), and the line says so only
+## with the panel in the picture. Else it says where the panel is, and F works as before.
+func test_the_panels_line_points_to_it(t: T) -> void:
+	for i in 4 if t.quick else 12:
+		var plan := Station.generate_station("wr2-panel-%d" % i, 7)
+		var port := SubViewport.new()
+		port.size = Vector2i(1280, 720)
+		(Engine.get_main_loop() as SceneTree).root.add_child(port)
+		var level := _level(plan)
+		level.reparent(port)
+		var view := _view(level)
+		var cam := Camera3D.new()
+		cam.fov = Main.VFOV
+		cam.rotation_order = EULER_ORDER_YXZ
+		port.add_child(cam)
+		cam.current = true
+		var socket: Vector3 = plan.station["cabinet"]["at"]
+		var out := Vector3(-1 if socket.x > plan.width else 1, 0, 0)
+		var side := out.cross(Vector3.UP)
+		for off: Vector3 in [out * 1.6, out * 0.9, out * 1.1 + side * 1.2, out * 1.1 - side * 1.2]:
+			var feet := Vector3(socket.x, 0, socket.z) + off
+			cam.position = feet + Vector3(0, 1.62, 0)
+			var to := rad_to_deg(atan2(-(socket.x - feet.x), -(socket.z - feet.z)))
+			var block := _block(1, [], feet, "p1")
+			for row: Array in [[0.0, View.INSTALL_PROMPT], [25.0, View.INSTALL_PROMPT], [-25.0, View.INSTALL_PROMPT], [180.0, "PANEL BEHIND YOU"], [150.0, "PANEL BEHIND YOU"],
+					[-150.0, "PANEL BEHIND YOU"], [90.0, "PANEL ON YOUR RIGHT"], [-90.0, "PANEL ON YOUR LEFT"], [110.0, "PANEL ON YOUR RIGHT"], [-110.0, "PANEL ON YOUR LEFT"]]:
+				cam.rotation = Vector3(0, deg_to_rad(to + float(row[0])), 0)
+				view.call(&"show_block", block, "p1")
+				t.eq(str(view.get("prompt")), row[1], "%d: %.1f m off, turned %.0f from it" % [i, off.length(), row[0]])
+			cam.rotation = Vector3(deg_to_rad(-88), deg_to_rad(to), 0)
+			view.call(&"show_block", block, "p1")
+			t.eq(str(view.get("prompt")), "PANEL IN FRONT OF YOU", "%d: turned to it, the eyes on the floor" % i)
+		# Out of reach nothing, and the other lines of F never turn.
+		cam.rotation = Vector3.ZERO
+		view.call(&"show_block", _block(1, [], socket + out * 2.1, "p1"), "p1")
+		t.eq(str(view.get("prompt")), "", "%d: out of reach" % i)
+		cam.position = Vector3(socket.x, 1.62, socket.z) + out * 1.6
+		cam.rotation = Vector3(0, atan2(-out.x, -out.z), 0)
+		view.call(&"show_block", _block(1, [], socket + out * 1.6), "p1")
+		t.eq(str(view.get("prompt")), "", "%d: without the fuse nothing is said of the panel" % i)
+		port.free()
+
+## What the host takes at the panel, as it always did: with the back to it as well. And there is no wall in between: wherever
+## somebody can stand within its reach they are in the panel's own room, with it before their eyes once they turn.
+func test_the_panel_is_never_reached_through_a_wall(t: T) -> void:
+	for turned: float in [0.0, 90.0, 180.0, 270.0]:
+		var rig := Light.Rig.new("wr2-back", ["a"] as Array[String], 7, {}, false)
+		rig.cut()
+		var cab := rig.station().cabinet
+		rig.station().holder = "a"
+		var out := -1.0 if cab.x > rig.s.plan.width else 1.0
+		rig.put("a", Vector2(cab.x + out * 1.6, cab.z), deg_to_rad(turned))
+		rig.tick(3)
+		t.eq(rig.station().power, 1, "(F is up)")
+		rig.use["a"] = true
+		rig.tick(2)
+		t.eq(rig.station().power, 2, "the host takes the fuse, turned %.0f" % turned)
+	var spots := 0
+	var walled := 0
+	for i in 60 if t.quick else 600:
+		var plan := Station.generate_station("wr2-wall-%d" % i, 7 + 7 * (i % 3))
+		var cab: Vector3 = plan.station["cabinet"]["at"]
+		for a in range(-20, 21):
+			for b in range(-20, 21):
+				var x := cab.x + a * 0.1
+				var z := cab.z + b * 0.1
+				if Vector2(x - cab.x, z - cab.z).length() >= 2.0 or not Move.clear_at(plan, null, 0, x, z, 0.3):
+					continue
+				spots += 1
+				walled += int(Reach.walled(plan, [], Vector3(cab.x, 1.05, cab.z), Vector3(x, 1.62, z)))
+	t.check(spots > 1000, "spots in reach: %d" % spots)
+	t.eq(walled, 0, "with a wall between (of %d)" % spots)

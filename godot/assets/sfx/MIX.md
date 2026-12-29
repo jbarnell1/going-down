@@ -348,6 +348,21 @@ out from the files and the engine's distance rule, loudest 50 ms at the ear, dBF
 
 Each WAV is decoded to mono 44.1 kHz with a 30 Hz high-pass, cut to its best part, silence trimmed, faded (4 ms in, 40-400 ms out), loops made seamless with an equal-power crossfade of their tail into their head, then normalised: files of 3 s and more by two-pass `loudnorm` (pass 1 measures; pass 2 with the measured values, `linear=true`, TP -1.5), shorter ones by the same linear gain from `ebur128` (loudnorm cannot gate them). Where the gain would push peaks past -1.5 dBTP a sample-peak limiter takes them down first. Encoded Ogg Vorbis q3; any encoder overshoot past -1.5 dBTP is taken off. Where loudnorm refused to stay linear, plain gain was used instead (never its dynamic mode).
 
+## The last metres of a run on the Reactor (29 Dec)
+
+A running step of the four grew only by the engine's fall, 3 dB from 4.5 m to 3 (the ear is 1.6 m above the floor), and lay under the
+hum and under one's own hard breath nearly to the catch. Now a runner's steps are raised from 6 m in, whole from 3.5 m, and drawn a
+little out to their side (client/station_crew_view.gd near_db, _near_step). Of several the nearest has it whole, the others 3 dB less.
+Behind a wall the way on foot counts. Who searches or crawls, the breath, and all beyond 6 m are as they were. Same files.
+
+| Metres off | 8 | 6 | 4.5 | 3 | 2 | 1.5 | 1 |
+|---|---|---|---|---|---|---|---|
+| Step before (momentary max, LUFS, Effects bus) | -48.4 | -45.2 | -42.4 | -39.0 | -36.3 | -34.8 | -33.3 |
+| Step now | -48.4 | -45.2 | -35.9 | -29.6 | -28.2 | -27.2 | -26.3 |
+
+The big lever's clack is at -23.1 to whoever pulls it: still the loudest. Two runners 1.5 m off and the lever at one moment: -2.7 dBFS
+into the limiter at most (its ceiling is -2). tests/test_crew_near.gd adds it up from the files.
+
 ## The quiet trolley (26 Dec)
 
 The trolley was two loops, both with squeaks in them, for as long as it moved: it told exactly how near the Orderly was. Now (client/trolley_sound.gd, the same for the first Orderly, the second and the one that is not there) a cue is a 3 s swell of a roll without squeaks and one short squeak in it. The first comes as an approach begins, one falls about 2 s before it could first be seen, and between cues the roll lies 22 dB down for 22 to 52 m rolled (6 to 14 s). Between the cues the instrument tells more than the ear.

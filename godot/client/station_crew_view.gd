@@ -615,7 +615,48 @@ func _sound(i: int, state: String, d: float, at: Vector3) -> void:
 		_steps[i] += d / STEP_LEN
 		if _steps[i] >= 1.0:
 			_steps[i] -= floorf(_steps[i])
-			sfx.call(&"step_at", at + Vector3(0, 0.05, 0), -6.0)
+			var step := _near_step(i, at + Vector3(0, 0.05, 0))
+			sfx.call(&"step_at", step["put"], STEP_DB + float(step["more"]))
+
+# --- the last metres of a run, heard ---------------------------------------------------------------------------------
+
+## NEAR1: a running step grows by the engine's fall alone, 3.4 dB from 4.5 m to 3 (the ear is 1.6 m over the floor), and lay
+## under the crew's own hard breath up to the catch. So from NEAR_END metres in it is raised, by NEAR_DB at NEAR_FULL metres,
+## and by NEAR_LESS less again right beside the ear, where the engine makes it loud and two of them and a lever have to fit
+## under the Master limiter. Of several that run the nearest has it whole, the others NEAR_CROWD less. Behind something solid
+## the way on foot counts, not the straight line. Only running steps: who searches, crawls or is further off sounds as before.
+const STEP_DB := -6.0
+const NEAR_END := 6.0
+const NEAR_FULL := 3.5   # one lands every metre: so that a full one has landed by 3 m
+const NEAR_DB := 10.0
+const NEAR_LESS := 5.5
+const NEAR_CROWD := 3.0
+const NEAR_SIDE := 0.5   # and drawn out to its side (aside), as the engine pans at half strength
+
+## How much louder a running step is, so many metres off (dB).
+static func near_db(d: float) -> float:
+	return NEAR_DB * (1.0 - smoothstep(NEAR_FULL, NEAR_END, d)) - NEAR_LESS * (1.0 - clampf(d / NEAR_FULL, 0.0, 1.0))
+
+## What a running step of figure i at `at` gets for the ear there is: {more: dB, put: where it sounds from}.
+func _near_step(i: int, at: Vector3) -> Dictionary:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null:
+		return {"more": 0.0, "put": at}
+	var ear := cam.global_position
+	var d := Vector2(at.x - ear.x, at.z - ear.z).length()
+	var first := true
+	for k in SEATS:
+		if k != i and states[k] == "pursuing" and _last[k] != Vector3.INF:
+			var other := Vector2(_last[k].x - ear.x, _last[k].z - ear.z).length()
+			first = first and (d < other or (d == other and i < k))
+	if d >= NEAR_END or absf(ear.y - at.y) >= Level.LH:
+		return {"more": 0.0, "put": at}
+	var plan: Variant = get_parent().get("fp") if get_parent() != null else null
+	if plan is Way.Floor.FloorPlan:
+		var from := Way.heard(plan, ear, at + Vector3(0, 1.0, 0))
+		d = maxf(d, Vector2(from.x - ear.x, from.z - ear.z).length())
+	var in_close := 1.0 - smoothstep(NEAR_FULL, NEAR_END, d)
+	return {"more": near_db(d) if first else maxf(0.0, near_db(d) - NEAR_CROWD), "put": at.lerp(aside(ear, cam.global_basis.x, at, NEAR_SIDE), in_close)}
 
 # --- the crawl, heard -----------------------------------------------------------------------------------------------
 
@@ -662,7 +703,7 @@ static func walled_db(way: float, straight: float) -> float:
 	return db + linear_to_db(maxf(1e-4, 1.0 - clampf((straight - DRAG_FAR) / (DRAG_END - DRAG_FAR), 0.0, 1.0)))
 
 ## Where the player that sounds from `from` is put for an ear at `ear` whose right is `right`: as far off, further to its side.
-static func aside(ear: Vector3, right: Vector3, from: Vector3) -> Vector3:
+static func aside(ear: Vector3, right: Vector3, from: Vector3, less := DRAG_SIDE) -> Vector3:
 	var to := Vector3(from.x - ear.x, 0.0, from.z - ear.z)
 	var far := to.length()
 	var r := Vector3(right.x, 0.0, right.z).normalized()
@@ -670,7 +711,7 @@ static func aside(ear: Vector3, right: Vector3, from: Vector3) -> Vector3:
 		return from
 	var side := to.dot(r) / far
 	var ahead := (to - r * side * far)
-	var wide := signf(side) * pow(absf(side), DRAG_SIDE)
+	var wide := signf(side) * pow(absf(side), less)
 	var k := smoothstep(0.3, 1.5, far)   # right beside you it is where it is
 	wide = lerpf(side, wide, k)
 	var on := ahead.normalized() * sqrt(maxf(0.0, 1.0 - wide * wide))

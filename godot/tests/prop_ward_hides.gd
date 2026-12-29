@@ -192,3 +192,63 @@ func test_flag_off_no_hides_no_inner_doors(t: T) -> void:
 		t.eq(w.arm_contact("p1", member, 1), w.houses[1].to_local(feet + Vector3.UP * 1.25), "the hand touches a player where it always did")
 		for h in w.houses:
 			t.check(h.inner_doors.is_empty() and h.hides.is_empty(), "no inner doors or hides")
+
+## WR2: out of a hide with the key, standing where one stood all along, is no step: the hide's own point is not where the body
+## was. The first real step after it is one, from the first tick; so is walking out of the hide; and whoever comes out with the
+## sprint key down is heard as ever. The chase's own measure of a player's speed (roam) has nothing of it either.
+func test_getting_out_of_a_hide_is_no_step(t: T) -> void:
+	var tried := 0
+	for seed_value in range(8143, 8143 + (4 if t.quick else 20)):
+		var w0 := _ward(seed_value)
+		var pick := _reachable_hide(w0)
+		if pick[0] < 0:
+			continue
+		# Beside the hide, as a player stands who gets in: in reach of it and off its own point.
+		var spot := w0.hide_feet_at(pick[0], pick[1])
+		var feet := Vector3.INF
+		for k in 16:
+			var q := spot + Vector3(0.8, 0, 0).rotated(Vector3.UP, TAU * k / 16.0)
+			if w0.hide_in_reach(q) == pick:
+				feet = q
+				break
+		if feet == Vector3.INF:
+			continue
+		tried += 1
+		var on := (spot - feet).normalized()
+		for how: String in ["still", "creeping", "a step", "a step after", "walks out", "sprint key"]:
+			var w := _ward(seed_value)
+			w.lair = pick[0]   # he is near enough to hear a step
+			var heard := []
+			var speeds := []
+			var at := feet
+			var row := func(q: Vector3, more := {}) -> Dictionary:
+				return {"p1": {"position": q}.merged(more)}
+			w.step(DT, DT, 30.0, row.call(at, {"creep": true}))
+			w.step(2 * DT, DT, 30.0, row.call(at, {"creep": true, "hide": true}))
+			t.check(w.hidden.has("p1"), "%d, %s: in the hide" % [seed_value, how])
+			for k in range(3, 23):
+				w.step(k * DT, DT, 30.0, row.call(at))
+			t.check(w.encounter == &"idle", "%d, %s: nothing was heard of it so far" % [seed_value, how])
+			var more := {"hide": true}
+			match how:
+				"creeping": more["creep"] = true
+				"a step": at += on * 3.0 * DT
+				"sprint key": more["sprint"] = true
+				"walks out":
+					more = {}
+					at = spot - on * 1.4
+			for k in range(23, 33):
+				if how == "a step after" and k > 23:
+					at += on * 3.0 * DT
+				var ev := w.step(k * DT, DT, 30.0, row.call(at, more))
+				more = {}
+				speeds.append(float(w._speeds.get("p1", 0.0)))
+				if heard.is_empty() and w.encounter != &"idle":
+					heard.append(k - 23)
+				if k == 23:
+					t.check(ev.any(func(e: Dictionary) -> bool: return e.kind == &"hide_out"), "%d, %s: out" % [seed_value, how])
+			var want: Array = {"still": [], "creeping": [], "a step": [0], "a step after": [1], "walks out": [0], "sprint key": [0]}[how]
+			t.eq(heard, want, "%d, %s: the tick he hears it" % [seed_value, how])
+			if how in ["still", "creeping"]:
+				t.check(float(speeds.max()) < 0.01, "%d, %s: standing still (%.2f m/s)" % [seed_value, how, speeds.max()])
+	t.check(tried >= 2, "hides tried: %d" % tried)

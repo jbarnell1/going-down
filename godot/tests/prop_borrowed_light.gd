@@ -394,7 +394,7 @@ func test_one_section_has_light_never_two_never_none(t: T) -> void:
 	for i in 3 if t.quick else 20:
 		var ids: Array[String] = ["a", "b", "c", "d", "e", "f", "g", "h"]
 		var rig := Rig.new("bl-one-%d" % i, ids, 14)
-		t.eq([rig.lit(), Assignment.line(rig.job())], [-1, "LIGHT IN A B C"], "%d: all of it before the cut" % i)
+		t.eq([rig.lit(), Assignment.line(rig.job())], [-1, ""], "%d: all of it before the cut, and nothing to say of it" % i)
 		rig.cut()
 		t.check(rig.lit() == Rules.C, "%d: the cut leaves one, the farthest" % i)
 		var rng := RandomNumberGenerator.new()
@@ -631,9 +631,9 @@ func test_the_panel_and_the_lift(t: T) -> void:
 
 func test_the_words(t: T) -> void:
 	var rig := Rig.new("bl-words", ["a"] as Array[String])
-	for text: String in [Assignment.open_text(rig.job()), Assignment.line(rig.job()), Assignment.title(rig.job()) + " DONE"]:
-		t.check(text.length() <= 20, "short: \"%s\"" % text)
 	rig.cut()
+	for text: String in [Assignment.open_text(rig.job()), Assignment.line(rig.job()), Assignment.title(rig.job()) + " DONE"]:
+		t.check(text != "" and text.length() <= 20, "short: \"%s\"" % text)
 	t.eq(Assignment.line(rig.job()), "LIGHT IN " + Rules.LETTERS[rig.lit()], "the letter, nothing else")
 
 # --- how long ----------------------------------------------------------------------------------------------------------------------

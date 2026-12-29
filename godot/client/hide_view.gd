@@ -344,6 +344,10 @@ func clock_of(ev: Dictionary, host_now: float, local_now: float) -> Dictionary:
 	ck["ht"] = ht
 	return ck
 
+## WR2: the whole seconds left of `total` when `since` have gone: the number the bell and the voice have, and the one on the screen.
+static func number_of(total: float, since: float) -> int:
+	return maxi(1, int(roundf(total)) - int(floorf(maxf(0.0, since))))
+
 ## Count dark (0 lit .. 1 dark) at host time `ht` of count `ev`: the banks going, then dark, then coming back.
 static func dark_at(ev: Dictionary, ht: float) -> float:
 	var t0 := float(ev["t0"])
@@ -434,6 +438,8 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 	sag = want_sag
 	sfx.playroom(true, sag)
 	# Lines and the bell.
+	ann.number_shown = not hud.black
+	var number := 0
 	var tuned := ev.has("hide")
 	if n > 0:
 		var t0 := float(ev["t0"])
@@ -447,11 +453,12 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 			if tuned:
 				# T15m: it counts while you hide, so the numbers mean what they say (seconds left to hide):
 				# a bell a second, and forty, thirty, twenty, ten to one said (count_lines.gd).
+				number = number_of(hide_len, ht - t0)
 				var hl := int(roundf(hide_len))
 				var hi := int(floorf(ht - t0))
 				if hi > _bell_i and hi >= 0 and hi < hl:
 					_bell_i = hi
-					var hnum := hl - hi
+					var hnum := number
 					sfx.count_bell(hnum)
 					strokes.append([n, hi, host_now])
 					if strokes.size() > 120:
@@ -466,11 +473,12 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 			var t_s := t0 + hide_len
 			var len := int(roundf(float(ev["len"])))
 			var i := int(floorf(ht - t_s))
+			number = number_of(float(ev["len"]), ht - t_s)
 			if _once(n, "coming"):
 				ann.say_count("search", "COMING, READY OR NOT!", int(COMING_TIME * 1000.0))
 			if i > _bell_i and i >= 0 and i < len:
 				_bell_i = i
-				var num := len - i
+				var num := number
 				sfx.count_bell(num)
 				strokes.append([n, i, host_now])
 				if strokes.size() > 120:
@@ -523,11 +531,11 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 	# --- the HUD's count lines.
 	var top := ""
 	if count_phase == "hide":
-		top = "HIDE  %d" % ceili(count_left)
+		top = "HIDE  %d" % (number if number > 0 else ceili(count_left))
 	elif count_phase == "seek" and tuned:
 		top = "%s %d" % ["LAST SEARCH" if bool(ev.get("last", false)) else "IT IS SEARCHING", ceili(count_left)]
 	elif count_phase == "seek":
-		top = "%s %d" % ["LAST COUNT" if bool(ev.get("last", false)) else "COUNTING", ceili(count_left)]
+		top = "%s %d" % ["LAST COUNT" if bool(ev.get("last", false)) else "COUNTING", number]
 	elif not bool(seek["counting"]) and int(seek["ended"]) >= 1 and host_now < float(seek["calmUntil"]) and not bool(seek["done"]) and not bool(seek["called"]):
 		top = "IT IS WINDING DOWN  %d" % ceili(float(seek["calmUntil"]) - host_now)
 	elif bool(seek["called"]) and not bool(seek["counting"]) and seek["lastAt"] != null:

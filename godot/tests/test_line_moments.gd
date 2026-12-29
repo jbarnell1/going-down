@@ -277,3 +277,72 @@ func test_the_real_game_tells_them(t: T) -> void:
 		game.link.client().tuning = had
 	game.free()
 	Session.deck = original
+
+## WR2: while a count runs the words are about hiding: that it is worth recording now is not said over it, and once the search is
+## over it is no longer true (the bar is empty), so it is not said at all.
+func test_a_count_is_no_time_for_recording(t: T) -> void:
+	for n in 12:
+		var a: Node = Intercom.new()._make("line moments count %d" % n)
+		a.place = "playroom"
+		a.clock_ms = 60000
+		a.count_ctx = {"phase": "hide", "left": 30.0, "len": 30, "last": false}
+		a.say_count("hide", "HIDE.", 2200)
+		for k in 1400:
+			a.clock_ms += 50
+			var left := 60.0 - k * 0.05
+			a.count_ctx = {"phase": "hide" if left > 30.0 else ("seek" if left > 0.0 else "over"), "left": maxf(0.0, left - 30.0 if left > 30.0 else left), "len": 30, "last": false}
+			a.update()
+			t.check(not a.shown().contains("worth recording"), "%d: at %.1f s of the count: %s" % [n, k * 0.05, a.shown()])
+		t.eq(_said(a, "hint_play_instruments"), ["hint_play_instruments_1"], "%d: told to hide, once" % n)
+		a.free()
+
+## WR2: one number in a count, the one in HIDE: the voice's is not written a second time under it, and the two are the same at
+## every moment, for a time to hide of any length; a caption that is no number stands its time.
+func test_one_number_in_a_count(t: T) -> void:
+	var original := Session.deck
+	Session.deck = Places.FULL
+	var game := _game("4")
+	if t.check(str(game.link.plan_dict.get("place", "")) == "playroom", "the Playroom"):
+		var n := 700
+		for row: Array in [[30.0, 60.0], [35.0, 20.0], [12.4, 60.0], [12.6, 60.0], [0.0, 60.0]]:
+			n += 1
+			var t0 := 1000.1 + n / 3.0
+			var ev := {"n": n, "by": "", "why": "", "t0": t0, "len": 30.0, "last": false}
+			if float(row[0]) > 0.0:
+				ev["hide"] = row[0]
+			game.announcer._clear_search_handoff()
+			game.announcer.said_count.clear()
+			var twice := {}
+			var apart := {}
+			var numbers := {}
+			var past := {}
+			var hides: float = row[0] if float(row[0]) > 0.0 else 6.0
+			for k in int((hides + (30.0 if float(row[0]) <= 0.0 else 0.5)) * float(row[1])):
+				var s: Dictionary = game.snap.duplicate()
+				s["countEvent"] = ev
+				s["hostNow"] = t0 + k / float(row[1])
+				s["events"] = []
+				game._show_count(s, 1.0 / float(row[1]))
+				var on: PackedStringArray = str(game.hud.count_text).split(" ", false)
+				var shown := int(on[-1]) if not on.is_empty() else -1
+				if game.announcer.shown().trim_suffix(".").is_valid_int():
+					twice[game.announcer.shown()] = game.hud.count_text
+				for c: Dictionary in game.announcer.said_count:
+					if str(c["line"]) == "number":
+						numbers[str(c["text"])] = true
+						if "%d." % shown != str(c["text"]):
+							apart[str(c["text"])] = game.hud.count_text
+					past[c["line"]] = true
+				game.announcer.said_count.clear()
+				game.announcer._clear_search_handoff()   # (the host's clock runs faster here than the voice's)
+			t.check(numbers.size() >= int(hides if float(row[0]) > 0.0 else 30.0) - 3, "%s: the voice counts (%d numbers)" % [str(row), numbers.size()])
+			t.eq(twice, {}, "%s: written twice" % str(row))
+			t.eq(apart, {}, "%s: another number than the one said" % str(row))
+			t.check(past.has("hide") and past.has("search"), "%s: and the other lines came (%s)" % [str(row), past.keys()])
+	game.free()
+	Session.deck = original
+	# Where no number stands on the screen it is written as it was.
+	var a := _voice("playroom")
+	a.say_count("number", "7.", 950, 7, 30)
+	t.eq(a.shown(), "7.", "without the number on the screen the caption has it")
+	a.free()

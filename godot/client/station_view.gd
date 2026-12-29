@@ -46,6 +46,15 @@ const RESTORED := 2
 ## Prompts (the main game's use key).
 const FUSE_PROMPT := "F  TAKE FUSE"
 const INSTALL_PROMPT := "F  INSTALL FUSE"
+## WR2: in reach of the panel with it out of the picture: where to turn. F puts the fuse in all the same.
+const PANEL_AHEAD := "PANEL IN FRONT OF YOU"
+const PANEL_LEFT := "PANEL ON YOUR LEFT"
+const PANEL_RIGHT := "PANEL ON YOUR RIGHT"
+const PANEL_BEHIND := "PANEL BEHIND YOU"
+## The lettered plate over the socket (_cabinet), metres.
+const PLATE_OVER := 0.29
+## Turned further from it than this (degrees) it is behind.
+const PANEL_BACK := 135.0
 const UNFED_PROMPT := "NO POWER IN A. SEND THE LIGHT HERE"
 const TAPE_PROMPT := "F  PICK UP CASSETTE"
 ## Paint and light.
@@ -1194,8 +1203,27 @@ func show_block(block: Variant, me: String) -> void:
 	prompt = prompt_for(b, me, _socket)
 	if prompt == INSTALL_PROMPT and sections != null and sections.call(&"panel_dark"):
 		prompt = UNFED_PROMPT
+	elif prompt == INSTALL_PROMPT:
+		prompt = _panel_line()
 	if crew != null:
 		crew.call(&"set_power", power)
+
+## WR2: what is said in reach of the panel with the fuse in hand: the key while its socket or its plate is in the picture,
+## else where it is.
+func _panel_line() -> String:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null:
+		return INSTALL_PROMPT
+	var at := to_global(_socket)
+	if cam.is_position_in_frustum(at) or cam.is_position_in_frustum(at + Vector3.UP * PLATE_OVER):
+		return INSTALL_PROMPT
+	var d := at - cam.global_position
+	var off := rad_to_deg(angle_difference(cam.global_rotation.y, atan2(-d.x, -d.z)))
+	if absf(off) > PANEL_BACK:
+		return PANEL_BEHIND
+	if absf(off) < cam.fov * 0.5:
+		return PANEL_AHEAD
+	return PANEL_LEFT if off > 0.0 else PANEL_RIGHT
 
 static func _flat(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length() if a != Vector3.INF and b != Vector3.INF else INF

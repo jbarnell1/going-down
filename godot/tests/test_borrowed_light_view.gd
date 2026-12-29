@@ -19,6 +19,7 @@ const Look = preload("res://tests/test_station_look.gd")
 const Prop = preload("res://tests/prop_borrowed_light.gd")
 const Beds = preload("res://tests/test_bed_count_view.gd")
 const Dangers = preload("res://sim/dangers.gd")
+const Run = preload("res://sim/run.gd")
 
 static func _tree() -> SceneTree:
 	return Engine.get_main_loop() as SceneTree
@@ -551,7 +552,11 @@ func test_the_words(t: T) -> void:
 		t.check(row.length() <= Hud.BRIEF_COLS, "a row of the briefing fits (%d): %s" % [row.length(), row])
 	t.eq(JobView.LIGHT_ARRIVED.split("\n").size(), 2, "two rows")
 	var rig := Prop.Rig.new("bl-words", ["a"] as Array[String])
-	t.eq(QuotaView.panel_text(null, rig.job()), "POWER NOT BACK.", "the lift's panel")
+	# WR2: while every lamp burns neither the lift's panel nor the counter says a word of the power, as on the first Reactor.
+	t.eq([QuotaView.panel_text(null, rig.job()), Assignment.line(rig.job())], ["", ""], "before the cut")
+	t.check(Run.job_missing(rig.s), "(the lift waits for the job all the same)")
+	rig.cut()
+	t.eq([QuotaView.panel_text(null, rig.job()), Assignment.line(rig.job())], ["POWER NOT BACK.", "LIGHT IN C"], "the lift's panel and the counter, once it is cut")
 	t.eq(JobView.rows_of(rig.job()).size(), 0, "no list")
 	# What the station says of its sections is letters: no word of the four.
 	for text: String in [JobView.LIGHT_ARRIVED, StationView.UNFED_PROMPT, View.PROMPT, View.ELSEWHERE]:
@@ -567,7 +572,7 @@ func test_the_briefing_comes_with_the_cut(t: T) -> void:
 	var jv := JobView.new()
 	for phase: String in ["arriving", "unloading", "away", "away"]:
 		jv.update(Dangers.block(rig.s), "0/14", phase, false, hud, say)
-	t.eq([hud.job_line, say.said], ["LIGHT IN A B C", []], "while the lamps burn: not a word")
+	t.eq([hud.job_line, say.said], ["", []], "while the lamps burn: not a word")
 	rig.cut()
 	for _k in 3:
 		jv.update(Dangers.block(rig.s), "0/14", "away", false, hud, say)

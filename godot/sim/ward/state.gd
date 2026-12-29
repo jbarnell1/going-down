@@ -52,6 +52,8 @@ var lair := -1
 var _step_at := {}
 var _voice_at := {}
 var _last_pos := {}
+## WR2: where each body really stood last tick (_last_pos has a hidden one at their hide's own point).
+var _stood := {}
 var _queued_house := -1
 var _queued_area := &""
 const STEP_EVERY := 0.65
@@ -486,6 +488,7 @@ func step(now: float, delta: float, boarding_seconds: float, crew: Dictionary) -
 		var at: Vector3 = member.position
 		if member.get("use", false) and not at_web.has(id):
 			_use_near(at, now, crew, events, bool(member.get("sprint", false)))
+		var was_in := hidden.has(id)
 		# WH1c: the hide key in a home; a hidden player's noises come from their hide.
 		if member.get("hide", false):
 			toggle_hide(id, at, bool(member.get("hide_fast", false)) or bool(member.get("sprint", false)), now, events)
@@ -496,6 +499,10 @@ func step(now: float, delta: float, boarding_seconds: float, crew: Dictionary) -
 				events.append({"kind": &"hide_out", "at": now, "id": id})
 			else:
 				at = spot
+		# WR2: getting out is no step by itself: from the hide's point to where they stood all along nobody walked.
+		if was_in and not hidden.has(id) and _stood.has(id):
+			_last_pos[id] = _stood[id]
+		_stood[id] = member.position
 		var was: Vector3 = _last_pos.get(id, at)
 		_last_pos[id] = at
 		var moving := delta > 0.0 and Vector2(at.x - was.x, at.z - was.z).length() / delta >= MOVING_SPEED

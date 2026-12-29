@@ -98,8 +98,15 @@ static func missing(d: Effects.DangerFloor) -> bool:
 static func title(job: Dictionary) -> String:
 	return WORDS[job.get("job", &"bed_count")][0]
 
+## WR2: borrowed light before the power is cut: every lamp burns and there is nothing to send, so not a word of it, as on the
+## first Reactor.
+static func _mains_on(job: Dictionary) -> bool:
+	return job.get("job") == &"borrowed_light" and not bool(job["done"]) and int(job["part"]) < 0
+
 ## What the lift's panel says while it is open.
 static func open_text(job: Dictionary) -> String:
+	if _mains_on(job):
+		return ""
 	return WORDS[job.get("job", &"bed_count")][1]
 
 ## Its line beside the floor's pay: what has been read, which is no count of what must be (two bands with one number are
@@ -111,8 +118,10 @@ static func line(job: Dictionary) -> String:
 		return title(job) + " DONE"
 	if job["job"] == &"track_gap":
 		return "PIECE DROPPED" if str(job["elbow"]["state"]) == "lying" else ["PIECE MISSING", "PIECE FOUND", "PIECE FITTED"][job["part"]]
+	if _mains_on(job):
+		return ""
 	if job["job"] == &"borrowed_light":
-		return "LIGHT IN " + ("A B C" if int(job["part"]) < 0 else BorrowedLight.LETTERS[int(job["part"])])
+		return "LIGHT IN " + BorrowedLight.LETTERS[int(job["part"])]
 	return {&"signatures": "SIGNED %d/%d", &"trunk_tags": "TRUNKS STRUCK %d/%d", &"wrong_address": "EXCHANGES %d/%d"}.get(job["job"], "BANDS READ %d/%d") % [job["part"], job["of"]]
 
 ## What the call panel says when only the job is missing, and when the pay is too.

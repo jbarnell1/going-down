@@ -185,7 +185,9 @@ const WARD_PRIORITY := 3
 ## "storage halls" (there are none). PO2: and one that says how the Minder finds people, which is for a crew to find out.
 ## MP1d: and the two said after a count, which explained the health bar (its rates stand under it with DISPLAY held).
 ## Kept as recordings, never dealt.
-const RETIRED := ["banked_3", "ride_2", "hint_play_no_run_2", "hint_play_after_1", "hint_play_after_2"]
+## WR2: and "Now it is angry. Now it is worth recording": it is asked for as a count starts, when one hides, and after the
+## search the anger is gone.
+const RETIRED := ["banked_3", "ride_2", "hint_play_instruments_2", "hint_play_no_run_2", "hint_play_after_1", "hint_play_after_2"]
 ## AV7A: "keep your arms, legs and hopes inside the car. Going down shortly" was one of the greetings, and a greeting is
 ## said as the doors open: the crew walked off under it. It is a line of the ride down, said only while the car is shut:
 ## it starts early enough to be over when the doors open (IN_THE_CAR, _in_time), or another ride line is said instead.
@@ -309,6 +311,8 @@ var days_on := false
 ## The run has the day quota's lock (the day block carries earned; set by main.gd each frame): the monitor shows the day.
 var day_lock_on := false
 var count_ctx := {}
+## WR2: the count's number stands on the screen (client/hide_view.gd): the voice's is not written a second time.
+var number_shown := false
 ## Save the player's hint record (off under automation and in tests).
 var persist := true
 ## Tests: a clock (ms) in place of the engine's, and no audio: a line "plays" for its estimated length.
@@ -857,9 +861,10 @@ func say_count(line: String, text: String, ms: int, number := -1, length := 0, l
 		if not fake and number_player != null:
 			number_player.stop()
 		_fake_until["number"] = 0
-	caption = text
-	caption_until = now + ms
-	_caption_mute = false
+	if line != "number" or not number_shown:
+		caption = text
+		caption_until = now + ms
+		_caption_mute = false
 	var id := line_id
 	if id != "":
 		pass
