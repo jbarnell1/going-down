@@ -252,3 +252,125 @@ func test_getting_out_of_a_hide_is_no_step(t: T) -> void:
 			if how in ["still", "creeping"]:
 				t.check(float(speeds.max()) < 0.01, "%d, %s: standing still (%.2f m/s)" % [seed_value, how, speeds.max()])
 	t.check(tried >= 2, "hides tried: %d" % tried)
+
+## Where a player stands beside a hide, in its reach and `gap` metres from its box: feet (world) and the way in, or [].
+static func _beside(w: Ward, pick: Array, gap: float) -> Array:
+	var spot := w.hide_feet_at(pick[0], pick[1])
+	var h := w.houses[pick[0]]
+	var box: AABB = h.hides[pick[1]].box
+	var flat := Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
+	for k in 32:
+		var way := Vector3(1, 0, 0).rotated(Vector3.UP, TAU * k / 32.0)
+		for m in range(1, 26):
+			var q := spot + way * m * 0.05
+			var l := h.to_local(q)
+			if absf((Vector2(l.x, l.z) - Vector2(l.x, l.z).clamp(flat.position, flat.end)).length() - gap) < 0.03 and w.hide_in_reach(q) == pick:
+				return [q, -way]
+	return []
+
+## WR3: getting into a hide is no step by itself, however far from its own point one stands; the way really walked in that tick
+## still is one. 40 entries at every gait, from 0.1 to 0.8 m before the hide.
+func test_getting_into_a_hide_is_no_step(t: T) -> void:
+	var wards := []
+	for seed_value in range(8143, 8143 + 40):
+		if wards.size() < (4 if t.quick else 20) and _reachable_hide(_ward(seed_value))[0] >= 0:
+			wards.append(seed_value)
+	var want := {"crept up, creep let go": false, "walked up, stopped": false, "crept up, creep held": false, "still walking": true, "sprinting": true}
+	var n := {}
+	for i in 40:
+		var seed_value: int = wards[i % wards.size()]
+		var w0 := _ward(seed_value)
+		var pick := _reachable_hide(w0)
+		var side := _beside(w0, pick, 0.1 + 0.7 * i / 39.0)
+		if side.is_empty():
+			side = _beside(w0, pick, 0.3)
+		if not t.check(not side.is_empty(), "%d: room beside the hide" % seed_value):
+			continue
+		for how: String in want:
+			var w := _ward(seed_value)
+			w.lair = pick[0]   # he is near enough to hear a step
+			var pace := {"still walking": 3.0, "sprinting": 5.0}.get(how, 0.0) as float
+			var row := {"creep": how.begins_with("crept")}
+			if how == "sprinting":
+				row["sprint"] = true
+			# Up to it, and (but for the two that do not stop) a moment there.
+			var gait := 1.2 if how.begins_with("crept") else maxf(pace, 3.0)
+			var now := 0.0
+			var ticks := 20
+			for k in range(ticks, -1, -1):
+				now += DT
+				if k > 0:
+					w.step(now, DT, 30.0, {"p1": row.merged({"position": side[0] - side[1] * gait * DT * k})})
+			if pace == 0.0:
+				if how == "crept up, creep let go":
+					row = {}
+				for k in 14:
+					w.step(now, DT, 30.0, {"p1": row.merged({"position": side[0]})})
+					now += DT
+			w._step_at.erase("p1")   # (a step is due)
+			w._sprint_at.erase("p1")
+			var ev := w.step(now, DT, 30.0, {"p1": row.merged({"position": side[0], "hide": true})})
+			t.check(ev.any(func(e: Dictionary) -> bool: return e.kind == &"hide_in"), "%d, %s: in the hide" % [seed_value, how])
+			var steps := int(w._step_at.has("p1") and w._flat(w.hide_feet("p1"), w.lair) <= Ward.STEPS_REACH) + int(w._sprint_at.has("p1"))
+			n[how] = int(n.get(how, 0)) + mini(steps, 1)
+			t.check((steps > 0) == want[how], "%d, %s: a step he hears: %s" % [seed_value, how, steps > 0])
+			var speed: float = w._speeds["p1"]
+			t.check(absf(speed - pace) < 0.01, "%d, %s: %.2f m/s, really %.1f" % [seed_value, how, speed, pace])
+			w._step_at.erase("p1")
+			w._sprint_at.erase("p1")
+			w.step(now + DT, DT, 30.0, {"p1": {"position": side[0]}})
+			t.check(not w._step_at.has("p1") and w._speeds["p1"] < 0.01, "%d, %s: and nothing the tick after" % [seed_value, how])
+	for how: String in want:
+		t.note("%s: he hears a step at %d of 40 entries" % [how, n.get(how, 0)])
+
+## WR3: a friend's hide, one hide after another, and out of one by force: only what somebody really walked is a step.
+func test_hides_of_others_and_thrown_out(t: T) -> void:
+	var full := 0
+	var shared := 0
+	var swapped := 0
+	for seed_value in range(8143, 8143 + (6 if t.quick else 30)):
+		var w := _ward(seed_value)
+		for i in range(1, w.houses.size()):
+			for k in w.houses[i].hides.size():
+				var side := _beside(w, [i, k], 0.4)
+				if side.is_empty():
+					continue
+				w = _ward(seed_value)
+				w.lair = i
+				var at: Vector3 = side[0]
+				var crew := func(a := {}, b := {}) -> Dictionary:
+					return {"p1": {"position": at}.merged(a, true), "p2": {"position": at}.merged(b, true)}
+				w.step(DT, DT, 30.0, crew.call())
+				w.step(2 * DT, DT, 30.0, crew.call({"hide": true}))
+				w.step(3 * DT, DT, 30.0, crew.call({}, {"hide": true}))
+				if w.hidden.has("p2"):
+					shared += int(w.hidden.p2.hide == k and w.hidden.p2.house == i)
+				else:
+					full += 1
+				t.check(w._step_at.is_empty() and w.encounter == &"idle", "%d, %d/%d: a friend's hide, nobody walked" % [seed_value, i, k])
+				# Out, and into the next one within a pace or two.
+				w.step(4 * DT, DT, 30.0, crew.call({"hide": true}))
+				for j in w.houses[i].hides.size():
+					var next := _beside(w, [i, j], 0.4)
+					if j == k or next.is_empty() or w.hidden.has("p1") or (next[0] as Vector3).distance_to(at) > 3.0:
+						continue
+					w._step_at.clear()
+					w.step(5 * DT, DT, 30.0, crew.call({"position": next[0], "creep": true}))
+					w.step(6 * DT, DT, 30.0, crew.call({"position": next[0], "hide": true}))
+					t.check(w.hidden.has("p1") and not w._step_at.has("p1") and w._speeds.p1 < 0.01, "%d, %d/%d: from one hide into %d" % [seed_value, i, k, j])
+					swapped += 1
+					break
+				# Caught in a hide, away for a while, back on their feet elsewhere: thrown out of it, and no step of theirs.
+				w = _ward(seed_value)
+				w.lair = i
+				w.step(DT, DT, 30.0, crew.call())
+				w.step(2 * DT, DT, 30.0, crew.call({"hide": true}))
+				w.step(3 * DT, DT, 30.0, crew.call({"active": false}))
+				var far := at - (side[1] as Vector3) * 4.0
+				w._step_at.clear()
+				var ev := w.step(4 * DT, DT, 30.0, crew.call({"position": far}))
+				t.check(ev.any(func(e: Dictionary) -> bool: return e.kind == &"hide_out"), "%d, %d/%d: out of it" % [seed_value, i, k])
+				t.check(not w._step_at.has("p1") and w._speeds.p1 < 0.01, "%d, %d/%d: put down elsewhere: %.1f m/s" % [seed_value, i, k, w._speeds.p1])
+				w.step(5 * DT, DT, 30.0, crew.call({"position": far + side[1] * 3.0 * DT}))
+				t.check(w._step_at.has("p1"), "%d, %d/%d: the first real step after it is one" % [seed_value, i, k])
+	t.check(full > 0 and shared > 0 and swapped > 0, "hides full %d, shared %d, one after another %d" % [full, shared, swapped])

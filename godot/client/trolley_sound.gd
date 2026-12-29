@@ -8,10 +8,18 @@
 # this Orderly could first have been seen, a cue also falls just before that could happen (`ahead`: air_sound.gd
 # sight_ahead), if the last one is a while ago: it is heard before it is seen however long the way was.
 #
+# One creak while it stands (HEAR1; stand()): a standing trolley has no cue, so whoever walks up to one hears a single
+# soft squeak as the way to it gets short (air_sound.gd STAND_M, the same storey), before their first sight of it. Each
+# screen has its own, and one is all: it is spent by the first sight on that storey. Only if this listener never saw it,
+# went a long way off (AWAY_M) and stayed away (AWAY_S) is a walk back a new meeting with a new creak. If it starts to
+# roll within PAUSE_S of the creak, that was the squeak of its first cue: the roll swells and nothing squeaks twice.
+#
 # Standing still, looked at or silent under the rules it is silent at once. The way rolled, the swell and the squeak
 # wait meanwhile and go on from there: a stop and start, a glance or a gap in the packets brings nothing back. Only
 # after PAUSE_S of silence does the next move count as a new approach.
 extends RefCounted
+
+const AirSound = preload("res://client/air_sound.gd")
 
 ## The files (assets_src/sfx/orderly/make_wheels.sh): the roll with no squeak left in it, and single squeaks.
 const ROLL := "orderly/trolley_roll_soft"
@@ -41,6 +49,14 @@ const FIRST_GAIN := 0.08
 const SIGHT_QUIET_S := 3.0
 ## Silent this long, the next move is a new approach.
 const PAUSE_S := 8.0
+## The creak of a standing trolley: its level (dB on the trolley's), lower and slower than a rolling one's squeak, and always
+## the same take: the longest, which keeps most of itself through a wall.
+const STAND_DB := -8.0
+const STAND_PITCH := 0.8
+const STAND_TAKE := 1
+## A new meeting for somebody who has not seen it: this far off by the way, or on the other storey, for so long.
+const AWAY_M := 20.0
+const AWAY_S := 30.0
 ## Two trolleys: seconds between a squeak of one and a squeak of the other, at least.
 const APART_S := 1.2
 ## The breath's step back follows the swell no faster than this (of its whole depth, per second).
@@ -53,6 +69,10 @@ var duck := 0.0
 ## The cues begun and the squeaks sounded since reset() (tests, mix_check).
 var cues := 0
 var squeaks := 0
+## The creaks since reset(), and whether one sounds now (and through a wall).
+var creaks := 0
+var creaking := false
+var creak_wall := false
 
 var _key := ""
 var _off := INF            # seconds silent
@@ -68,6 +88,11 @@ var _gap := GAP_M.x
 var _hush := 0.0           # no squeak for so long: the other one just did
 var _due := false          # a squeak to play this frame
 var _roll_at := 0.0        # where the roll's loop stopped
+var _met := false          # this listener has seen it on their storey
+var _creaked := false      # the creak of this meeting is spent
+var _since := INF          # seconds since the creak
+var _quiet := INF          # seconds since a cue
+var _away := 0.0           # seconds far from it since the creak
 var _other: WeakRef = null
 var _takes: Array[AudioStream] = []
 
@@ -83,6 +108,13 @@ func reset(seed_text: String, depth: int, which: int) -> void:
 	_cue = -1.0
 	_due = false
 	_hush = 0.0
+	creaks = 0
+	creaking = false
+	_met = false
+	_creaked = false
+	_since = INF
+	_quiet = INF
+	_away = 0.0
 	_begin()
 
 ## The two trolleys of one floor keep out of each other's way.
@@ -103,6 +135,8 @@ func _begin() -> void:
 func step(delta: float, on: bool, gain: float, speed: float, clear: bool, ahead: bool) -> void:
 	_due = false
 	_hush = maxf(0.0, _hush - delta)
+	_since += delta
+	_quiet = 0.0 if _cue >= 0.0 and on else _quiet + delta
 	if on:
 		if _off >= PAUSE_S:
 			_begin()
@@ -146,10 +180,41 @@ func _cue_due(gain: float, clear: bool, ahead: bool) -> bool:
 func _start() -> void:
 	_first = false
 	_warns = not _sighted
+	_quiet = 0.0
 	_cue = 0.0
-	_squeaked = false
+	_squeaked = _since < PAUSE_S
 	cues += 1
 	_gap = lerpf(GAP_M.x, GAP_M.y, _draw("gap"))
+
+## Whether a standing trolley can still creak for this listener (else its caller need not measure the way).
+func can_creak() -> bool:
+	return not _met
+
+## The frame of a trolley that may be standing, after step(): true as its creak falls. `sq`: "seen" (it is in this
+## listener's sight, on their storey), "stand" (air_sound.gd standing(): {walk, gain, muffled}) while it stands and may
+## creak, nothing otherwise.
+func stand(delta: float, sq: Dictionary, rolling: bool) -> bool:
+	if bool(sq.get("seen", false)):
+		_met = true
+	var at: Dictionary = sq.get("stand", {})
+	if _met or at.is_empty():
+		return false
+	var walk := float(at["walk"])
+	if _creaked:
+		_away = _away + delta if walk >= AWAY_M else 0.0
+		if _away >= AWAY_S:
+			_creaked = false
+	if _creaked or rolling or walk > AirSound.STAND_M or float(at["gain"]) <= 0.0 or _hush > 0.0 or _quiet < PAUSE_S:
+		return false
+	_creaked = true
+	_away = 0.0
+	_since = 0.0
+	creaks += 1
+	creak_wall = bool(at["muffled"])
+	var o := _pal()
+	if o != null:
+		o.set("_hush", APART_S)
+	return true
 
 ## 0 to 1 from the floor's seed, for this cue of this trolley.
 func _draw(what: String) -> float:
@@ -168,22 +233,36 @@ func roll_db() -> float:
 
 ## Plays what step() decided. `db`: the trolley's level here; `wall`: through one; `squeak_db`: on top of it, for a stand-in.
 func sound(roll: AudioStreamPlayer3D, squeak: AudioStreamPlayer3D, on: bool, db: float, wall := false, squeak_db := 0.0) -> void:
+	if creaking and (not squeak.playing or _met or _due):
+		creaking = false
 	if not on:
 		if roll.playing:
 			_roll_at = roll.get_playback_position()
 			roll.stop()
-		if squeak.playing:
+		if squeak.playing and not creaking:
 			squeak.stop()
 		return
 	roll.volume_db = db + roll_db() + (WALL_ROLL_DB if wall else 0.0)
 	if roll.stream != null and not roll.playing:
 		roll.play(_roll_at)
-	squeak.volume_db = db + SQUEAK_DB + squeak_db
+	if not creaking:
+		squeak.volume_db = db + SQUEAK_DB + squeak_db
 	if _due:
 		if not _takes.is_empty():
 			squeak.stream = _takes[(_key.hash() + squeaks) % _takes.size()]
 		if squeak.stream != null:
 			squeak.play()
+
+## Plays the creak stand() told of. `db`: the trolley's level there (BASE_DB and trolley_db).
+func creak(squeak: AudioStreamPlayer3D, db: float) -> void:
+	if not _takes.is_empty():
+		squeak.stream = _takes[mini(STAND_TAKE, _takes.size() - 1)]
+	if squeak.stream == null:
+		return
+	squeak.pitch_scale = STAND_PITCH
+	squeak.volume_db = db + STAND_DB
+	squeak.play()
+	creaking = true
 
 ## The files on the two players (what is missing stays as the caller made it).
 func dress(roll: AudioStreamPlayer3D, squeak: AudioStreamPlayer3D, dir: String) -> void:

@@ -3005,6 +3005,13 @@ func _film_sees() -> Dictionary:
 		if orderly.is_visible_in_tree():
 			heads[_resident_kind] = orderly.global_position + Vector3.UP * 1.5
 		sounds = orderly.find_children("*", "AudioStreamPlayer3D", true, false)
+		if _resident_kind == "orderly":
+			# HEAR1: the first Orderly's sounds are the mixer's, not its figure's; between the cues nobody hears the roll.
+			sounds += [sfx.squeak, sfx.orderly_breath] + ([sfx.roll] if sfx.wheels.level > 0.0 else [])
+			if orderly2 != null and is_instance_valid(orderly2):
+				if orderly2.is_visible_in_tree():
+					heads["orderly 2"] = orderly2.global_position + Vector3.UP * 1.5
+				sounds += orderly2.voices_heard()
 	var ear := cam.global_position
 	var out := {"figures": [], "heard": []}
 	for who: String in heads:
@@ -3654,7 +3661,10 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	hud.nerve_drinking = link.drink_until > float(s.get("hostNow", 0.0))
 	var shaken: bool = hud.nerve_shaken() and not still and me["status"] == "ok"
 	var exertion := float(me["exertion"]) if not still else 0.0
-	sfx.update(dt, o["squeak"] if _resident_kind in ["orderly", "orientation"] and not _no_resident else {}, o.get("pose"), tick_hz, loud, 1.0 if shaken else exertion, bool(me["winded"]), machine,
+	var wheels_say: Dictionary = o["squeak"] if _resident_kind in ["orderly", "orientation"] and not _no_resident else {}
+	if _resident_kind == "orderly" and not _no_resident:
+		wheels_say = AirSound.with_stand(wheels_say, sfx.wheels, link.plan, o.get("pose"), o, link.view_body(), float(me["eye"]))
+	sfx.update(dt, wheels_say, o.get("pose"), tick_hz, loud, 1.0 if shaken else exertion, bool(me["winded"]), machine,
 		Vector3(float(car["doorX"]), float(car["floorY"]) + 1.5, float(car["doorZ"])), float(o.get("speed", 0.0)), trolley_at)
 	_mark("sfx")
 	if not _entry.has("carUnix"):
@@ -5245,6 +5255,8 @@ func _show_second(s: Dictionary, dt: float, first_seen: bool) -> void:
 		drawn.moving = true
 		var a := AirSound.audibility(link.plan, drawn, link.view_body(), float((s["me"] as Dictionary)["eye"]))
 		squeak = {"gain": a.gain, "muffled": a.muffled, "ahead": a.muffled and _ahead2.look(link.plan, drawn, link.view_body(), float((s["me"] as Dictionary)["eye"]))}
+	squeak = AirSound.with_stand(squeak, orderly2.wheels, link.plan, pd, {"mode": lo.get("mode", ""), "moving": moving, "seeing": f.seeing2, "taken": f.taken},
+		link.view_body(), float((s["me"] as Dictionary)["eye"]))
 	orderly2.voice(dt, {"pose": pd, "held": held, "taken": f.taken, "mode": str(lo.get("mode", "")), "speed": float(lo.get("speed", 0.0)),
 		"squeak": squeak}, cam.global_position)
 	if f.seeing2 and not first_seen:

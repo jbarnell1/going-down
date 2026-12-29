@@ -52,7 +52,8 @@ var lair := -1
 var _step_at := {}
 var _voice_at := {}
 var _last_pos := {}
-## WR2: where each body really stood last tick (_last_pos has a hidden one at their hide's own point).
+## WR2: where each body really stood last tick (_last_pos has a hidden one at their hide's own point); nothing for one who was
+## away then (caught, or aboard the lift).
 var _stood := {}
 var _queued_house := -1
 var _queued_area := &""
@@ -484,6 +485,7 @@ func step(now: float, delta: float, boarding_seconds: float, crew: Dictionary) -
 	for id: String in crew:
 		var member: Dictionary = crew[id]
 		if not member.get("active", true) or member.get("aboard", false):
+			_stood.erase(id)
 			continue
 		var at: Vector3 = member.position
 		if member.get("use", false) and not at_web.has(id):
@@ -499,9 +501,10 @@ func step(now: float, delta: float, boarding_seconds: float, crew: Dictionary) -
 				events.append({"kind": &"hide_out", "at": now, "id": id})
 			else:
 				at = spot
-		# WR2: getting out is no step by itself: from the hide's point to where they stood all along nobody walked.
-		if was_in and not hidden.has(id) and _stood.has(id):
-			_last_pos[id] = _stood[id]
+		# WR2, WR3: getting out of a hide or into one is no step by itself: between the hide's point and where the body stands
+		# nobody walked. What the body itself went since last tick is all that counts.
+		if was_in != hidden.has(id):
+			_last_pos[id] = at - (member.position - _stood.get(id, member.position))
 		_stood[id] = member.position
 		var was: Vector3 = _last_pos.get(id, at)
 		_last_pos[id] = at

@@ -676,20 +676,28 @@ func update(delta: float, sq: Dictionary, pose: Variant, tick_hz: float, loudnes
 	var wheels_on := g > 0.0 and pose != null
 	var muffled := wheels_on and bool(sq.get("muffled", false))
 	wheels.step(delta, wheels_on, g, speed, not muffled, bool(sq.get("ahead", false)))
+	# HEAR1: the one creak of a trolley that stands, before this listener first sees its Orderly.
+	var creaks := pose != null and wheels.stand(delta, sq, wheels_on)
+	if not wheels_on and (creaks or wheels.creaking):
+		muffled = wheels.creak_wall
 	var db := BASE_DB
 	if _trolley_bus >= 0 and AudioServer.is_bus_effect_enabled(_trolley_bus, 0) != muffled:
 		AudioServer.set_bus_effect_enabled(_trolley_bus, 0, muffled)
-	if wheels_on:
+	if wheels_on or creaks:
 		var at := Vector3(float(pose.x), float(pose.y) + 0.4, float(pose.z)) if trolley_at == null else (trolley_at as Vector3)
 		squeak.global_position = at
 		roll.global_position = at
+	if creaks and _ok("approach"):
+		wheels.creak(squeak, BASE_DB + trolley_db(float(sq["stand"]["gain"]), muffled))
+	if wheels_on:
 		# It is only ever heard unseen, so mostly from behind or round a corner, where the panning takes
 		# about 7 dB: +APPROACH_DB gives it back; through a wall the low-pass takes more and MUFFLED_DB gives
 		# that back. The roll and the squeaks lie under this level, and far under it between the cues
 		# (trolley_sound.gd). Measured by tools/mix_check.mjs and tools/trolley_mix.mjs (MIX.md).
 		db += trolley_db(wheels.gain_now(g), muffled)
 		var pitch := clampf(0.75 + 0.25 * speed / HUNT_SPEED, 0.8, 1.05)
-		squeak.pitch_scale = pitch
+		if not wheels.creaking:
+			squeak.pitch_scale = pitch
 		roll.pitch_scale = pitch
 	wheels.sound(roll, squeak, wheels_on and _ok("approach"), db, muffled, float(SYNTH_DB["squeak"]) if squeak.stream is AudioStreamWAV else 0.0)
 	# Ticking: tickHz ticks a second at the given loudness.

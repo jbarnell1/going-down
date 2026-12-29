@@ -525,6 +525,10 @@ func _voice_loop(p: AudioStreamPlayer3D, on: bool, db: float) -> void:
 func voice_playing() -> Array:
 	return [_v_roll != null and _v_roll.playing, _v_breath != null and _v_breath.playing]
 
+## The players of its voice that a listener may hear now (client/main.gd filmsees): the roll only in a cue.
+func voices_heard() -> Array:
+	return [_v_wheel, _v_breath, _v_rattle, _v_quick] + ([_v_roll] if wheels.level > 0.0 else []) if _voice_on else []
+
 ## Per frame, for a second Orderly only. `o`: {pose (as drawn, or null), held (frozen or seen on this screen), taken,
 ## mode, moving, speed, squeak {gain, muffled, ahead}}; `ear`: the camera. An empty `o` silences it.
 func voice(delta: float, o: Dictionary, ear: Vector3) -> void:
@@ -549,18 +553,26 @@ func voice(delta: float, o: Dictionary, ear: Vector3) -> void:
 	var sq: Dictionary = o.get("squeak", {})
 	var g := clampf(float(sq.get("gain", 0.0)), 0.0, 1.0)
 	var rolling := g > 0.0 and not held
-	var muffled := rolling and bool(sq.get("muffled", false))
+	var speed := float(o.get("speed", Sfx.HUNT_SPEED))
+	wheels.step(delta, rolling, g, speed, not (rolling and bool(sq.get("muffled", false))), bool(sq.get("ahead", false)))
+	# HEAR1: its own one creak while it stands, as the first one's (client/sfx.gd update).
+	var creaks := wheels.stand(delta, sq, rolling)
+	var muffled := rolling and bool(sq.get("muffled", false)) or not rolling and (creaks or wheels.creaking) and wheels.creak_wall
 	var at: Vector3 = trolley_squeak_at() if _squeak_wheel != null and trolley != null and trolley.visible else feet + Vector3(0.0, 0.4, 0.0)
 	_v_wheel.global_position = at
+	if creaks:
+		wheels.creak(_v_wheel, Sfx.BASE_DB + Sfx.trolley_db(float(sq["stand"]["gain"]), muffled))
 	_v_roll.global_position = at
 	var cut := 1500.0 if muffled else 20500.0
-	_v_wheel.attenuation_filter_cutoff_hz = cut
+	# The creak is one thin sound: this player's filter, made for the roll beside it, would take all of it. As dull as the
+	# first one's is by the Trolley bus.
+	_v_wheel.attenuation_filter_cutoff_hz = 2600.0 if muffled and wheels.creaking else cut
+	_v_wheel.attenuation_filter_db = -8.0 if wheels.creaking else -24.0
 	_v_roll.attenuation_filter_cutoff_hz = cut
-	var speed := float(o.get("speed", Sfx.HUNT_SPEED))
 	var pitch := clampf(0.75 + 0.25 * speed / Sfx.HUNT_SPEED, 0.8, 1.05)
-	_v_wheel.pitch_scale = pitch
+	if not wheels.creaking:
+		_v_wheel.pitch_scale = pitch
 	_v_roll.pitch_scale = pitch
-	wheels.step(delta, rolling, g, speed, not muffled, bool(sq.get("ahead", false)))
 	wheels.sound(_v_roll, _v_wheel, rolling, Sfx.BASE_DB + Sfx.trolley_db(wheels.gain_now(g), muffled), muffled)
 	# Breath and rattle: on the listener's storey only, near, never while held.
 	var head := feet + Vector3(0.0, 2.2, 0.0)

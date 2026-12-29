@@ -373,3 +373,20 @@ The trolley was two loops, both with squeaks in them, for as long as it moved: i
 | orderly/trolley_squeak_1.ogg, _2, _3 | trolley_squeak.ogg | single squeaks at 1.50, 4.48 and 7.60 s, 0.30, 0.42 and 0.22 s long, high-pass at 900 Hz |
 
 assets_src/sfx/orderly/make_wheels.sh makes them. The two whole recordings are not played any more; they stay as its source. The roll plays at the trolley's level -4 dB as before, a squeak at -7 dB; through a wall the roll gives back 2 of the 5 dB made up there, as the filter takes little of it. The slow breath and the rattle step back with the swell (`duck`, at most 2.5 of its depth a second) and not whenever the wheels move. A cue before any sight is never fainter than at the rules' gain 0.08, so it can be told from the hum however far the view is. Measured by tools/trolley_mix.mjs (Entity bus, behind the listener); tools/mix_check.mjs wants each cue within 15 LU of the voice.
+
+## The creak of a trolley that stands (HEAR1, 29 Dec)
+
+Until he first hunts the Orderly stands, and a standing trolley is silent: whoever walked up to him heard nothing before they saw him.
+Now it creaks once for each listener, on their own screen only: trolley_squeak_2 at 0.8 of its pitch (0.5 s), at the trolley's level
+-8 dB, from where the trolley stands, as the way on foot gets to 14 m on the same storey. Behind a wall it is dull as the wheels are.
+Once this listener has seen him there is no more; without a sight only after 30 s far away. If he rolls off within 8 s, the
+swell of the roll comes without a squeak. The breath is as it was: from 8 m, and it does not step back for the creak. No new file.
+
+| Metres off | 14, a wall between | 9, a wall between | 14, in the clear | 9, in the clear |
+|---|---|---|---|---|
+| The creak (loudest 0.1 s, dBFS RMS, Entity bus) | -37.5 | -34.0 | -35.2 | -31.7 |
+| Over a filmed mix just before the first sight (-30.4 dB RMS), in its best band, 4 kHz | +16 | +20 | +21 | +25 |
+
+A crewmate's walking step 1.5 m off is -29.1 by the same measure, the hum -35.2 without a break and all of it low. One's own steps make
+no sound in the Clinic. The second Orderly's own filter takes more of the top than the Trolley bus; for the creak it is opened to 2.6 kHz
+and -8 dB, which leaves it 3 to 4 dB under the first one's through a wall. tests/test_trolley_creak.gd.
