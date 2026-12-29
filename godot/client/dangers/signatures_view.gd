@@ -25,10 +25,14 @@ const TAKE_FIRST := "HOLD F  TAKE AND STAMP"
 const STAMP := "HOLD F  STAMP"
 const STAMP_AGAIN := "HOLD F  STAMP AGAIN"
 const WET := "HOLD F  WET THE INK"
-## At desk 2 while it is not warm: whether the ink will last, before anybody waits for nothing.
+## At desk 2 while it is not warm: whether the ink will last (ink_lasts), before anybody waits for nothing.
 const WARMING := "WARMING. INK LASTS"
 const FIND := "FIND THE BLOTTER"
 const TAKE := "F  TAKE THE FORM"
+## The ink lasts only if it is wet this long (s) after desk 2 is warm: whoever sees the lamp come up still has to press F.
+const TO_PRESS := 0.5
+## How far (degrees) whoever has a hand on a stamp may look away from it, as the host allows (Rules may_work).
+const HAND_VIEW := 80.0
 
 const SND_STAMP := preload("res://assets/sfx/dangers/bed_count/stamp.ogg")
 const SND_PAPER := preload("res://assets/sfx/search/paper.ogg")
@@ -58,7 +62,7 @@ const STRIP_DRY := Color(0.62, 0.56, 0.40)
 const STRIP := Vector2(0.17, 0.034)
 ## High on the form: in the hand its foot is behind the nerve bar.
 const STRIP_Z := -0.0687
-## Ink that would dry before a cold desk 2 is warm.
+## Ink that will not last until desk 2 is warm and F is down (ink_lasts): the same moment as the words at the desk.
 const STRIP_SHORT := Color(0.42, 0.40, 0.58)
 const GAUGE := Vector2(0.58, 0.036)
 const GAUGE_AT := Vector3(0.20, 1.228, 0.014)
@@ -87,6 +91,8 @@ var wet := 0.0
 var held_by := ""
 var fell_at := -100.0
 var _hand_on := -1.0
+## F is down on a stamp at desk 2 that the host has begun, the ink wet as it did (asked_of); until the host would end it (_stamping).
+var _stamps := false
 var _level: Variant = null
 var _lower := false
 
@@ -414,10 +420,10 @@ func _place_form(rec: Dictionary, ht: float) -> void:
 	strip.scale.x = maxf(wet, 0.001)
 	strip.position.x = -STRIP.x * 0.5 * (1.0 - wet)
 	var two: Dictionary = Rules.parts_of((base.get("block") as Dictionary).get("r", [])).get("two", {}) if base != null else {}
-	var need := clampf(float((two["n"] as Array)[0]) / maxf(0.1, float((rec["n"] as Array)[Rules.TOTAL])), 0.0, 1.0) if not two.is_empty() else 0.0
+	var need := clampf((float((two["n"] as Array)[0]) + TO_PRESS) / maxf(0.1, float((rec["n"] as Array)[Rules.TOTAL])), 0.0, 1.0) if not two.is_empty() else 0.0
 	notch.visible = Rules.signed(rec) and str(rec["state"]) != "filed" and need > 0.0
 	notch.position.x = STRIP.x * (need - 0.5)
-	(strip.material_override as StandardMaterial3D).albedo_color = STRIP_SHORT if wet < need and str(two["state"]) == "cold" else STRIP_WET
+	(strip.material_override as StandardMaterial3D).albedo_color = STRIP_WET if two.is_empty() or ink_lasts(two, rec, ht) else STRIP_SHORT
 	held_by = ""
 	visible = true
 	scale = Vector3.ONE
@@ -455,6 +461,8 @@ func _in_hands(rec: Dictionary) -> void:
 
 func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	var got := _press(rec, look)
+	if part == "two" and got != [STAMP, Rules.TWO]:
+		_stamps = false
 	if got.is_empty():
 		_hand_on = -1.0
 	return got
@@ -463,9 +471,11 @@ func _press(rec: Dictionary, look: Dictionary) -> Array:
 	if look.is_empty() or int(look["level"]) != int(rec["level"]):
 		return []
 	var form: Dictionary = Rules.parts_of((base.get("block") as Dictionary).get("r", [])).get("form", {})
+	if part == "two" and _stamping(rec, form, look):
+		return [STAMP, Rules.TWO]
 	if part == "two" and not form.is_empty() and _waits(rec, form) and Rules.looked_at(rec, look["at"], float(look["yaw"]), float(look["pitch"])):
 		return [_wait_words(rec, form), Rules.TWO]
-	if not Rules.offered(rec, form, str(base.get("me")), float(base.get("ht"))) or not Rules.looked_at(rec, look["at"], float(look["yaw"]), float(look["pitch"])) \
+	if not _offered(rec, form) or not Rules.looked_at(rec, look["at"], float(look["yaw"]), float(look["pitch"])) \
 			or walled_off(Rules.aim_point(rec) + Vector3(0, 0.3, 0), look["at"], false):
 		return []
 	match part:
@@ -477,14 +487,53 @@ func _press(rec: Dictionary, look: Dictionary) -> Array:
 			return [WET, Rules.BLOT]
 	return [TAKE, Rules.FORM]
 
+## The host takes a stamp whose ink is wet as it is asked, or was Rules.LATE before; from then on the ink may dry under the hand
+## (Rules may_work). So the ink is asked about here once, for the moment the host has the ask, and not again.
+func asked_of(rec: Dictionary) -> String:
+	if part != "two":
+		return ""
+	var form: Dictionary = Rules.parts_of((base.get("block") as Dictionary).get("r", [])).get("form", {})
+	_stamps = _in_time(rec, form)
+	return STAMP if _stamps else ""
+
+## Whether an ask of now is still good when the host has it.
+func _in_time(rec: Dictionary, form: Dictionary) -> bool:
+	return Rules.offered(rec, form, str(base.get("me")), float(base.get("ht")) + float(base.get("to_host")), Rules.LATE)
+
+## What the thing offers as this screen has it; at desk 2, over a line slower than the host's allowance, no longer than an ask is in time.
+func _offered(rec: Dictionary, form: Dictionary) -> bool:
+	return Rules.offered(rec, form, str(base.get("me")), float(base.get("ht"))) and (part != "two" or _in_time(rec, form))
+
+## Whether that stamp goes on: F still down, the form in this player's hands, the desk warm, and they stand and face as the host asks
+## of a hand that is on it.
+func _stamping(rec: Dictionary, form: Dictionary, look: Dictionary) -> bool:
+	_stamps = _stamps and bool(base.call("f_is_on", rec_id, Rules.TWO)) and str(rec["state"]) == "warm" and Rules.carried_by(form, str(base.get("me"))) \
+			and _in_hand(rec, look["at"], float(look["yaw"])) and not walled_off(Rules.aim_point(rec) + Vector3(0, 0.3, 0), look["at"], false)
+	return _stamps
+
+## Near enough and facing it enough for a hand that is on it: wider than for the prompt, as the host has it (Rules may_work).
+static func _in_hand(rec: Dictionary, eye: Vector3, yaw: float) -> bool:
+	var d := Rules.aim_point(rec) - eye
+	return Rules._placed(rec, eye, Rules.REACH_SLACK) and (Vector2(d.x, d.z).length() <= 0.5 or absf(angle_difference(yaw, atan2(-d.x, -d.z))) <= deg_to_rad(HAND_VIEW))
+
 ## Whether this player stands at desk 2 with a form it does not take yet.
 func _waits(rec: Dictionary, form: Dictionary) -> bool:
-	return Rules.carried_by(form, str(base.get("me"))) and Rules.signed(form) and not Rules.offered(rec, form, str(base.get("me")), float(base.get("ht")))
+	return Rules.carried_by(form, str(base.get("me"))) and Rules.signed(form) and not _offered(rec, form)
 
 ## What stands there then; said at once, so nobody waits to find out.
 func _wait_words(rec: Dictionary, form: Dictionary) -> String:
-	var left := Rules.wet_left(form, float(base.get("ht")))
-	return WARMING if left > 0.0 and left > Rules.warm_left(rec, float(base.get("ht"))) else FIND
+	return WARMING if ink_lasts(rec, form, float(base.get("ht"))) else FIND
+
+## Whether whoever waits at desk 2 can still stamp there: the ink is wet for TO_PRESS after the desk is warm, by the host's own two
+## times and without its allowance for a slow line (Rules.LATE). In a warming neither time moves, so the answer stays as it is
+## until the desk is warm; before one it counts from now.
+static func ink_lasts(two: Dictionary, form: Dictionary, ht: float) -> bool:
+	if not Rules.signed(form):
+		return false
+	if str(two["state"]) == "warm":
+		return Rules.wet_left(form, ht) > 0.0
+	var from := float(two["since"]) if str(two["state"]) == "warming" else ht
+	return float((form["n"] as Array)[Rules.DRY_AT]) - from - float((two["n"] as Array)[0]) >= TO_PRESS
 
 func bar_from_press() -> bool:
 	return true
@@ -494,7 +543,7 @@ func press_fill_of(rec: Dictionary, holding: bool) -> float:
 		return -1.0
 	if part == "two":
 		var form: Dictionary = Rules.parts_of((base.get("block") as Dictionary).get("r", [])).get("form", {})
-		if form.is_empty() or _waits(rec, form):
+		if form.is_empty() or not _stamps and _waits(rec, form):
 			_hand_on = -1.0
 			return warmth_of(rec, float(base.get("ht")))
 	var ht := float(base.get("ht"))

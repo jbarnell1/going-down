@@ -20,6 +20,10 @@ const Move = preload("res://sim/move.gd")
 const LocalRoom = preload("res://net/local_room.gd")
 const MarkPeel = preload("res://client/mark_peel.gd")
 const Frames = preload("res://tests/test_main_frames.gd")
+const Prop = preload("res://tests/prop_signatures.gd")
+const Worker = preload("res://tests/bed_worker.gd")
+const Dangers = preload("res://sim/dangers.gd")
+const Run = preload("res://sim/run.gd")
 
 static func _tree() -> SceneTree:
 	return Engine.get_main_loop() as SceneTree
@@ -211,8 +215,8 @@ func test_the_gauge_and_the_notch(t: T) -> void:
 	var form: View = b._views[3]
 	t.check(not two.gauge.visible, "a cold desk's gauge is empty")
 	t.check((b._views[0] as View).gauge == null, "the first desk has none")
-	t.check(form.notch.visible and absf(form.notch.position.x - View.STRIP.x * (12.0 / 30.0 - 0.5)) < 1e-6, "the notch is at 12 of 30 s")
-	for row: Array in [[17.9, View.STRIP_WET], [18.1, View.STRIP_SHORT]]:
+	t.check(form.notch.visible and absf(form.notch.position.x - View.STRIP.x * (12.5 / 30.0 - 0.5)) < 1e-6, "the notch is at 12 s and the half second for F, of 30 s")
+	for row: Array in [[17.4, View.STRIP_WET], [17.6, View.STRIP_SHORT]]:
 		b.update({"r": recs}, row[0], null, 0.0)
 		t.eq((form.strip.material_override as StandardMaterial3D).albedo_color, row[1], "%.1f s: the ink above and below it" % row[0])
 	recs = _recs("warming", "carried", 30.0, "a", 100.0)
@@ -222,6 +226,225 @@ func test_the_gauge_and_the_notch(t: T) -> void:
 	b.update({"r": _recs("warm", "carried", 30.0, "a")}, 120.0, null, 0.0)
 	t.check(two.gauge.visible and is_equal_approx(two.gauge.scale.x, 1.0), "and full when it is warm")
 	b.free()
+
+## "INK LASTS" only where the ink outlasts the warming by the half second a person needs for F; the strip in the hand says the same,
+## and neither changes in one warming, for a crew's 12 s and for the 6 s of somebody alone.
+func test_ink_lasts_only_with_time_for_f(t: T) -> void:
+	t.eq(View.TO_PRESS, 0.5, "half a second")
+	for need: float in [12.0, 6.0]:
+		for row: Array in [[-1.0, false], [0.1, false], [0.4, false], [0.49, false], [0.5, true], [0.51, true], [3.0, true]]:
+			var words: String = View.WARMING if row[1] else View.FIND
+			var said := {}
+			for state: String in ["cold", "warming"]:
+				var recs := _recs(state, "carried", 40.0, "a", 40.0 - need - float(row[0]))
+				recs[1]["n"] = [need]
+				var since := float(recs[1]["since"])
+				var b := _base(recs, since)
+				var form: View = b._views[3]
+				# Cold: the moment somebody comes to it. Warming: all of it, tick by tick, and a late word that it is warm.
+				for k in (roundi(need / 0.05) + 5 if state == "warming" else 1):
+					var ht := since + k * 0.05
+					said[_prompt(b, recs, 1, ht)[0]] = true
+					if form.strip.visible:
+						said[View.WARMING if (form.strip.material_override as StandardMaterial3D).albedo_color == View.STRIP_WET else View.FIND] = true
+				b.free()
+			t.eq(said.keys(), [words], "%.0f s to warm, ink %.2f s longer: one thing said, by the words and the strip" % [need, row[0]])
+
+## Whoever walks from desk ONE to desk TWO alone and presses 0.3 s after it is warm, on floors where the ink is all but dry then:
+## the host's own rules, and what stands on the screen as they wait.
+func test_no_promise_that_the_host_then_breaks(t: T) -> void:
+	for i: int in ([41, 64] if t.quick else [41, 55, 64, 70, 89, 1]):
+		var got := walk_over(i)
+		t.check(bool(got["came"]), "floor %d: they came to the second desk" % i)
+		t.check((got["said"] as Array).size() == 1, "floor %d: one thing said while it warms (%s)" % [i, got["said"]])
+		t.eq([got["filed"], got["said"]], [true, [View.WARMING]] if i == 1 else [false, [View.FIND]], "floor %d: stamped, and what was said before" % i)
+
+## One player on the Annex, straight from desk ONE to desk TWO at a walk: what the desk says while it warms, and whether the host
+## takes a stamp begun `pause` s after it is warm.
+static func walk_over(i: int, pause := 0.3) -> Dictionary:
+	var rules := Prop._rules(true, 1 + i % 5, false, ["all", "breakers"] if i % 2 == 0 else [])
+	rules.solo_desk = true
+	var s := rules.prepare(Run.create_run("dk-lay-%d" % i, ["a"] as Array[String], rules.deck))
+	var w := Worker.new()
+	w.me = "a"
+	w.pace = 3.0
+	w.body = Move.body_at_cell(s.plan, s.plan.landing)
+	var b := DangersView.new()
+	_tree().root.add_child(b)
+	b.setup({})
+	b.me = "a"
+	var out := {"came": false, "filed": false, "said": []}
+	var ready := -1.0
+	var stage := 0
+	var pressed := false
+	while s.t < 200.0:
+		var job := Assignment.of_floor(s.dangers)
+		var inp := Run.PlayerInput.make("a", w.body, 1.65, w.yaw, 0.0, 90.0, 70.0)
+		inp.gait = &"walk"
+		if not job.is_empty():
+			if stage == 0 and Rules.signed(job["form"]):
+				stage = 1
+				ready = -1.0
+				pressed = false
+			elif bool(job["done"]) or stage == 1 and pressed and job["form"]["k"]["hold"] == null:
+				out["filed"] = job["done"]
+				break
+			var rec: Dictionary = job["one"] if stage == 0 else job["two"]
+			if w._go(s, Worker.spot(rec, 0.0, Rules.DESK_DEEP + Rules.SEAT), "d%d" % stage, 0.05):
+				w._face(Rules.aim_point(rec))
+				if stage == 1 and str(rec["state"]) == "warming":
+					out["came"] = true
+					var eye := Vector3(w.body.x, w.body.y + 1.65, w.body.z)
+					var d := Rules.aim_point(rec) - eye
+					b.look = {"at": eye, "yaw": atan2(-d.x, -d.z), "pitch": atan2(d.y, Vector2(d.x, d.z).length()), "level": w.body.level}
+					b.update(Dangers.block(s), s.t, null, 0.0)
+					if not (out["said"] as Array).has(b.press_prompt):
+						(out["said"] as Array).append(b.press_prompt)
+				if stage == 0 or str(rec["state"]) == "warm":
+					ready = s.t if ready < 0.0 else ready
+					if s.t - ready >= pause - 1e-6:
+						inp.use = true
+						if not pressed:
+							inp.inv_op = &"lock"
+							inp.inv_arg = Rules.ONE if stage == 0 else Rules.TWO
+							pressed = true
+			inp.body = w.body
+			inp.yaw = w.yaw
+		s = rules.step(s, [inp] as Array[Run.PlayerInput], 0.05).state
+	b.free()
+	return out
+
+## A stamp at desk TWO by the host's own rules, "a" with F down from `wet` s before the ink dries (below 0: after), and the screen
+## beside it, told each tick what the host has: [[seconds from F, the words, the bar, whether the host has the hold, the form's state]].
+## `then` is called every tick with the seconds from F and the rig.
+static func _stamped(wet: float, then := Callable()) -> Array:
+	var rig := Prop.Rig.new("dk-lay-1", ["a"] as Array[String], 2)
+	rig.signed_by("a")
+	rig.by("a", "two")
+	for _k in 400:
+		rig.tick()
+		if str(rig.job()["two"]["state"]) == "warm":
+			break
+	rig.form()["n"][Rules.DRY_AT] = rig.s.t + 0.5 + wet
+	var b := DangersView.new()
+	_tree().root.add_child(b)
+	b.setup({})
+	b.me = "a"
+	b.f_told = true
+	var see := func() -> void:
+		var body: Move.Body = rig.at["a"][0]
+		var d := Rules.aim_point(rig.job()["two"]) - Vector3(body.x, body.y + 1.65, body.z)
+		b.look = {"at": Vector3(body.x, body.y + 1.65, body.z), "yaw": rig.at["a"][1], "pitch": atan2(d.y, Vector2(d.x, d.z).length()), "level": body.level}
+		b.update(Dangers.block(rig.s), rig.s.t, null, 0.05)
+	for _k in 10:
+		see.call()
+		rig.tick()
+	see.call()
+	var out: Array = []
+	var from := rig.s.t
+	rig.press["a"] = b.press
+	rig.use["a"] = true
+	b.went_down()
+	b.holding = true
+	while rig.s.t - from < 3.0:
+		if then.is_valid():
+			then.call(rig.s.t - from, rig)
+		rig.tick()
+		b.holding = rig.use["a"]
+		see.call()
+		out.append([rig.s.t - from, b.press_prompt, b.press_fill, rig.form()["k"]["hold"] != null, str(rig.form()["state"])])
+		if str(rig.form()["state"]) == "filed":
+			break
+	b.free()
+	return out
+
+## The words and the bar of a stamp stay for as long as the host has the hand on it, though the ink dries under it, and go with it.
+func test_a_stamp_goes_on_as_its_ink_dries(t: T) -> void:
+	# F down with this much ink left; whether the host takes it (it has the ask a tick later, and allows 0.25 s).
+	for row: Array in [[5.0, true], [0.75, true], [0.05, true], [-0.05, true], [-0.15, true], [-0.25, false], [-0.4, false]]:
+		var got := _stamped(row[0])
+		t.eq(str(got[-1][4]) == "filed", row[1], "ink for %.2f s as F goes down: the host" % row[0])
+		var held := got.filter(func(r: Array) -> bool: return r[3])
+		var free := got.filter(func(r: Array) -> bool: return not r[3] and r[4] != "filed")
+		t.eq(held.size() > 20, row[1], "%.2f s: it is held" % row[0])
+		t.check(held.all(func(r: Array) -> bool: return r[1] == View.STAMP), "%.2f s: \"%s\" all the while (%s)" % [row[0], View.STAMP, held.filter(func(r: Array) -> bool: return r[1] != View.STAMP).slice(0, 1)])
+		t.check(free.all(func(r: Array) -> bool: return r[1] == View.FIND), "%.2f s: and never where the host has no hand on it (%s)" % [row[0], free.filter(func(r: Array) -> bool: return r[1] != View.FIND).slice(0, 1)])
+		for r: Array in held:
+			if not t.check(absf(float(r[2]) - (float(r[0]) - 0.05) / Rules.STAMP) < 0.001 + 0.05 / Rules.STAMP, "%.2f s: the bar after %.2f s is %.2f" % [row[0], r[0], r[2]]):
+				break
+
+## What ends it on the host ends it on the screen at once: the hand off it, too far away, looking right away, down on the floor. What
+## the host allows a hand that is on it (a look aside, a step back) ends it on neither.
+func test_a_stamp_that_ends_says_so_at_once(t: T) -> void:
+	# [what, turned by (degrees), this far from the stamp (m, 0: as it was), whether the host goes on]
+	for row: Array in [["let go", 0.0, 0.0, false], ["turned away", 100.0, 0.0, false], ["stepped away", 0.0, 2.3, false], ["fell", 0.0, 0.0, false],
+			["looked aside", 60.0, 0.0, true], ["stepped back", 0.0, 1.8, true]]:
+		var got := _stamped(0.4, func(at: float, rig: Prop.Rig) -> void:
+			if absf(at - 0.8) > 0.01:
+				return
+			var body: Move.Body = rig.at["a"][0]
+			var aim := Rules.aim_point(rig.job()["two"])
+			var out := Vector2(body.x - aim.x, body.z - aim.z).normalized() * float(row[2])
+			if row[2] > 0.0:
+				body = Move.Body.make(aim.x + out.x, aim.z + out.y, body.level, body.y)
+			rig.at["a"] = [body, float(rig.at["a"][1]) + deg_to_rad(row[1])]
+			rig.use["a"] = row[0] != "let go"
+			if row[0] == "fell":
+				rig.fall("a"))
+		t.eq(str(got[-1][4]) == "filed", row[3], "%s: whether it is filed" % row[0])
+		var before := got.filter(func(r: Array) -> bool: return r[0] < 0.81)
+		var after := got.filter(func(r: Array) -> bool: return r[0] > 0.81 and r[4] != "filed")
+		t.check(before.size() > 10 and before.all(func(r: Array) -> bool: return r[1] == View.STAMP), "%s: \"%s\" until then" % [row[0], View.STAMP])
+		t.check(after.size() > 5 and after.all(func(r: Array) -> bool: return (r[1] == View.STAMP) == row[3]), "%s: and then %s (%s)" % [row[0], "still" if row[3] else "no more", after.slice(0, 2)])
+		if row[0] == "let go":
+			t.eq(after[0][1], View.FIND, "let go with the ink dry: at once")
+
+## Over a slow line the host has the ask later: what it would refuse by then is not promised.
+func test_a_slow_line_is_counted(t: T) -> void:
+	for row: Array in [[0.05, -0.1, true], [0.2, -0.1, false], [0.3, 0.02, false], [0.3, 0.2, true]]:
+		var recs := _recs("warm", "carried", 30.0, "a")
+		var b := _base(recs, 0.0)
+		b.f_told = true
+		b.to_host = row[0]
+		var at := 30.0 - float(row[1])
+		_prompt(b, recs, 1, at)
+		b.went_down()
+		b.holding = true
+		t.eq(_prompt(b, recs, 1, 30.3)[0], View.STAMP if row[2] else View.FIND, "%.2f s to the host, F down with ink for %.2f s" % [row[0], row[1]])
+		b.free()
+
+## F kept down through the warming asks as the desk is warm; that stamp too goes on over its ink.
+func test_f_that_waited_goes_on_over_its_ink(t: T) -> void:
+	var b := _base(_recs("warming", "carried", 30.0, "a", 17.0), 28.0)
+	b.f_told = true
+	_prompt(b, _recs("warming", "carried", 30.0, "a", 17.0), 1, 28.0)
+	b.went_down()
+	b.holding = true
+	t.eq(_prompt(b, _recs("warming", "carried", 30.0, "a", 17.0), 1, 28.5)[0], View.WARMING, "it waits")
+	var warm := _recs("warm", "carried", 30.0, "a", 29.0)
+	_prompt(b, warm, 1, 29.1)
+	t.check(b.press_again and b.here, "the host is asked")
+	b.asked()
+	var got: Array = []
+	for ht: float in [29.2, 29.95, 30.3, 30.7]:
+		got.append([_prompt(b, warm, 1, ht)[0], snappedf(b.press_fill, 0.01)])
+	t.eq(got, [[View.STAMP, 0.0], [View.STAMP, 0.5], [View.STAMP, 0.73], [View.STAMP, 1.0]], "the words and the bar")
+	t.check(not b.press_again, "and it is not asked again")
+	b.free()
+
+## Desk ONE and the blotter have no such moment: what they offer is offered still as the ink dries.
+func test_the_other_two_say_one_thing(t: T) -> void:
+	for row: Array in [["one", 0, 30.5, View.STAMP_AGAIN], ["blotter", 2, 29.5, View.WET]]:
+		var recs := _recs("cold", "carried", 30.0, "a")
+		var b := _base(recs, 0.0)
+		b.f_told = true
+		_prompt(b, recs, row[1], row[2])
+		b.went_down()
+		b.holding = true
+		for k in 20:
+			t.eq(_prompt(b, recs, row[1], float(row[2]) + k * 0.05)[0], row[3], "%s after %.2f s" % [row[0], k * 0.05])
+			t.check(b.press_fill <= k * 0.05 / Rules.WET + 0.001 or row[1] == 0, "its bar")
+		b.free()
 
 ## The real game (client/main.gd) and its own host: the prompt at each of the three places, F by the key's own way, and what the host makes of it.
 func test_the_whole_job_in_the_real_game(t: T) -> void:

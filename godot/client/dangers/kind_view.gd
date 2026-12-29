@@ -82,6 +82,11 @@ func bar_from_press() -> bool:
 func press_waits() -> bool:
 	return true
 
+## Optional: the host is asked for it now (F has gone down on it, or was down and asks again): what stands there while F stays down,
+## where that is not what the prompt said ("": as the prompt goes).
+func asked_of(_rec: Dictionary) -> String:
+	return ""
+
 # --- helpers --------------------------------------------------------------------------------------
 
 ## The game's mix (assets/sfx/MIX.md, client/sfx.gd): every sound plays at the voice's own level (Sfx.BASE_DB), its

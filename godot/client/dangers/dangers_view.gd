@@ -5,6 +5,7 @@
 # host's: times are host times, counted against the screen's estimate of the host clock.
 extends Node3D
 
+const Session = preload("res://net/session.gd")
 const Registry = preload("res://client/dangers/registry.gd")
 const DownView = preload("res://client/down_view.gd")
 const Run = preload("res://sim/run.gd")
@@ -62,6 +63,8 @@ var press_again := false
 ## work that comes there (kind_view.gd press_waits). `f_told`: client/main.gd says itself when F goes down (went_down); else it is the frame `holding` begins.
 var here := false
 var f_told := false
+## How long (s) an ask of now is on its way until the host judges it: its next tick at least (client/main.gd adds the line's).
+var to_host := Session.TICK
 ## Looked away for no longer than this, the hand has not left it; a bar that stays full for longer has done all it will.
 const GLANCE := 0.15
 const FULL_FOR := 0.6
@@ -238,6 +241,7 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 				press = int(pr[1])
 				if holding and not _was_down and not f_told:
 					went_down(id)
+					press_prompt = str(_down[2])
 				var v: Node = _views[id]
 				var from_press := bool(v.call("bar_from_press"))
 				var again := bool(v.call("press_again_of", _recs[id]))
@@ -274,6 +278,9 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 ## BL1c: F has gone down on what the prompt was about, and the host is asked for it; `id` -1: the one shown now.
 func went_down(id := -1) -> void:
 	_down = [id if id >= 0 else _shown, press, press_prompt] if press >= 0 else []
+	var held := _asked_words()
+	if held != "":
+		_down[2] = held
 	_down_as = []
 	_gone_at = -1.0
 	_full_at = -1.0
@@ -285,6 +292,14 @@ func let_go() -> void:
 ## The host has been asked once more: the bar begins with that.
 func asked() -> void:
 	_ask = false
+	_asked_words()
+
+func _asked_words() -> String:
+	return str((_views[int(_down[0])] as Node).call("asked_of", _recs[int(_down[0])])) if not _down.is_empty() and _views.has(int(_down[0])) else ""
+
+## Whether the F that is down went down on thing `number` of record `id`, and has not been let go or done all it will.
+func f_is_on(id: int, number: int) -> bool:
+	return holding and not _down.is_empty() and int(_down[0]) == id and int(_down[1]) == number
 
 func _ask_anew() -> void:
 	_ask = true

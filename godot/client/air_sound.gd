@@ -85,34 +85,45 @@ static func audibility(plan: Floor.FloorPlan, state: Entity.OrderlyState, listen
 	# Never louder than the rules' own number (its muffling through a wall stays).
 	return Entity.Audibility.make(minf(g * (Entity.MUFFLED_GAIN if a.muffled else 1.0), a.gain), a.muffled or other)
 
-# --- Standing still (HEAR1) ------------------------------------------------------------------------------------
-# A trolley that stands makes no cue as it comes, so the way to it is measured for the one creak it has for each listener
-# before they first see it (client/trolley_sound.gd stand()).
+# --- Standing still (HEAR1, HEAR2) -----------------------------------------------------------------------------
+# A trolley that stands makes no cue as it comes, so the one creak it has for each listener before they first see it
+# (client/trolley_sound.gd stand()) goes by where the listener is: near it by the way, or with the line to it open or
+# about to open.
 
 ## The creak falls once the way on foot is no longer than this, on the same storey (metres).
 const STAND_M := 14.0
+## Or, on the same storey and no further off than this in a straight line, once a line to its figure is open, or will be
+## SIGHT_AHEAD_M further on the way the listener is moving. From further off nobody makes it out in the dark: such a sight
+## is no first one, and spends no creak.
+const SIGHT_M := 24.0
+const SIGHT_AHEAD_M := 3.0
+const CRACK_M := 0.15
 
 static var _stander: Entity.OrderlyState = null
 
-## The way on foot to an Orderly drawn standing at `pose` (INF: another storey, no way, or far off), and how its trolley
-## would sound from there, through the same air as when it rolls.
-static func standing(plan: Floor.FloorPlan, pose: Dictionary, listener: Move.Body, eye: float) -> Dictionary:
-	var out := {"walk": INF, "gain": 0.0, "muffled": false}
-	var body := Move.Body.make(float(pose["x"]), float(pose["z"]), int(pose["level"]), float(pose["y"]))
+## How an Orderly drawn standing at `body` is to this listener: {walk (on foot; INF: another storey, no way, or far off),
+## sight (within SIGHT_M a line is open or about to be, along `way`: a direction, or zero), apart (another storey, or beyond
+## SIGHT_M), gain and muffled (how its trolley would sound: round the corners by the way, as when it rolls; for a sight along
+## the straight line)}. The sight takes many times what the rest does: only with `look`.
+static func standing(plan: Floor.FloorPlan, body: Move.Body, listener: Move.Body, eye: float, way := Vector2.ZERO, look := true) -> Dictionary:
+	var straight := M.hypot2(body.x - listener.x, body.z - listener.z)
+	var out := {"walk": INF, "sight": false, "apart": body.level != listener.level or straight > SIGHT_M, "gain": 0.0, "muffled": false}
+	if out.apart:
+		return out
 	# The way is never much shorter than the straight line: the walk field is made only near it.
-	if body.level != listener.level or M.hypot2(body.x - listener.x, body.z - listener.z) > STAND_M + 3.0 * plan.cell_size:
-		return out
-	var walk := air_metres(plan, listener, body)
-	if walk < 0.0:
-		return out
-	out.walk = walk
-	if walk <= STAND_M:
+	if straight <= STAND_M + 3.0 * plan.cell_size:
+		var walk := air_metres(plan, listener, body)
+		if walk >= 0.0:
+			out.walk = walk
+	var near: bool = out.walk <= STAND_M
+	out.sight = look and not near and sight_coming(plan, body, listener, eye, way)
+	if near or out.sight:
 		if _stander == null:
 			_stander = Entity.OrderlyState.new()
 			_stander.kind = Entity.orderly_body()
 			_stander.moving = true
 		_stander.body = body
-		var a := audibility(plan, _stander, listener, eye)
+		var a := audibility(plan, _stander, listener, eye) if near else Entity.audibility(plan, _stander, listener, eye)
 		out.gain = a.gain
 		out.muffled = a.muffled
 	return out
@@ -125,20 +136,52 @@ static func in_the_open(plan: Floor.FloorPlan, body: Move.Body, listener: Move.B
 			return true
 	return false
 
-## `sq` (what the wheels are given each frame) with "seen" and, while it stands and may still creak, "stand". `o`: {mode,
-## moving, seeing, taken} of this Orderly on this screen. Held by somebody else's look, or by a look of one's own
-## that shows nothing of it, it stands too.
+## The same, but not for a line through the crack between two walls that meet at a corner: the rules let one through in the
+## viewer's favour (sim/sight.gd CORNER_SLACK), but nobody sees through it, and a step to either side it is gone.
+static func _open_to(plan: Floor.FloorPlan, body: Move.Body, listener: Move.Body, eye: float) -> bool:
+	if not in_the_open(plan, body, listener, eye):
+		return false
+	var across := Vector2(body.x - listener.x, body.z - listener.z).normalized().orthogonal() * CRACK_M
+	for side: float in [1.0, -1.0]:
+		if in_the_open(plan, body, Move.Body.make(listener.x + across.x * side, listener.z + across.y * side, listener.level, listener.y), eye):
+			return true
+	return false
+
+## Whether it is in the open now, or will be within SIGHT_AHEAD_M along `way`: only where the listener can walk to, with
+## nothing between them and that place (no look through a wall into the next hall).
+static func sight_coming(plan: Floor.FloorPlan, body: Move.Body, listener: Move.Body, eye: float, way: Vector2) -> bool:
+	if _open_to(plan, body, listener, eye):
+		return true
+	if way == Vector2.ZERO:
+		return false
+	var ear := Sight.eye_point(listener, eye)
+	for i in int(SIGHT_AHEAD_M):
+		var on := Move.Body.make(listener.x + way.x * (i + 1.0), listener.z + way.y * (i + 1.0), listener.level, listener.y)
+		var c := Move.cell_of(plan, on)
+		if not Floor.is_walkable(plan, c.level, c.x, c.y) or not Sight.has_line_of_sight(plan, ear, Sight.eye_point(on, eye)):
+			return false
+		if _open_to(plan, body, on, eye):
+			return true
+	return false
+
+## `sq` (what the wheels are given each frame) with "seen" (a first sight of it: within SIGHT_M), "far" (it is looked at in
+## the open from beyond that) and, while it stands and may still creak, "stand". `o`: {mode, moving, seeing, taken} of this
+## Orderly on this screen. Held by somebody else's look, or by a look of one's own that shows nothing of it, it stands too.
 static func with_stand(sq: Dictionary, wheels: RefCounted, plan: Floor.FloorPlan, pose: Variant, o: Dictionary, listener: Move.Body, eye: float) -> Dictionary:
 	if plan == null or pose == null or listener == null or not wheels.call(&"can_creak"):
 		return sq
 	var out := sq.duplicate()
+	var way: Vector2 = wheels.call(&"heading", listener.x, listener.z)
+	var at: Dictionary = pose
+	var body := Move.Body.make(float(at["x"]), float(at["z"]), int(at["level"]), float(at["y"]))
 	# The rules' sight is generous (a figure twice as wide as it is: sim/entity.gd SEEN_RADIUS) and holds it before anything
 	# of it shows; only a real sight is a first one.
-	var at: Dictionary = pose
-	out["seen"] = bool(o.get("seeing", false)) and int(at["level"]) == listener.level \
-		and in_the_open(plan, Move.Body.make(float(at["x"]), float(at["z"]), int(at["level"]), float(at["y"])), listener, eye)
+	var looked := bool(o.get("seeing", false)) and body.level == listener.level and in_the_open(plan, body, listener, eye)
+	var near := M.hypot2(body.x - listener.x, body.z - listener.z) <= SIGHT_M
+	out["seen"] = looked and near
+	out["far"] = looked and not near
 	if not bool(o.get("moving", false)) and not bool(o.get("taken", false)) and not str(o.get("mode", "")) in ["windUp", "bending"]:
-		out["stand"] = standing(plan, pose, listener, eye)
+		out["stand"] = standing(plan, body, listener, eye, way, looked or bool(wheels.call(&"may_look")))
 	return out
 
 # --- About to come into sight (OA1) -----------------------------------------------------------------------------

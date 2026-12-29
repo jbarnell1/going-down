@@ -4610,6 +4610,7 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 	dangers_view.look = {"at": PlayLink.camera_point(me), "yaw": yaw, "pitch": pitch, "level": int(me["level"])} if can_work else {}
 	dangers_view.lamps = lamp_view.beams
 	dangers_view.f_told = true
+	dangers_view.to_host = 2.0 * Session.TICK + (c.clock.rtt_best() * 0.5 if c != null else 0.0)   # this screen's next word to it, and its next tick
 	dangers_view.holding = t_use if t_use != null else (mode == "game" and Input.is_action_pressed("use"))
 	dangers_view.flares = flare_view.lights
 	dangers_view.resident = (s.get("orderly", {}) as Dictionary).get("pose") if s.get("orderly") is Dictionary else null   # PZ5

@@ -9,10 +9,12 @@
 # sight_ahead), if the last one is a while ago: it is heard before it is seen however long the way was.
 #
 # One creak while it stands (HEAR1; stand()): a standing trolley has no cue, so whoever walks up to one hears a single
-# soft squeak as the way to it gets short (air_sound.gd STAND_M, the same storey), before their first sight of it. Each
-# screen has its own, and one is all: it is spent by the first sight on that storey. Only if this listener never saw it,
-# went a long way off (AWAY_M) and stayed away (AWAY_S) is a walk back a new meeting with a new creak. If it starts to
-# roll within PAUSE_S of the creak, that was the squeak of its first cue: the roll swells and nothing squeaks twice.
+# soft squeak as the way to it gets short (air_sound.gd STAND_M, the same storey), or as the line to it opens (HEAR2:
+# SIGHT_M, a few steps before it does), before their first sight of it. Each screen has its own, and one is all: it is
+# spent by the first sight within SIGHT_M on that storey. One who has had it in the open from further off, too far to make
+# it out, hears it as they come within SIGHT_M. Only if this listener never saw it, went a long way off (AWAY_M) and stayed
+# away (AWAY_S) is a walk back a new meeting with a new creak. A creak that has begun rings out, seen or not. If it starts
+# to roll within PAUSE_S of the creak, that was the squeak of its first cue: the roll swells and nothing squeaks twice.
 #
 # Standing still, looked at or silent under the rules it is silent at once. The way rolled, the swell and the squeak
 # wait meanwhile and go on from there: a stop and start, a glance or a gap in the packets brings nothing back. Only
@@ -57,6 +59,13 @@ const STAND_TAKE := 1
 ## A new meeting for somebody who has not seen it: this far off by the way, or on the other storey, for so long.
 const AWAY_M := 20.0
 const AWAY_S := 30.0
+## The way a listener is moving: from one place to the next this far on (metres), forgotten after so many seconds without.
+const HEADING_M := 0.05
+const HEADING_S := 0.15
+## The line to it is worked out this often (seconds), while a creak is still to come.
+const LOOK_S := 0.1
+## A look at it from beyond SIGHT_M counts as going on for so long (seconds).
+const FAR_S := 0.5
 ## Two trolleys: seconds between a squeak of one and a squeak of the other, at least.
 const APART_S := 1.2
 ## The breath's step back follows the swell no faster than this (of its whole depth, per second).
@@ -93,6 +102,11 @@ var _creaked := false      # the creak of this meeting is spent
 var _since := INF          # seconds since the creak
 var _quiet := INF          # seconds since a cue
 var _away := 0.0           # seconds far from it since the creak
+var _far := INF            # seconds since this listener last had it in the open from beyond SIGHT_M
+var _looked := INF         # seconds since the line to it was worked out
+var _place := Vector2.INF  # where the listener was, for heading()
+var _way := Vector2.ZERO
+var _still := INF          # seconds since they moved on from there
 var _other: WeakRef = null
 var _takes: Array[AudioStream] = []
 
@@ -115,6 +129,10 @@ func reset(seed_text: String, depth: int, which: int) -> void:
 	_since = INF
 	_quiet = INF
 	_away = 0.0
+	_far = INF
+	_looked = INF
+	_place = Vector2.INF
+	_still = INF
 	_begin()
 
 ## The two trolleys of one floor keep out of each other's way.
@@ -136,6 +154,9 @@ func step(delta: float, on: bool, gain: float, speed: float, clear: bool, ahead:
 	_due = false
 	_hush = maxf(0.0, _hush - delta)
 	_since += delta
+	_still += delta
+	_far += delta
+	_looked += delta
 	_quiet = 0.0 if _cue >= 0.0 and on else _quiet + delta
 	if on:
 		if _off >= PAUSE_S:
@@ -190,21 +211,45 @@ func _start() -> void:
 func can_creak() -> bool:
 	return not _met
 
-## The frame of a trolley that may be standing, after step(): true as its creak falls. `sq`: "seen" (it is in this
-## listener's sight, on their storey), "stand" (air_sound.gd standing(): {walk, gain, muffled}) while it stands and may
-## creak, nothing otherwise.
+## Whether to work out the line to it in this frame (air_sound.gd standing()).
+func may_look() -> bool:
+	if _creaked or _looked < LOOK_S:
+		return false
+	_looked = 0.0
+	return true
+
+## The direction the listener is really moving in, given where they are each frame (zero: standing, or put elsewhere).
+func heading(x: float, z: float) -> Vector2:
+	var on := Vector2(x, z) - _place
+	if not on.is_finite() or on.length() > 1.0:
+		_place = Vector2(x, z)
+		_still = INF
+	elif on.length() >= HEADING_M:
+		_place = Vector2(x, z)
+		_way = on.normalized()
+		_still = 0.0
+	return _way if _still < HEADING_S else Vector2.ZERO
+
+## The frame of a trolley that may be standing, after step(): true as its creak falls. `sq` (air_sound.gd with_stand()):
+## "seen" (this listener's first sight of it), "far" (it is looked at from too far off for one), "stand" (standing()) while
+## it stands and may creak, nothing otherwise.
 func stand(delta: float, sq: Dictionary, rolling: bool) -> bool:
-	if bool(sq.get("seen", false)):
-		_met = true
+	if bool(sq.get("far", false)):
+		_far = 0.0
+	if _met:
+		return false
+	# In view already, it does not creak; only for one who has walked up to it with the line open all the way it does, as
+	# they come near enough to make it out.
+	_met = bool(sq.get("seen", false))
 	var at: Dictionary = sq.get("stand", {})
-	if _met or at.is_empty():
+	if at.is_empty() or _met and _far > FAR_S:
 		return false
 	var walk := float(at["walk"])
 	if _creaked:
-		_away = _away + delta if walk >= AWAY_M else 0.0
+		_away = _away + delta if walk >= AWAY_M and bool(at.get("apart", true)) else 0.0
 		if _away >= AWAY_S:
 			_creaked = false
-	if _creaked or rolling or walk > AirSound.STAND_M or float(at["gain"]) <= 0.0 or _hush > 0.0 or _quiet < PAUSE_S:
+	if _creaked or rolling or walk > AirSound.STAND_M and not bool(at.get("sight", false)) or float(at["gain"]) <= 0.0 or _hush > 0.0 or _quiet < PAUSE_S:
 		return false
 	_creaked = true
 	_away = 0.0
@@ -233,7 +278,7 @@ func roll_db() -> float:
 
 ## Plays what step() decided. `db`: the trolley's level here; `wall`: through one; `squeak_db`: on top of it, for a stand-in.
 func sound(roll: AudioStreamPlayer3D, squeak: AudioStreamPlayer3D, on: bool, db: float, wall := false, squeak_db := 0.0) -> void:
-	if creaking and (not squeak.playing or _met or _due):
+	if creaking and (not squeak.playing or _due):
 		creaking = false
 	if not on:
 		if roll.playing:

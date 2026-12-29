@@ -390,3 +390,20 @@ swell of the roll comes without a squeak. The breath is as it was: from 8 m, and
 A crewmate's walking step 1.5 m off is -29.1 by the same measure, the hum -35.2 without a break and all of it low. One's own steps make
 no sound in the Clinic. The second Orderly's own filter takes more of the top than the Trolley bus; for the creak it is opened to 2.6 kHz
 and -8 dB, which leaves it 3 to 4 dB under the first one's through a wall. tests/test_trolley_creak.gd.
+
+## The same creak where the line to it opens (HEAR2, 29 Dec)
+
+By the way on foot alone it came late: in long halls and across open rooms he can be seen from 16 to 30 m of way. So it also falls
+when a line to him is open, or opens within the next 3 m the listener is walking, on the same storey and at most 24 m off in a straight
+line. Nothing goes through a wall that stays shut. In the open from beyond 24 m he cannot be made out in the dark: that spends nothing,
+and the creak falls as they come within 24 m. Seen or rolling, a creak that has begun rings out (0.5 s). Still one for each listener.
+The file, the pitch and the -8 dB are as they were; further off it is softer by itself:
+
+| Metres off | 14 | 20 | 24 |
+|---|---|---|---|
+| In the clear (loudest 0.1 s, dBFS RMS, Entity bus) | -35.2 | -40.5 | -45.4 |
+| Behind a wall | -37.5 | -42.9 | -47.7 |
+| Over the hum in its best band, 5 kHz: in the clear, behind a wall | +29, +23 | +24, +18 | +19, +13 |
+
+Sixty walks from the lift in the real game: where the line to him opened within 24 m, a sound came 0.25 s or more before he was in the
+picture in 39 of 39 (before: 21 of 38), the middle one 1.2 s. The announcer spoke over 3 of 50 creaks.
