@@ -2420,7 +2420,7 @@ func _own_blocks(peer: HostPlayer) -> Dictionary:
 	if not peer.in_run:
 		return own
 	if Run.shows_nerve(state):
-		own["nerve"] = Run.Nerve.view(Run.nerve_of(state, peer.id))
+		own["nerve"] = Run.nerve_view(state, peer.id)
 	var split: Variant = Split.view(state, peer.id)
 	if split != null:
 		own["split"] = split

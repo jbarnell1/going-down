@@ -90,7 +90,7 @@ static func old_world_for(h: Host, shared: Dictionary, p: Host.HostPlayer) -> Di
 		return shared
 	var own := shared.duplicate()
 	if nerve:
-		own["nerve"] = Run.Nerve.view(Run.nerve_of(h.state, p.id))
+		own["nerve"] = Run.nerve_view(h.state, p.id)
 	if split != null:
 		own["split"] = split
 	return own

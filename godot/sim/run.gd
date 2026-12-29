@@ -1465,6 +1465,12 @@ class RunState:
 	var annex_drag := false
 	## Per-owner floor readings. A missing owner on an enabled floor starts full.
 	var nerve_readings: Dictionary = {}
+	## NERVE3 (with_nerve_recovery; see nerve_danger). Off: nothing reads or writes the two below.
+	## `nerve_calm`: {player id: [seconds clear of danger, seconds without a step]}. `nerve_arrow`: {player id: [1 while
+	## their reading rises, -1 while it falls, 0 while it is steady; seconds a single change still shows]}. Both replaced, never edited.
+	var nerve_recovery := false
+	var nerve_calm: Dictionary = {}
+	var nerve_arrow: Dictionary = {}
 	var flare := false
 	var flare_plan: Floor.FloorPlan = null
 	var flare_issued := {}
@@ -1654,6 +1660,9 @@ class RunState:
 		s.nerve_passive = nerve_passive
 		s.annex_drag = annex_drag
 		s.nerve_readings = nerve_readings
+		s.nerve_recovery = nerve_recovery
+		s.nerve_calm = nerve_calm
+		s.nerve_arrow = nerve_arrow
 		s.flare = flare
 		s.flare_plan = flare_plan
 		s.flare_issued = flare_issued
@@ -2281,6 +2290,12 @@ static func with_assignments(s0: RunState) -> RunState:
 static func with_rigger_near(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.rigger_near = true
+	return s
+
+## Turns NERVE3 on (see nerve_danger): only with the bar itself.
+static func with_nerve_recovery(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.nerve_recovery = s.nerve_passive
 	return s
 
 ## Whether this floor has a job that has to be done before the lift comes, and it is not.
@@ -5098,6 +5113,105 @@ static func nerve_of(s: RunState, id: String) -> float:
 static func shaken(s: RunState, id: String) -> bool:
 	return shows_nerve(s) and Nerve.shaken(nerve_of(s, id))
 
+## What the screen of player `id` is told about their own bar. With nerve_recovery also the arrow and this room's rates.
+static func nerve_view(s: RunState, id: String) -> Array[float]:
+	var out := Nerve.view(nerve_of(s, id))
+	if s.nerve_recovery:
+		out.append(float((s.nerve_arrow.get(id, [0, 0.0]) as Array)[0]))
+		out.append(Settings.f(s.tuning, &"nerve.clear", Nerve.CLEAR))
+		out.append(Settings.f(s.tuning, &"nerve.rest", Nerve.REST))
+		out.append(Settings.f(s.tuning, &"nerve.walk", Nerve.WALK))
+		out.append(Settings.f(s.tuning, &"nerve.cap", Nerve.CAP))
+		out.append(Settings.f(s.tuning, &"nerve.crew", Nerve.CREW))
+		out.append(Settings.f(s.tuning, &"nerve.board", Nerve.BOARD))
+	return out
+
+## NERVE3: a single change of `id`'s reading outside _step_nerve (a danger's fright, sim/dangers.gd): the five seconds
+## begin again, and the arrow shows it.
+static func nerve_struck(s: RunState, id: String, change: float) -> void:
+	if not s.nerve_recovery:
+		return
+	var calm := s.nerve_calm.duplicate()
+	calm.erase(id)
+	s.nerve_calm = calm
+	if change != 0.0:
+		var arrow := s.nerve_arrow.duplicate()
+		arrow[id] = [1 if change > 0.0 else -1, Nerve.PULSE]
+		s.nerve_arrow = arrow
+
+## NERVE3, Nerve that comes back (with_nerve_recovery; the host's rooms, net/host_rules.gd). Whether player `i` is in danger
+## this tick: nothing comes back then, and their time clear begins again. `drained`: something takes from their bar
+## already (the dark, a resident within Nerve.NEAR_METRES, being apart). Besides that:
+##  - an Orderly that is awake and goes for them with a clear line to them (behind cover, and further off than that, they
+##    are clear although it is still after them); the Temp's chase; anybody's count in the Playroom, and its Minder
+##    going for them; the Groundskeeper on his way to their noise, or over them; one of the Reactor's four that is up
+##    within Nerve.NEAR_METRES or goes for them;
+##  - a danger's hold, stumble or blindness.
+static func nerve_danger(prev: RunState, s: RunState, i: int, input: PlayerInput, drained: bool) -> bool:
+	if drained:
+		return true
+	var p := s.players[i]
+	if s.dangers != null and (DangerFx.held_body(s.dangers, p.id, s.t) != null or DangerFx.blinded(s.dangers, p.id, s.t)):
+		return true
+	if s.station != null:
+		for b in (s.station as StationRules.StationFloor).bodies:
+			if b.phase != "still" and (_nerve_near(p.body, b.body) or b.victim == p.id or (b.mode == "hunt" and b.target == p.id)):
+				return true
+		return false
+	if s.seek_off:
+		return false
+	if s.seek != null:
+		var m: Seek.MinderState = s.seek.minder
+		var goal: Seek.SeekPlayer = s.seek.players[m.goal_id] if m.goal_kind in [&"player", &"stalk"] and m.goal_id >= 0 and m.goal_id < s.seek.players.size() else null
+		return s.seek.counting or m.victim == p.id or (goal != null and goal.id == p.id)
+	if s.garden != null:
+		var k: Hearing.Keeper = s.garden.keeper
+		return k.lean_id == p.id or (k.mode == &"coming" and k.target != null and k.target.by == p.id)
+	if s.orderly == null:
+		return false
+	if resident_of(s).trait_name == &"lonely":
+		return prev.orderly != null and Lonely.chased(prev.orderly, s.orderly) == p.id
+	return _nerve_hunted(s, s.orderly, p, input) or _nerve_hunted(s, s.orderly2, p, input)
+
+static func _nerve_hunted(s: RunState, o: Entity.OrderlyState, p: RunPlayer, input: PlayerInput) -> bool:
+	if o == null or Entity.chasing(o) != p.id:
+		return false
+	if s.dangers != null and o.body.level == p.body.level and DangerFx.line_blocked(s.dangers, p.body.level, o.body.x, o.body.z, p.body.x, p.body.z, float(s.plan.cell_size)):
+		return false
+	return Lonely.line_to(s.plan, o, Lonely.Person.make(p.id, p.body, input.eye, true))
+
+## What player `i` may gain this tick, out of danger: [[rate, up to]...], of which Nerve.recover takes the best one.
+## `clear` and `still`: their seconds clear of danger and without a step, before this tick.
+static func _nerve_gains(s: RunState, i: int, input: PlayerInput, clear: float, still: float, with_crew: bool) -> Array:
+	var p := s.players[i]
+	var out := []
+	if input.gait == &"sprint" or _nerve_hidden(s, p.id):
+		return out
+	if p.aboard and s.phase == &"boarding":
+		out.append([Settings.f(s.tuning, &"nerve.board", Nerve.BOARD), Nerve.FULL])
+	if with_crew:
+		out.append([Settings.f(s.tuning, &"nerve.crew", Nerve.CREW), Nerve.FULL])
+	if clear < Settings.f(s.tuning, &"nerve.clear", Nerve.CLEAR) - 1e-6:
+		return out
+	var cap := Settings.f(s.tuning, &"nerve.cap", Nerve.CAP)
+	if still >= Nerve.STILL - 1e-6:
+		if input.gait != &"creep":
+			out.append([Settings.f(s.tuning, &"nerve.rest", Nerve.REST), cap])
+	elif _nerve_lit(s, p):
+		out.append([Settings.f(s.tuning, &"nerve.walk", Nerve.WALK), cap])
+	return out
+
+## In, getting into or getting out of any hide, the Playroom's (which the Minder's rules keep) too.
+static func _nerve_hidden(s: RunState, id: String) -> bool:
+	var seat: Seek.SeekPlayer = Seek.player_of(s.seek, id) if s.seek != null else null
+	return _in_hide(s, id) or (seat != null and seat.phase != &"out")
+
+## Whether there is light where they walk: no blink, no danger's dark there, and not the Reactor without its power.
+static func _nerve_lit(s: RunState, p: RunPlayer) -> bool:
+	if blinking(s) or (s.dangers != null and DangerFx.dark_at(s.dangers, p.body.level, p.body.x, p.body.z, s.t)):
+		return false
+	return s.station == null or (s.station as StationRules.StationFloor).power != StationRules.Power.EMERGENCY
+
 static func _nerve_near(a: Move.Body, b: Move.Body) -> bool:
 	return b != null and M.hypot3(a.x - b.x, a.y - b.y, a.z - b.z) <= Nerve.NEAR_METRES
 
@@ -5142,9 +5256,13 @@ static func _catch_in_view(s: RunState, watcher: RunPlayer, i: PlayerInput, vict
 static func _step_nerve(prev: RunState, s: RunState, input_of: Dictionary, dt: float, events: Array[Dictionary] = []) -> void:
 	if not shows_nerve(s) or prev.plan != s.plan or s.phase in [&"arriving", &"riding"]:
 		s.nerve_readings = {}
+		if s.nerve_recovery:
+			s.nerve_calm = {}
+			s.nerve_arrow = {}
 		return
 	var resident: Move.Body
-	if not s.seek_off:
+	# NERVE3: the Reactor has no resident of this kind: `orderly` is only parked there, and nobody sees it.
+	if not s.seek_off and not (s.nerve_recovery and s.station != null):
 		if s.seek != null:
 			resident = s.seek.minder.body
 		elif s.garden != null:
@@ -5164,9 +5282,14 @@ static func _step_nerve(prev: RunState, s: RunState, input_of: Dictionary, dt: f
 		elif e["type"] == "drank" and is_equal_approx(float(e["t"]), s.t):
 			drank[str(e["playerId"])] = true
 	var readings := {}
+	var calm := {}
+	var arrow := {}
 	for i in s.players.size():
 		var p := s.players[i]
 		var value := nerve_of(prev, p.id)
+		var was := value
+		var capped := false
+		var blow := drank.has(p.id)
 		if _is_active(p, input_of):
 			var with_crew := false
 			var input: PlayerInput = input_of[p.id]
@@ -5175,15 +5298,50 @@ static func _step_nerve(prev: RunState, s: RunState, input_of: Dictionary, dt: f
 					if q.id != p.id and (_is_active(q, input_of) or q.status == &"down") and _nerve_near(p.body, q.body):
 						with_crew = true
 						break
-			value = Nerve.step(value, dt, dark, _nerve_near(p.body, resident) or _nerve_near(p.body, resident2), apart.has(p.id), with_crew)
+			var near := _nerve_near(p.body, resident) or _nerve_near(p.body, resident2)
+			if s.nerve_recovery:
+				var held: Array = prev.nerve_calm.get(p.id, [0.0, 0.0])
+				var clear := float(held[0])
+				var still := float(held[1])
+				if nerve_danger(prev, s, i, input, dark or near or apart.has(p.id)):
+					clear = 0.0
+					# The old point a second by a teammate goes on in danger, but not for somebody hidden or held.
+					with_crew = with_crew and not _nerve_hidden(s, p.id) and DangerFx.held_body(s.dangers, p.id, s.t) == null
+					value = Nerve.step(value, dt, dark, near, apart.has(p.id), with_crew)
+				else:
+					var gains := _nerve_gains(s, i, input, clear, still, with_crew)
+					value = Nerve.recover(value, dt, gains)
+					capped = not gains.is_empty() and value == was
+					clear += dt
+				calm[p.id] = [clear, still + dt if p.body.same(prev.players[i].body) else 0.0]
+			else:
+				value = Nerve.step(value, dt, dark, near, apart.has(p.id), with_crew)
 			if not catches.is_empty():
 				for victim in s.players:
 					if victim.id != p.id and catches.has(victim.id) and _catch_in_view(s, p, input, victim, input_of):
 						value = maxf(0.0, value - Nerve.WITNESSED_CATCH)
+						blow = true
+						if s.nerve_recovery:
+							calm.erase(p.id)
 		if drank.has(p.id):
 			value = Nerve.drink(value)
 		readings[p.id] = value
+		if s.nerve_recovery:
+			arrow[p.id] = _nerve_arrow(prev.nerve_arrow.get(p.id, [0, 0.0]), value - was, blow, capped or value <= 0.0 or value >= Nerve.FULL, dt)
 	s.nerve_readings = readings
+	if s.nerve_recovery:
+		s.nerve_calm = calm
+		s.nerve_arrow = arrow
+
+## The arrow beside a bar that changed by `change` this tick: always the way it went. A `blow` (a catch seen, a drink) lasts one
+## tick and goes on showing for Nerve.PULSE seconds, but only while the bar stands still, and not `at_limit`.
+static func _nerve_arrow(before: Array, change: float, blow: bool, at_limit: bool, dt: float) -> Array:
+	if blow and change != 0.0:
+		return [1 if change > 0.0 else -1, Nerve.PULSE]
+	var left := float(before[1]) - dt
+	if change == 0.0 and left > 1e-6 and not at_limit:
+		return [before[0], left]
+	return [int(signf(change)), 0.0]
 
 ## One tick of a Stillness resident on the floor (the Clinic's Orderly, the Annex's Temp): the crew's views of it,
 ## the call's pull, its step, the car check, the down rule's bend, relocation, its events, and its catches (a

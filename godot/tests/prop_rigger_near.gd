@@ -107,8 +107,8 @@ func test_off_unless_asked_and_off_as_before(t: T) -> void:
 		if m.name == "_init":
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
-	t.eq(names[-1], "rigger_near_", "the last parameter")
-	t.eq(names[-2], "assignments_", "after BC1's")
+	t.eq(names[-2], "rigger_near_", "the last parameter but NERVE3's nerve_recovery_")
+	t.eq(names[-3], "assignments_", "after BC1's")
 	t.check(not HostRules.new(true, 1).rigger_near and not HostRules.new(true, 1).rigger_roam, "HostRules: off unless asked")
 	var args: Array = [true, 1]
 	for n: String in names.slice(2):
@@ -121,7 +121,7 @@ func test_off_unless_asked_and_off_as_before(t: T) -> void:
 	t.check(not HostRules.rigger_near_by_arg(), "and then do not")
 	HostRules.test_off = []
 	for path: String in ["res://net/local_room.gd", "res://server/room.gd"]:
-		t.check(FileAccess.get_file_as_string(path).contains("HostRules.rigger_near_by_arg())"), "%s asks for it last" % path)
+		t.check(FileAccess.get_file_as_string(path).contains("HostRules.rigger_near_by_arg()"), "%s asks for it" % path)
 	# Off, he takes one who stands still from his lair, 3.5 s after the first cue, as before.
 	var w := _ward(12, false)
 	var r := _chase(w, 0.0, 20.0, func(_k: float) -> Vector3: return _middle(w, 2))

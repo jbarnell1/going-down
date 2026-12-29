@@ -177,6 +177,13 @@ const PROOFS := {
 	&"health.walk": "test_health_rates",
 	&"health.sprint": "test_health_rates",
 	&"health.rest": "test_health_rates",
+	# NERVE3: Nerve that comes back.
+	&"nerve.clear": "test_nerve_numbers",
+	&"nerve.rest": "test_nerve_numbers",
+	&"nerve.walk": "test_nerve_numbers",
+	&"nerve.cap": "test_nerve_numbers",
+	&"nerve.crew": "test_nerve_numbers",
+	&"nerve.board": "test_nerve_numbers",
 	# S1: carrying (the four-slot inventory).
 	&"inv.stack": "test_inventory_stack_and_hand_reach",
 	&"inv.hand_reach": "test_inventory_stack_and_hand_reach",
@@ -410,7 +417,7 @@ const MORE: Array[StringName] = [
 	&"orderly.catch_dance", &"noise.cone", &"noise.search_open", &"noise.search_rush", &"minder.stroll", &"minder.hide_time", &"minder.hide_more", &"minder.last_hide", &"minder.search",
 	&"minder.anger_sprint", &"minder.anger_noise", &"minder.anger_cool",
 	&"lift.false_stop", &"lift.board", &"lift.hold", &"lift.ride", &"lift.all_aboard", &"lift.close", &"dark.min", &"dark.max", &"dark.first_min", &"dark.first_max", &"dark.warning",
-	&"stamina.tank", &"heal.time", &"heal.quiet", &"heal.health", &"health.walk", &"health.sprint", &"health.rest", &"inv.stack", &"inv.hand_reach", &"cabinet.slots",
+	&"stamina.tank", &"heal.time", &"heal.quiet", &"heal.health", &"health.walk", &"health.sprint", &"health.rest", &"nerve.clear", &"nerve.rest", &"nerve.walk", &"nerve.cap", &"nerve.crew", &"nerve.board", &"inv.stack", &"inv.hand_reach", &"cabinet.slots",
 	&"shop.price.marker", &"shop.price.glow", &"shop.price.flash", &"shop.price.speed", &"shop.price.toy", &"shop.price.salts", &"shop.glow", &"badge.chance", &"badge.depth_chance",
 	&"tenant.minutes",
 	&"reactor.power_hold", &"reactor.wake_after", &"reactor.wake_gap", &"reactor.crawl_time", &"reactor.crawl_speed", &"reactor.run_speed",
@@ -688,6 +695,8 @@ static func game_values() -> Dictionary:
 		&"health.sprint": Seek.SPRINT_DRAIN,
 		&"health.rest": Seek.REST_GAIN,
 		&"heal.health": Run.HEAL_HEALTH,
+		&"nerve.clear": Run.Nerve.CLEAR, &"nerve.rest": Run.Nerve.REST, &"nerve.walk": Run.Nerve.WALK,
+		&"nerve.cap": Run.Nerve.CAP, &"nerve.crew": Run.Nerve.CREW, &"nerve.board": Run.Nerve.BOARD,
 		&"inv.stack": float(Inventory.STACK),
 		&"inv.hand_reach": Inventory.HAND_REACH,
 		&"cabinet.slots": float(Shop.CAB_SLOTS),
@@ -735,6 +744,10 @@ static func ten_at_today() -> Dictionary:
 func test_last_stand_bonus(t: T) -> void:
 	# Loaded here, not preloaded: that file preloads this one.
 	load("res://tests/prop_last_stand.gd").bonus_proof(t)
+
+## NERVE3: the six numbers of Nerve that comes back, each at its least, today's and most (tests/prop_nerve_recovery.gd).
+func test_nerve_numbers(t: T) -> void:
+	load("res://tests/prop_nerve_recovery.gd").numbers_proof(t)
 
 func test_catch_dance_setting(t: T) -> void:
 	var row := Settings.row(&"orderly.catch_dance")
@@ -794,7 +807,7 @@ func test_registry_rows(t: T) -> void:
 	# PY1 added the three cycle rows of pay and quota (earning).
 	# QB1 added the Groundskeeper's three pay rows and the Ward's share of the quota.
 	# PAY2 added what the Annex asks (two) and what one visit pays hiders on the Ward.
-	t.eq(rows.size(), 290, "rows in the registry (AV7C added how close the Rigger comes and when he gives up, two, PY4 added how near a friend shares a chase, OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
+	t.eq(rows.size(), 296, "rows in the registry (NERVE3 added the six of Nerve that comes back, AV7C added how close the Rigger comes and when he gives up, two, PY4 added how near a friend shares a chase, OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -844,7 +857,7 @@ func test_registry_rows(t: T) -> void:
 	t.check(wired == want and want.size() == TEN.size() + MORE.size() + KEEPER_SIX.size(), "the wired rows are exactly those of LS1 and the groups wired since, in order: %s" % str(wired))
 	t.eq(by_group.get(&"residents", 0), 135, "residents (AV7C added two Rigger rows, PY4 added how near a friend shares a chase, PAY2 added what the Annex asks and what one chase pays, three, QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
 	t.eq(by_group.get(&"lift", 0), 22, "the lift and the dark (and what one visit pays hiders, PAY2, the Ward's quota, QB1, its lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
-	t.eq(by_group.get(&"players", 0), 44, "players (DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
+	t.eq(by_group.get(&"players", 0), 50, "players (NERVE3 added the six of Nerve that comes back, DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
 	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
 	t.eq(by_group.get(&"deeper", 0), 10, "floor 8 and deeper")

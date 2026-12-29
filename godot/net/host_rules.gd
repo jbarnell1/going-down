@@ -235,10 +235,14 @@
 #    first is the Clinic's bed count, sim/dangers/bed_count.gd): the lift comes when the floor's pay is recorded AND the job
 #    is done. prepare() adds the job's kind to the run's dangers and turns the lift's asking on. In the game's rooms unless
 #    started with `assignments=0` (assignments_by_arg), alone with the full deck. Off: every floor and lift is as it was.
-#  - AV7C, `rigger_near`, the last parameter: off unless asked, and only with `rigger_roam`. Out of doors on the Ward the
+#  - AV7C, `rigger_near`, the parameter after `assignments_`: off unless asked, and only with `rigger_roam`. Out of doors on the Ward the
 #    Rigger has to come close, with nothing solid between, before he rears and before his arm takes anybody
 #    (sim/ward/roam.gd `near`). The game's rooms ask for it unless started with `rigger_near=0` (rigger_near_by_arg), alone
 #    with the full deck. Off: he rears and takes as before, from wherever he is.
+#  - NERVE3, `nerve_recovery`, the last parameter: off unless asked, and only with `nerve_passive`. Nerve comes back out of
+#    danger: slowly and part of the way alone, faster and all the way standing by a teammate or in the returned lift
+#    (sim/run.gd nerve_danger, sim/nerve.gd), and the bar shows by an arrow whether it rises or falls. The game's rooms ask
+#    for it unless started with `nerve_recovery=0` (nerve_recovery_by_arg). Off: nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -425,6 +429,8 @@ var chase_share: bool
 var assignments := false
 ## AV7C: the Rigger must be close before he grabs out of doors (see the header).
 var rigger_near := false
+## NERVE3: Nerve comes back out of danger (see the header).
+var nerve_recovery := false
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -465,7 +471,7 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		clinic_once_: bool = false, rec_pct_: bool = false, resume_floors_: bool = false, shop_cabinet_: bool = false,
 		with_skeletons_: bool = false, gone_mark_: bool = false, with_annex2_: bool = false,
 		deep_pay_: bool = false, chase_share_: bool = false, assignments_: bool = false,
-		rigger_near_: bool = false) -> void:
+		rigger_near_: bool = false, nerve_recovery_: bool = false) -> void:
 	assignments = assignments_
 	gone_mark = gone_mark_
 	# PY4: only on top of PY1.
@@ -538,6 +544,7 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 	steady_gaze = steady_gaze_
 	throwing_arm = throwing_arm_
 	nerve_passive = nerve_passive_
+	nerve_recovery = nerve_recovery_ and nerve_passive_
 	annex_drag = annex_drag_
 	nightly_reels = nightly_reels_
 	shop = shop_
@@ -804,6 +811,8 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 	if nerve_passive and not s.nerve_passive:
 		s = s.copy()
 		s.nerve_passive = true
+	if nerve_recovery and not s.nerve_recovery:
+		s = Run.with_nerve_recovery(s)
 	if field_dressing:
 		s = Run.with_field_dressing(s)
 	if quick_fingers:
@@ -1059,6 +1068,10 @@ static func assignments_by_arg() -> bool:
 ## AV7C: in the game's rooms unless started with `rigger_near=0` (or `?rigger_near=0` on the web page).
 static func rigger_near_by_arg() -> bool:
 	return not _arg_off("rigger_near")
+
+## NERVE3: in the game's rooms unless started with `nerve_recovery=0` (or `?nerve_recovery=0` on the web page).
+static func nerve_recovery_by_arg() -> bool:
+	return not _arg_off("nerve_recovery")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).
@@ -1332,6 +1345,8 @@ func step(before: Run.RunState, raw: Array[Run.PlayerInput], dt: float) -> Run.R
 		st.floor_needed = r.state.floor_needed
 		st.quota_met = r.state.quota_met
 		st.nerve_readings = r.state.nerve_readings
+		st.nerve_calm = r.state.nerve_calm
+		st.nerve_arrow = r.state.nerve_arrow
 		# BC1: and health, on a floor with a job.
 		st.health = r.state.health
 		# The day's earned likewise (FD2), and whether "dayMet" was said.

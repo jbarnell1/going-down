@@ -441,7 +441,9 @@ func start_run() -> void:
 		# BC1: required jobs, the Clinic's bed count, the full deck (assignments=0 switches them off).
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.assignments_by_arg(),
 		# AV7C: the Rigger must be close before he grabs out of doors, the full deck (rigger_near=0 switches it off).
-		Session.deck == Places.FULL and not _orientation_playtest and HostRules.rigger_near_by_arg())
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.rigger_near_by_arg(),
+		# NERVE3: Nerve comes back out of danger, wherever the bar is on (nerve_recovery=0 switches it off).
+		HostRules.nerve_recovery_by_arg())
 	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
 	if HostRules.hoist_alone_by_arg():
 		rules.add_hoist()
@@ -705,6 +707,8 @@ func test_nerve(v: float, juice := false, who: String = ME) -> bool:
 	var ns := host.state.copy()
 	var r := ns.nerve_readings.duplicate()
 	r[who] = clampf(v, 0.0, Run.Nerve.FULL)
+	# NERVE3: a reading set by hand starts clear of nothing, like one after a fright.
+	Run.nerve_struck(ns, who, float(r[who]) - Run.nerve_of(host.state, who))
 	ns.nerve_readings = r
 	if juice and ns.inventory:
 		const Inventory = preload("res://sim/inventory.gd")

@@ -89,6 +89,7 @@ const SECTIONS: Array = [
 	[&"stamina", &"players", "STAMINA"],
 	[&"down", &"players", "DOWN AND HEALING"],
 	[&"health", &"players", "HEALTH (THE PLAYROOM)"],
+	[&"nerve", &"players", "NERVE"],
 	[&"split", &"players", "SPLIT REALITY"],
 	[&"voice", &"players", "THE MICROPHONE"],
 	[&"carry", &"players", "CARRYING"],
@@ -371,6 +372,14 @@ const ROWS: Array = [
 	[&"health.sprint", &"health", "SPRINTING COSTS", "health a second of sprinting, only while it hunts", "a second", 8.0, 0.0, 20.0, 1.0, &"now", &"LS5", F],
 	[&"health.rest", &"health", "STANDING GIVES BACK", "health a second of standing", "a second", 1.0, 0.0, 5.0, 0.25, &"now", &"LS5", F],
 	[&"heal.health", &"health", "A HEAL GIVES BACK", "the health a heal puts back", "health", 50.0, 10.0, 100.0, 5.0, &"next", &"LS5", F],
+	# Players: Nerve that comes back out of danger (NERVE3, sim/run.gd nerve_danger), on in the game's rooms. Today's are
+	# the Nerve constants. Only the best one of the gains counts at a time.
+	[&"nerve.clear", &"nerve", "CLEAR THIS LONG, THEN IT RETURNS", "seconds out of danger before anything returns to somebody alone", "s", 5.0, 0.0, 30.0, 0.5, &"now", &"NERVE3", F],
+	[&"nerve.rest", &"nerve", "GAIN AT REST, ALONE", "nerve a second of standing still", "a second", 1.5, 0.0, 10.0, 0.25, &"now", &"NERVE3", F],
+	[&"nerve.walk", &"nerve", "GAIN WALKING IN LIGHT, ALONE", "nerve a second of walking or creeping, not in the dark", "a second", 0.5, 0.0, 10.0, 0.25, &"now", &"NERVE3", F],
+	[&"nerve.cap", &"nerve", "ALONE IT RETURNS UP TO", "more than this only by a friend, in the lift or from juice", "in 100", 60.0, 0.0, 100.0, 5.0, &"now", &"NERVE3", F],
+	[&"nerve.crew", &"nerve", "GAIN AT REST BY A FRIEND", "nerve a second of standing still within 8 m of a crewmate, out of danger", "a second", 3.0, 0.0, 20.0, 0.25, &"now", &"NERVE3", F],
+	[&"nerve.board", &"nerve", "GAIN IN THE LIFT AS IT BOARDS", "nerve a second aboard the lift that came back, out of danger", "a second", 5.0, 0.0, 20.0, 0.25, &"now", &"NERVE3", F],
 	# Players: split reality (SR1, sim/split.gd; North Star E1, E2, E5), on in the game's rooms. Exposure is 0 to 100,
 	# never shown. Today's are the Split constants.
 	[&"split.read_rise", &"split", "RISES WITH THE INSTRUMENT UP", "exposure gained a second while recording", "in 100 a second", 0.35, 0.0, 3.0, 0.05, &"now", &"SR1", F],
@@ -779,6 +788,8 @@ const WIRED_IDS: Array[StringName] = [
 	&"stamina.tank", &"heal.time", &"heal.quiet", &"heal.health",
 	# LS5: health on the Playroom (sim/seek.gd step 7 and PT1's health).
 	&"health.walk", &"health.sprint", &"health.rest",
+	# NERVE3: Nerve that comes back.
+	&"nerve.clear", &"nerve.rest", &"nerve.walk", &"nerve.cap", &"nerve.crew", &"nerve.board",
 	# AR1: the Groundskeeper (the Arboretum).
 	&"groundskeeper.speed", &"groundskeeper.dark_speed", &"groundskeeper.reach", &"groundskeeper.lean_range",
 	&"groundskeeper.lean", &"groundskeeper.heals",

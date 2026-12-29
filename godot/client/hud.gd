@@ -109,8 +109,15 @@ var count_by := ""
 var seek_note := ""
 var health := -1.0
 var health_rates := ""
-## The viewer's host reading and four passive rates. Empty when the preview is off.
+## The viewer's host reading and four passive rates. Empty when the preview is off. NERVE3: 14 values with the arrow and
+## the room's recovery (sim/run.gd nerve_view).
 var nerve: Array = []
+## NERVE3 (main.gd, by the floor): whether Nerve comes back here at all (not on the Ward, where it stands still), and
+## whether it does for somebody alone (not on the Annex, where being alone itself takes from it).
+var nerve_returns := true
+var nerve_alone := true
+## And whether anybody is there to rest by: a crewmate on their feet or down (nerve_crew is the first half only).
+var nerve_friend := true
 ## The tuned Playroom (T15m): how angry the Minder is, 0..1 (below 0 not shown), the host's own number;
 ## what fills it, printed under it.
 var anger := -1.0
@@ -243,12 +250,24 @@ func plan(now: int) -> Dictionary:
 		_a["nerve"] = fades.see("nerve", ceili(float(nerve[0])) / 10, now, nerve_shaken() or nerve_drinking, display)
 	# NERVE2: the hint shows for NERVE_HINT_MS from the moment you become shaken; the bar and SHAKEN stay.
 	if not nerve.is_empty() and nerve_shaken():
+		# NERVE3: back under the line while the bar still stands: the same time shaken goes on, its hint does not come again.
+		if _calm_at >= 0 and now - _calm_at < NERVE_CALM_MS:
+			_shaken_at = _shaken_before
+		_calm_at = -1
 		if _shaken_at < 0:
 			_shaken_at = now
 		_hint_on = now - _shaken_at < NERVE_HINT_MS
 	else:
+		if _shaken_at >= 0 and nerve.size() >= 14:
+			_calm_at = now
+			_shaken_before = _shaken_at
 		_shaken_at = -1
 		_hint_on = false
+		# NERVE3: the bar that was up does not go in the moment SHAKEN does.
+		if nerve.is_empty():
+			_calm_at = -1
+		elif _calm_at >= 0:
+			_a["nerve"] = maxf(float(_a["nerve"]), HudFade.alpha(_calm_at, now, false, NERVE_CALM_MS))
 	if anger < 0.0:
 		_a["anger"] = 0.0
 	else:
@@ -703,11 +722,42 @@ func nerve_lines() -> PackedStringArray:
 	var shown := ceili(float(nerve[0]))
 	if low:
 		shown = mini(shown, int(Nerve.SHAKEN_BELOW) - 1)
+	if nerve_recovers():
+		return _nerve_recovery_lines("NERVE %d/100%s" % [shown, "  SHAKEN" if low else ""], rates)
 	var lines := PackedStringArray(["NERVE %d/100%s" % [shown, "  SHAKEN" if low else ""],
 		"DARK %s/S  RESIDENT %s/S" % [rates[0], rates[1]],
 		"APART %s/S  WITH CREW +%s/S" % [rates[2], rates[3]]])
 	if rates.size() > 4:
 		lines.append("SEE A CATCH %s" % rates[4])
+	return lines
+
+## NERVE3: whether this room's Nerve comes back out of danger on this floor.
+func nerve_recovers() -> bool:
+	return nerve.size() >= 14 and nerve_returns
+
+## NERVE3: 1 while the reading rises, -1 while it falls, 0 for no arrow, as the host says: the change itself, never why.
+func nerve_arrow() -> int:
+	return int(nerve[7]) if nerve.size() >= 14 else 0
+
+## The arrow as it is on the screen now: only beside a bar that shows. Needs plan() to have run this frame.
+func nerve_arrow_shown() -> int:
+	return nerve_arrow() if float(_a.get("nerve", 0.0)) > 0.01 else 0
+
+## NERVE3: Tab with recovery on: what takes from the bar, how long to stay clear and how far it comes back alone, and
+## that it comes back faster and all the way by a friend or in the lift. In this room's own numbers.
+func _nerve_recovery_lines(head: String, rates: Array[String]) -> PackedStringArray:
+	var n: Array[String] = []
+	for i in range(8, 14):
+		n.append(String.num(nerve[i], 2).trim_suffix(".0"))
+	# Six lines at most with the cost under them: more do not fit over a caption and a prompt at 640 x 360.
+	var lines := PackedStringArray([head, "DARK %s/S RESIDENT %s/S APART %s/S SEE CATCH %s" % [rates[0], rates[1], rates[2], rates[4]]])
+	if nerve_alone:
+		lines.append("ALONE: %s S CLEAR, MAX %s  BOARDING +%s/S" % [n[0], n[3], n[5]])
+		lines.append("STAND STILL +%s/S  SLOW IN LIGHT +%s/S" % [n[1], n[2]])
+	if nerve_friend:
+		lines.append("STILL BY A FRIEND +%s/S, IN DANGER +%s/S" % [n[4], rates[3]])
+	if not nerve_alone:
+		lines.append("LIFT BOARDING +%s/S" % n[5])
 	return lines
 
 ## PN1 (owner, 11 Dec: "what does no nerve left do?"): the line under the bar for NERVE_HINT_MS after you become shaken
@@ -725,6 +775,11 @@ var nerve_juice := true
 ## NERVE2: my carton is being drunk (main.gd from play_link's drink_until): the bar shows and pulses.
 var nerve_drinking := false
 var _shaken_at := -1
+## NERVE3: how long the bar stays after SHAKEN has gone (then it fades as every line does), when that was (-1: not since the
+## floor's bar came up), and when that time shaken had begun.
+const NERVE_CALM_MS := 2000
+var _calm_at := -1
+var _shaken_before := -1
 var _hint_on := false
 
 ## The hint as it shows now under the bar ("" for none): the cost of being shaken, for NERVE_HINT_MS from becoming
@@ -762,7 +817,7 @@ func nerve_fill(now: int) -> Color:
 const NERVE_LOW := Color("#ff7a6a")
 
 func nerve_shaken() -> bool:
-	return nerve.size() == 7 and nerve[6] == 1.0
+	return nerve.size() >= 7 and nerve[6] == 1.0
 
 ## The nerve block's lines as drawn: the level; on Tab the rates and, while SHAKEN, what steadies you; while SHAKEN
 ## (not on Tab) the cost, for a few seconds.
@@ -786,7 +841,7 @@ func nerve_box(px: float) -> Rect2:
 	var x := maxf(size.x * 0.06, 16.0)
 	var extra := (lines.size() - 3) * 9.0
 	var y := size.y - maxf(size.y * 0.06, 12.0) - ((79.0 if health >= 0.0 else 50.0) + extra) * px
-	var width := 80 * px
+	var width := (80 if nerve.size() < 14 else 80 + NERVE_ARROW_GAP + 7) * px
 	for l in lines:
 		width = maxf(width, PixelFont.width(l) * px)
 	var box := Rect2(Vector2(x - 3 * px, y - 2 * px), Vector2(width + 6 * px, (35 + extra) * px))
@@ -801,6 +856,15 @@ func nerve_box(px: float) -> Rect2:
 		if pr.intersects(box):
 			box.position.y -= box.end.y - pr.position.y + 2 * px
 	return box
+
+## NERVE3: the arrow beside the bar, seven font pixels wide and four high, as rows; `at` is the block's text corner.
+const NERVE_ARROW_GAP := 3
+func nerve_arrow_rows(at: Vector2, px: float, dir: int) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for r in 4:
+		var w := 1 + 2 * (r if dir > 0 else 3 - r)
+		out.append(Rect2(at + Vector2(80 + NERVE_ARROW_GAP + (7 - w) / 2, 8 + r) * px, Vector2(w, 1) * px))
+	return out
 
 func _draw_nerve(px: float) -> void:
 	# HUD1: the level and its bar show on change (each ten points), stay while SHAKEN; the rates only on Tab.
@@ -817,6 +881,10 @@ func _draw_nerve(px: float) -> void:
 	draw_rect(bar, _fa(Color("#59584d"), na))
 	# Shaken: the bar turns the health bar's low red, so low reads before the words do.
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(nerve[0]) / 100.0, bar.size.y)), _fa(nerve_fill(Time.get_ticks_msec()), na))
+	var arrow := nerve_arrow_shown()
+	if arrow != 0:
+		for r in nerve_arrow_rows(Vector2(x, y), px, arrow):
+			draw_rect(r, _fa(Color("#f4f4ec"), na))
 	for i in range(1, lines.size()):
 		var hint := not display and i == lines.size() - 1 and lines[i] == nerve_hint()
 		PixelFont.draw_shadowed(self, lines[i], Vector2(x, y + (6 + i * 9) * px), px, _fa(NERVE_LOW, na) if hint else Color("#d8ddd9"))

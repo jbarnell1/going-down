@@ -3636,6 +3636,10 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var lc := link.client()
 	var nerve: Variant = lc.latest.get("nerve") if lc != null and lc.latest is Dictionary else null
 	hud.nerve = nerve if nerve is Array else []
+	# NERVE3: Tab promises only what this floor gives.
+	var nerve_place := StringName(str(link.plan_dict.get("place", "")))
+	hud.nerve_returns = not _on_native_ward()
+	hud.nerve_alone = not nerve_place in [Places.ANNEX, Places.ANNEX2]
 	# NERVE2: a carton is drunk only where the bar shows and the room has its shop and inventory (sim/run.gd "use");
 	# the shaken hint offers CREW only while another crewmate is on their feet.
 	var juice_here: bool = not hud.nerve.is_empty() and s.get("shop") != null and s.get("inv") != null
@@ -3646,6 +3650,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		if bool(x.get("active", true)) and str(x.get("status", "")) == "ok":
 			crew_up = true
 	hud.nerve_crew = crew_up
+	hud.nerve_friend = crew_up or (s.get("others", []) as Array).any(func(x: Dictionary) -> bool: return str(x.get("status", "")) == "down")
 	hud.nerve_drinking = link.drink_until > float(s.get("hostNow", 0.0))
 	var shaken: bool = hud.nerve_shaken() and not still and me["status"] == "ok"
 	var exertion := float(me["exertion"]) if not still else 0.0
@@ -5904,7 +5909,7 @@ func _command(c: String) -> String:
 			return JSON.stringify(link.debug_info())
 		"nerve":
 			return JSON.stringify({"meter": hud.nerve, "lines": hud.nerve_lines(), "shaken": hud.nerve_shaken(), "hint": hud.nerve_hint(), "cure": hud.nerve_cure(),
-				"drawn": hud.nerve_drawn_lines(), "crew": hud.nerve_crew, "juice": hud.nerve_juice, "drinking": hud.nerve_drinking,
+				"drawn": hud.nerve_drawn_lines(), "crew": hud.nerve_crew, "juice": hud.nerve_juice, "drinking": hud.nerve_drinking, "arrow": hud.nerve_arrow_shown(),
 				"grain": tape_mat.get_shader_parameter("shaken") if tape_mat != null else 0.0,
 				"breathing": sfx.breath.playing if sfx.breath != null else false})
 		"cassette":

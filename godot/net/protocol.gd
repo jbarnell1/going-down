@@ -1587,16 +1587,21 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 			if c.bad:
 				return {}
 		if extensions.has("nerve"):
-			var nerve := _a(c, extensions["nerve"], 5, 7)
-			if c.bad or nerve.size() == 6:
+			var nerve := _a(c, extensions["nerve"], 5, 14)
+			if c.bad or not nerve.size() in [5, 7, 14]:
 				c.bad = true
 				return {}
 			out["nerve"] = [_f(c, nerve[0], 0.0, Run.Nerve.FULL),
 				_f(c, nerve[1], -Run.Nerve.FULL, 0.0), _f(c, nerve[2], -Run.Nerve.FULL, 0.0),
 				_f(c, nerve[3], -Run.Nerve.FULL, 0.0), _f(c, nerve[4], 0.0, Run.Nerve.FULL)]
-			if nerve.size() == 7:
+			if nerve.size() >= 7:
 				out["nerve"].append(_f(c, nerve[5], -Run.Nerve.FULL, 0.0))
 				out["nerve"].append(float(_i(c, nerve[6], 0, 1)))
+			# NERVE3: the arrow (-1, 0, 1), and what the room's recovery is set to (Run.nerve_view).
+			if nerve.size() == 14:
+				out["nerve"].append(float(_i(c, nerve[7], -1, 1)))
+				for k in range(8, 14):
+					out["nerve"].append(_f(c, nerve[k], 0.0, Run.Nerve.FULL))
 		if extensions.has("deal"):
 			var deal: Variant = Deal.dec(extensions["deal"])
 			if deal == null:

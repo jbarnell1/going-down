@@ -639,7 +639,9 @@ func _start(now: float) -> void:
 		# BC1: required jobs, the Clinic's bed count (assignments=0 switches them off).
 		not (ward_review or reactor_review or orientation_review) and HostRules.assignments_by_arg(),
 		# AV7C: the Rigger must be close before he grabs out of doors (rigger_near=0 switches it off).
-		not (reactor_review or orientation_review) and HostRules.rigger_near_by_arg())
+		not (reactor_review or orientation_review) and HostRules.rigger_near_by_arg(),
+		# NERVE3: Nerve comes back out of danger, wherever the bar is on (nerve_recovery=0 switches it off).
+		HostRules.nerve_recovery_by_arg())
 	# RX4: the Reactor's stopped engine is solid when started with engine_solid=1 (the home server is).
 	if not (ward_review or reactor_review or orientation_review) and HostRules.engine_solid_by_arg():
 		rules.add_engine_solid()

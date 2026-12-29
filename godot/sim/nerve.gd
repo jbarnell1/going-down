@@ -21,6 +21,28 @@ static func step(value: float, dt: float, dark: bool, near_resident: bool, apart
 static func view(value: float) -> Array[float]:
 	return [value, DARK, NEAR_RESIDENT, APART, WITH_CREW, -WITNESSED_CATCH, 1.0 if shaken(value) else 0.0]
 
+## NERVE3, only with the run's nerve_recovery: what comes back once somebody has been clear of danger for CLEAR seconds,
+## in Nerve a second (all five are live settings, section NERVE). Standing still gives REST and moving slowly in the light
+## WALK, both up to CAP. Standing by a teammate gives CREW, and the returned lift BOARD while it boards: at once, up to FULL.
+const CLEAR := 5.0
+const REST := 1.5
+const WALK := 0.5
+const CAP := 60.0
+const CREW := 3.0
+const BOARD := 5.0
+## Seconds without a step before somebody rests alone. Until then they are still walking: a late packet stands for a tick.
+const STILL := 0.25
+## Seconds the bar's arrow stays after a single blow or a drink, which last one tick.
+const PULSE := 0.5
+
+## `value` after `dt` seconds of the best one of `gains` ([rate a second, up to]): never two of them, and never less than
+## `value` where it is above a gain's limit already. In whole millionths, so that ten seconds of 1.5 make fifteen exactly.
+static func recover(value: float, dt: float, gains: Array) -> float:
+	var best := value
+	for g: Array in gains:
+		best = maxf(best, minf(minf(float(g[1]), FULL), value + float(g[0]) * dt))
+	return maxf(value, snappedf(best, 1e-6)) if best > value else value
+
 static func shaken(value: float) -> bool:
 	return value < SHAKEN_BELOW
 

@@ -784,6 +784,7 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 			var health := s.health.duplicate()
 			health[id] = left
 			s.health = health
+			Run.nerve_struck(s, id, 0.0)
 			c.events.append({"type": "dangerHurt", "t": t, "id": rid, "playerId": id, "amount": had - left, "left": left, "at": c.players[k].body})
 			if left <= 0.0:
 				Run._go_down(s, c.players, k, t, &"health", c.events)
@@ -796,6 +797,7 @@ static func _ask(c: Ctx, op: StringName, rec: Dictionary, a: Array) -> bool:
 				return false
 			var nerve := s.nerve_readings.duplicate()
 			nerve[id] = maxf(0.0, Run.nerve_of(s, id) - float(a[1]))
+			Run.nerve_struck(s, id, float(nerve[id]) - Run.nerve_of(s, id))
 			s.nerve_readings = nerve
 			c.events.append({"type": "dangerStartle", "t": t, "id": rid, "playerId": id, "amount": float(a[1])})
 			return true

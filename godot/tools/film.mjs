@@ -1,6 +1,6 @@
 // AV7F: films the real game, picture and sound, over its test channel, for review.
 //   node godot/tools/film.mjs <exe or engine console exe> --floor=1 --seed=N --out=<dir> --name=<clip>
-//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison|meet|beds|sign|piece|ring|address|light] [--panel=1] [--headless]
+//     [--seconds=40] [--res=1280x720] [--port=4970] [--route=approach|lift|prison|meet|calm|beds|sign|piece|ring|address|light] [--panel=1] [--headless]
 //     [--engine-arg=<x> (repeatable: passed to the engine, e.g. --engine-arg=--rendering-method --engine-arg=forward_plus)]
 // The engine's movie writer records at 24 frames a second (--write-movie, --fixed-fps). The test channel's `film 24`
 // makes the game's clock follow those frames and `wait N` steps it, so the same floor, seed and route give the same
@@ -18,6 +18,8 @@
 //             --run=1: goes to where the resident stands at a sprint, not a walk (AV7A).
 //             --skip=<s>: the clip starts that long after the doors open (a long walk there is not filmed).
 //             The json also has `heard` and `seen` (which sound or figure, how far), `scripted` (what the player did and when).
+//   calm      NERVE3: the Clinic alone: up to the Orderly with little Nerve until SHAKEN, away at a sprint, a pause until it has come
+//             back (Tab held for four seconds of it), and on again. The Orderly is kept far off during the pause (`residentto`).
 //   sign      AX1: the Annex's required job done by one player alone (tools/sign_job.mjs), by the blotter
 //   ring      RT1: the Arboretum's required job (floor 5) done by one player alone (tools/ring_job.mjs), the Groundskeeper awake: by the
 //             old paint, a strike, off the place, back to the gauge, the tag. --until=1: only to the first gauge. --stays=1: it waits at the first
@@ -29,6 +31,9 @@
 //   light     BL1: the Reactor's required job from its second visit on (--floor=14), by one player alone (tools/light_job.mjs). The clip
 //             starts --lead seconds before the lights fail. --only=1: as far as the first lever. --tour=1: only the views, for stills.
 //             --ahead=1: a crewmate at the lever between C and B sends the light ahead and backs away from who gets up in it.
+//             --careful=1: a person alone who takes care: creeps, keeps away from those it knows of, waits (--seconds=400).
+//             --tail=<s>: when the job is not ok because of a catch, the film goes on <s> seconds past the contact (the player's
+//             status leaves ok) with the player doing nothing, and <name>.trace.json has 10 rows a second from 8 s before it.
 //             --left=1: the player stays in the section behind while the light is sent to A, and crosses to it.
 //   beds      BC1: the Clinic's required job done by one player (tools/bed_job.mjs): the register, the bands, both patients
 //             that spring up (the first is let hit, from the second the player steps back), the false bed voided. As long as
@@ -60,7 +65,7 @@ const headless = process.argv.some((x) => x === '--headless' || x === '--headles
 const route = arg('route', 'approach');
 const floor = route === 'prison' ? 0 : Number(arg('floor', '1'));
 const seed = arg('seed', '1');
-let seconds = Number(arg('seconds', route === 'beds' || route === 'sign' || route === 'piece' || route === 'ring' || route === 'address' || route === 'light' ? '150' : '40'));
+let seconds = Number(arg('seconds', route === 'beds' || route === 'sign' || route === 'piece' || route === 'ring' || route === 'address' || route === 'light' ? '150' : route === 'calm' ? '75' : '40'));
 const res = arg('res', '1280x720');
 const port = Number(arg('port', '4970'));
 const out = resolve(arg('out', 'film-out'));
@@ -69,7 +74,7 @@ const bots = Number(arg('bots', '0'));
 const pace = arg('run', '0') === '1' ? 5 : 3;
 const lead = Number(arg('lead', '14')), skip = Number(arg('skip', '0'));
 const engineArgs = process.argv.filter((x) => x.startsWith('--engine-arg=')).map((x) => x.slice(13));
-if (!exe || !['approach', 'lift', 'prison', 'meet', 'beds', 'sign', 'piece', 'ring', 'address', 'light'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet|beds|sign|piece|ring|address|light]'); process.exit(2); }
+if (!exe || !['approach', 'lift', 'prison', 'meet', 'calm', 'beds', 'sign', 'piece', 'ring', 'address', 'light'].includes(route)) { console.log('usage: node godot/tools/film.mjs <exe> --floor=N --seed=N --out=<dir> --name=<clip> [--route=approach|lift|prison|meet|calm|beds|sign|piece|ring|address|light]'); process.exit(2); }
 mkdirSync(out, { recursive: true });
 const avi = join(out, `${name}.avi`), mp4 = join(out, `${name}.mp4`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -99,7 +104,9 @@ try {
   let buf = ''; const waiting = [];
   sock.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); waiting.shift()?.(l); } });
   sock.on('error', () => {});
-  const cmd = (c) => new Promise((r, no) => { const t = setTimeout(() => no(new Error(`no answer to ${c}`)), 60000); waiting.push((l) => { clearTimeout(t); r(l); }); sock.write(c + '\n'); });
+  // --tail: after the contact nothing that moves the player or the view is passed on.
+  let hushed = false;
+  const cmd = (c) => hushed && /^(move|walkto|use|look|face|standme|dangerstate) /.test(c) ? Promise.resolve('{}') : new Promise((r, no) => { const t = setTimeout(() => no(new Error(`no answer to ${c}`)), 60000); waiting.push((l) => { clearTimeout(t); r(l); }); sock.write(c + '\n'); });
   const json = async (c) => { try { return JSON.parse(await cmd(c)); } catch { return {}; } };
   const wait = async (n) => { frame = Number(await cmd(`wait ${n}`)); return frame; };
   if (!(await json(`film ${FPS}`)).fps) throw new Error('this build has no `film` on its test channel');
@@ -316,7 +323,34 @@ try {
 
   if (route === 'beds' || route === 'sign' || route === 'piece' || route === 'ring' || route === 'address' || route === 'light') {
     const over = new Error('over');
-    const tick = async (n = 1) => { for (let i = 0; i < n; i++) { if (frame >= end) throw over; await wait(1); } };
+    // --tail=<s> (route light): watch every frame for the contact, and keep the trace.
+    const tail = route === 'light' && arg('tail', null) !== null ? Number(arg('tail', '0')) : null;
+    const rows = [];
+    let contact = null, lastRow = -1, lit = null;
+    const watch = async () => {
+      const q = await json('state');
+      if (!q.me) return;
+      if (contact === null && q.me.status && q.me.status !== 'ok') {
+        contact = frame; hushed = true; events.contact = frame;
+        for (const c of ['stopwalk', 'stopmove']) await cmd(c);
+        await json('use -');
+        hushed = false; await cmd('use -'); hushed = true;
+        end = Math.max(end, contact + Math.ceil((tail + 2) * FPS));
+      }
+      const row = Math.floor(frame * 10 / FPS);
+      if (row === lastRow) return;
+      lastRow = row;
+      const l = await json('late'), see = await json('filmsees'), ds = await json('dangers');
+      const now_lit = Array.isArray(ds) ? ds.filter((r) => r.kind === 'borrowed_light').sort((a, b) => b.since - a.since)[0]?.state : undefined;
+      if (now_lit !== lit) { if (lit !== null && now_lit !== undefined) events[`light_${now_lit}`] = frame; lit = now_lit; }
+      const two = (v) => Math.round(v * 100) / 100;
+      rows.push({ f: frame, light: now_lit, power: l.reactor?.power, me: { x: two(q.me.x), z: two(q.me.z), gait: q.me.gait, status: q.me.status },
+        four: (l.reactor?.crew ?? []).map((b, i) => {
+          const seen = (see.figures ?? []).find((g) => g.who.startsWith(`seat ${i + 1}:`));
+          return { seat: i + 1, x: two(b[0]), z: two(b[2]), phase: b[5], runs: b[5] === 'zombie_run', metres: two(Math.hypot(b[0] - q.me.x, b[2] - q.me.z)), ...(seen ? { clear: seen.clear } : {}) };
+        }) });
+    };
+    const tick = async (n = 1) => { for (let i = 0; i < n; i++) { if (frame >= end) throw over; await wait(1); if (tail !== null) await watch(); } };
     let me = null;
     // The look goes to a point as a player's does, over a third of a second, never at once.
     const turn = async (l) => {
@@ -373,12 +407,33 @@ try {
         check(String(q.quota?.view?.lastFlash ?? '').includes({ sign: 'TWO SIGNATURES', piece: 'MISSING PIECE', ring: 'RING TEST', address: 'CALL LINE', light: 'NO POWER' }[route] ?? 'BED COUNT'), `the call is refused for the job: "${q.quota?.view?.lastFlash}"`);
         }
       }
-      const got = await ({ sign: doSignatures, piece: doPiece, ring: doRingTest, address: doCallLine, light: doBorrowedLight }[route] ?? doBedCount)(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { pace: 3, only: arg('only', '0') === '1', left: arg('left', '0') === '1', tour: arg('tour', '0') === '1', ahead: arg('ahead', '0') === '1', count: { 1: true, 2: 'taken' }[arg('count', '0')] ?? false, straight: arg('straight', '0') === '1', arrows: arg('arrows', '0') === '1', until: Number(arg('until', '0')), stays: arg('stays', '0') === '1', returns: arg('returns', '0') === '1', parked: arg('parked', '0') === '1', wrong: arg('wrong', '0') === '1', flee: arg('flee', '0') === '1', sprint: arg('sprint', '0') === '1', unwired: arg('unwired', '0') === '1', look: async (y, p) => { yaw = y; pitch = p; await cmd(`look ${y.toFixed(3)} ${p.toFixed(3)}`); }, gaze, along, plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
+      const got = await ({ sign: doSignatures, piece: doPiece, ring: doRingTest, address: doCallLine, light: doBorrowedLight }[route] ?? doBedCount)(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { pace: 3, only: arg('only', '0') === '1', left: arg('left', '0') === '1', tour: arg('tour', '0') === '1', ahead: arg('ahead', '0') === '1', careful: arg('careful', '0') === '1', count: { 1: true, 2: 'taken' }[arg('count', '0')] ?? false, straight: arg('straight', '0') === '1', arrows: arg('arrows', '0') === '1', until: Number(arg('until', '0')), stays: arg('stays', '0') === '1', returns: arg('returns', '0') === '1', parked: arg('parked', '0') === '1', wrong: arg('wrong', '0') === '1', flee: arg('flee', '0') === '1', sprint: arg('sprint', '0') === '1', unwired: arg('unwired', '0') === '1', look: async (y, p) => { yaw = y; pitch = p; await cmd(`look ${y.toFixed(3)} ${p.toFixed(3)}`); }, gaze, along, plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
       check(got.ok, `the job: ${JSON.stringify(got)}`);
       events.told = got;
+      if (tail !== null && !got.ok && (contact !== null || got.why?.startsWith('caught'))) {
+        // The script has given up: the player does nothing, and the film goes on.
+        await cmd('stopwalk'); await cmd('stopmove'); await cmd('use -');
+        hushed = true;
+        for (let i = 0; i < 5 * FPS && contact === null; i++) await tick();
+        if (contact !== null) {
+          // To a whole second of the clip, for its length is cut to whole seconds below.
+          const until = start + Math.ceil((contact + tail * FPS - start) / FPS) * FPS;
+          end = Math.max(end, until);
+          while (frame < until) await tick();
+        }
+      }
     } catch (e) { if (e !== over) throw e; check(false, `the job was not over in ${seconds} s`); }
-    seconds = Math.min(seconds, Math.floor((frame - start) / FPS));
+    seconds = contact !== null ? Math.floor((frame - start) / FPS) : Math.min(seconds, Math.floor((frame - start) / FPS));
     end = frame;
+    if (tail !== null) {
+      const t = (f) => Math.round((f - start) / FPS * 100) / 100;
+      writeFileSync(join(out, `${name}.trace.json`), JSON.stringify({
+        film_times: 'seconds into the clip', contact: contact === null ? null : t(contact), end: t(frame),
+        not_told_by_the_channel: 'the mode of each of the four and whom it hunts; `runs` is its running clip (hunting somebody, or running to a place)',
+        clear: "from the player's own camera to the figure (left out where the figure is not drawn); after the contact the camera is the catch's",
+        rows: rows.filter((r) => contact === null || r.f >= contact - 8 * FPS).map(({ f, ...r }) => ({ t: t(f), ...r })),
+      }, null, 1));
+    }
   }
   if (route === 'meet') await meet();
   while (route !== 'meet' && frame < end) {
@@ -421,6 +476,41 @@ try {
       else if (stage === 'look_back') { if (r) face(200); if (age >= 3) { await cmd(`walkto ${landing.level} ${landing.x} ${landing.y} 2.0`); go('withdraw'); } }
       // Walking back: three seconds watching the way, two looking back (it only moves while nobody looks).
       else if (stage === 'withdraw') { if (r && age % 5 >= 3) face(220); else turnTo(heading, 220); }
+    } else if (route === 'calm' && s.me) {
+      const r = resident, n = await json('nerve'), mine = n.meter ?? [];
+      const far = cell(plan.entityStart), park = () => cmd(`residentto ${far.level} ${(far.x + 0.5) * CELL} ${(far.y + 0.5) * CELL}`);
+      if (n.arrow === -1) mark('arrow_falls');
+      if (n.shaken) mark('shaken');
+      if (stage === 'pause' && n.arrow === 1) mark('arrow_rises');
+      if (stage === 'pause' && !n.shaken && events.shaken !== undefined) mark('calm_again');
+      if (headless && frame % FPS === 0) log.push(`TRACE nerve ${mine[0]} arrow ${n.arrow} ${n.shaken ? 'SHAKEN' : ''} ${JSON.stringify(n.drawn)}\n`);
+      if (stage === 'stand') { if (age >= 1.5) { await cmd('nerveset 31'); go('approach'); } }
+      else if (stage === 'approach') {
+        if ((frame - stageAt) % FPS === 1) {
+          const to = r ? { level: r.level, x: Math.floor(r.x / CELL), y: Math.floor(r.z / CELL) } : far;
+          const got = await json(`walkto ${to.level} ${to.x} ${to.y} 3.0`);
+          if (got.ok !== inside) { inside = !!got.ok; await cmd(got.ok ? 'stopmove' : 'move 1 0 0 0'); }
+        }
+        if (!inside) heading = towards((landing.x + 0.5) * CELL, (landing.y + 0.5) * CELL);
+        if (r && r.seeing) face(); else turnTo(heading);
+        if ((r && r.level === s.me.level && r.distance < 6) || since > 30) { await cmd('stopwalk'); await cmd('stopmove'); go('close'); }
+      } else if (stage === 'close') {
+        if (r) face();
+        if ((n.shaken && age >= 2) || age > 8) { await cmd(`walkto ${landing.level} ${landing.x} ${landing.y} 5 sprint`); go('escape'); }
+      } else if (stage === 'escape') {
+        turnTo(heading, 260);
+        const home = Math.hypot(s.me.x - (landing.x + 0.5) * CELL, s.me.z - (landing.y + 0.5) * CELL);
+        if ((home < 2 && age > 1.5) || age > 12) { await cmd('stopwalk'); await park(); go('pause'); }
+      } else if (stage === 'pause') {
+        if ((frame - stageAt) % (2 * FPS) === 0) await park();
+        turnTo(heading + 25 * Math.sin(age * 0.7), 60);
+        if (frame - stageAt === 7 * FPS) await cmd('display 1');
+        if (frame - stageAt === 11 * FPS) await cmd('display 0');
+        if ((events.calm_again !== undefined && age > 12) || age > 26) { await cmd(`walkto ${far.level} ${far.x} ${far.y} 5 sprint`); go('on_again'); }
+      } else if (stage === 'on_again') {
+        turnTo(heading, 260);
+        if (age > 4) { await cmd('stopwalk'); seconds = Math.min(seconds, Math.floor((frame - start) / FPS)); end = frame; }
+      }
     } else if (route === 'prison') {
       if (stage === 'stand') { if (age >= 2) { await cmd('move 1 0 0 0'); go('out'); } }
       else if (stage === 'out') { if (age >= 4) { await cmd('stopmove'); go('look'); } }
@@ -432,6 +522,10 @@ try {
     const up = aiming && resident ? Math.atan2(resident.y + 1.7 - eyeY, Math.max(1, Math.hypot(resident.x - s.me.x, resident.z - s.me.z))) * 180 / Math.PI : 0;
     pitch += (up - pitch) * 0.15;
     if (route !== 'lift') await cmd(`look ${yaw.toFixed(3)} ${pitch.toFixed(3)}`);
+  }
+  if (route === 'calm') {
+    for (const k of ['shaken', 'arrow_falls', 'arrow_rises', 'calm_again', 'route_on_again']) check(events[k] !== undefined, `the route: no ${k}`);
+    check(events.caught === undefined, 'nobody was caught on the way');
   }
   if (!check(depth === floor || (floor === 0 && !!place), `asked for floor ${floor}, saw ${place} depth ${depth}`)) events.wrong_floor = open;
   cmd('quit').catch(() => {});
