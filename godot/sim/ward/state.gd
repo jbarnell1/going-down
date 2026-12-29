@@ -486,6 +486,10 @@ func step(now: float, delta: float, boarding_seconds: float, crew: Dictionary) -
 		var member: Dictionary = crew[id]
 		if not member.get("active", true) or member.get("aboard", false):
 			_stood.erase(id)
+			# WR4: whoever is caught is carried, hung and let down; the way there is not walked, and where they are put down is
+			# where their next step starts.
+			if not member.get("active", true):
+				_last_pos[id] = member.position
 			continue
 		var at: Vector3 = member.position
 		if member.get("use", false) and not at_web.has(id):
@@ -629,6 +633,12 @@ func _use_near(at: Vector3, now: float, crew: Dictionary, events: Array[Dictiona
 			if _f(&"rigger.door_heard", DOOR_HEARD) >= 0.5:
 				_hear(i, houses[i].front_room(), now, events)
 			return
+
+## WR4: the host has put player `id` down at `feet` between two ticks (out of the lift's doorway): they did not walk there.
+func put_down(id: String, feet: Vector3) -> void:
+	_stood[id] = feet
+	if not hidden.has(id):
+		_last_pos[id] = feet
 
 func _shortcut_occupied(crew: Dictionary) -> bool:
 	for row: Dictionary in crew.values():

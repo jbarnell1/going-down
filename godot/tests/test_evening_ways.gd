@@ -8,9 +8,11 @@
 #      Kept for an escape it is not used while its owner earns. The trial of an escape is one evening up to its moment,
 #      with Second Wind and without;
 #   4. a live setting given to an evening from its first second on is in force and leaves the floor as it was laid;
-#   5. the crew that shares the Clinic's work earns and reads bands at once, and no two of it go for one bed.
+#   5. the crew that shares the Clinic's work earns and reads bands at once, and no two of it go for one bed;
+#   6. while the pay is open one friend at most is on the way to somebody who is down, and with `help` "all" several are. Until the
+#      first down that changes nothing, and each down is written down with who reached them after how long.
 # Breaks, by EVENING_BREAK: walls (beds are seen through walls and curtains): 2 goes red. breath (the bots' own tank, as before),
-# saved (kept for nothing) and kept (never near enough): one of 3 each. both (nobody minds who is at a bed): 5.
+# saved (kept for nothing) and kept (never near enough): one of 3 each. both (nobody minds who is at a bed): 5. help (the nearest goes alone after all): 6.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -272,6 +274,37 @@ func test_who_share_the_work_do_both_at_once_and_mind_each_other(t: T) -> void:
 	t.check(one.goal_key.begins_with("read") and other.goal_key.begins_with("read") and one.goal_key != other.goal_key, "side by side they go for two beds (%s, %s)" % [one.goal_key, other.goal_key])
 	close(g)
 	Bench.Sharer.minds_others = true
+
+func test_who_goes_to_a_friend_who_is_down(t: T) -> void:
+	Bench.Evening.only_nearest = OS.get_environment("EVENING_BREAK") == "help"
+	var most := {}
+	var first := {}
+	for help: String in ["", "all"]:
+		var g := evening(DOWN[0], 4)
+		g.help = help
+		g.begin()
+		var at_once := 0
+		while g.now < DOWN[1] and not _first_is_over(g) and g.step():
+			at_once = maxi(at_once, g.aiding.size())
+		var downs: Array = g.rows[0]["more"]["downs"]
+		t.check(g.row_now["pay"] < 0.0, "the pay is still open")
+		if t.check(not downs.is_empty(), "somebody goes down (%s)" % help):
+			var d: Dictionary = downs[0]
+			first[help] = [d["t"], d["id"], d["at"], d["others"].map(func(o: Array) -> float: return o[2])]
+			most[help] = d["most"]
+			t.check(float(d["reached"]) > float(d["t"]) and d["reached_by"] != "" and d["reached_by"] != d["id"], "a friend reaches them: %s" % [d])
+			t.check(d["end"] == "up" and float(d["up"]) >= float(d["reached"]) + 2.9 and d["up_by"] != "", "and has them on their feet after holding F")
+			t.check(at_once <= 1 if help == "" else at_once >= 2, "on their way by the way of after the pay: %d (%s)" % [at_once, help])
+		close(g)
+	Bench.Evening.only_nearest = false
+	t.check(first.size() == 2 and first[""] == first["all"], "both are one evening up to the first down: %s" % [first])
+	t.check(int(most.get("", 9)) == 1 and int(most.get("all", 0)) >= 2, "one goes, or everybody near: %s" % [most])
+
+static func _first_is_over(g: Bench.Evening) -> bool:
+	return not g.rows.is_empty() and not (g.rows[0]["more"]["downs"] as Array).is_empty() and g.rows[0]["more"]["downs"][0]["end"] != ""
+
+## A seed in which somebody goes down early, with the others about, and the second by which they are up again.
+const DOWN := ["way-6", 62.0]
 
 func test_a_setting_is_in_force_and_the_floor_stays(t: T) -> void:
 	var laid: Array = []

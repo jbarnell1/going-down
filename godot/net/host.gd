@@ -1242,6 +1242,7 @@ func _after_ward_lift(r: Run.RunStep, now: float) -> void:
 				if ward.walk_clear(out, out):
 					rp.body = Move.Body.make(out.x, out.z, 0, out.y)
 					_place(rp.id, rp.body, r.state.depth, r.state)
+					ward.put_down(rp.id, out)
 		if ward.phase == &"departed":
 			ward.boarded.clear()
 			ward.left_behind.clear()

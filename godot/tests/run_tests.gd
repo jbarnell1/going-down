@@ -121,6 +121,7 @@ const FILES: Array[String] = [
 	"prop_ward_home_clear",
 	"prop_ward_arm_guides",
 	"prop_ward_hides",
+	"prop_ward_put_down",
 	"test_ward_homes_view",
 	"test_ward_lamps",
 	"prop_ward_homes_dress",
