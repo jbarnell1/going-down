@@ -3683,6 +3683,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	announcer.hold_all = warned() or charge_heard()   # BC2, AV7A
 	announcer.hold_start = charge_near()   # PO1
 	announcer.at_a_job = job_at_hand()   # PO2
+	_tell_of_trolleys(o)   # LISTEN1
 	announcer.me_down = str(me.get("status", "ok")) != "ok"
 	announcer.catch_on = _noise_on() or (caught_scene != null and bool(caught_scene.call(&"playing", now)))
 	announcer.under_the_smile(_picture_held(now))   # AV7A
@@ -5262,6 +5263,20 @@ func _show_second(s: Dictionary, dt: float, first_seen: bool) -> void:
 		"squeak": squeak}, cam.global_position)
 	if f.seeing2 and not first_seen:
 		hud.eyes = {"on": f.eyes_on2, "need": f.eyes_need2, "lit": f.eyes_lit2, "all": f.eyes_all2}
+
+## LISTEN1: the voice hears of both Orderlies' trolleys, and whether either is at somebody. `o`: the first one's block.
+func _tell_of_trolleys(o: Dictionary) -> void:
+	var c := link.client()
+	var modes := [str(o.get("mode", ""))]
+	if c != null and c.last_frame != null and c.last_frame.orderly2 != null and c.latest is Dictionary:
+		modes.append(str(((c.latest as Dictionary).get("orderly2", {}) as Dictionary).get("mode", "")))
+	announcer.trolleys(_trolleys_near(), modes.any(func(m: String) -> bool: return m in ["windUp", "bending"]))
+
+## LISTEN1: the wheels of the Orderlies drawn on this floor.
+func _trolleys_near() -> Array:
+	if _resident_kind != "orderly" or _no_resident:
+		return []
+	return [sfx.wheels] + ([orderly2.wheels] if orderly2 != null and _orderly2_plan == link.plan else [])
 
 ## The Arboretum, for the checks: the ground under this player as the view has it, and what the view drew.
 func _garden_state() -> Variant:

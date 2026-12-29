@@ -104,10 +104,10 @@ static var _stander: Entity.OrderlyState = null
 ## How an Orderly drawn standing at `body` is to this listener: {walk (on foot; INF: another storey, no way, or far off),
 ## sight (within SIGHT_M a line is open or about to be, along `way`: a direction, or zero), apart (another storey, or beyond
 ## SIGHT_M), gain and muffled (how its trolley would sound: round the corners by the way, as when it rolls; for a sight along
-## the straight line)}. The sight takes many times what the rest does: only with `look`.
+## the straight line), line (the straight line in metres; INF on another storey)}. The sight takes many times what the rest does: only with `look`.
 static func standing(plan: Floor.FloorPlan, body: Move.Body, listener: Move.Body, eye: float, way := Vector2.ZERO, look := true) -> Dictionary:
 	var straight := M.hypot2(body.x - listener.x, body.z - listener.z)
-	var out := {"walk": INF, "sight": false, "apart": body.level != listener.level or straight > SIGHT_M, "gain": 0.0, "muffled": false}
+	var out := {"walk": INF, "sight": false, "apart": body.level != listener.level or straight > SIGHT_M, "gain": 0.0, "muffled": false, "line": straight if body.level == listener.level else INF}
 	if out.apart:
 		return out
 	# The way is never much shorter than the straight line: the walk field is made only near it.
@@ -179,6 +179,7 @@ static func with_stand(sq: Dictionary, wheels: RefCounted, plan: Floor.FloorPlan
 	var looked := bool(o.get("seeing", false)) and body.level == listener.level and in_the_open(plan, body, listener, eye)
 	var near := M.hypot2(body.x - listener.x, body.z - listener.z) <= SIGHT_M
 	out["seen"] = looked and near
+	out["close"] = looked and M.hypot2(body.x - listener.x, body.z - listener.z) <= STAND_M
 	out["far"] = looked and not near
 	if not bool(o.get("moving", false)) and not bool(o.get("taken", false)) and not str(o.get("mode", "")) in ["windUp", "bending"]:
 		out["stand"] = standing(plan, body, listener, eye, way, looked or bool(wheels.call(&"may_look")))

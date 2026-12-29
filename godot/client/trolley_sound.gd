@@ -66,6 +66,12 @@ const HEADING_S := 0.15
 const LOOK_S := 0.1
 ## A look at it from beyond SIGHT_M counts as going on for so long (seconds).
 const FAR_S := 0.5
+## LISTEN1: a creak may fall while a spoken line of four seconds runs once the listener is this near in a straight line: the
+## 24 m of air_sound.gd SIGHT_M, the 3 m ahead, and what they walk meanwhile.
+const COMING_M := 40.0
+## How long a creak sounds (seconds), and how long after it nothing is said.
+const CREAK_S := 0.55
+const CLEAR_S := 0.6
 ## Two trolleys: seconds between a squeak of one and a squeak of the other, at least.
 const APART_S := 1.2
 ## The breath's step back follows the swell no faster than this (of its whole depth, per second).
@@ -82,6 +88,9 @@ var squeaks := 0
 var creaks := 0
 var creaking := false
 var creak_wall := false
+## LISTEN1: whether a creak is still to come and may fall soon, and whether this listener first saw it from close by.
+var coming := false
+var seen_close := false
 
 var _key := ""
 var _off := INF            # seconds silent
@@ -124,6 +133,8 @@ func reset(seed_text: String, depth: int, which: int) -> void:
 	_hush = 0.0
 	creaks = 0
 	creaking = false
+	coming = false
+	seen_close = false
 	_met = false
 	_creaked = false
 	_since = INF
@@ -152,6 +163,7 @@ func _begin() -> void:
 ## between it and the ear; `ahead`: nothing will, a few steps on.
 func step(delta: float, on: bool, gain: float, speed: float, clear: bool, ahead: bool) -> void:
 	_due = false
+	coming = false
 	_hush = maxf(0.0, _hush - delta)
 	_since += delta
 	_still += delta
@@ -218,6 +230,10 @@ func may_look() -> bool:
 	_looked = 0.0
 	return true
 
+## LISTEN1: whether its creak sounds now or has only just rung out.
+func rings() -> bool:
+	return _since < CREAK_S + CLEAR_S
+
 ## The direction the listener is really moving in, given where they are each frame (zero: standing, or put elsewhere).
 func heading(x: float, z: float) -> Vector2:
 	var on := Vector2(x, z) - _place
@@ -241,6 +257,7 @@ func stand(delta: float, sq: Dictionary, rolling: bool) -> bool:
 	# In view already, it does not creak; only for one who has walked up to it with the line open all the way it does, as
 	# they come near enough to make it out.
 	_met = bool(sq.get("seen", false))
+	seen_close = _met and bool(sq.get("close", false))
 	var at: Dictionary = sq.get("stand", {})
 	if at.is_empty() or _met and _far > FAR_S:
 		return false
@@ -249,6 +266,7 @@ func stand(delta: float, sq: Dictionary, rolling: bool) -> bool:
 		_away = _away + delta if walk >= AWAY_M and bool(at.get("apart", true)) else 0.0
 		if _away >= AWAY_S:
 			_creaked = false
+	coming = not _met and not _creaked and not rolling and _quiet >= PAUSE_S and float(at.get("line", INF)) <= COMING_M
 	if _creaked or rolling or walk > AirSound.STAND_M and not bool(at.get("sight", false)) or float(at["gain"]) <= 0.0 or _hush > 0.0 or _quiet < PAUSE_S:
 		return false
 	_creaked = true

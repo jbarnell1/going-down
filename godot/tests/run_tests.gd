@@ -260,7 +260,7 @@ const FILES: Array[String] = [
 	"test_esc_resume",
 	"test_ward_openings",
 	"prop_host_move",
-	"prop_deal_read", "test_one_voice",
+	"prop_deal_read", "test_one_voice", "test_listen_waits",
 	"prop_minder_instr",
 	"prop_floor_pay",
 	"prop_fair_pay",

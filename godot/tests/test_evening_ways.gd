@@ -1,12 +1,16 @@
-# BENCH1: the ways the whole evenings are played (tests/evening_bench.gd, tools/evening.gd). Proved:
-#   1. a new crew plays a known evening to the very tick it was played to before there was a third way;
+# The ways the whole evenings are played (tests/evening_bench.gd, tools/evening.gd). Proved:
+#   1. a new crew plays a known evening to the very tick it was played to before there was a third way (asked for as it was then:
+#      `breath` off);
 #   2. the third way, the new crew that reads the bands it passes, goes only to a bed that somebody had before their eyes: near,
 #      in the middle of the view, nothing between; and before the first refused call no band is read in any other way;
-#   3. Second Wind comes into an evening as a purchase does, is used when its owner is winded and wants to run, once a floor;
-#      With it a new player who runs dry in a run without reason (a lapse) falls back to a walk, and runs on after the gasp;
-#   4. a live setting given to an evening from its first second on is in force and leaves the floor as it was laid.
-# Breaks: EVENING_BREAK=walls (beds are seen through walls and curtains): 2 goes red. EVENING_BREAK=breath (the bots' own tank, as
-# before): 3 goes red.
+#   3. Second Wind comes into an evening as a purchase does, is used when its owner is winded and wants to run, once a floor.
+#      With it a new player who runs dry in a run without reason (a lapse) falls back to a walk, and runs on after the gasp.
+#      Kept for an escape it is not used while its owner earns. The trial of an escape is one evening up to its moment,
+#      with Second Wind and without;
+#   4. a live setting given to an evening from its first second on is in force and leaves the floor as it was laid;
+#   5. the crew that shares the Clinic's work earns and reads bands at once, and no two of it go for one bed.
+# Breaks, by EVENING_BREAK: walls (beds are seen through walls and curtains): 2 goes red. breath (the bots' own tank, as before),
+# saved (kept for nothing) and kept (never near enough): one of 3 each. both (nobody minds who is at a bed): 5.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -54,6 +58,7 @@ func _seen_there(s: Run.RunState, at: Move.Body, yaw: float, rec: Dictionary) ->
 
 func test_the_new_crew_plays_as_it_always_did(t: T) -> void:
 	var g := evening("way-8", 1)
+	g.breath = false   # As it was played when this was written down.
 	g.begin()
 	while float((g.row_now.get("more", {}) as Dictionary).get("refused_at", -1.0)) < 0.0 and g.now < 220.0 and g.step():
 		pass
@@ -170,6 +175,103 @@ func test_who_is_winded_walks_until_the_second_wind(t: T) -> void:
 		close(g)
 	t.check(fast[""] > 0.0 and fast[""] <= 3.1, "winded they walk (%s m/s)" % fast[""])
 	t.check(fast["one"] >= 4.0, "and with Second Wind they run on (%s m/s)" % fast["one"])
+
+func test_kept_for_an_escape_it_is_not_used_while_earning(t: T) -> void:
+	var g := evening("way-8", 1)
+	g.wind = "one"
+	g.wind_saved = 0.0 if OS.get_environment("EVENING_BREAK") == "saved" else 10.0
+	g.begin()
+	var winded := 0
+	while g.now < 160.0 and g.step():
+		winded = (g.row_now["more"]["winded"] as Array).size() if not g.row_now.is_empty() else 0
+		if winded > 0 and g.host()._players["c1"].stamina.winded == false:
+			break
+	t.check(winded > 0, "its owner is winded while earning")
+	t.eq((g.rows[0]["more"]["gasps"] as Array).size(), 0, "and does not press")
+	# The same player, not earning: with him far off it stays kept, with him near and hunting it is used.
+	var s := g.state()
+	var hp: Bench.Host.HostPlayer = g.host()._players["c1"]
+	var b := g.bot_of("c1")
+	for off: float in [14.0, 6.0]:
+		s.orderly = s.orderly.copy()
+		s.orderly.mode = &"hunting"
+		s.orderly.body = Move.Body.make(b.body.x + off, b.body.z, b.body.level, b.body.y)
+		hp.stamina = Bench.Stamina.Stamina.make(0.0, true, hp.stamina.tank)
+		hp.inv_pending = []
+		b.runs = true
+		b.dry_since = g.now - 0.6
+		g._breath(s, b, hp)
+		t.eq(hp.inv_pending.size() > 0, off < 10.0, "with him %.0f m off" % off)
+	close(g)
+
+func test_the_trial_of_an_escape_is_the_same_evening_up_to_its_moment(t: T) -> void:
+	var at: Array = []
+	var gasps: Array = []
+	var fast: Array = []
+	for wind: String in ["", "one"]:
+		var g := evening("way-1", 2)
+		g.from_floor = 5
+		g.escape = 8.0
+		g.wind = wind
+		g.wind_saved = 3.0 if OS.get_environment("EVENING_BREAK") == "kept" else 12.0
+		g.begin()
+		var most := 0.0
+		var from: Move.Body = null
+		while g.now < 240.0 and g.step():
+			var to: Move.Body = g.row("c1").body
+			var since := g.now - float(g.rows[0]["opened"]) - float(g.rows[0]["more"].get("escape", {}).get("t", INF)) if not g.rows.is_empty() else -1.0
+			if since > 0.7 and since < 2.0 and g.row("c1").status == &"ok":
+				most = maxf(most, Vector2(to.x - from.x, to.z - from.z).length() / Bench.DT)
+			from = to
+		fast.append(snappedf(most, 0.1))
+		t.eq(g.ended, "the escape is over", "it ends by itself")
+		var m: Dictionary = g.rows[0]["more"]
+		var e: Dictionary = m.get("escape", {})
+		at.append([e.get("t"), e.get("gap"), e.get("x"), e.get("z")])
+		gasps.append(m["gasps"])
+		t.check((m["winded"] as Array).any(func(w: Array) -> bool: return w[1] == "c1" and absf(float(w[0]) - float(e.get("t", -9.0))) < 0.11), "the first player is winded there and wants to run")
+		close(g)
+	t.check(at[0] == at[1] and at[0][0] != null, "one moment for both: %s" % [at])
+	t.check(fast[0] > 1.0 and fast[0] <= 3.1 and fast[1] >= 4.5, "winded they get away at a walk, and at a run with it: %s m/s" % [fast])
+	t.eq((gasps[0] as Array).size(), 0, "nobody gasps without Second Wind")
+	if t.eq((gasps[1] as Array).size(), 1, "its owner does once"):
+		t.check(absf(float(gasps[1][0]["t"]) - float(at[1][0]) - 0.5) < 0.2, "half a second after")
+		t.check(bool(gasps[1][0]["drew"]), "and the Groundskeeper within its hearing goes for that")
+
+func test_who_share_the_work_do_both_at_once_and_mind_each_other(t: T) -> void:
+	Bench.Sharer.minds_others = OS.get_environment("EVENING_BREAK") != "both"
+	var g := evening("way-5", 4)
+	g.share = true
+	g.begin()
+	var both := 0
+	var earning := {}
+	var read := 0
+	while g.now < 135.0 and g.step():
+		var s := g.state()
+		if s.phase != &"away" or Run.quota_reached(s):
+			continue
+		var to: Array[String] = []
+		for b: Bench.Player in g.bots:
+			if not g.at_beds.has(b.id):
+				earning[b.id] = true
+			elif b.worker != null and b.worker.goal_key.begins_with("read") and int(_bed(s, b.worker.goal_key.trim_prefix("read").to_int())["n"][Beds.MARK]) == Beds.UNREAD and g.row(b.id).status == &"ok":
+				t.check(not b.worker.goal_key in to, "second %.1f: two are for %s" % [g.now, b.worker.goal_key])
+				to.append(b.worker.goal_key)
+		both += 1 if to.size() == 2 else 0
+		read = _marks(s).values().filter(func(m: int) -> bool: return m != Beds.UNREAD).size()
+	t.check(both > 100, "two beds are gone for at once (%d ticks)" % both)
+	t.check(read >= 1, "bands are read (%d) while the pay is open" % read)
+	t.check(earning.has("c1") and earning.has("c2"), "and the first two earn")
+	t.eq(int(g.rows[0]["refused"]), 0, "without a call at the lift")
+	# Two who stand on one spot, with the nearest bed the same for both.
+	var one := Bench.Sharer.new()
+	var other := Bench.Sharer.new()
+	var at := g.row("c3").body
+	one.on_beds(g.state(), at, [], false, Bench.DT)
+	other.on_beds(g.state(), at, [one.goal_key.trim_prefix("read").to_int()], false, Bench.DT)
+	t.check(one.goal_key.begins_with("read") and other.goal_key.begins_with("read") and one.goal_key != other.goal_key, "side by side they go for two beds (%s, %s)" % [one.goal_key, other.goal_key])
+	close(g)
+	Bench.Sharer.minds_others = true
 
 func test_a_setting_is_in_force_and_the_floor_stays(t: T) -> void:
 	var laid: Array = []

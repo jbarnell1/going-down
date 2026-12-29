@@ -268,6 +268,61 @@ var hold_start := false
 ## client/hint_cues.gd at_a_job): the lines of WAITS_FOR_JOB begin only JOB_AFTER_MS after that, so that the stamp is heard.
 ## client/hint_cues.gd asks for them then, if what they are about is before the player still.
 const WAITS_FOR_JOB: Array[String] = ["hint_hide"]
+
+## LISTEN1: on the Clinic the one soft creak of a trolley that stands (client/trolley_sound.gd stand()) is the first warning
+## of it, and "Listen. Something on this floor has started to move." (LISTEN) was said over it. While a creak is to come soon, and
+## until it has rung out, that hint waits in the queue: other lines may go first, and a line being said is never cut. It
+## waits no longer than a hint lives (client/hints.gd LIFE_MS; a creak that rings then may ring out), and is left out if
+## somebody is caught meanwhile, or if the player hears one roll or first sees one from close by while it waits and it has
+## waited LISTEN_NEWS_MS (sooner, it is still news): not started, so not heard, and it may come at the next trigger.
+## With two Orderlies all of this is of either: one met before the hint came is no news, and the other's creak is awaited.
+const LISTEN := "hint_listen"
+const LISTEN_PLACE := "clinic"
+## After the creak it may wait this long for its turn.
+const LISTEN_TURN_MS := 1000
+const LISTEN_NEWS_MS := 1000
+var creak_coming := false
+var creak_rings := false
+var creak_past := false
+## How many of them this player has first seen from close by.
+var creak_seen := 0
+
+## This frame's trolleys (client/main.gd): `wheels` those of the Orderlies drawn, `at_me`: one of them is at somebody.
+func trolleys(wheels: Array, at_me: bool) -> void:
+	creak_coming = wheels.any(func(w: RefCounted) -> bool: return w.coming)
+	creak_rings = wheels.any(func(w: RefCounted) -> bool: return w.rings())
+	creak_past = at_me or wheels.any(func(w: RefCounted) -> bool: return w.level > 0.0)
+	creak_seen = wheels.filter(func(w: RefCounted) -> bool: return w.seen_close).size()
+
+func _listen_waits(moment: String) -> bool:
+	return moment == LISTEN and place == LISTEN_PLACE and (creak_coming or creak_rings)
+
+func _listen_step(now: int) -> void:
+	if place != LISTEN_PLACE:
+		return
+	for q: Dictionary in queue:
+		if str(q.moment) != LISTEN:
+			continue
+		if not q.has("until"):
+			q["until"] = int(q.expires)
+		if creak_coming and not q.has("waits_from"):
+			q["waits_from"] = now
+			q["seen"] = creak_seen
+		if q.has("waits_from") and (creak_past or creak_seen > int(q["seen"])):
+			q["known"] = true
+		if creak_rings:
+			q["expires"] = maxi(int(q.expires), now + LISTEN_TURN_MS)
+		elif creak_coming and now >= int(q["until"]):
+			q["expires"] = now   # the other one's creak is not awaited beyond that
+	_listen_drop(now, true)
+
+## The hint that has waited for a creak has nothing left to tell (`known`: only if the player knows of one of them by now).
+func _listen_drop(now: int, known := false) -> void:
+	var told := func(q: Dictionary) -> bool:
+		return str(q.moment) == LISTEN and q.has("waits_from") and (not known or q.has("known") and now - int(q["waits_from"]) >= LISTEN_NEWS_MS)
+	for q: Dictionary in queue.filter(told):
+		_log({"what": "left out", "id": q.id, "moment": q.moment, "at": now})
+	queue = queue.filter(func(q: Dictionary) -> bool: return not told.call(q))
 const JOB_AFTER_MS := 1500
 var at_a_job := false
 ## PO2: this player sits in a hide that is furniture (client/hint_cues.gd): only then is "we do not pay for furniture" dealt.
@@ -610,10 +665,12 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 				var r: Variant = e.get("result")
 				_day_took = r is Dictionary and not ((r as Dictionary).get("taken", []) as Array).is_empty()
 			"caught":
+				_listen_drop(now)
 				# MOVE3: a fall into the Ward's web ("fall") is no resident's catch: no "taken" line for it.
 				if not wiped and not downed.has(str(e.get("playerId", ""))) and e.get("fall", false) != true:
 					request("taken")
 			"downed":
+				_listen_drop(now)
 				_down[str(e.get("playerId", ""))] = str(e.get("by", ""))
 				# FT1: my own line asks for a friend: only while one is on their feet.
 				if str(e.get("playerId", "")) != my_id:
@@ -1427,6 +1484,7 @@ func update() -> void:
 				continue   # the last count is the call's, not a provoked one
 			later(str(a.id), int(a.delay))
 		_after_count.clear()
+	_listen_step(now)
 	var expired := queue.filter(func(q: Dictionary) -> bool: return q.expires <= now)
 	for q: Dictionary in expired:
 		if bool(q.get("hint", false)):
@@ -1491,6 +1549,8 @@ func update() -> void:
 		if bool(q.get("after_search", false)) and busy:
 			continue
 		if WAITS_FOR_JOB.has(str(q.moment)) and job_holds():
+			continue
+		if _listen_waits(str(q.moment)):
 			continue
 		if bool(q.get("hint", false)) and hints.may_start(str(q.moment), now, place, busy, count_ctx) != "":
 			continue

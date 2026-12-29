@@ -5,10 +5,12 @@
 #   (the switches are the home server's own: server/run-on-host.sh)
 #
 # runs, from   seeds ev-<from> to ev-<from+runs-1>; `seed` changes the word before the number
-# crews, bots (careful,new,passing), jobs (1,0)   each combination is one run for each seed
+# crews, bots (careful,new,passing,sharing), jobs (1,0)   each combination is one run for each seed
 # wind         who owns Second Wind: one (the first player) or all; tune=<setting>:<value>,...   live settings as if set before the
 #              start; tune_from=<second>   only from then on (1: on a floor laid as without them); lead12=1 alone on the Annex the Temp is led round as for 12 s at the second desk whatever the setting says.
-#              breath=1   the new crew is winded in its runs as the host has it (evening_bench.gd `breath`; wind= turns it on)
+#              save=<metres>   whoever owns Second Wind keeps it for an escape: not used while earning, and only with the resident hunting this near
+#              escape=<metres>   no evening but a trial: ends 30 s after the hunting resident came that near the first player, whose tank is emptied there and who runs
+#              breath=0   only to play evenings of before 29 December 2026 again: the new crew ran on though the host had it winded
 #              him=<metres>   the passing crew goes to a bed only with the resident further off than this (7)
 #              sight=<metres>   how far off the passing crew notices a bay (7)
 #              nudge=<seconds>   the first player stands still that long, 20 s after the doors open, and nothing else is changed.
@@ -115,7 +117,10 @@ func _one(seed: String, n: int, kind: String, jobs: int, a: Dictionary, tap: Ben
 		g.tune[StringName(pair.get_slice(":", 0))] = float(pair.get_slice(":", 1))
 	g.tune_from = float(a.get("tune_from", "0"))
 	g.lead_as_12 = a.has("lead12")
-	g.breath = a.has("breath")
+	g.breath = str(a.get("breath", "1")) != "0"
+	g.escape = float(a.get("escape", "0"))
+	g.share = kind == "sharing"
+	g.wind_saved = float(a.get("save", "0"))
 	g.him_off = float(a.get("him", str(Bench.Passing.HIM_PAY)))
 	g.bed_sight = float(a.get("sight", str(Bench.Passing.SEES)))
 	g.nudge = float(a.get("nudge", "0"))
@@ -144,4 +149,4 @@ func _one(seed: String, n: int, kind: String, jobs: int, a: Dictionary, tap: Ben
 			print("   %s: %d ticks, %.2f ms, worst %.1f" % [k, g.tick_us[k][0], g.tick_us[k][1] / 1000.0 / g.tick_us[k][0], g.tick_us[k][2] / 1000.0])
 	for f in g.faults:
 		print("   ", Bench.Whole.Game.fault_line(f))
-	return {"seed": seed, "crew": n, "bots": kind, "jobs": jobs, "wind": g.wind, "tune": str(a.get("tune", "")), "tune_from": g.tune_from, "lead12": g.lead_as_12, "nudge": g.nudge, "breath": g.breath, "him": g.him_off, "sight": g.bed_sight, "ended": g.ended, "minutes": snappedf(g.on_floors / 60.0, 0.01), "wipes": g.wipes, "rows": g.rows, "days": g.day_rows, "ms": ms, "seconds": snappedf(g.now, 0.1), "faults": g.faults, "host_worst": g.host_worst, "no_way": g.no_way}
+	return {"seed": seed, "crew": n, "bots": kind, "jobs": jobs, "wind": g.wind, "tune": str(a.get("tune", "")), "tune_from": g.tune_from, "lead12": g.lead_as_12, "nudge": g.nudge, "save": g.wind_saved, "escape": g.escape, "breath": g.breath, "him": g.him_off, "sight": g.bed_sight, "ended": g.ended, "minutes": snappedf(g.on_floors / 60.0, 0.01), "wipes": g.wipes, "rows": g.rows, "days": g.day_rows, "ms": ms, "seconds": snappedf(g.now, 0.1), "faults": g.faults, "host_worst": g.host_worst, "no_way": g.no_way}
