@@ -589,7 +589,8 @@ const ROWS: Array = [
 	[&"danger.signatures.loud", &"danger_signatures", "A STAMP CARRIES", "how far a resident that hunts by sound hears it (the Temp does not)", "m", 8.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
 	# END signatures rows
 	# DANGER borrowed_light rows (BL1: not a danger, the Reactor's required job; sim/dangers/borrowed_light.gd)
-	[&"danger.borrowed_light.hold", &"danger_borrowed_light", "A LEVER TAKES", "with F held", "s", 1.5, 0.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.borrowed_light.hold", &"danger_borrowed_light", "THE NEAR LEVER TAKES", "between A and B, with F held", "s", 1.5, 0.5, 5.0, 0.1, &"now", &"DG", F],
+	[&"danger.borrowed_light.hold_far", &"danger_borrowed_light", "THE FAR LEVER TAKES", "between B and C, with F held", "s", 0.8, 0.5, 5.0, 0.1, &"now", &"DG", F],
 	[&"danger.borrowed_light.from", &"danger_borrowed_light", "FROM THE REACTOR'S VISIT", "1 is the first Reactor of a run", "", 2.0, 1.0, 9.0, 1.0, &"floor", &"DG", W],
 	# END borrowed_light rows
 	# DANGER lens_lock rows (PZ1: not a danger, a locked cabinet; sim/dangers/lens_lock.gd)
@@ -883,7 +884,7 @@ const WIRED_IDS: Array[StringName] = [
 	&"danger.signatures.slack", &"danger.signatures.warm", &"danger.signatures.stamp", &"danger.signatures.wet", &"danger.signatures.loud",
 	# END signatures wired
 	# DANGER borrowed_light wired
-	&"danger.borrowed_light.hold", &"danger.borrowed_light.from",
+	&"danger.borrowed_light.hold", &"danger.borrowed_light.hold_far", &"danger.borrowed_light.from",
 	# END borrowed_light wired
 	# DANGER lens_lock wired
 	&"danger.lens_lock.pay", &"danger.lens_lock.stuck", &"danger.lens_lock.buzz_loud", &"danger.lens_lock.scrape_loud", &"danger.lens_lock.from",

@@ -16,8 +16,8 @@
 #   n = [INDEX: 0 or 1, HOUSE, BEFORE: seconds cranked when the state began, TOTAL: how many it takes, LIT_AT: host time its lamp
 #        came on]. How far it is follows from the state, since and n (cranked): the same on every screen.
 #
-# F asks with the inventory request "lock" and a number, FIRST + INDEX. It is held. Whoever looks at the crank has it under F, also
-# where a door, a winch or a hide is in reach as well (has_f): the look says which is meant.
+# F asks with the inventory request "lock" and a number, FIRST + INDEX. It is held; the screen asks again while it is kept down and
+# nobody turns the crank, so a second hand goes on where the first lets go. Whoever looks at the crank has it under F, also where a door, a winch or a hide is in reach as well (has_f): the look says which is meant.
 #
 # A crank is loud where the one who turns it stands, and that is all the Rigger learns of any of this: he hears it as he hears
 # every noise (net/host.gd, sim/ward/state.gd hear_loud). The bells ring for the crew alone.
@@ -68,9 +68,10 @@ const VIEW_UP := 60.0
 const FLOOR_NEAR := 0.6
 ## A hand off F no longer than this is still on it.
 const OFF := 0.2
-## A crank is heard once it has gone round this long, and again every so many seconds of cranking.
+## A crank is heard once it has gone round this long, and again each time it has gone round as long as a whole crank takes by default: one
+## crank is one noise, and one that the host has set longer (danger.wrong_address.crank) makes one for every so many seconds of it.
 const LOUD_FROM := 0.3
-const LOUD_EVERY := 1.5
+const LOUD_EVERY := CRANK
 ## Placement: where somebody stands to crank, from the wall; from where the web hangs and from the call button; from the
 ## counterweight's ends.
 const STAND := 0.75
@@ -280,7 +281,8 @@ func step(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 				ask.set_state(rec, &"lit")
 		&"lit":
 			for w in k.players:
-				if w.press == FIRST + int(n[INDEX]) and may_crank(rec, w, k):
+				# (F still down: a request that comes late turns nothing with nobody's hand on it.)
+				if w.press == FIRST + int(n[INDEX]) and w.use and may_crank(rec, w, k):
 					rec["k"]["hold"] = [w.id, k.t]
 					ask.set_state(rec, &"turning")
 					ask.cue(rec, &"crank", _body(rec))

@@ -14,19 +14,21 @@
 #   the flap     on a wall, yaw facing out of it. still -> swing (since: when the ball came; on every screen it claps on by that
 #                time) -> still, once the elbow is out of its tray or `swing` seconds are over. An empty tray calls nobody.
 #   the elbow    home (in the flap's tray) -> carried -> lying (where its carrier was found, fell, left the game, or last stood
-#                before they got into a hide or the lift) -> carried ... -> set. n = [tag() of who has it; lying: 1 while somebody
-#                sits in a hide by it (HUSHED), else 0]. Never lost: it lies only where somebody stood, and calls from there.
+#                before they got into the lift) -> carried ... -> set. n = [tag() of who has it; lying: 1 while somebody sits in a
+#                hide by it (HUSHED), else 0]. Never lost: it lies only where somebody stood, and calls from there.
 #
 # F asks with the inventory request "lock" and a number: BALL, FIT and HAND are held (PUSH, SET and HAND_FOR seconds, Who.use),
 # TAKE is a press.
 #
-# HAND TO HAND (MP1c). Whoever stands within arm's reach of its carrier can take it from them, so nobody who stops playing keeps
-# it from the crew. And it goes into no hide and not into the lift: it stays on the floor before them.
+# HAND TO HAND (MP1c, MP1d). Whoever stands within arm's reach of its carrier can take it from them, so nobody who stops playing
+# keeps it from the crew. Whoever hides keeps it with them, and a friend who stands before that hide can take it out of there,
+# without a sound, and the one inside stays hidden; but not in a count: then F before a hide only ever hides, and neither the ball
+# nor the gap can be worked before the count is over. It does not go into the lift: it stays on the floor before it.
 #
 # WHAT IT COSTS. The ball that falls is a noise of `ball` in 100 of the Minder's bar, by the bar's own rule and blamed on who
 # sent it, as every toy's (Asks.work); the last one is a toy's ball. While a count runs neither the ball nor the gap can be worked;
 # a ball on its way lands. The elbow can be taken up at any time. Nothing here is told where the Minder is, and nothing here
-# tells it anything: not that the elbow lies before a hide either.
+# tells it anything: not that it is in a hide, nor that a friend takes it out of there.
 #
 # WHERE (place): any toy's kind of wall (Toys.spots_in: a hide near enough to run to in the time to hide, none at hand, off the
 # doors, stairs and squeakers), on the frame's upper deck; where that has none, in one of the crawl dens below. Far from the lift
@@ -36,6 +38,7 @@ extends "res://sim/dangers/kind.gd"
 const Floor = preload("res://sim/floor.gd")
 const Move = preload("res://sim/move.gd")
 const Settings = preload("res://sim/settings.gd")
+const Seek = preload("res://sim/seek.gd")
 const Reach = preload("res://sim/dangers/reach.gd")
 const Toys = preload("res://sim/dangers/playthings.gd")
 
@@ -216,13 +219,18 @@ static func _placed(rec: Dictionary, thing: int, from: Vector3, slack: float) ->
 		return false
 	return str(rec["state"]) == "lying" or (Basis(Vector3.UP, float(rec["yaw"])).inverse() * (from - at)).z > 0.0
 
+## Whether somebody whose feet are at `from` stands before the hide a friend sits in: where F would get them into it.
+static func _at_opening(front: Vector3, from: Vector3, slack: float) -> bool:
+	return Vector2(front.x - from.x, front.z - from.z).length() <= Seek.HIDE_REACH + slack and absf(front.y - from.y) <= HAND_UP
+
 ## Whether somebody whose feet are at `from` can reach the hands of a friend whose feet are at `to`.
 static func _at_hand(to: Vector3, from: Vector3, slack: float) -> bool:
 	return Vector2(to.x - from.x, to.z - from.z).length() <= TAKE_FROM + slack and absf(to.y - from.y) <= HAND_UP
 
 ## The thing a player `id` looking so from `eye` (on storey `level`) would work, or -1: the one nearest the middle of the view.
-## `carrier`: the feet of the friend who has the elbow, as the screen draws them, or null.
-static func aimed(parts: Dictionary, id: String, eye: Vector3, level: int, yaw: float, pitch: float, carrier: Variant = null) -> int:
+## `carrier`: the feet of the friend who has the elbow, as the screen draws them, or null; `front`: the spot before the hide that
+## friend sits in, or null.
+static func aimed(parts: Dictionary, id: String, eye: Vector3, level: int, yaw: float, pitch: float, carrier: Variant = null, front: Variant = null) -> int:
 	var best := -1
 	var best_off := INF
 	for thing: int in [BALL, FIT, TAKE, HAND]:
@@ -230,7 +238,8 @@ static func aimed(parts: Dictionary, id: String, eye: Vector3, level: int, yaw: 
 			continue
 		var rec := _holder(parts, thing)
 		if thing == HAND:
-			if not carrier is Vector3 or not _at_hand(carrier, eye - Vector3(0, EYE, 0), 0.0):
+			var feet := eye - Vector3(0, EYE, 0)
+			if not carrier is Vector3 or not (_at_opening(front, feet, 0.0) if front is Vector3 else _at_hand(carrier, feet, 0.0)):
 				continue
 		elif int(rec["level"]) != level or not _placed(rec, thing, eye, 0.0):
 			continue
@@ -263,18 +272,24 @@ static func may_work(parts: Dictionary, thing: int, w: Api.Who, k: Api.Tick) -> 
 		return false
 	return not Reach.refused(k, at + Vector3(0, 0.2, 0), w.body)
 
-## From the hands of whoever has it, where the host has them now.
+## From the hands of whoever has it, where the host has them now; out of a hide through its opening, and not in a count.
 static func _may_hand(elbow: Dictionary, w: Api.Who, k: Api.Tick) -> bool:
 	var other := k.who(str(elbow["k"]["who"]))
 	if other == null or other.body == null:
 		return false
 	var to := Vector3(other.body.x, other.body.y, other.body.z)
-	if not _at_hand(to, Vector3(w.body.x, w.body.y, w.body.z), HAND_SLACK):
+	var from := Vector3(w.body.x, w.body.y, w.body.z)
+	var through := to
+	if other.hidden:
+		through = Vector3(other.front.x, other.front.y, other.front.z)
+		if k.counting or not _at_opening(through, from, REACH_SLACK):
+			return false
+	elif not _at_hand(to, from, HAND_SLACK):
 		return false
 	var d := Vector2(to.x - w.body.x, to.z - w.body.z)
 	if d.length() > 0.5 and absf(angle_difference(w.yaw, atan2(-d.x, -d.y))) > deg_to_rad(80.0):
 		return false
-	return not Reach.refused(k, to + HANDS, w.body)
+	return not Reach.refused(k, through + HANDS, w.body)
 
 # --- the rules ------------------------------------------------------------------------------------------
 
@@ -359,13 +374,15 @@ func _step_elbow(rec: Dictionary, parts: Dictionary, k: Api.Tick, ask: Api.Asks)
 		rec["n"][0] = HUSHED if k.players.any(_sits_by.bind(rec)) else 0
 	for w in k.players:
 		if (w.press == TAKE and may_work(parts, TAKE, w, k)) or _takes_over(rec, parts, w, k):
+			var had := k.who(str(rec["k"]["who"]))
 			rec["k"]["who"] = w.id
 			rec["k"]["at"] = _floor_under(k, w.body, _body_at(rec) if str(rec["state"]) == "home" else rec["k"]["at"])
 			rec["k"]["seen"] = k.t
 			rec["k"]["hands"] = {}
 			rec["n"][0] = tag(w.id)
 			ask.set_state(rec, &"carried")
-			ask.cue(rec, &"take", w.body)
+			if had == null or not had.hidden:   # out of a hide it goes without a sound
+				ask.cue(rec, &"take", w.body)
 			return
 
 static func _sits_by(w: Api.Who, rec: Dictionary) -> bool:
@@ -401,13 +418,15 @@ static func _floor_under(k: Api.Tick, b: Move.Body, other: Move.Body) -> Move.Bo
 	return Move.Body.make(b.x, b.z, b.level, Move.feet_height(k.plan, b.level, b.x, b.z)) if Floor.is_walkable(k.plan, c.level, c.x, c.y) else other
 
 ## The carrier: where they last stood on open floor (never the inside of a hide or of the lift). There the elbow stays when they
-## are found, fall, leave the game or are not heard from, and, laid down quietly, when they are in a hide or in the lift.
+## are found, fall, leave the game or are not heard from, and, laid down quietly, when they are in the lift. In a hide they keep it.
 static func _keep(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	var own: Dictionary = rec["k"]
 	var w := k.who(str(own["who"]))
 	if w != null and w.up:
 		own["seen"] = k.t
-		if not w.hidden and not w.aboard:
+		if w.hidden:
+			return
+		if not w.aboard:
 			own["at"] = _floor_under(k, w.body, own["at"])
 			return
 	elif w != null and not (w.down or w.out or w.pinned) and k.t - float(own["seen"]) < SILENT:

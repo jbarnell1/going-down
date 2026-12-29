@@ -12,6 +12,7 @@ const Places = preload("res://sim/places.gd")
 const Run = preload("res://sim/run.gd")
 const Session = preload("res://net/session.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
+const Ward = preload("res://sim/ward/state.gd")
 
 ## What the home server starts with (net/host_rules.gd test_on).
 const Switches = preload("res://tests/server_switches.gd")
@@ -173,3 +174,34 @@ func _sees(t: T, g: Whole.Game, kind: String, words: String, spoil: Callable) ->
 	for i in range(before, g.faults.size()):
 		found = found or (g.faults[i].kind == kind and str(g.faults[i].text).contains(words))
 	t.check(found, "the %s check sees it (%s)" % [kind, words])
+
+## A Ward with a friend in the web, and a bot that only notes where it wants to go.
+class WebGame extends Whole.Game:
+	var w: Ward = null
+	func ward() -> Ward:
+		return w
+
+class WebBot extends Whole.Bot:
+	var asked := Vector3.INF
+	func _ward_go(to: Vector3, _d := 0.5) -> bool:
+		asked = to
+		return false
+
+func test_the_way_to_a_friend_in_the_web_ends_on_the_ground_under_it(t: T) -> void:
+	var g := WebGame.new("web", 2, false)
+	g.w = Ward.new(183025961, {"version": 2, "spread": 1.1, "rise": 1.5, "lift_clear": true, "homes": 1, "stairs": 1})
+	g.w.phase = &"away"
+	g.w.webbed["c2"] = {"point": 0, "caughtAt": 0.0, "hangAt": 0.0, "said": false}
+	var under: Vector3 = g.w.hang_points[0].at
+	var b := WebBot.new(g, null, "c1", 0)
+	b.ward = Whole.WardWalk.new(1, [])
+	b.ward.model = g.w
+	# A little more than the route's GOAL_RISE above the ground there, as on an exchange's step.
+	b.body = Move.Body.make(under.x + 12.0, under.z, 0, under.y + Whole.WardRoute.GOAL_RISE + 0.003)
+	var s := Run.RunState.new()
+	s.phase = &"away"
+	b._ward(s, {})
+	t.check(b.asked != Vector3.INF, "not vacuous: it sets out for the friend")
+	t.check(Vector2(b.asked.x - under.x, b.asked.z - under.z).length() < 0.01 and absf(b.asked.y - under.y) < 0.01,
+		"to the ground under the web, not to its own height there: asked %s, the ground %s, itself %.3f up" % [b.asked, under, b.body.y])
+	b.g = null

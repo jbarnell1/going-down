@@ -149,6 +149,49 @@ func test_a_call_refused_with_a_job_open_says_what_is_true(t: T) -> void:
 	t.check(_heard(c, "hint_call_dead").is_empty(), "and goes when the job is done first")
 	c.free()
 
+## EV1: the quota's own line says that the car may be called; the words under it do not say it again.
+func test_the_job_done_does_not_say_twice_that_the_car_may_be_called(t: T) -> void:
+	var JobView := preload("res://client/job_view.gd")
+	var seen := {}
+	for i in 30:
+		var words: Array = JobView.SAID.values()[i % 5]
+		var a := _make("job-done-%d" % i)
+		a.job_done_said(words[1])
+		_wait(a, 200)
+		var said: String = a.shown()
+		seen[str(a.current.get("id", ""))] = true
+		t.check(said.begins_with("Quota met!") or said.begins_with("That is quota"), "the quota's line: %s" % said)
+		t.check(said.contains(str(words[1]).get_slice(".", 0) + "."), "and which job is done: %s" % said)
+		t.eq(said.to_lower().count("call"), 2 if str(words[1]).begins_with("The call line") else 1, "calling the car is said once: %s" % said)
+		a.free()
+	t.eq(seen.size(), 3, "all three of the quota's lines were heard: %s" % [seen.keys()])
+	# No recording to say it: the whole of the words.
+	var b := _make("no-voice")
+	b.by_moment.erase("quota")
+	b.job_done_said(JobView.DONE_CALL)
+	_wait(b, 1500)
+	t.check(b.shown().contains(JobView.DONE_CALL), "without a voice the words say it themselves: %s" % b.shown())
+	b.free()
+
+## EV1: the day and the floor paid in one tick with the floor's job open: no car comes, so the line that says BANK and DOWN are
+## open is not said, and what is written is two rows.
+func test_the_day_met_with_the_job_open_opens_nothing(t: T) -> void:
+	for job_open: bool in [true, false]:
+		var a := _make("day-job-%s" % job_open)
+		a.day_lock_on = true
+		a.place = "annex"
+		a.job_missing = job_open
+		a.on_events([{"type": "quotaMet", "t": 30.0, "depth": 3, "earned": 841, "needed": 840},
+			{"type": "dayMet", "t": 30.0, "earned": 841, "quota": 800}], 3, {"needed": 840, "earned": 841})
+		_wait(a, 1000)
+		var said: String = a.shown()
+		t.eq(str(_heard(a, "day_met").get("id", "")), "day_met_3" if job_open else "day_met_1", "job open %s: which line" % job_open)
+		t.eq(said.contains("BANK") or said.contains("CALL"), not job_open, "job open %s: BANK and the call are named only when they work: %s" % [job_open, said])
+		t.eq(said.contains("THE REQUIRED JOB IS NOT DONE."), job_open, "job open %s: and what is missing: %s" % [job_open, said])
+		if job_open:
+			t.eq(said.count("\n"), 1, "two rows: %s" % said)
+		a.free()
+
 func test_the_ward_quota_met_says_nothing_about_calling(t: T) -> void:
 	var a := _make("ward-quota")
 	a.late_floor = "ward"

@@ -490,6 +490,59 @@ func test_the_piece_on_the_floor_calls(t: T) -> void:
 	t.eq((run.call(false) as Array)[1], 0, "in a hand it is quiet")
 	v.free()
 
+## BL1c: F that did not go down there fills no bar: brought along by a look, or the one that took the piece, now at the gap. Looked
+## away from a friend's hands and back, the host is asked again and the bar begins with that.
+func test_a_bar_has_a_press_behind_it(t: T) -> void:
+	var rig := Prop.Rig.new("mp1-view", 1)
+	rig.out_of_car()
+	var v := _show(rig)
+	var on := func(look: Dictionary, secs: float) -> Array:
+		v.look = look
+		_update(v, rig)
+		v.update(Dangers.block(rig.s), v.ht + secs, null, 0.05)
+		return [v.press, snappedf(v.press_fill, 0.01), v.press_again and v.here]
+	v.look = {}
+	_update(v, rig)
+	v.f_told = true
+	v.holding = true
+	v.went_down()
+	t.eq(on.call(_look(rig, Rules.BALL), Rules.PUSH), [Rules.BALL, 0.0, false], "F from elsewhere at the lever")
+	v.holding = false
+	on.call(_look(rig, Rules.BALL), 0.0)
+	v.holding = true
+	v.went_down()
+	t.eq(on.call(_look(rig, Rules.BALL), Rules.PUSH * 0.5), [Rules.BALL, 0.5, false], "F at the lever")
+	v.holding = false
+	on.call(_look(rig, Rules.TAKE), 0.0)
+	v.holding = true
+	v.went_down()
+	rig.take("p0")
+	t.eq(on.call(_look(rig, Rules.FIT), Rules.SET), [Rules.FIT, 0.0, false], "the F that took it does not fit it")
+	v.holding = false
+	on.call(_look(rig, Rules.FIT), 0.0)
+	v.holding = true
+	v.went_down()
+	on.call(_look(rig, Rules.FIT), 0.3)
+	# A glance aside is none; longer, and it is asked for anew.
+	v.look = {}
+	v.update(Dangers.block(rig.s), v.ht + 0.1, null, 0.05)
+	v.look = _look(rig, Rules.FIT)
+	v.update(Dangers.block(rig.s), v.ht + 0.1, null, 0.05)
+	t.eq([v.here, v.press_again], [true, false], "a glance aside")
+	v.look = {}
+	v.update(Dangers.block(rig.s), v.ht + 0.1, null, 0.05)
+	v.update(Dangers.block(rig.s), v.ht + 0.4, null, 0.05)
+	v.look = _look(rig, Rules.FIT)
+	v.update(Dangers.block(rig.s), v.ht + 0.1, null, 0.05)
+	t.eq([v.here, v.press_again, v.press_fill], [true, true, 0.0], "longer: it is asked for again")
+	v.update(Dangers.block(rig.s), v.ht + 1.0, null, 0.05)
+	t.eq(v.press_fill, 0.0, "no bar before that")
+	v.asked()
+	v.update(Dangers.block(rig.s), v.ht + 0.01, null, 0.05)
+	v.update(Dangers.block(rig.s), v.ht + Rules.SET * 0.5, null, 0.05)
+	t.check(absf(v.press_fill - 0.5) < 0.01 and not v.press_again, "and with it the bar (%.2f)" % v.press_fill)
+	v.free()
+
 ## MP1c: what F says at a friend who carries it, its bar, and what goes first.
 func test_from_a_friends_hands(t: T) -> void:
 	var rig := Prop.Rig.new("mp1-hand", 2)
@@ -525,6 +578,11 @@ func test_from_a_friends_hands(t: T) -> void:
 	v.counting = false
 	_update(v, rig)
 	t.eq(v.press, Rules.HAND, "(with no count it is the piece)")
+	t.check(not v.tap_hides, "a full hide: F is the piece's alone")
+	v.room_here = true
+	_update(v, rig)
+	t.eq([v.press_prompt, v.press, v.tap_hides], [View.HIDE_OR_HAND, Rules.HAND, true], "one with room: a tap hides, and the line says both")
+	v.room_here = false
 	v.at_hide = false
 	for row: Array in [[look.call(PI), "looking away"], [look.call(0.0, 0.6), "too far"], [{}, "while they can work nothing"]]:
 		v.look = row[0]
@@ -539,6 +597,54 @@ func test_from_a_friends_hands(t: T) -> void:
 	var main := FileAccess.get_file_as_string("res://client/main.gd")
 	var order := [main.find("prompt = down_view.prompt"), main.find("prompt = dangers_view.press_prompt"), main.find("elif inv_view.f_op == \"give\"")]
 	t.check(order[0] >= 0 and order[0] < order[1] and order[1] < order[2], "helping, then the piece, then giving: %s" % str(order))
+
+## MP1d: the friend sits in a hide with it: F held where one gets in takes it out; in a count F there is the hide's.
+func test_out_of_a_friends_hide(t: T) -> void:
+	var rig := Prop.Rig.new("mp1-hand", 2, {}, true)
+	rig.out_of_car()
+	rig.take("p0")
+	var kinds := {}
+	for h in Prop.Playroom.hides(rig.s.plan, rig.s.plan.seed):
+		if kinds.has(h.kind):
+			continue
+		kinds[h.kind] = true
+		Prop._at_hide(rig, "p0", h)
+		rig.tick(2)
+		Prop._climb(rig, "p0")
+		if not t.check(rig.sp("p0").phase == &"inside", "(in the %s)" % h.kind):
+			continue
+		var v := _show(rig, "p1")
+		var body := Node3D.new()
+		v.add_child(body)
+		var o: Move.Body = rig.at["p0"][0]
+		body.global_position = Vector3(o.x, o.y, o.z)
+		v.figures = {"p0": {"view": body}}
+		var f := Prop.Seek.hide_front_body(rig.s.plan, h)
+		v.fronts = {"p0": Vector3(f.x, f.y, f.z)}
+		var got: Array = []
+		for row: Array in [[0.0, 0.0, false, false], [0.0, 0.0, true, false], [0.0, 0.0, true, true], [0.0, PI, true, false], [1.4, 0.0, false, false], [1.05, 0.0, false, false]]:
+			Prop._at_hide(rig, "p1", h, row[0])
+			var b: Array = rig.at["p1"]
+			v.look = {"at": Vector3(b[0].x, b[0].y + EYE, b[0].z), "yaw": b[1] + row[1], "pitch": -0.4, "level": b[0].level}
+			v.at_hide = row[2]
+			v.room_here = row[2] and h.capacity > 1
+			v.counting = row[3]
+			_update(v, rig)
+			got.append(v.press_prompt)
+			if got.size() == 1:   # and creeping, as one does on this floor
+				v.look["at"] += Vector3(0, 1.13 - EYE, 0)
+				_update(v, rig)
+				t.eq(v.press_prompt, got[0], "%s: creeping too" % h.kind)
+		t.eq(got, [View.HAND, View.HIDE_OR_HAND if h.capacity > 1 else View.HAND, "", "", "", View.HAND], "%s: before it, with F for the hide too, in a count, looking away, too far, a step back" % h.kind)
+		v.free()
+		Prop._climb(rig, "p0")
+	t.check(kinds.size() >= 5, "every kind of hide (%s)" % str(kinds.keys()))
+	t.eq([View.HIDE_OR_HAND, View.HAND], ["TAP F  HIDE    HOLD F  TAKE PIECE", "HOLD F  TAKE PIECE"], "a tap is said only where there is one")
+	var hud := Hud.new()
+	hud.size = Vector2(640, 360)
+	var wide := float(PixelFont.width(View.HIDE_OR_HAND)) * float(hud._scale())
+	t.check(wide + 8.0 * float(hud._scale()) <= 640.0, "one row in the smallest window (%.0f of 640 px)" % wide)
+	hud.free()
 
 ## S1: in a count F before a hide is the hide's, also with the piece lying there.
 func test_in_a_count_the_hide_goes_first(t: T) -> void:

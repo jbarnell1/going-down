@@ -486,6 +486,9 @@ func _wait_words(rec: Dictionary, form: Dictionary) -> String:
 	var left := Rules.wet_left(form, float(base.get("ht")))
 	return WARMING if left > 0.0 and left > Rules.warm_left(rec, float(base.get("ht"))) else FIND
 
+func bar_from_press() -> bool:
+	return true
+
 func press_fill_of(rec: Dictionary, holding: bool) -> float:
 	if part == "form":
 		return -1.0

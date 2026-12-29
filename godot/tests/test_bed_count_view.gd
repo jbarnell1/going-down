@@ -90,6 +90,27 @@ func test_the_words_at_each_thing(t: T) -> void:
 			t.eq(ask.call(reg, Vector3(0, 1.6, 1.0), Rules.BOOK), [View.READ_BOOK, Rules.REGISTER, false], "at the register")
 			b.free()
 
+## BL1c: the F that drew the curtain reads no band: no bar until it goes down again.
+func test_the_f_that_drew_the_curtain(t: T) -> void:
+	var rec := _bed(&"drawn", [1, 0, 0, 0, 0, 1])
+	var b := _base([rec, _reg()])
+	b.look = _look(rec, Vector3(0, 1.6, Bay.DEEP + 0.5), Vector3(0, 1.4, 1.0))
+	b.holding = true
+	b.update({"r": [rec, _reg()]}, 20.0, null, 0.016)
+	t.eq(b.press_prompt, View.DRAW, "F down at the curtain")
+	rec = _bed(&"open", [1, 0, 0, 0, 1, 1], 20.1)
+	b.look = _look(rec, Vector3(Bay.HALF + 0.45, 1.6, 1.15), Vector3(0.36, 0.78, 1.12))
+	var at := 21.0
+	for down: bool in [true, false, true]:
+		b.holding = down
+		for more: float in [0.1, Rules.READ * 0.5]:
+			at += more
+			b.update({"r": [rec, _reg()]}, at, null, 0.016)
+		if at < 21.1 + Rules.READ:
+			t.eq([b.press_prompt, b.press_fill, b.press_again], [View.READ_BAND, 0.0, false], "F still down: no bar on the band")
+	t.check(b.press_prompt == View.READ_BAND and absf(b.press_fill - 0.5) < 0.01, "a new press fills it (%.2f)" % b.press_fill)
+	b.free()
+
 ## MP1c: the bar is full when the host is satisfied, whatever its live setting.
 func test_the_bar_follows_the_hosts_setting(t: T) -> void:
 	var rec := _bed(&"open", [1, 0, 0, 0, 1, 1])

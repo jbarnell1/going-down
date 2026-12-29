@@ -647,7 +647,8 @@ static func _tick(c: Ctx, inputs: Array[Run.PlayerInput], dt: float) -> Api.Tick
 		w.pinned = d.pins.has(p.id)
 		w.aboard = p.aboard
 		w.up = p.status == &"ok" and inp != null and not w.pinned
-		w.hidden = _hidden(s, p.id)
+		w.front = _hidden_at(s, p.id)
+		w.hidden = w.front != null
 		var fm: Variant = d.fx.get(p.id + "|move")
 		if fm is Dictionary:
 			w.held_until = float(fm["until"])
@@ -657,16 +658,17 @@ static func _tick(c: Ctx, inputs: Array[Run.PlayerInput], dt: float) -> Api.Tick
 		k.players.append(w)
 	return k
 
-static func _hidden(s: Run.RunState, id: String) -> bool:
+## The spot before the hide `id` sits in, or null.
+static func _hidden_at(s: Run.RunState, id: String) -> Move.Body:
 	if s.hiding != null:
-		var h: Variant = Run.Hiding.player_of(s.hiding, id)
+		var h: Run.Hiding.HidePlayer = Run.Hiding.player_of(s.hiding, id)
 		if h != null and h.phase == &"inside":
-			return true
+			return Run.Hiding.front_body(s.hiding, Run.Hiding.hide_of(s.hiding, h.hide))
 	if s.seek != null:
-		var sp: Variant = Run.Seek.player_of(s.seek, id)
+		var sp: Run.Seek.SeekPlayer = Run.Seek.player_of(s.seek, id)
 		if sp != null and sp.phase == &"inside":
-			return true
-	return false
+			return Run.Seek.hide_front_body(s.seek.floor.plan, s.seek.floor.hide_by_id[sp.hide])
+	return null
 
 ## Up players other than `except`: on their feet with nothing holding them, out of the car, and (DG0R4) sending input
 ## this tick, as Api.Who.up: a player who has dropped off is not someone who can come and help.

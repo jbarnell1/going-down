@@ -378,6 +378,13 @@ func _press(rec: Dictionary, look: Dictionary) -> Array:
 		return []
 	return [{"quiet": STRIKE, "struck": WAIT}.get(state, HANG), Rules.thing_of(rec)]
 
+func bar_from_press() -> bool:
+	return true
+
+## The needle is there to be read first.
+func press_waits() -> bool:
+	return false
+
 func press_fill_of(rec: Dictionary, holding: bool) -> float:
 	var state := str(rec["state"])
 	if not holding or state == "struck":

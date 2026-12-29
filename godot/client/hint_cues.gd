@@ -13,7 +13,7 @@
 #   hint_quiet_needle    120 s on a floor, nothing earned there, an instrument raised at least once
 #   hint_hide            the prompt of a hide that is furniture shows on your screen (not on the Playroom), and nothing is
 #                        being worked by hand (announcer.gd job_holds): it waits for that
-#   hint_hide_idle       25 s in a hide with no count running
+#   hint_hide_idle       25 s in a hide with no count running, the floor's pay short and no car called
 #   hint_play_no_run     you sprint during a Playroom search (after the crew's own first one)
 #   hint_last_miss       a new day with two misses this night
 #   hint_floor_not_day   the floor quota is met ("quotaMet") while the host says the day is locked (FD3)
@@ -25,6 +25,7 @@
 extends RefCounted
 
 const DayView = preload("res://client/day_view.gd")
+const FloorQuota = preload("res://client/quota_view.gd")
 const Floor = preload("res://sim/floor.gd")
 const Sight = preload("res://sim/sight.gd")
 
@@ -203,7 +204,8 @@ func update(ann: Announcer, s: Dictionary, latest: Variant, quota: Variant, car_
 	var inside := my_seek is Dictionary and str((my_seek as Dictionary).get("phase", "")) == "inside"
 	var counting := str(ann.count_ctx.get("phase", "")) in ["hide", "seek"]
 	ann.in_furniture = inside and is_furniture(str((s.get("hideCam", {}) as Dictionary).get("kind", "")), place)
-	if inside and not counting:
+	# EV1: "the quota is out there": only while it is. With the floor paid or the car on its way, waiting in a hide is right.
+	if inside and not counting and phase == "away" and not FloorQuota.floor_met(quota):
 		if _hide_since < 0:
 			_hide_since = now
 		if now - _hide_since >= int(HIDE_IDLE_S * 1000.0):

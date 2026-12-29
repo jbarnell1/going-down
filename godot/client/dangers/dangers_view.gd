@@ -39,17 +39,40 @@ var counting := false
 var searching := false
 var hidden := false
 ## MP1c: whether F would get the local player into a hide here, and the run's live settings as this client has them, null for
-## none (set by client/main.gd each frame).
+## none (set by client/main.gd each frame). MP1d: whether that hide has room for them, and the spot before the hide each friend
+## sits in (id -> Vector3).
 var at_hide := false
+var room_here := false
+var fronts := {}
 var tuning: Variant = null
 ## PZ1: the thing F would work this frame: its prompt ("" for none) and its number (-1), from a kind's press_of.
 var press_prompt := ""
 ## AX1: the other players' figures (client/others_view.gd figures), for a view that puts something in their hands.
 var figures := {}
 var press := -1
+## MP1d: set by a kind's press_of: F held is this thing's, but only tapped it gets into the hide before the player.
+var tap_hides := false
 ## PZ3: whether F is down (set by client/main.gd each frame), and how full that prompt's bar is (-1: it has none).
 var holding := false
 var press_fill := -1.0
+## WA1c: whether F kept down on it asks for it again (kind_view.gd press_again_of).
+var press_again := false
+## BL1c: whether the F that is down went down at what it is on now, and has its work there still before it: a look brings no F
+## with it, and one press does one thing. F that went down where there was only something to read ("...IS WARMING") waits for the
+## work that comes there (kind_view.gd press_waits). `f_told`: client/main.gd says itself when F goes down (went_down); else it is the frame `holding` begins.
+var here := false
+var f_told := false
+## Looked away for no longer than this, the hand has not left it; a bar that stays full for longer has done all it will.
+const GLANCE := 0.15
+const FULL_FOR := 0.6
+const F_IN_WORDS := "F  "
+var _down: Array = []        # [record, number, words] F went down on; [] for none, or once it is done
+var _down_as: Array = []     # the record as it then was
+var _gone_at := -1.0         # since when it is not looked at (-1: it is)
+var _full_at := -1.0
+var _ask := false
+var _was_down := false
+var _shown := -1
 ## BC2: whether a danger beside this player gives its warning now (a kind's warns()): client/main.gd then shows no prompt
 ## and holds the voice.
 var warning := false
@@ -201,14 +224,35 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 				(_views[id] as Node).call("wall_check", Time.get_ticks_msec() / 1000.0)
 	press_prompt = ""
 	press = -1
+	tap_hides = false
 	press_fill = -1.0
+	press_again = false
+	here = false
+	if not holding and _was_down:
+		_down = []
 	for id: int in _views:
 		if seen.has(id):
 			var pr: Array = (_views[id] as Node).call("press_of", _recs[id], look)
 			if press < 0 and pr.size() == 2:
 				press_prompt = str(pr[0])
 				press = int(pr[1])
-				press_fill = float((_views[id] as Node).call("press_fill_of", _recs[id], holding))
+				if holding and not _was_down and not f_told:
+					went_down(id)
+				var v: Node = _views[id]
+				var from_press := bool(v.call("bar_from_press"))
+				var again := bool(v.call("press_again_of", _recs[id]))
+				here = _still_here(id, from_press, again)
+				press_fill = float(v.call("press_fill_of", _recs[id], here and not _ask if from_press else holding))
+				press_again = again or here and from_press and _ask and press_prompt.contains(F_IN_WORDS)
+				if press_fill < 1.0:
+					_full_at = -1.0
+				elif _full_at < 0.0:
+					_full_at = ht
+	_was_down = holding
+	if here:
+		_gone_at = -1.0
+	elif _gone_at < 0.0:
+		_gone_at = ht
 	warning = my_feet is Vector3 and _views.keys().any(func(id: int) -> bool: return seen.has(id) and bool((_views[id] as Node).call("warns", _recs[id], my_feet)))
 	prompt = ""
 	if my_feet is Vector3:
@@ -226,6 +270,51 @@ func update(b: Variant, host_now: float, my_feet: Variant, delta: float) -> void
 		elif ht >= _blind_until:
 			_blind_from = -1.0
 		_white.modulate = Color(blind_tint, blind_alpha(ht, _blind_from, _blind_until, soft))
+
+## BL1c: F has gone down on what the prompt was about, and the host is asked for it; `id` -1: the one shown now.
+func went_down(id := -1) -> void:
+	_down = [id if id >= 0 else _shown, press, press_prompt] if press >= 0 else []
+	_down_as = []
+	_gone_at = -1.0
+	_full_at = -1.0
+	_ask = false
+
+func let_go() -> void:
+	_down = []
+
+## The host has been asked once more: the bar begins with that.
+func asked() -> void:
+	_ask = false
+
+func _ask_anew() -> void:
+	_ask = true
+	_full_at = -1.0
+
+func _still_here(id: int, from_press: bool, again: bool) -> bool:
+	_shown = id
+	if not holding or _down.is_empty() or int(_down[0]) != id or int(_down[1]) != press:
+		return false
+	var rec: Dictionary = _recs[id]
+	var words := str(_down[2])
+	if not press_prompt.contains(F_IN_WORDS):
+		_ask_anew()
+		return true
+	if not words.contains(F_IN_WORDS) and bool((_views[id] as Node).call("press_waits")):
+		_down[2] = press_prompt
+		_ask_anew()
+	elif press_prompt.get_slice("HOLD F", 1) != words.get_slice("HOLD F", 1):   # (what stands before it may change: TAP F  HIDE)
+		_down = []
+		return false
+	elif from_press and _gone_at >= 0.0 and ht - _gone_at > GLANCE:
+		if not again and (_full_at >= 0.0 or not _down_as.is_empty() and _down_as != [rec["state"], rec["n"]]):
+			_down = []
+			return false
+		_ask_anew()
+	if from_press and _full_at >= 0.0 and ht - _full_at > FULL_FOR:
+		_down = []
+		return false
+	_down_as = [rec["state"], (rec["n"] as Array).duplicate()]
+	return true
 
 ## The host's events: each danger event goes to its record's view.
 func on_events(events: Array) -> void:

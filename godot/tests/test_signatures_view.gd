@@ -89,6 +89,33 @@ func test_the_bar_follows_the_hosts_setting(t: T) -> void:
 		t.check(absf(b.press_fill - 0.5) < 0.01, "%s at %s s: half full after half of it (%.2f)" % [row[1], row[2], b.press_fill])
 		b.free()
 
+## BL1c: F that waits at desk TWO begins the stamp as the desk is warm, by asking once more; F from elsewhere has no bar, and a full
+## bar that the host does not answer goes.
+func test_f_kept_down_at_the_second_desk(t: T) -> void:
+	for waits: bool in [true, false]:
+		var b := _base(_recs("warming", "carried", 30.0, "a"), 5.0)
+		if not waits:
+			b.holding = true
+			b.look = {}
+			b.f_told = true
+			b.went_down()
+		_prompt(b, _recs("warming", "carried", 30.0, "a"), 1, 5.0)
+		b.holding = true
+		_prompt(b, _recs("warming", "carried", 30.0, "a"), 1, 5.1)
+		t.eq([b.press_prompt, b.press_again], [View.WARMING, false], "nothing to ask for yet")
+		var warm := _recs("warm", "carried", 30.0, "a")
+		_prompt(b, warm, 1, 6.0)
+		t.eq([b.press_prompt, b.press_again and b.here, b.press_fill], [View.STAMP, waits, 0.0], "warm, F %s: the host is asked first" % ("waited here" if waits else "from elsewhere"))
+		if b.press_again and b.here:
+			b.asked()
+		var got: Array = []
+		for ht: float in [6.1, 6.1 + Rules.STAMP * 0.5, 6.1 + Rules.STAMP, 6.5 + Rules.STAMP, 6.9 + Rules.STAMP, 9.0 + Rules.STAMP]:
+			_prompt(b, warm, 1, ht)
+			got.append(snappedf(b.press_fill, 0.01))
+		t.eq(got, [0.0, 0.5, 1.0, 1.0, 0.0, 0.0] if waits else [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "its bar")
+		t.check(not (b.press_again and b.here), "and no second time")
+		b.free()
+
 func test_the_lamps_go_by_their_desks_alone(t: T) -> void:
 	t.eq([View.lamp_of(_rec(0, "one"), 5.0), View.lamp_of(_rec(1, "cold", [12.0]), 5.0), View.lamp_of(_rec(1, "warm", [12.0]), 5.0)], [1.0, 0.0, 1.0], "lit, dark, lit")
 	var was := -1.0

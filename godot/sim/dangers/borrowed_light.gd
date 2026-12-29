@@ -4,9 +4,10 @@
 # THE JOB. After the power cut there is current for ONE of three sections at a time: A (the landing, the hall's end by it and the
 # switch room with the fuse's panel), B and C, one behind the other up the turbine hall. Each side room goes with the part of the
 # hall its door opens to, the gallery and the crawl with the gallery's door. A lever stands on the hall's wall at each of the two
-# lines between them. Pushed, it sends the light past itself: to the section beyond it, or to the one after that if it is
-# there already; so the side somebody stands on is the way it goes (target()). It stays as it is set, for as long as nobody
-# pushes one. The panel takes the fuse only while there is light in A (sim/station_floor.gd panel_dark).
+# lines between them. It moves the light between its own two sections and no others, from either side: A|B from B to A and from A
+# to B, B|C from C to B and from B to C (target()). While the light is in the third it does nothing, and the screen says where the
+# light is. So from C it goes to A by both levers. It stays as it is set, for as long as nobody pushes one. The panel takes the
+# fuse only while there is light in A (sim/station_floor.gd panel_dark).
 #
 # RECORDS: the two levers, from the floor's seed, the same for every player.
 #   state  mains (before the cut) -> a | b | c (where the light is) ... -> done (the power is back).
@@ -14,10 +15,11 @@
 # Both say the same; for the one step in which only one of them has moved, the one that moved last counts (lit()). There is always
 # one section with light, never two.
 #
-# At the cut the light is where most of the four lie (B or C, never A): sim/station_floor.gd's rules for them know nothing of it.
-# They see, hear, wake and walk as on every Reactor, and the lever makes no noise for them, as the panel's socket makes none.
+# At the cut the light is in C on every floor (START), so both levers are needed. sim/station_floor.gd's rules for the four know
+# nothing of it: they see, hear, wake and walk as on every Reactor, and the lever makes no noise for them, as the panel's socket
+# makes none.
 #
-# F asks with the inventory request "lock" and a number, held for HOLD seconds: thing() (which lever, where the light is to go).
+# F asks with the inventory request "lock" and a number, held for held_for() seconds: thing() (which lever, where the light is to go).
 extends "res://sim/dangers/kind.gd"
 
 const Floor = preload("res://sim/floor.gd")
@@ -30,8 +32,11 @@ const Reach = preload("res://sim/dangers/reach.gd")
 
 const KIND := "borrowed_light"
 const S_HOLD := &"danger.borrowed_light.hold"
+const S_FAR := &"danger.borrowed_light.hold_far"
 const S_FROM := &"danger.borrowed_light.from"
 const HOLD := 1.5
+## The far lever (B|C) goes over sooner: whoever pulls it is alone at the hall's far end, with the way back before them.
+const HOLD_FAR := 0.8
 ## The first cycle whose Reactor has it (sim/places.gd cycle_of).
 const FROM_CYCLE := 2
 
@@ -40,6 +45,8 @@ const LETTERS: Array[String] = ["A", "B", "C"]
 const A := 0
 const B := 1
 const C := 2
+## Where the light is at the cut.
+const START := C
 
 ## n.
 const LINE := 0
@@ -55,13 +62,14 @@ const HAND := 1.35
 const REACH_SLACK := 0.5
 const VIEW_ACROSS := 40.0
 const VIEW_UP := 60.0
-## Somebody within this of the line itself is on the side they look from.
-const ON_LINE := 0.12
 ## A hand off F no longer than this is still on it.
 const OFF := 0.2
 
 ## Placement (rows of the hall, 2 m each): the least each of the sections has of the hall, and what a place keeps clear of.
 const LEAST := 3
+## The four go back to the hall's middle when they have lost everybody, and look about there: the far lever stands this far (metres
+## along the hall) toward the hall's far end from it, where there is a place.
+const OFF_MIDDLE := 7.0
 const BODY_CLEAR := 1.7
 const GRAB_CLEAR := 2.4
 const GROWTH_CLEAR := 1.8
@@ -94,22 +102,12 @@ func place(p: Api.Place) -> Array[Dictionary]:
 	var got := _laid_out(p)
 	if got.is_empty():
 		return out
-	var start := start_of(p.plan, Vector2i(got[0]["row"], got[1]["row"]))
 	for line in 2:
 		var s: Dictionary = got[line]
 		out.append({"x": s["at"].x, "y": 0.0, "z": s["at"].y, "level": 0, "yaw": atan2(s["n"].x, s["n"].y), "state": STATES[0],
-			"n": [line, -1], "k": {"laid": false, "hold": null, "start": start}})
+			"n": [line, -1], "k": {"laid": false, "hold": null}})
 	out[0]["k"]["lamps"] = lamps_of(p.plan, out)
 	return out
-
-## Where the light is at the cut: where most of the four lie, the farther section when it is even; never A.
-static func start_of(plan: Floor.FloorPlan, rows: Vector2i) -> int:
-	var of := sections(plan, rows)
-	var n := [0, 0, 0]
-	for b: Dictionary in plan.station["bodies"]:
-		var at: Vector3 = b["at"]
-		n[int(of.get(Station.cell_of(at.x, at.z), A))] += 1
-	return B if int(n[B]) > int(n[C]) else C
 
 ## The best two places, [the lever on A|B, the lever on B|C], each {row, at, n}, or [].
 static func _laid_out(p: Api.Place) -> Array:
@@ -125,13 +123,14 @@ static func _laid_out(p: Api.Place) -> Array:
 		for two in range(top + LEAST, one - LEAST + 1):
 			var rows := Vector2i(one, two)
 			var of := sections(plan, rows)
-			var bad := absf(float(one - two) - float(two - top)) + float(end - one) * 0.5
+			var far := hall.get_center().y - float(two * Station.CELL)
+			var bad := maxf(0.0, OFF_MIDDLE - far) * 6.0 + float(end - one) * 0.5
 			if int(of.get(Station.cell_of(fuse.x, fuse.z), A)) == A:
 				bad += 8.0
 			for b: Dictionary in plan.station["bodies"]:
 				var at: Vector3 = b["at"]
 				if int(of.get(Station.cell_of(at.x, at.z), A)) == A:
-					bad += 8.0
+					bad += 100.0   # (before any distance: none of the four lies in A)
 			var got := []
 			for row: int in [one, two]:
 				var on := _best_at(p, row, fuse)
@@ -166,7 +165,7 @@ static func _best_at(p: Api.Place, row: int, fuse: Vector3) -> Dictionary:
 			var off := Vector2(q.x, q.z).distance_to(at)
 			if off < GROWTH_CLEAR:
 				# It hangs before the sign, and a B with its right side covered is an E.
-				bad += 12.0 if off < 1.2 else 5.0
+				bad += 20.0 if off < 1.2 else 5.0   # (more than a row nearer the middle)
 		for e: Array in p.plan.station["glass"]:
 			if int(e[1]) in [row - 1, row] and west == (float(int(e[0]) * 2) < hall.position.x + 1.0):
 				bad += 1.0
@@ -319,20 +318,12 @@ static func burning(table: PackedFloat64Array, levers: Array, t: float) -> Packe
 static func rows_of(levers: Array) -> Vector2i:
 	return Vector2i(roundi(float(levers[0]["z"]) / Station.CELL), roundi(float(levers[1]["z"]) / Station.CELL))
 
-## Where somebody on side `south` of lever `line` sends the light that is in `now`: the section beyond the lever, the one after
-## it when it is there already, and back to the middle when there is none after it: a lever always does something. -1: no light.
-static func target(line: int, south: bool, now: int) -> int:
-	if now < A:
-		return -1
-	var to := line + 1 if south else line
-	if to == now:
-		to += 1 if south else -1
-	return to if to >= A and to <= C else B
-
-## Whether (z, yaw) is on the lift's side of the lever; on the very line by the look.
-static func south_of(rec: Dictionary, z: float, yaw: float) -> bool:
-	var d := z - float(rec["z"])
-	return d > 0.0 if absf(d) > ON_LINE else cos(yaw) > 0.0
+## Where lever `line` sends the light that is in `now`: to the other of its own two sections, whichever side somebody stands on.
+## -1: it does nothing (the light is in the third, or there is none to send).
+static func target(line: int, now: int) -> int:
+	if now == line:
+		return line + 1
+	return line if now == line + 1 else -1
 
 ## F's number: lever `line`, light to `to`.
 static func thing(line: int, to: int) -> int:
@@ -393,7 +384,7 @@ func step(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	for e in k.events:
 		match str(e.get("type", "")):
 			"powerCut":
-				_send(rec, STATES[int(own["start"]) + 1], -1, k, ask)
+				_send(rec, STATES[START + 1], -1, k, ask)
 				if int(rec["n"][LINE]) == 0:
 					ask.cue(rec, &"cut", _body_at(rec))
 			"powerRestored":
@@ -408,9 +399,11 @@ func step(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 			continue
 		if own["hold"] != null and str(own["hold"][0]) == w.id and int(own["hold"][3]) != to:
 			own["hold"] = null
-		if own["hold"] == null and to == target(int(rec["n"][LINE]), south_of(rec, w.body.z, w.yaw), now) and may_work(rec, w, k):
+		if own["hold"] == null and to == target(int(rec["n"][LINE]), now) and may_work(rec, w, k):
 			own["hold"] = [w.id, k.t, k.t, to]
 			ask.cue(rec, &"grip", _body_at(rec))
+	if own["hold"] != null and int(own["hold"][3]) != target(int(rec["n"][LINE]), now):
+		own["hold"] = null   # a friend at the other lever took it away meanwhile
 	if own["hold"] != null:
 		_hold(rec, k, ask)
 
@@ -418,6 +411,10 @@ static func _send(rec: Dictionary, state: StringName, from: int, k: Api.Tick, as
 	ask.set_state(rec, state)
 	rec["since"] = k.t
 	rec["n"][FROM] = from
+
+## How long the lever on line `line` is held.
+static func held_for(line: int, tuning: Settings.Values = null) -> float:
+	return Settings.f(tuning, S_HOLD, HOLD) if line == 0 else Settings.f(tuning, S_FAR, HOLD_FAR)
 
 static func _hold(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	var h: Array = rec["k"]["hold"]
@@ -427,7 +424,7 @@ static func _hold(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	if w == null or not may_work(rec, w, k) or k.t - float(h[2]) > OFF + 1e-9:
 		rec["k"]["hold"] = null
 		return
-	if not w.use or k.t - float(h[1]) < Settings.f(k.tuning, S_HOLD, HOLD) - 1e-9:
+	if not w.use or k.t - float(h[1]) < held_for(int(rec["n"][LINE]), k.tuning) - 1e-9:
 		return
 	rec["k"]["hold"] = null
 	var to: StringName = STATES[int(h[3]) + 1]

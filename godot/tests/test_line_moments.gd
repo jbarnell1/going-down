@@ -6,6 +6,7 @@
 #      just after: it waits for that, and is said if the hide is before them still.
 #   4. The real game: before the Annex's first desk the line is held, away from it it is not; and in the Playroom the dangers'
 #      view is told who hides from a search.
+#   5. After a count nothing explains the health bar; and "Creep with Control" is said only where Control creeps (MP1d).
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -22,6 +23,7 @@ const Run = preload("res://sim/run.gd")
 const Places = preload("res://sim/places.gd")
 const Session = preload("res://net/session.gd")
 const GameScene = preload("res://main.tscn")
+const Main = preload("res://client/main.gd")
 
 static func _voice(place: String) -> Node:
 	var a: Node = Intercom.new()._make("line moments " + place)
@@ -48,6 +50,46 @@ func test_how_it_finds_people_is_never_said(t: T) -> void:
 	t.eq(str(a.lines["hint_play_no_run_1"].plain), "It is hunting now. I would not run.", "the one that tells no rule")
 	a.free()
 
+## MP1d: after a count nothing explains the health bar any more: neither is dealt nor asked for.
+func test_nothing_is_said_after_a_count(t: T) -> void:
+	var a := _voice("playroom")
+	for _k in 40:
+		t.eq(a._deal("hint_play_after"), "", "neither of the two")
+	a.say_count("done", "All done!", 1500)
+	for _k in 300:
+		a.clock_ms += 50
+		a.update()
+	t.eq(a.hint_log.filter(func(e: Dictionary) -> bool: return str(e.get("moment", "")) == "hint_play_after"), [], "nor asked for after \"All done!\"")
+	t.eq(_said(a, "hint_play_after"), [], "nor said")
+	a.free()
+
+## MP1d: "Creep with Control." only where Control is a creep key: in the game's own keys it is, and with another key set it is not said.
+func test_creep_with_control_is_true(t: T) -> void:
+	var had: Variant = InputMap.action_get_events("creep") if InputMap.has_action("creep") else null
+	if had != null:
+		InputMap.erase_action("creep")
+	Main._add_actions()
+	t.check(InputMap.action_get_events("creep").any(func(e: InputEvent) -> bool: return (e as InputEventKey).physical_keycode == KEY_CTRL), "the game makes Control a creep key")
+	var a := _voice("playroom")
+	t.eq(str(a.lines["hint_play_arrive_2"].plain), "Welcome to the Playroom! Quiet children last longest. Creep with Control.", "(the line)")
+	for own: bool in [true, false]:
+		if not own:
+			InputMap.action_erase_events("creep")
+			var key := InputEventKey.new()
+			key.physical_keycode = KEY_X
+			InputMap.action_add_event("creep", key)
+		var dealt := {}
+		for _k in 40:
+			dealt[a._deal("hint_play_arrive")] = true
+		t.eq(dealt.has("hint_play_arrive_2"), own, "%s: the line is %s" % [["creeping on X", "the game's own keys"][int(own)], ["not said", "dealt"][int(own)]])
+		t.check(dealt.has("hint_play_arrive_1"), "the other line is")
+	a.free()
+	InputMap.erase_action("creep")
+	if had != null:
+		InputMap.add_action("creep")
+		for e: InputEvent in had:
+			InputMap.action_add_event("creep", e)
+
 func test_the_furniture_line_only_where_furniture_hides(t: T) -> void:
 	var kinds := {}
 	for place: StringName in [&"clinic", &"annex", &"arboretum", &"playroom"]:
@@ -66,11 +108,11 @@ func test_the_furniture_line_only_where_furniture_hides(t: T) -> void:
 			a.free()
 
 ## Sat in a hide of `kind` for `ms`: what is said of it.
-static func _sit(a: Node, cues: Cues, kind: String, ms: int) -> void:
+static func _sit(a: Node, cues: Cues, kind: String, ms: int, phase := "away", quota: Variant = null) -> void:
 	for _k in ms / 50:
 		a.clock_ms += 50
 		a.update()
-		cues.update(a, {"me": {"id": "ann"}, "phase": "away", "depth": 1, "nearHide": -1, "nearHideKind": "", "mySeek": {"phase": "inside", "status": "ok"}, "hideCam": {"kind": kind}}, null, null, "", a.clock_ms)
+		cues.update(a, {"me": {"id": "ann"}, "phase": phase, "depth": 1, "nearHide": -1, "nearHideKind": "", "mySeek": {"phase": "inside", "status": "ok"}, "hideCam": {"kind": kind}}, null, quota, "", a.clock_ms)
 
 func test_nothing_is_paid_for_furniture_only_in_furniture(t: T) -> void:
 	for row: Array in [["clinic", "bed", true], ["annex", "desk", true], ["arboretum", "shed", false], ["arboretum", "log", false], ["playroom", "chest", false], ["playroom", "bed", false]]:
@@ -82,6 +124,15 @@ func test_nothing_is_paid_for_furniture_only_in_furniture(t: T) -> void:
 			dealt[a._deal("hint_hide_idle")] = true
 		t.eq(dealt.has("hint_hide_idle_2"), row[2], "%s, in a %s: furniture %s" % [row[0], row[1], dealt.keys()])
 		t.check(dealt.has("hint_hide_idle_1") and (row[2] or _said(a, "hint_hide_idle") == ["hint_hide_idle_1"]), "and the other line anywhere")
+		a.free()
+
+## EV1: "The quota is out there" is said only while it is: not with the floor paid, nor with the car called.
+func test_hiding_is_not_blamed_once_the_floor_is_paid(t: T) -> void:
+	for row: Array in [["away", null, 1], ["away", {"earned": 300, "needed": 840}, 1], ["away", {"earned": 841, "needed": 840}, 0],
+			["coming", {"earned": 841, "needed": 840}, 0], ["coming", null, 0], ["boarding", {"earned": 841, "needed": 840}, 0]]:
+		var a := _voice("annex")
+		_sit(a, Cues.new(), "desk", 40000, row[0], row[1])
+		t.eq(_said(a, "hint_hide_idle").size(), row[2], "%s, pay %s: said %d times" % row)
 		a.free()
 
 func test_it_waits_while_a_job_is_worked(t: T) -> void:
@@ -183,6 +234,42 @@ func test_the_real_game_tells_them(t: T) -> void:
 			s["nearHide"] = near
 			game._dangers_frame(s, s["me"], 0.016)
 			t.eq(game.dangers_view.at_hide, near >= 0, "hide %d in reach" % near)
+		# MP1d: F at a thing whose line says that a tap hides: let go at once it hides, held it does not; with nothing said of a tap, never.
+		var v: Node = game.dangers_view
+		for row: Array in [[true, 0, true], [true, 1, false], [false, 0, false]]:
+			game.snap["nearHide"] = 0
+			v.press = 14
+			v.press_prompt = "x"
+			game.hud.prompt = "x"
+			v.tap_hides = row[0]
+			game.t_use = true
+			game.pending_hide = false
+			t.check(game.press_lock() and game.pending_inv_op == "lock", "(F at it)")
+			t.check(game._game_input(0.016)["hide"] != true, "while it is down it does not hide")
+			if row[1] == 1:
+				OS.delay_msec(game.TAP_MS + 30)
+			game.t_use = false
+			t.eq(game._game_input(0.016)["hide"] == true, row[2], "tap hides %s, held %d: %s" % [row[0], row[1], row[2]])
+			t.check(game._game_input(0.016)["hide"] != true, "once")
+		game.t_use = null
+		# Who sits where, and whether there is room, by the host's word.
+		var link: Object = game.link
+		var block: Dictionary = link.client().latest["seek"]
+		var rows: Array = block["players"]
+		var two: int = link.hides.filter(func(h: Object) -> bool: return h.capacity == 2)[0].id
+		var one: int = link.hides.filter(func(h: Object) -> bool: return h.capacity == 1)[0].id
+		for row: Array in [[two, "inside", true, 1], [two, "entering", true, 0], [one, "inside", false, 1], [one, "out", true, 0]]:
+			var mine: Dictionary = (rows[0] as Dictionary).duplicate()
+			mine["hide"] = row[0]
+			mine["phase"] = row[1]
+			block["players"] = [mine]
+			t.eq([link.hide_has_room(row[0]), link.hide_fronts().size()], [row[2], row[3]], "one player %s hide %d" % [row[1], row[0]])
+			var s: Dictionary = game.snap.duplicate()
+			s["nearHide"] = row[0]
+			game._dangers_frame(s, s["me"], 0.016)
+			t.eq([v.room_here, v.fronts.size()], [row[2], row[3]], "and the dangers' view is told")
+		block["players"] = rows
+		t.check(not link.hide_has_room(-1), "no hide, no room")
 		var had: Variant = game.link.client().tuning
 		game.link.client().tuning = load("res://sim/settings.gd").make({&"danger.track_gap.fit": 7.0})
 		game._dangers_frame(game.snap, game.snap["me"], 0.016)

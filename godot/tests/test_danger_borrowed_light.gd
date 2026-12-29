@@ -8,20 +8,28 @@ const Rules = preload("res://sim/dangers/borrowed_light.gd")
 const Prop = preload("res://tests/prop_borrowed_light.gd")
 
 func test_the_games_own_numbers(t: T) -> void:
-	for row: Array in [[Rules.S_HOLD, Rules.HOLD], [Rules.S_FROM, float(Rules.FROM_CYCLE)]]:
+	for row: Array in [[Rules.S_HOLD, Rules.HOLD], [Rules.S_FAR, Rules.HOLD_FAR], [Rules.S_FROM, float(Rules.FROM_CYCLE)]]:
 		t.eq(float(Settings.today(row[0])), row[1], "%s: the row says what the rules use" % row[0])
 
 func test_setting_borrowed_light_hold(t: T) -> void:
+	_takes(t, 0, Rules.S_HOLD)
+
+func test_setting_borrowed_light_hold_far(t: T) -> void:
+	_takes(t, 1, Rules.S_FAR)
+
+func _takes(t: T, line: int, row: StringName) -> void:
 	for secs: float in [0.5, 3.0]:
-		var rig := Prop.Rig.new("bl-set", ["a"] as Array[String], 14, {String(Rules.S_HOLD): secs})
+		var rig := Prop.Rig.new("bl-set", ["a"] as Array[String], 14, {String(row): secs})
 		rig.cut()
-		rig.by("a", 0, false)
-		rig.press["a"] = Rules.thing(0, Rules.A)
+		if line == 0:
+			rig.pull("a", 1, false)
+		rig.by("a", line, false)
+		rig.press["a"] = Rules.thing(line, line)
 		rig.use["a"] = true
 		var t0 := rig.s.t
-		while rig.lit() != Rules.A and rig.s.t - t0 < 10.0:
+		while rig.lit() != line and rig.s.t - t0 < 10.0:
 			rig.tick()
-		t.check(absf(rig.s.t - t0 - secs) < 0.11, "a lever takes %s s (%.2f)" % [secs, rig.s.t - t0])
+		t.check(absf(rig.s.t - t0 - secs) < 0.11, "lever %d takes %s s (%.2f)" % [line, secs, rig.s.t - t0])
 
 func test_setting_borrowed_light_from(t: T) -> void:
 	for row: Array in [[1.0, 7, true], [2.0, 7, false], [2.0, 14, true], [3.0, 14, false], [3.0, 21, true]]:

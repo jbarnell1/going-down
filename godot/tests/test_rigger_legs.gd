@@ -179,6 +179,8 @@ func test_his_reach_on_screen_is_the_rules_reach(t: T) -> void:
 		"bridgeLowered": false, "doors": [true, true, true, true, true, true, true, true], "caught": [],
 		"rigger": {"at": [g.pos[pick].x, g.pos[pick].y, g.pos[pick].z], "rot": [q.x, q.y, q.z, q.w], "out": true}}
 	view._show_rigger(block, 10.0)
+	var feet: Feet = view.feet
+	t.check(feet.bracing, "the search loads the planted legs")
 	var last := Vector3(arm[-1][0], arm[-1][1], arm[-1][2])
 	t.check(view.hand.visible and view.hand.global_position.distance_to(last) < 0.01, "the hand is drawn at the rules' last arm point (%.3f m off)" % view.hand.global_position.distance_to(last))
 	var drawn_wrist := view.rigger.global_transform * view.rigger_wrist
@@ -186,6 +188,13 @@ func test_his_reach_on_screen_is_the_rules_reach(t: T) -> void:
 	t.check(view.rigger.global_position.distance_to(g.pos[pick]) > 0.05, "and the figure itself was nudged (%.2f m)" % view.rigger.global_position.distance_to(g.pos[pick]))
 	# The rules' body on this screen's walk model stays exactly where the rules have it.
 	t.check(view.walk_model.roam.at.is_equal_approx(g.pos[pick]), "the walk model keeps him at the rules' place")
+	block.armPoints = []
+	block.encounter = "lingering"
+	view._show_rigger(block, 10.05)
+	t.check(feet.bracing, "the legs still take weight after the hand leaves")
+	block.encounter = "warning"
+	view._show_rigger(block, 10.10)
+	t.check(not feet.bracing, "a warning must not start another brace")
 	view.free()
 
 func test_two_screens_settle_his_feet_on_the_same_holds(t: T) -> void:
@@ -295,6 +304,56 @@ func test_the_bare_claws_end_at_the_solver_contacts(t: T) -> void:
 		var tip: int = view.feet.chains[i][3]
 		var error := absf(float(longest.get(tip, 0.0)) - float(Feet.TIP_LENGTH[i]))
 		t.check(error < 0.01, "%s claw length agrees with skinned mesh to 1 cm (%.4f m off)" % [Feet.LEGS[i], error])
+	view.free()
+
+## Watch a complete exchange of weight while the claw tips stay on a wall.
+func test_search_flexes_the_legs_without_moving_the_claws(t: T) -> void:
+	var view := _view(15)
+	var feet: Feet = view.feet
+	var sk := feet.get_skeleton()
+	var graph := G.new()
+	graph._box(Vector3.FORWARD, Basis.IDENTITY, Vector3(15, 30, 1), ["wall", 0])
+	feet.setup(sk, graph)
+	_pose(view, Vector3.BACK * G.STAND, G.pose_basis(Vector3.BACK, Vector3.UP), 0.0, 24)
+	var holds := feet.feet.duplicate()
+	var rest := feet.ankles.duplicate()
+	var hand := sk.find_bone("hand")
+	var wrist := sk.get_bone_global_pose(hand)
+	var tip_error := 0.0
+	var travel := 0.0
+	var shift := 0.0
+	var slipped := false
+	var hand_moved := false
+	feet.bracing = true
+	for frame in 156:
+		var previous := feet.ankles.duplicate()
+		feet.now = 1.2 + float(frame) / 24.0
+		feet._process_modification()
+		if not wrist.is_equal_approx(sk.get_bone_global_pose(hand)):
+			hand_moved = true
+		for leg in Feet.LEGS.size():
+			var foot: Vector3 = holds[leg]
+			if foot != feet.feet[leg] or feet.step_at[leg] >= 0.0:
+				slipped = true
+			if foot == Vector3.INF:
+				continue
+			var ankle: Vector3 = feet.ankles[leg]
+			travel = maxf(travel, ankle.distance_to(rest[leg]))
+			shift = maxf(shift, ankle.distance_to(previous[leg]))
+			var bone := sk.global_transform * sk.get_bone_global_pose(feet.chains[leg][3])
+			var tip := bone * (Vector3.UP * float(Feet.TIP_LENGTH[leg]))
+			tip_error = maxf(tip_error, tip.distance_to(foot))
+	t.check(not slipped and tip_error < FOOT_ON, "no steps or sliding under load, claw error %.4f m" % tip_error)
+	t.check(travel > 0.05 and travel < 0.23, "a visible, restrained shift of weight (%.3f m)" % travel)
+	t.check(shift < 0.04, "no sudden joint snap at 24 fps (%.4f m per frame)" % shift)
+	t.check(not hand_moved, "the brace leaves the wrist in place")
+	feet.bracing = false
+	for frame in 10:
+		feet.now += 1.0 / 24.0
+		feet._process_modification()
+	for leg in Feet.LEGS.size():
+		if holds[leg] != Vector3.INF:
+			t.check((feet.ankles[leg] as Vector3).is_equal_approx(rest[leg]), "leg %d unloads" % leg)
 	view.free()
 
 ## Static poses cannot catch synchronous hopping or stepping straight through

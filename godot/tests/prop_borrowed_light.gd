@@ -116,13 +116,25 @@ class Rig:
 		put(id, spot, atan2(spot.x - hand.x, spot.y - hand.z))
 
 	## Holds the lever for `secs` from where it stands; the number is what that player's screen offers.
-	func pull(id: String, line: int, south: bool, secs := Rules.HOLD) -> void:
+	func pull(id: String, line: int, south: bool, secs := -1.0) -> void:
 		by(id, line, south)
-		press[id] = Rules.thing(line, Rules.target(line, south, lit()))
+		press[id] = offered(line)
 		use[id] = true
-		tick(roundi(secs / DT) + 1)
+		tick(roundi((secs if secs >= 0.0 else Rules.held_for(line)) / DT) + 1)
 		use[id] = false
 		tick()
+
+	## F's number at that lever, as the screen gives it (client/dangers/borrowed_light_view.gd).
+	func offered(line: int) -> int:
+		return Rules.thing(line, Rules.target(line, lit()) if Rules.target(line, lit()) >= 0 else maxi(lit(), 0))
+
+	## Section by section to the panel.
+	func bring(id: String) -> int:
+		var pulls := 0
+		while lit() > Rules.A and pulls < 4:
+			pull(id, lit() - 1, false)
+			pulls += 1
+		return pulls
 
 	func fall(id: String) -> void:
 		var i := Dangers._index_of(s.players, id)
@@ -137,9 +149,10 @@ class Rig:
 
 func test_every_later_reactor_has_its_two_levers(t: T) -> void:
 	var none: Array[String] = []
-	var bad := {"start": 0, "bodies in A": 0, "panel in A": 0, "a section missing": 0, "shut off": 0, "in the four's way": 0, "by the fuse": 0, "by a body": 0, "same": 0, "steam": 0}
-	var starts := [0, 0, 0]
+	var bad := {"bodies in A": 0, "panel in A": 0, "C too short": 0, "C without lamps": 0, "a section missing": 0, "shut off": 0, "in the four's way": 0, "by the fuse": 0, "by a body": 0, "same": 0, "steam": 0}
 	var grown := 0
+	var near := 0
+	var seven := 0
 	var ms := 0
 	for i in 40 if t.quick else 300:
 		var depth: int = [14, 21, 28][i % 3]
@@ -153,9 +166,6 @@ func test_every_later_reactor_has_its_two_levers(t: T) -> void:
 			continue
 		var plan := rig.s.plan
 		var of := Rules.sections(plan, Rules.rows_of(levers))
-		var start := int(levers[0]["k"]["start"])
-		starts[start] += 1
-		bad["start"] += 1 if start == Rules.A or start != int(levers[1]["k"]["start"]) else 0
 		for b: Dictionary in plan.station["bodies"]:
 			bad["bodies in A"] += 1 if int(of[Station.cell_of(b["at"].x, b["at"].z)]) == Rules.A else 0
 			for l in levers:
@@ -163,6 +173,17 @@ func test_every_later_reactor_has_its_two_levers(t: T) -> void:
 		bad["panel in A"] += 1 if int(of[Station.cell_of(rig.station().cabinet.x, rig.station().cabinet.z)]) != Rules.A or int(of[Vector2i(plan.landing.x, plan.landing.y)]) != Rules.A else 0
 		for which in 3:
 			bad["a section missing"] += 1 if not of.values().has(which) else 0
+		# The far lever keeps off the hall's middle, where the four go back to, and C is still a section: hall, and lamps of its own.
+		var middle: Rect2 = plan.station["hall"]
+		var off := middle.get_center().y - float(levers[1]["z"])
+		near += 1 if off < 6.0 else 0
+		seven += 1 if off >= Rules.OFF_MIDDLE else 0
+		bad["C too short"] += 1 if float(levers[1]["z"]) - middle.position.y < 6.0 else 0
+		var table: PackedFloat64Array = levers[0]["k"]["lamps"]
+		var own := 0
+		for k in range(0, table.size(), Rules.LAMP_ROW):
+			own += 1 if int(table[k + 2]) == Rules.C else 0
+		bad["C without lamps"] += 1 if own < 3 else 0
 		# Every cell of the hall and every way between cells is walked past the posts, and the four's middle ways too.
 		var solids := Run.solids_in(rig.s)
 		for l in levers:
@@ -186,7 +207,8 @@ func test_every_later_reactor_has_its_two_levers(t: T) -> void:
 	for what: String in bad:
 		t.eq(bad[what], 0, what)
 	t.check(grown <= (2 if t.quick else 9), "a growth hangs before %d signs" % grown)
-	t.note("a growth by %d levers; the light starts in A, B, C: %s; a floor is laid in %d ms at the most" % [grown, starts, ms])
+	t.check(near <= (5 if t.quick else 25), "the far lever is within 6 m of the hall's middle on %d floors" % near)
+	t.note("the far lever 7 m or more from the hall's middle on %d floors, less than 6 on %d; a growth by %d levers; a floor is laid in %d ms at the most" % [seven, near, grown, ms])
 
 # --- the first Reactor, and no job -------------------------------------------------------------------------------------
 
@@ -244,7 +266,7 @@ func test_the_four_are_what_they_were(t: T) -> void:
 					rig.put(id, spot, atan2(spot.x - hand.x, spot.y - hand.z))
 					rig.use[id] = k % 200 > 40 and k % 200 < 90
 					if k % 200 == 41 and on and rig.lit() >= 0:
-						rig.press[id] = Rules.thing(n, Rules.target(n, south, rig.lit()))
+						rig.press[id] = rig.offered(n)
 				rig.tick()
 				if on and rig.lit() != lit:
 					lit = rig.lit()
@@ -333,6 +355,8 @@ func test_a_lamp_counts_when_it_burns_and_no_sooner(t: T) -> void:
 	rig.cut()
 	rig.tick(100)
 	var before := rig.station().burning.size()
+	Dangers.force_state(rig.s, rig.levers()[0]["id"], &"b")
+	rig.tick(100)
 	rig.pull("b", 0, false)
 	var since := float(Rules.newest(rig.levers())["since"])
 	var table: PackedFloat64Array = rig.levers()[0]["k"]["lamps"]
@@ -372,7 +396,7 @@ func test_one_section_has_light_never_two_never_none(t: T) -> void:
 		var rig := Rig.new("bl-one-%d" % i, ids, 14)
 		t.eq([rig.lit(), Assignment.line(rig.job())], [-1, "LIGHT IN A B C"], "%d: all of it before the cut" % i)
 		rig.cut()
-		t.check(rig.lit() == int(rig.levers()[0]["k"]["start"]), "%d: the cut leaves one" % i)
+		t.check(rig.lit() == Rules.C, "%d: the cut leaves one, the farthest" % i)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = i
 		var odd := 0
@@ -384,7 +408,7 @@ func test_one_section_has_light_never_two_never_none(t: T) -> void:
 					var line := rng.randi_range(0, 1)
 					var south := rng.randf() < 0.5
 					rig.by(id, line, south)
-					rig.press[id] = Rules.thing(line, Rules.target(line, south, rig.lit()))
+					rig.press[id] = rig.offered(line)
 					rig.use[id] = true
 				elif rng.randf() < 0.01:
 					rig.use[id] = false
@@ -407,14 +431,16 @@ func test_two_at_once(t: T) -> void:
 		rig.cut()
 		Dangers.force_state(rig.s, rig.levers()[0]["id"], now)
 		rig.tick(3)
+		rig.events.clear()
 		for n in 2:
 			var id: String = ["a", "b"][n]
 			rig.by(id, n, n == 1)
-			rig.press[id] = Rules.thing(n, Rules.target(n, n == 1, rig.lit()))
+			rig.press[id] = rig.offered(n)
 			rig.use[id] = true
 		rig.tick(roundi(Rules.HOLD / DT) + 3)
 		var both := rig.levers()
-		t.check(rig.cues().count("relay") >= 2, "from %s: both went over" % now)
+		# From B both could go, and the far one is sooner; from A and C only one lever has anything to do.
+		t.eq(both[0]["state"], {&"b": &"c", &"c": &"b", &"a": &"b"}[now], "from %s: one step, by one of them" % now)
 		t.eq([both[0]["state"], both[0]["since"], both[0]["n"][Rules.FROM]], [both[1]["state"], both[1]["since"], both[1]["n"][Rules.FROM]], "from %s: both say the same" % now)
 
 # --- nobody is stuck ---------------------------------------------------------------------------------------------------------
@@ -422,12 +448,9 @@ func test_two_at_once(t: T) -> void:
 func test_whoever_is_alone_can_always_bring_it_to_the_panel(t: T) -> void:
 	# By the levers' words alone: from every section with light, from every side.
 	for now in 3:
-		for line in 2:
-			for south: bool in [true, false]:
-				var to := Rules.target(line, south, now)
-				t.check(to >= 0 and to <= 2 and to != now, "a lever always does something (%d, %s, %d -> %d)" % [line, south, now, to])
-		if now != Rules.A:
-			t.eq(Rules.target(0, false, now), Rules.A, "from the far side of the first lever, A at one pull from %s" % Rules.LETTERS[now])
+		var ways := [0, 1].map(func(line: int) -> int: return Rules.target(line, now))
+		t.eq(ways, [[Rules.B, -1], [Rules.A, Rules.C], [-1, Rules.B]][now], "light in %s: what each lever does" % Rules.LETTERS[now])
+	t.eq([Rules.target(0, -1), Rules.target(1, -1)], [-1, -1], "nothing with all of them lit")
 	# In the rules: alone in each section, the light in each other.
 	for i in 1 if t.quick else 6:
 		for where in 3:
@@ -438,11 +461,8 @@ func test_whoever_is_alone_can_always_bring_it_to_the_panel(t: T) -> void:
 				rig.into("a", where, 3)
 				rig.tick(2)
 				t.eq(rig.lit(), now, "the light is in %s" % Rules.LETTERS[now])
-				var pulls := 0
-				while rig.lit() != Rules.A and pulls < 4:
-					rig.pull("a", 0, false)
-					pulls += 1
-				t.check(rig.lit() == Rules.A and pulls <= 1, "in %s, light in %s: %d pulls" % [Rules.LETTERS[where], Rules.LETTERS[now], pulls])
+				var pulls := rig.bring("a")
+				t.check(rig.lit() == Rules.A and pulls == now, "in %s, light in %s: %d pulls" % [Rules.LETTERS[where], Rules.LETTERS[now], pulls])
 				# The way there is open whatever the light is: the plan's doors never shut for it.
 				t.check(rig.s.dangers.doors.is_empty(), "no door is shut")
 
@@ -452,9 +472,7 @@ func test_a_crew_in_every_section(t: T) -> void:
 	for which in 3:
 		rig.into(["a", "b", "c"][which], which, 2)
 	rig.tick(4)
-	# Whoever is in C brings it there, B takes it, A is given it.
-	if rig.lit() != Rules.C:
-		rig.pull("c", 1, true)
+	# Whoever is in C has it, B takes it, A is given it.
 	t.eq(rig.lit(), Rules.C, "C")
 	rig.pull("b", 1, false)
 	t.eq(rig.lit(), Rules.B, "B")
@@ -470,12 +488,17 @@ func test_a_lever_is_held_and_stays(t: T) -> void:
 	rig.pull("a", 0, false)
 	t.eq(rig.lit(), -1, "nothing to send before the cut")
 	rig.cut()
-	var start := rig.lit()
-	rig.pull("a", 0, false, Rules.HOLD - 0.2)
-	t.eq(rig.lit(), start, "let go too soon: as it was")
-	rig.pull("a", 0, false)
-	t.eq(rig.lit(), Rules.A, "held: it goes")
+	rig.pull("a", 1, false, Rules.HOLD_FAR - 0.2)
+	t.eq(rig.lit(), Rules.C, "let go too soon: as it was")
+	rig.tick(8)   # (a hand off F for a moment is still on it)
+	rig.pull("a", 1, false, 1.0)
+	t.eq(rig.lit(), Rules.B, "the far one, held a second: it goes")
 	t.eq(rig.cues().slice(-2), ["grip", "relay"], "heard as it is gripped and as it goes")
+	rig.pull("a", 0, false, 1.0)
+	t.eq(rig.lit(), Rules.B, "the near one takes longer: not in a second")
+	rig.tick(8)
+	rig.pull("a", 0, false)
+	t.eq(rig.lit(), Rules.A, "and on, by the other")
 	rig.into("a", Rules.C)
 	rig.tick(1200)
 	t.eq(rig.lit(), Rules.A, "a minute later it is where it was set")
@@ -492,10 +515,50 @@ func test_a_lever_is_held_and_stays(t: T) -> void:
 	t.eq(rig.lit(), Rules.A, "not where the lever would not send it")
 	rig.use["a"] = false
 
+## A lever moves the light between its own two sections, from either side of it, and nowhere else: for whatever number is asked.
+func test_a_lever_has_two_sections(t: T) -> void:
+	var rig := Rig.new("bl-own", ["a"] as Array[String])
+	rig.cut()
+	for now in 3:
+		for line in 2:
+			for south: bool in [true, false]:
+				for ask in 3:
+					Dangers.force_state(rig.s, rig.levers()[0]["id"], Rules.STATES[now + 1])
+					rig.into("a", Rules.A)
+					rig.tick(4)
+					rig.events.clear()
+					rig.by("a", line, south)
+					rig.press["a"] = Rules.thing(line, ask)
+					rig.use["a"] = true
+					rig.tick(roundi(Rules.HOLD / DT) + 2)
+					rig.use["a"] = false
+					rig.tick(8)
+					var own: bool = ask != now and now in [line, line + 1] and ask in [line, line + 1]
+					var what := "light in %s, lever %d, %s, asked for %s" % [Rules.LETTERS[now], line, "the lift's side" if south else "the far side", Rules.LETTERS[ask]]
+					t.eq(rig.lit(), ask if own else now, what)
+					t.eq(rig.cues(), ["grip", "relay"] if own else [], "%s: what is heard" % what)
+
+## Two hands at two levers, the second to finish finds the light gone: it stays where the first sent it.
+func test_a_friend_was_sooner(t: T) -> void:
+	var rig := Rig.new("bl-sooner", ["a", "b"] as Array[String])
+	rig.cut()
+	Dangers.force_state(rig.s, rig.levers()[0]["id"], &"b")
+	rig.tick(3)
+	for n: int in [1, 0]:
+		var id: String = ["a", "b"][n]
+		rig.by(id, n, false)
+		rig.press[id] = rig.offered(n)
+		rig.use[id] = true
+		rig.tick(10)
+	rig.tick(roundi(Rules.HOLD / DT) + 6)
+	t.eq([rig.lit(), rig.levers()[0]["k"]["hold"]], [Rules.C, null], "it went to C, and not from there to A")
+
 func test_caught_left_and_come_late(t: T) -> void:
 	for how: String in ["caught", "gone", "removed"]:
 		var rig := Rig.new("bl-lost", ["a", "b"] as Array[String])
 		rig.cut()
+		Dangers.force_state(rig.s, rig.levers()[0]["id"], &"b")
+		rig.tick(3)
 		var start := rig.lit()
 		rig.by("a", 0, false)
 		rig.press["a"] = Rules.thing(0, Rules.A)
@@ -514,7 +577,7 @@ func test_caught_left_and_come_late(t: T) -> void:
 	# Whoever comes late reads the same light from the records alone.
 	var r2 := Rig.new("bl-late", ["a"] as Array[String])
 	r2.cut()
-	for pull: Array in [[0, false], [0, true], [1, true]]:
+	for pull: Array in [[1, false], [0, false], [0, true], [1, true]]:
 		r2.pull("a", pull[0], pull[1])
 		var there: Array = Protocol.dec_dangers(Protocol._V.new(), JSON.parse_string(JSON.stringify(Protocol.enc_dangers(Dangers.block(r2.s)))))["r"]
 		var both := Rules.levers_of(there)
@@ -555,6 +618,8 @@ func test_the_panel_and_the_lift(t: T) -> void:
 	var said := rig.events.filter(func(e: Dictionary) -> bool: return e["type"] == "callRefused")
 	t.check(said.size() == 1 and str(said[0]["reason"]) == "power", "a call is refused once, for the power (%s)" % str(said))
 	# F is still down at the panel: with the light there it goes in.
+	rig.pull("b", 1, false)
+	t.eq([rig.lit(), rig.station().power], [Rules.B, SR.Power.EMERGENCY], "one lever is not enough")
 	rig.pull("b", 0, false)
 	rig.tick(3)
 	t.eq(rig.station().power, SR.Power.RESTORED, "light in A: the panel takes it")
@@ -574,10 +639,10 @@ func test_the_words(t: T) -> void:
 # --- how long ----------------------------------------------------------------------------------------------------------------------
 
 ## One player alone with the fuse in the hand and the four kept off, who knows the way to the panel and has never seen the
-## levers: goes to the panel, reads that there is no light, turns to the nearest lever (`far`: to the one behind it first), pulls
-## it from the side they come from, sees the wrong letter, walks round it and pulls again; and so on until it is A. Seconds from
-## the fuse to the power, with the job or without.
-static func _alone(seed: String, depth: int, jobs: bool, far := false) -> float:
+## levers: goes to the panel, reads that there is no light, turns to the nearest lever, reads there where the light is, goes on to the
+## next, pulls it, sees the letter change, comes back to the first and pulls that. `known`: who knows them pulls both in passing.
+## Seconds from the fuse to the power, with the job or without.
+static func _alone(seed: String, depth: int, jobs: bool, known := false) -> float:
 	var rig := Rig.new(seed, ["a"] as Array[String], depth, {}, jobs)
 	rig.cut()
 	var st := rig.station()
@@ -595,8 +660,16 @@ static func _alone(seed: String, depth: int, jobs: bool, far := false) -> float:
 	var panel := Move.Body.make(st.cabinet.x - sin(float(cab["yaw"])) * 0.8, st.cabinet.z - cos(float(cab["yaw"])) * 0.8, 0, 0.0)
 	var from := rig.s.t
 	var pulls := 0
-	var way := [[0, true], [0, false]] if not far else [[1, true], [1, false], [0, false]]
+	var way := [0, 1, 0] if not known else [1, 0]
 	for turn in 8:
+		if known and jobs and turn == 0:
+			for line: int in way:
+				var side := w.body.z > float(rig.levers()[line]["z"])
+				var by := Rules.stand(rig.levers()[line], side)
+				while not w._go(rig.s, Move.Body.make(by.x, by.y, 0, 0.0), "passing%d" % line, DT):
+					rig.at["a"] = [w.body, w.yaw]
+					rig.tick()
+				rig.pull("a", line, side)
 		while not w._go(rig.s, panel, "panel%d" % turn, DT):
 			rig.at["a"] = [w.body, w.yaw]
 			rig.tick()
@@ -609,8 +682,8 @@ static func _alone(seed: String, depth: int, jobs: bool, far := false) -> float:
 			return rig.s.t - from
 		rig.tick(60)   # reads why not
 		while rig.lit() != Rules.A and pulls < way.size():
-			var line: int = way[pulls][0]
-			var south: bool = way[pulls][1]
+			var line: int = way[pulls]
+			var south := w.body.z > float(rig.levers()[line]["z"])
 			var at := Rules.stand(rig.levers()[line], south)
 			while not w._go(rig.s, Move.Body.make(at.x, at.y, 0, 0.0), "lever%d" % pulls, DT):
 				rig.at["a"] = [w.body, w.yaw]
@@ -622,17 +695,17 @@ static func _alone(seed: String, depth: int, jobs: bool, far := false) -> float:
 	return 600.0
 
 func test_what_it_adds_for_one_who_does_not_know_it(t: T) -> void:
-	for far: bool in [false, true]:
+	for known: bool in [false, true]:
 		var more: Array[float] = []
 		for i in 5 if t.quick else 40:
 			var depth := 14 + 7 * (i % 2)
 			var bare := _alone("bl-new-%d" % i, depth, false)
-			var got := _alone("bl-new-%d" % i, depth, true, far)
+			var got := _alone("bl-new-%d" % i, depth, true, known)
 			t.check(bare > 0.0 and got > bare and got < 600.0, "%d: done (%.0f s, %.0f without)" % [i, got, bare])
 			more.append(got - bare)
 		more.sort()
 		t.check(more[more.size() / 2] <= 180.0 and more[-1] <= 330.0, "it adds %.0f s in the middle, %.0f at the most" % [more[more.size() / 2], more[-1]])
-		t.note("%s: it adds %.0f s at the least, %.0f in the middle, %.0f at the most, %d floors" % ["the far lever first, both sides" if far else "the near lever, both sides", more[0], more[more.size() / 2], more[-1], more.size()])
+		t.note("%s: it adds %.0f s at the least, %.0f in the middle, %.0f at the most, %d floors" % ["who knows the levers" if known else "who has never seen them", more[0], more[more.size() / 2], more[-1], more.size()])
 
 ## Crews of bots on the same floors, with the job and without, the four after them.
 func test_what_it_adds_to_a_crew(t: T) -> void:

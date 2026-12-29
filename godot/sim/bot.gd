@@ -481,6 +481,10 @@ static func step_wait_bot(st: Run.RunState, bot: WaitBot, dt: float) -> void:
 #             the four (stays 8-12 m off them, far from the carrier) while another carries; the rest wait by a
 #             crawl mouth; heals only when no body it knows of is within 9 m of the downed crewmate.
 #   expert    as sensible, with a wider margin and hearing, and sprints whenever a body is within 14 m.
+#   creeping  as sensible, but knows that one that only searches sees a creeping player from 2.5 m and hears none: while none runs
+#             near, it creeps on by any way that keeps STATION_BERTH cells from them, waits where it is when there is none, and gives
+#             way to one that comes nearer. (sensible takes every one of them for one that is after it already.) In a crew one who has
+#             no fuse works the levers of the required job.
 # Deterministic: no random draws (ties go to the lower index).
 
 const SR = preload("res://sim/station_floor.gd")
@@ -496,7 +500,11 @@ const STATION_SKILLS := {
 		"decoy": true, "heal_clear": 9.0, "margin": 1.0},
 	&"expert": {"cone": 180.0, "hear": 16.0, "chase": 14.0, "crawl": true, "plan": true, "split": true, "wait_fuse": true,
 		"decoy": true, "heal_clear": 9.0, "margin": 1.6},
+	&"creeping": {"cone": 180.0, "hear": 12.0, "chase": 10.0, "crawl": true, "plan": true, "split": true, "wait_fuse": true,
+		"decoy": true, "heal_clear": 9.0, "margin": 1.0, "creeps": true},
 }
+## How many cells on foot from the nearest of the four a creeping bot's way keeps.
+const STATION_BERTH := 2
 const STATION_SEE := 12.0
 const STATION_SEE_LIT := 30.0
 const STATION_SEE_FUSE := 5.0
@@ -891,6 +899,28 @@ static func _station_path(plan: Floor.FloorPlan, parent: PackedInt32Array, goal:
 		out.append(rev[i])
 	return out
 
+## The shortest way from `start` to `goal` that keeps STATION_BERTH cells from every body the crew knows of; [] if there is none.
+static func _station_creep_way(m: StationMind, start: int, goal: int) -> Array[Floor.Pos]:
+	var n := m.plan.width * m.plan.height
+	var parent := PackedInt32Array()
+	parent.resize(n)
+	parent.fill(-2)
+	parent[start] = -1
+	var queue := PackedInt32Array([start])
+	var head := 0
+	while head < queue.size() and parent[goal] == -2:
+		var at := queue[head]
+		head += 1
+		for k in range(m.adj.start[at], m.adj.start[at + 1]):
+			var to := m.adj.list[k]
+			if to < n and parent[to] == -2 and (m.d_threat[to] < 0 or m.d_threat[to] >= STATION_BERTH):
+				parent[to] = at
+				queue.append(to)
+	var out: Array[Floor.Pos] = []
+	if parent[goal] != -2:
+		out = _station_path(m.plan, parent, goal)
+	return out
+
 ## Metres from cell `c` to the nearest body the crew has seen (INF when none).
 static func _station_far(m: StationMind, c: int) -> float:
 	var x := StationPlan.wc(c % m.plan.width)
@@ -968,6 +998,17 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 	var call := false
 	var hall: Rect2 = plan.station["hall"]
 	var lever := {}
+	var line := 0
+	# BL1: in a creeping crew a friend who has no fuse sees to the levers, from the cut on, while another fetches it.
+	var levers: Array[Dictionary] = []
+	if s.dangers != null:
+		levers = BorrowedLight.levers_of((s.dangers as Object).get("records"))
+	var hand := false
+	if not levers.is_empty() and m.k.has("creeps"):
+		for q in s.players:
+			if q.status == &"ok" and q.id != m.carrier and q.id != st.holder:
+				hand = q.id == p.id
+				break
 	var heal_for: Run.RunPlayer = null
 	for q in s.players:
 		if m.healer.get(q.id, "") == p.id:
@@ -993,6 +1034,8 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 				goal = hall.get_center()
 			elif not m.fuse_known:
 				goal = _station_search_goal(st, m, p)
+			elif hand and not m.carrier.is_empty():
+				goal = BorrowedLight.stand(levers[1], b.z > float(levers[1]["z"]))
 			elif p.id == m.carrier and bool(m.k["wait_fuse"]):
 				goal = Vector2(st.fuse.x, st.fuse.z)
 			elif bool(m.k["plan"]) and not m.mouths.is_empty():
@@ -1000,10 +1043,11 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 				goal = Vector2(StationPlan.wc(mc % plan.width), StationPlan.wc(mc / plan.width))
 			else:
 				goal = hall.get_center()
-		elif st.holder == p.id and st.panel_dark:
-			# BL1: no light at the panel: to the first lever's far side, whose push sends it there.
-			lever = BorrowedLight.levers_of((s.dangers as Object).get("records"))[0]
-			goal = BorrowedLight.stand(lever, false)
+		elif st.panel_dark and (st.holder == p.id or hand and not m.carrier.is_empty()):
+			# BL1: no light at the panel: to the lever that brings it a section nearer, on the side the bot is on.
+			line = BorrowedLight.lit(levers) - 1
+			lever = levers[line]
+			goal = BorrowedLight.stand(lever, b.z > float(lever["z"]))
 			if M.hypot2(goal.x - b.x, goal.y - b.z) < 0.7:
 				use = true
 			else:
@@ -1048,6 +1092,7 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 	var speed := Stamina.SPRINT_SPEED if not stam.winded and stam.level > 0.5 else Stamina.WALK_SPEED
 	var chased := threat <= float(m.k["chase"])
 	var sneak := false
+	var creeps := false
 	if Settings.f(s.tuning, &"reactor.senses", SR.SENSES) > 0.5 and st.power != SR.Power.NORMAL:
 		# RX3: only a running body has sensed someone; a careful player creeps (silent, seen only close) past a
 		# searching one and sprints (loud) only from a running one.
@@ -1057,6 +1102,7 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 		# Out of a running body's earshot for a walk and its sight, a careful player goes quiet instead of sprinting.
 		if bool(m.k["plan"]) and chased and hunter > STATION_QUIET and not to_car:
 			sneak = true
+		creeps = m.k.has("creeps") and not chased and not to_car and m.d_threat.size() == plan.width * plan.height
 	var path: Array[Floor.Pos] = []
 	# Patience: a player who has hidden in the crawl STATION_PATIENCE seconds makes a break for it (plans with no
 	# margin, at a sprint), as people do.
@@ -1070,12 +1116,18 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 		bold = true
 	if bold:
 		speed = Stamina.SPRINT_SPEED if not stam.winded else Stamina.WALK_SPEED
+	if creeps:
+		bold = false   # it waits as long as it takes, for it goes as soon as there is a way
 	var key := "%d>%d>%s>%s" % [start, goal_cell, chased, bold]
 	var cached: Array = m.routes.get(p.id, [])
 	if not cached.is_empty() and cached[0] == key:
 		path = cached[1]
 	else:
-		if bool(m.k["plan"]):
+		if creeps:
+			path = _station_creep_way(m, start, goal_cell)
+			if path.is_empty() and m.d_threat[start] >= 0 and m.d_threat[start] < STATION_BERTH:
+				path = _station_flee(m, start, _station_reach(m, start, Stamina.CREEP_SPEED, SR.SEARCH_SPEED, 0.0, true, true), SR.SEARCH_SPEED)
+		elif bool(m.k["plan"]):
 			var reach := _station_reach(m, start, speed, run_speed, -1.0 if bold else float(m.k["margin"]), true, true)
 			# Where it stands, could a body it knows of be on it within the margin and a second and a half? Then go.
 			var danger := not m.crawl.has(start) and start != m.refuge and m.d_threat[start] >= 0 \
@@ -1133,10 +1185,10 @@ static func _station_one(s: Run.RunState, st: SR.StationFloor, m: StationMind, n
 	inp.gait = gait
 	inp.use = use
 	if not lever.is_empty():
-		var hand := BorrowedLight.point_of(lever, BorrowedLight.LEVER_AT)
-		inp.yaw = atan2(b.x - hand.x, b.z - hand.z)
+		var knob := BorrowedLight.point_of(lever, BorrowedLight.LEVER_AT)
+		inp.yaw = atan2(b.x - knob.x, b.z - knob.z)
 		inp.inv_op = &"lock"
-		inp.inv_arg = BorrowedLight.thing(0, BorrowedLight.A)
+		inp.inv_arg = BorrowedLight.thing(line, line)
 	inp.call = call
 	# RX3: the draw whistles to pull the four off the carrier (a sound emote), at most every STATION_SHOUT_GAP s,
 	# when one the crew knows of is near the carrier and none near itself.

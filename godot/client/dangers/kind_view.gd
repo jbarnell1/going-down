@@ -68,6 +68,20 @@ func host_number(id: StringName, usual: float) -> float:
 func press_fill_of(_rec: Dictionary, _holding: bool) -> float:
 	return -1.0
 
+## WA1c, optional: whether F kept down on what press_of gave is to be asked for again (client/main.gd, a few times a second): it is
+## held, and nobody has it in hand.
+func press_again_of(_rec: Dictionary) -> bool:
+	return false
+
+## BL1c, optional: whether its bar is counted on this screen from F's press, not from the host's record. Then `holding` above is F
+## that went down here and has its work still before it (dangers_view.gd here), and each time the bar begins the host is asked.
+func bar_from_press() -> bool:
+	return false
+
+## BL1c, optional: whether F that went down on words without an F in them begins the work once there is some.
+func press_waits() -> bool:
+	return true
+
 # --- helpers --------------------------------------------------------------------------------------
 
 ## The game's mix (assets/sfx/MIX.md, client/sfx.gd): every sound plays at the voice's own level (Sfx.BASE_DB), its

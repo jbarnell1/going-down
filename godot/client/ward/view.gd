@@ -296,9 +296,11 @@ func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> vo
 			prompt.text = _watch(watch_targets(crew, ward, id), crew)
 	elif phase != "departed":
 		var cut := _cut_prompt(extras, host_now, id)
-		if cut != "":
+		if in_hide:
+			pass
+		elif cut != "":
 			prompt.text = cut
-		elif f_taken:
+		elif f_taken or at_the_hide():
 			pass
 		elif not winch.is_empty():
 			prompt.text = "F   RAISE BRIDGE" if bridge_is_open else "F   LOWER BRIDGE"
@@ -325,6 +327,12 @@ var can_call := false
 ## WA1: whether F is a danger's here (the look is on an exchange's crank), set by client/main.gd before show_host: then no door's and
 ## no winch's line is said, and the host works none.
 var f_taken := false
+## EV1: the hide in reach ([house, hide], or [-1, -1]) and whether this player is in one, set by client/main.gd before show_host.
+## In a hide F gets out of it. By one, with a door or a winch in reach too, F is the hide's while the look is on it.
+var near_hide: Array = [-1, -1]
+var in_hide := false
+## How far beside the furniture a look still counts as on it (metres).
+const HIDE_LOOK := 0.12
 const BUTTON := Vector3(0, 1.12, 0.12)
 const BUTTON_ACROSS := 20.0
 const BUTTON_UP := 60.0
@@ -758,6 +766,8 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 	rigger.global_transform = Transform3D(Basis(q), at + drawn_shift)
 	var encounter := str(ward.encounter)
 	var striking := _show_strike(ward, host_now)
+	if feet != null:
+		feet.set("bracing", not striking and encounter in ["searching", "lingering"])
 	if animation != null and hold_animation != &"":
 		var want: StringName = &"climb"
 		if striking and animation.has_animation(&"reach"):
@@ -775,6 +785,8 @@ func _show_roaming(ward: Dictionary, host_now: float) -> void:
 	if watch != null:
 		if encounter == "searching":
 			watch.search(host_now, rigger.global_transform, points)
+		elif watch.active and encounter == "lingering" and not striking:
+			watch.listen(host_now)
 		elif watch.active:
 			watch.clear()
 	if striking:
@@ -2073,6 +2085,23 @@ func at_the_button() -> bool:
 	if not looks_at(eye, at):
 		return false
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye.origin, at)).is_empty()
+
+## Whether F is a hide's here: one is in reach, the look is on its furniture, and nothing solid is between.
+func at_the_hide() -> bool:
+	if int(near_hide[0]) < 0 or not own_eye is Transform3D:
+		return false
+	var eye: Transform3D = own_eye
+	var h: House = walk_model.houses[int(near_hide[0])]
+	var box: AABB = (h.hides[int(near_hide[1])].box as AABB).grow(HIDE_LOOK)
+	var from := h.to_local(eye.origin)
+	if box.has_point(from):
+		return true
+	var hit: Variant = box.intersects_ray(from, h.to_local(eye.origin - eye.basis.z) - from)
+	if hit == null:
+		return false
+	var at := h.to_world(hit)
+	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye.origin, at))
+	return wall.is_empty() or (wall["position"] as Vector3).distance_to(at) < 2.0 * HIDE_LOOK
 
 static func looks_at(eye: Transform3D, at: Vector3) -> bool:
 	var to := at - eye.origin

@@ -16,6 +16,8 @@ const Breakers = preload("res://client/dangers/breakers_view.gd")
 
 const DIR := "res://assets/props/borrowed_light/"
 const PROMPT := "HOLD F  LIGHT TO %s"
+## At a lever whose two sections are both dark: it does nothing now.
+const ELSEWHERE := "LIGHT IS IN %s"
 
 const SND_SWING := preload("res://assets/sfx/recreation/payroll/lever.wav")
 const SND_RELAY := preload("res://assets/sfx/prison/cell_door.ogg")
@@ -33,6 +35,9 @@ const SIGN_AT := Vector3(0.026, 1.86, 0.29)
 const SIGN_UP := 1.25
 const SIGN_MAINS := 0.55
 const KEY := 0.085
+## The bar is never quite full: the lever going over is what says so. A grip this long over its time was let go.
+const NEARLY := 0.97
+const LATE := 0.3
 
 var arm: MeshInstance3D = null
 var sections: Sections = null
@@ -40,7 +45,9 @@ var _faces: Array[MeshInstance3D] = []
 var _keys: Array[ShaderMaterial] = []
 var _shows := -2
 var _from := 0.0
-var _hand := [-1, -1.0]
+var _grip := -1.0        # when the host took a hand on it, by its clock; and when that was heard here: the word that it went over is as long on its way
+var _grip_heard := -1.0
+var _hand_at := -1.0
 static var _signs: Array[ImageTexture] = []
 
 func build(rec: Dictionary, ctx: Dictionary) -> void:
@@ -118,7 +125,12 @@ static func sign_of(which: int) -> ImageTexture:
 func _both() -> Array[Dictionary]:
 	return Rules.levers_of((base.get("block") as Dictionary).get("r", [])) if base != null else [] as Array[Dictionary]
 
-func frame(_rec: Dictionary, ht: float, _delta: float) -> void:
+func frame(rec: Dictionary, ht: float, _delta: float) -> void:
+	if _grip >= 0.0 and base != null:
+		if base.get("holding") == true and _in_hand(rec, base.get("look")):
+			_hand_at = ht
+		elif ht - _hand_at > Rules.OFF:
+			_grip = -1.0
 	var both := _both()
 	if both.is_empty():
 		return
@@ -139,12 +151,15 @@ func frame(_rec: Dictionary, ht: float, _delta: float) -> void:
 	var to := deg_to_rad(-LEAN * _way() * float(1 - maxi(now, 0) if now >= 0 else 0))
 	arm.rotation.z = lerp_angle(_from, to, smoothstep(0.0, SWING, ht - float(Rules.newest(both)["since"])))
 
-func event(e: Dictionary, _ht: float) -> void:
+func event(e: Dictionary, ht: float) -> void:
 	if str(e.get("type", "")) != "dangerCue":
 		return
 	var at := to_global(Vector3(0, 1.0, 0.4))
 	match str(e["cue"]):
 		"grip":
+			_grip = float(e.get("t", ht))
+			_grip_heard = ht
+			_hand_at = ht
 			play_cue(SND_GRIP, at, &"effect")
 		"relay", "cut":
 			if str(e["cue"]) == "relay":
@@ -158,27 +173,40 @@ func event(e: Dictionary, _ht: float) -> void:
 # --- the aim ---------------------------------------------------------------------------------------------------
 
 func press_of(rec: Dictionary, look: Dictionary) -> Array:
-	var got := _press(rec, look)
-	if got.is_empty():
-		_hand = [-1, -1.0]
-	return got
-
-func _press(rec: Dictionary, look: Dictionary) -> Array:
 	if look.is_empty() or int(look["level"]) != 0:
 		return []
 	var now := Rules.lit(_both())
 	if now < 0 or not Rules.looked_at(rec, look["at"], float(look["yaw"]), float(look["pitch"])) or walled_off(Rules.point_of(rec, Rules.LEVER_AT), look["at"], false):
 		return []
 	var line := int((rec["n"] as Array)[Rules.LINE])
-	var to := Rules.target(line, Rules.south_of(rec, (look["at"] as Vector3).z, float(look["yaw"])), now)
-	return [PROMPT % Rules.LETTERS[to], Rules.thing(line, to)] if to >= 0 else []
+	var to := Rules.target(line, now)
+	# With nothing to do, F asks for what the lever will do once the light is at it: from B to its own end.
+	return [PROMPT % Rules.LETTERS[to], Rules.thing(line, to)] if to >= 0 else [ELSEWHERE % Rules.LETTERS[now], Rules.thing(line, line * 2)]
+
+func bar_from_press() -> bool:
+	return true
+
+## F that went down here waits for the light and is asked for until the lever goes over (the host takes a second ask for the same).
+func press_again_of(rec: Dictionary) -> bool:
+	return Rules.target(int((rec["n"] as Array)[Rules.LINE]), Rules.lit(_both())) >= 0
+
+## Since when the host counts a hand on this lever: it says so as it is gripped, and no more. -1: it counts none, as far as
+## anybody here can know: the light has moved since, the time is over, or this hand has been off it.
+func _counted(rec: Dictionary) -> float:
+	var on := float(base.get("ht")) - _grip_heard
+	if _grip < 0.0 or _grip < float(Rules.newest(_both())["since"]) or on > Rules.held_for(int((rec["n"] as Array)[Rules.LINE]), base.get("tuning")) + LATE:
+		return -1.0
+	return maxf(0.0, on)
+
+## Whether the host would let a hand kept there from `look` count on (Rules.may_work, but for the walls).
+static func _in_hand(rec: Dictionary, look: Dictionary) -> bool:
+	if look.is_empty() or int(look["level"]) != 0 or not Rules._near(rec, look["at"], Rules.REACH_SLACK):
+		return false
+	var d: Vector3 = Rules.point_of(rec, Rules.LEVER_AT) - look["at"]
+	return Vector2(d.x, d.z).length() <= 0.5 or absf(angle_difference(float(look["yaw"]), atan2(-d.x, -d.z))) <= deg_to_rad(85.0)
 
 func press_fill_of(rec: Dictionary, holding: bool) -> float:
-	var ht := float(base.get("ht"))
-	var number := int(base.get("press"))
-	if not holding:
-		_hand = [-1, -1.0]
-		return 0.0
-	if float(_hand[1]) < 0.0:
-		_hand = [number, ht]
-	return clampf((ht - float(_hand[1])) / Rules.HOLD, 0.0, 1.0) if int(_hand[0]) == number else 0.0
+	if Rules.target(int((rec["n"] as Array)[Rules.LINE]), Rules.lit(_both())) < 0:
+		return -1.0   # a line, no work: F does nothing here now
+	var on := _counted(rec)
+	return minf(on / Rules.held_for(int((rec["n"] as Array)[Rules.LINE]), base.get("tuning")), NEARLY) if holding and on >= 0.0 else 0.0

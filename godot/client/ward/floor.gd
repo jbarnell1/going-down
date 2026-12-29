@@ -36,6 +36,9 @@ var line_dead := false
 var can_call := false
 ## WA1: see client/ward/view.gd f_taken.
 var f_taken := false
+## EV1: see client/ward/view.gd near_hide.
+var near_hide: Array = [-1, -1]
+var in_hide := false
 var clock_warn := false
 var prompt_line := ""
 var _event_index := 0
@@ -201,6 +204,8 @@ func update(ward: Dictionary, host_now: float, my_id: String, feet: Vector3, pla
 		view.line_dead = line_dead
 		view.can_call = can_call
 		view.f_taken = f_taken
+		view.near_hide = near_hide
+		view.in_hide = in_hide
 		# AV7W: his grab ends on the player as drawn here: under this camera, or on the crewmate's own figure.
 		view.own_eye = eye if scene != null else null
 		view.drawn_crew = _drawn_crew(scene)

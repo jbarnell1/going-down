@@ -39,7 +39,7 @@
 //   node godot/tools/play_late.mjs [--port=4740] [--seed=late-1]
 //        [--fallback=1] [--main=1] [--lift-minutes=1] [--quick=1] [--save-logs=DIR] [--break=clock|split]
 // Ports: P server, P+1..P+3 the main session's test channels, P+6 / P+7 fallback A, P+8 / P+9 fallback B; all
-// in 4740-5209. Stops every process it starts, also on failure.
+// in 4740-5559. Stops every process it starts, also on failure.
 // WC1: the server now plays the Ward with its lift called from a far house and the web (net/host_rules.gd ward_call,
 // ward_web; `ward_call=0 ward_web=0` on the server's line turn them off). With the call on, the main session checks
 // the Ward's lift as every floor's: it leaves once the crew is out, the same on both screens, no clock; the same
@@ -86,7 +86,7 @@ if (!existsSync(godot)) throw new Error(`no engine at ${godot}: set GODOT`);
 /** PY1: --hung=0 leaves out the hung-crewmate scenario that runs after the main session. */
 const doHung = arg('hung', doMain ? '1' : '0') === '1';
 const P = { server: port, A: port + 1, B: port + 2, C: port + 3, fa: port + 6, fa1: port + 7, fb: port + 8, fb1: port + 9, hs: port + 10, hs1: port + 11, hs2: port + 12 };
-for (const p of [...(doMain ? [P.server, P.A, P.B, P.C] : []), ...(doHung ? [P.hs, P.hs1, P.hs2] : []), ...(doFallback ? [P.fa, P.fa1, P.fb, P.fb1] : [])]) if (!(p >= 4740 && p <= 5209)) throw new Error(`port ${p} is outside 4740-5209`);
+for (const p of [...(doMain ? [P.server, P.A, P.B, P.C] : []), ...(doHung ? [P.hs, P.hs1, P.hs2] : []), ...(doFallback ? [P.fa, P.fa1, P.fb, P.fb1] : [])]) if (!(p >= 4740 && p <= 5559)) throw new Error(`port ${p} is outside 4740-5559`);
 if (!(liftMinutes >= 1 && liftMinutes <= 20 && Number.isInteger(liftMinutes))) throw new Error(`--lift-minutes=${liftMinutes}: a whole number from 1 to 20 (the setting's range)`);
 const SECRET = 'test-passphrase';
 

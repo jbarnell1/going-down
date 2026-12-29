@@ -27,6 +27,8 @@ const PUSH := "HOLD F  SEND A BALL"
 const TAKE := "F  TAKE"
 const FIT := "HOLD F  FIT"
 const HAND := "HOLD F  TAKE PIECE"
+## MP1d: where the hide before them has room: F tapped still hides (client/main.gd press_lock).
+const HIDE_OR_HAND := "TAP F  HIDE    HOLD F  TAKE PIECE"
 
 ## [file, category, trim, pitch, unit size, how far heard (m)]; for the clap and the rattle,
 ## which have to be followed (CALLS), the dB each metre of the way takes off and how far it is before more is taken.
@@ -312,14 +314,18 @@ func _place_elbow(rec: Dictionary) -> void:
 		"carried":
 			_in_hands(rec)
 
-## The figure of the friend who carries it, or null.
-func _friend(rec: Dictionary) -> Node3D:
+## The friend who carries it ("" for none), and their figure, or null.
+func _carrier(rec: Dictionary) -> String:
 	var figures: Variant = base.get("figures") if base != null else null
 	if figures is Dictionary:
 		for id: String in figures:
 			if Gap.carried_by(rec, id) and figures[id].get("view") is Node3D:
-				return figures[id]["view"]
-	return null
+				return id
+	return ""
+
+func _friend(rec: Dictionary) -> Node3D:
+	var id := _carrier(rec)
+	return null if id == "" else (base.get("figures") as Dictionary)[id]["view"]
 
 func _in_hands(rec: Dictionary) -> void:
 	var me := str(base.get("me")) if base != null else ""
@@ -333,7 +339,7 @@ func _in_hands(rec: Dictionary) -> void:
 	var friend := _friend(rec)
 	visible = friend != null and friend.visible
 	if visible:
-		held_by = str((base.get("figures") as Dictionary).keys().filter(func(id: String) -> bool: return Gap.carried_by(rec, id))[0])
+		held_by = _carrier(rec)
 		# Held up before the chest, its face to whoever they come towards.
 		global_transform = friend.global_transform.orthonormalized() * Transform3D(Basis(Vector3.UP, PI), HELD_OUT)
 
@@ -344,18 +350,25 @@ func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	if part != "flap" and not look.is_empty() and base != null:
 		var parts := _parts()
 		var friend: Node3D = _friend(parts["elbow"]) if not parts.is_empty() else null
-		thing = Gap.aimed(parts, str(base.get("me")), look["at"], int(look["level"]), float(look["yaw"]), float(look["pitch"]), friend.global_position if friend != null else null)
+		var front: Variant = (base.get("fronts") as Dictionary).get(_carrier(parts["elbow"])) if friend != null else null
+		thing = Gap.aimed(parts, str(base.get("me")), look["at"], int(look["level"]), float(look["yaw"]), float(look["pitch"]), friend.global_position if friend != null else null, front)
 		if thing >= 0:
 			var piece := thing in [Gap.TAKE, Gap.HAND]
-			var at := friend.global_position + Gap.HANDS if thing == Gap.HAND else Gap.aim_point(rec, thing) + Vector3(0, 0.2, 0)
-			# (In a count F before a hide is the hide's, as with whatever else lies there.)
+			var at: Vector3 = (front if front is Vector3 else friend.global_position) + Gap.HANDS if thing == Gap.HAND else Gap.aim_point(rec, thing) + Vector3(0, 0.2, 0)
+			# (In a count F before a hide is the hide's, whatever lies there and whoever sits in it.)
 			if piece != (part == "elbow") or base.get("counting") == true and (not piece or base.get("at_hide") == true) or walled_off(at, look["at"], aimed_at == thing):
 				thing = -1
 	if thing != aimed_at:
 		aimed_at = thing
 		_hand_on = -1.0
 		(shell.material_override as ShaderMaterial).set_shader_parameter("self_light", AIMED if thing in [Gap.TAKE, Gap.FIT, Gap.HAND] else PLAIN)
+	if thing == Gap.HAND and base.get("at_hide") == true and base.get("room_here") == true and base.get("counting") != true:
+		base.set("tap_hides", true)
+		return [HIDE_OR_HAND, thing]
 	return [] if thing < 0 else [{Gap.BALL: PUSH, Gap.FIT: FIT, Gap.TAKE: TAKE, Gap.HAND: HAND}[thing], thing]
+
+func bar_from_press() -> bool:
+	return true
 
 func press_fill_of(_rec: Dictionary, holding: bool) -> float:
 	if aimed_at not in [Gap.BALL, Gap.FIT, Gap.HAND]:

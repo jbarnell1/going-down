@@ -30,6 +30,7 @@ var follow := Vector2.ZERO
 var weight := 0.0
 var last_time := -1.0
 var arrived := -1.0
+var listening_since := -1.0
 var opened := -1.0
 var last_wrist := Vector3.INF
 var previous_length := 0.0
@@ -61,6 +62,7 @@ func clear() -> void:
 	focus = Vector2.ZERO
 	follow = Vector2.ZERO
 	last_time = -1.0
+	listening_since = -1.0
 	opened = -1.0
 	stopped_at = -1.0
 	previous_length = 0.0
@@ -72,7 +74,7 @@ func clear() -> void:
 ## late. Use only the first straight run of the arm, never a hidden player.
 func search(now: float, pose: Transform3D, points: Array) -> void:
 	var wrist := pose * Graph.WRIST
-	if last_time < 0.0 or now < last_time or now - last_time > 0.5 or wrist.distance_to(last_wrist) > 1.5:
+	if last_time < 0.0 or listening_since >= 0.0 or now < last_time or now - last_time > 0.5 or wrist.distance_to(last_wrist) > 1.5:
 		clear()
 		arrived = now
 		last_time = now
@@ -117,6 +119,23 @@ func search(now: float, pose: Transform3D, points: Array) -> void:
 		var old := palm.get_blend_shape_value(0)
 		palm.set_blend_shape_value(0, lerpf(old, minf(1.0, curl), 1.0 - exp(-dt * 15.0)))
 
+## Only a completed search leaves him listening at an opening. Keep his
+## last sightline, even when a player moves out of sight behind the wall.
+func listen(now: float) -> void:
+	if now < last_time or now - last_time > 0.5:
+		clear()
+		return
+	if listening_since < 0.0:
+		listening_since = now
+		fracture.stop()
+		if palm != null:
+			palm.set_blend_shape_value(0, 0.0)
+	last_time = now
+	# Let the hang clip take over before he releases the house.
+	weight = minf(weight, 1.0 - smoothstep(4.2, 6.4, now - listening_since))
+	if weight <= 0.0:
+		clear()
+
 func _stretch(now: float, dt: float, points: Array, length: float) -> void:
 	if points.size() < 2:
 		if next_crack > 0:
@@ -146,14 +165,21 @@ func _process_modification() -> void:
 		return
 	var anchor := sk.get_bone_global_pose(shoulder)
 	var upper := sk.get_bone_global_pose(chest)
+	# One quick ear-down tilt, then a slower shift onto the supporting
+	# side. No idle loop and no change to the direction he looks.
+	var wait := last_time - listening_since if listening_since >= 0.0 else 0.0
+	var ear := smoothstep(0.28, 0.74, wait) * (1.0 - smoothstep(3.0, 4.1, wait))
+	var load_side := smoothstep(0.68, 1.64, wait) * (1.0 - smoothstep(3.3, 4.8, wait))
 	var tilt := smoothstep(0.19, 0.64, last_time - arrived)
-	var pitch := follow.y * 0.17 + 0.09 * tilt + 0.068 * tension
-	upper.basis = Basis(Vector3.UP, follow.x * 0.23) * Basis(Vector3.RIGHT, pitch) * upper.basis
+	var pitch := follow.y * 0.17 + 0.09 * tilt + 0.068 * tension + 0.14 * load_side
+	var release := weight if listening_since >= 0.0 else 1.0
+	var roll := Basis(Vector3.BACK, -0.12 * load_side * release)
+	upper.basis = roll * Basis(Vector3.UP, follow.x * 0.23 * release) * Basis(Vector3.RIGHT, pitch * release) * upper.basis
 	sk.set_bone_global_pose(chest, upper)
 	# Preserve the entire outgoing arm, including its exact wrist and heading.
 	sk.set_bone_global_pose(shoulder, anchor)
 	var turn := Basis(Vector3.UP, focus.x) * Basis(Vector3.RIGHT, focus.y)
-	var cock := -0.26 * weight + 0.17 * tilt
+	var cock := -0.26 * weight + 0.17 * tilt - 0.36 * ear
 	var throat := sk.get_bone_global_pose(neck)
 	throat.basis = Basis.IDENTITY.slerp(turn, 0.32 * weight) * throat.basis
 	sk.set_bone_global_pose(neck, throat)

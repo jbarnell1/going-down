@@ -580,6 +580,10 @@ func press_of(rec: Dictionary, look: Dictionary) -> Array:
 	_held = true
 	return [DEAD if state == "dead" else CRANK, Rules.FIRST + index]
 
+## Whoever keeps F down on a crank that nobody turns turns it: a friend had it in hand and let go, or they looked away for a moment.
+func press_again_of(rec: Dictionary) -> bool:
+	return str(rec["state"]) == "lit"
+
 ## How far the crank has been turned, whoever turned it: it stays there.
 func press_fill_of(rec: Dictionary, _holding: bool) -> float:
 	return -1.0 if str(rec["state"]) == "dead" else Rules.cranked(rec, float(base.get("ht"))) / maxf(0.1, float(rec["n"][Rules.TOTAL]))

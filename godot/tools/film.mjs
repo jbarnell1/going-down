@@ -35,7 +35,7 @@
 //             that takes, --seconds at the most. A picture's time of each step is in the .json (events).
 //   --bots=<n>: AV7V: that many crewmates played by the game, on any route (a player who is out then watches them).
 //             --straight=1: route sign goes to the cold second desk before the blotter.
-//             --count=1: route piece brings a count on by a sprint on its way, and hides through it.
+//             --count=1: route piece brings a count on by a sprint on its way, and hides through it; =2: on the way back, with the piece in hand.
 //             --arrows=1: and it goes by the old arrows on the carpet (sim/former_marks.gd).
 //             --panel=1: first the call panel, and a call it refuses for the job.
 // Writes <out>/<name>.mp4 (H.264 + AAC) and <out>/<name>.json (what was filmed and when things happened, seconds into
@@ -373,7 +373,7 @@ try {
         check(String(q.quota?.view?.lastFlash ?? '').includes({ sign: 'TWO SIGNATURES', piece: 'MISSING PIECE', ring: 'RING TEST', address: 'CALL LINE', light: 'NO POWER' }[route] ?? 'BED COUNT'), `the call is refused for the job: "${q.quota?.view?.lastFlash}"`);
         }
       }
-      const got = await ({ sign: doSignatures, piece: doPiece, ring: doRingTest, address: doCallLine, light: doBorrowedLight }[route] ?? doBedCount)(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { pace: 3, only: arg('only', '0') === '1', left: arg('left', '0') === '1', tour: arg('tour', '0') === '1', ahead: arg('ahead', '0') === '1', count: arg('count', '0') === '1', straight: arg('straight', '0') === '1', arrows: arg('arrows', '0') === '1', until: Number(arg('until', '0')), stays: arg('stays', '0') === '1', returns: arg('returns', '0') === '1', parked: arg('parked', '0') === '1', wrong: arg('wrong', '0') === '1', flee: arg('flee', '0') === '1', sprint: arg('sprint', '0') === '1', unwired: arg('unwired', '0') === '1', look: async (y, p) => { yaw = y; pitch = p; await cmd(`look ${y.toFixed(3)} ${p.toFixed(3)}`); }, gaze, along, plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
+      const got = await ({ sign: doSignatures, piece: doPiece, ring: doRingTest, address: doCallLine, light: doBorrowedLight }[route] ?? doBedCount)(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { pace: 3, only: arg('only', '0') === '1', left: arg('left', '0') === '1', tour: arg('tour', '0') === '1', ahead: arg('ahead', '0') === '1', count: { 1: true, 2: 'taken' }[arg('count', '0')] ?? false, straight: arg('straight', '0') === '1', arrows: arg('arrows', '0') === '1', until: Number(arg('until', '0')), stays: arg('stays', '0') === '1', returns: arg('returns', '0') === '1', parked: arg('parked', '0') === '1', wrong: arg('wrong', '0') === '1', flee: arg('flee', '0') === '1', sprint: arg('sprint', '0') === '1', unwired: arg('unwired', '0') === '1', look: async (y, p) => { yaw = y; pitch = p; await cmd(`look ${y.toFixed(3)} ${p.toFixed(3)}`); }, gaze, along, plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
       check(got.ok, `the job: ${JSON.stringify(got)}`);
       events.told = got;
     } catch (e) { if (e !== over) throw e; check(false, `the job was not over in ${seconds} s`); }

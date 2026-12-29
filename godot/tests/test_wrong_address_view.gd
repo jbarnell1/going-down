@@ -76,6 +76,19 @@ func test_what_f_says_and_does(t: T) -> void:
 	words.erase("")
 	t.eq(words.keys(), [View.CRANK, View.DEAD], "and no other word")
 
+## F kept down asks again only at a crank that is lit and nobody turns, and only while it is looked at.
+func test_when_f_asks_again(t: T) -> void:
+	for row: Array in [["lit", "dead", 0, true], ["turning", "dead", 0, false], ["lit", "dead", 1, false], ["done", "lit", 0, false], ["done", "lit", 1, true]]:
+		var recs := _recs(row[0], row[1])
+		var b := _base(recs)
+		b.look = _look(recs[row[2]])
+		b.update({"r": recs}, 1.0, null, 0.016)
+		t.eq(b.press_again, row[3], "%s, at exchange %d" % [row.slice(0, 2), row[2]])
+		b.look = _look(recs[row[2]], 2.6)
+		b.update({"r": recs}, 1.1, null, 0.016)
+		t.eq(b.press_again, false, "and never from too far off")
+		b.free()
+
 func test_the_bar_is_what_has_been_cranked(t: T) -> void:
 	var recs := _recs("turning", "dead", 0.0, 10.0, 1.0)
 	var b := _base(recs, 10.0)

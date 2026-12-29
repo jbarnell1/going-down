@@ -1097,6 +1097,26 @@ func hide_in_reach(b: Move.Body) -> int:
 			best_d = d
 	return best
 
+## MP1d: the spot before the hide each player sits in, by the host's newest word: id -> Vector3.
+func hide_fronts() -> Dictionary:
+	var out := {}
+	for row: Dictionary in _seek_rows():
+		if str(row["phase"]) == "inside" and int(row["hide"]) >= 0 and int(row["hide"]) < hides.size():
+			var b := Seek.hide_front_body(plan, hides[int(row["hide"])])
+			out[str(row["id"])] = Vector3(b.x, b.y, b.z)
+	return out
+
+## Whether hide `id` (-1: none) has room for one more, by the host's own count.
+func hide_has_room(id: int) -> bool:
+	if id < 0 or id >= hides.size():
+		return false
+	return _seek_rows().filter(func(row: Dictionary) -> bool: return int(row["hide"]) == id and str(row["phase"]) != "out").size() < hides[id].capacity
+
+func _seek_rows() -> Array:
+	var c: Client = client()
+	var block: Variant = c.latest.get("seek") if c != null and c.latest is Dictionary else null
+	return (block as Dictionary).get("players", []) if block is Dictionary else []
+
 ## The way a hide's gap faces, as a yaw (out of the hide into the room).
 static func gap_yaw(h: Playroom.Hide) -> float:
 	return Seek.yaw_toward(float(Floor.dir_dx(h.gap)), float(Floor.dir_dy(h.gap)))

@@ -710,8 +710,15 @@ static func _on_floor(key: String, friends: int) -> Node:
 	return game
 
 func test_the_downed_note_waits_for_the_downed_view(t: T) -> void:
+	_downed_note(t, 1)
+
+## EV1: alone, "NOBODY IS LEFT TO HELP YOU UP" stands without "DOWN. 1 MORE." beside it.
+func test_alone_no_note_of_how_often_friends_can_help(t: T) -> void:
+	_downed_note(t, 0)
+
+func _downed_note(t: T, friends: int) -> void:
 	var original := Session.deck
-	var game := _on_floor("5", 1)
+	var game := _on_floor("5", friends)
 	var host: Object = game.link.rc.host
 	if not t.check(host.state.garden != null, "the Arboretum is on screen"):
 		game.free()
@@ -746,7 +753,10 @@ func test_the_downed_note_waits_for_the_downed_view(t: T) -> void:
 			break
 	t.check(picture >= 40, "the catch has the picture (%d frames)" % picture)
 	t.eq(early, {}, "with no note over it")
-	t.check(ring and first.begins_with("DOWN. "), "the note comes with the downed view: \"%s\"" % first)
+	if friends > 0:
+		t.check(ring and first.begins_with("DOWN. "), "the note comes with the downed view: \"%s\"" % first)
+	else:
+		t.check(ring and game.hud.down_line == "NOBODY IS LEFT TO HELP YOU UP" and first == "", "alone: \"%s\", and no note: \"%s\"" % [game.hud.down_line, first])
 	Frames._frames(game, 300)
 	t.eq(game.hud.note, first if game.hud.down_head != "" else "", "and stays to be read")
 	game.free()

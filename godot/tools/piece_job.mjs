@@ -3,9 +3,9 @@
 // tray, fits it and sends another ball. It knows only what the screen is sent (`dangers`) and presses F only on the
 // prompt the screen shows (`lock look`). The Minder is kept at the far end of the floor meanwhile (`residentto`): this is a
 // check of the job.
-//   doPiece(cmd, wait, { plan, log, at, now, turn, along, pace, balls, count }) -> { ok, why, balls, prompts, seconds, counts }
+//   doPiece(cmd, wait, { plan, log, at, now, turn, along, pace, balls, count }) -> { ok, why, balls, prompts, seconds, counts, through }
 // Whenever a count begins it goes into the nearest hide, stays there until the count is over (the Minder searches as ever) and
-// goes on. `count`: it brings one on itself, by a sprint on the way to the flap.
+// goes on. `count`: it brings one on itself, by a sprint on the way to the flap; 'taken': on the way back, with the piece in hand.
 // `at(stage, record)` is called at each step (track, ball, fell, flap, elbow, taken, fitted, last, done); `now`, `turn` and
 // `along` are a film's own clock, slow look and look along the way (tools/film.mjs); `pace` how fast it walks (m/s).
 import { spotOf } from './bed_job.mjs';
@@ -18,12 +18,13 @@ export async function doPiece(cmd, wait, { plan, log = () => {}, at = async () =
   const json = async (c) => JSON.parse(await cmd(c));
   const prompts = new Set();
   const t0 = now();
-  let sent = 0, counts = 0, sprint = false;
+  let sent = 0, counts = 0, sprint = false, taken = false;
+  const through = [];   // what the piece was before each hide and after it: it goes in with whoever carries it
   const parts = async () => {
     const rs = (await json('dangers')).filter((r) => r.kind === 'track_gap');
     return { gap: rs.find((r) => GAP.includes(r.state)), flap: rs.find((r) => FLAP.includes(r.state)), elbow: rs.find((r) => ELBOW.includes(r.state)) };
   };
-  const answer = (ok, why) => ({ ok, why, balls: sent, counts, prompts: [...prompts], seconds: Math.round((now() - t0) / 1000) });
+  const answer = (ok, why) => ({ ok, why, balls: sent, counts, through, prompts: [...prompts], seconds: Math.round((now() - t0) / 1000) });
   const park = async (r) => {
     let best = null, far = -1;
     for (let y = 0; y < plan.height; y++) for (let x = 0; x < plan.width; x++) {
@@ -68,15 +69,6 @@ export async function doPiece(cmd, wait, { plan, log = () => {}, at = async () =
     const end = now() + 4000;
     do { await wait(84); q = await json('state'); } while (q.mySeek?.phase !== 'out' && now() < end);
   };
-  // The piece goes into no hide: it lies before it, and F takes it again.
-  const pickUp = async () => {
-    const e = (await parts()).elbow;
-    if (e?.state !== 'lying') return;
-    await cmd(`standme ${e.x} ${e.z} ${e.level}`);
-    await cmd(`face ${e.x + 0.3} ${e.z} ${e.y}`);
-    await wait(200);
-    log(`the piece again: ${await hold((q) => q.elbow.state === 'carried')}`);
-  };
   const look = async (r, to) => {
     const l = spotOf(r, to);
     if (turn) await turn(l);
@@ -90,12 +82,15 @@ export async function doPiece(cmd, wait, { plan, log = () => {}, at = async () =
     let s;
     for (let k = 0; k < 12; k++) {
       await cmd(`walkto ${r.level} ${Math.floor(p.x / CELL)} ${Math.floor(p.z / CELL)} ${sprint ? '5 sprint' : pace}`);
-      do { await park(r); s = await step(); steps++; } while (s.auto === 'walking' && now() < end && !counting(s) && !(count && !counts && !sprint && sent && steps > 50));
+      do { await park(r); s = await step(); steps++; } while (s.auto === 'walking' && now() < end && !counting(s) && !(count && !sprint && (count === 'taken' ? taken && !through.includes('carried carried') : !counts && sent) && steps > (count === 'taken' ? 15 : 50)));
       if (counting(s)) {
         const t = now();
         await cmd('stopwalk');
+        const had = (await parts()).elbow?.state;
         await cover();
-        await pickUp();
+        const after = (await parts()).elbow?.state;
+        log(`the piece before the hide ${had}, after it ${after}`);
+        through.push(`${had} ${after}`);
         end += now() - t;
         continue;
       }
@@ -142,6 +137,7 @@ export async function doPiece(cmd, wait, { plan, log = () => {}, at = async () =
   await at('elbow', v.flap);
   await goTo(v.flap, before(TRAY), TRAY);
   if (!(await hold((q) => q.elbow.state === 'carried'))) return answer(false, `the piece was not taken (${JSON.stringify(await json('lock look'))})`);
+  taken = true;
   await at('taken', v.flap);
   await goTo(v.gap, before(WHEEL), WHEEL);
   if (!(await hold((q) => q.gap.state === 'fitted'))) return answer(false, `it was not fitted (${JSON.stringify(await json('lock look'))})`);
@@ -153,5 +149,6 @@ export async function doPiece(cmd, wait, { plan, log = () => {}, at = async () =
   await look(v.gap, [0, 0.9, 0.3]);
   v = await until((q) => q.gap.state === 'whole', 9000);
   await at('done', v.gap);
+  if (count === 'taken' && !through.includes('carried carried')) return answer(false, `no count came while it was carried, or it did not come out of the hide (${through})`);
   return answer(v.gap.state === 'whole', 'the ball ran through');
 }

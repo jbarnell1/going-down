@@ -76,6 +76,27 @@ func test_the_bar_follows_the_hosts_setting(t: T) -> void:
 		t.check(absf(b.press_fill - 0.5) < 0.01, "%s at %s s: half full after half of it (%.2f)" % [row[1], row[2], b.press_fill])
 		b.free()
 
+## BL1c: the F that struck does not hang the tag, nor one that went down while the needle swings: it is there to be read. No bar says so.
+func test_one_press_is_one_thing(t: T) -> void:
+	var at := func(state: String) -> Array: return [_rec(1), _rec(2, state, 30 if state == "read" else Rules.NONE), _rec(3)]
+	for first: String in ["quiet", "struck"]:
+		var b := _base(at.call(first), 20.0)
+		b.holding = true
+		_prompt(b, at.call(first), 1, 20.0)
+		_prompt(b, at.call(first), 1, 20.5)
+		t.eq(b.press_fill > 0.0, first == "quiet", "F down at a %s trunk" % first)
+		_prompt(b, at.call("struck"), 1, 21.0)
+		for ht: float in [22.0, 23.0, 26.0]:
+			_prompt(b, at.call("read"), 1, ht)
+			t.eq([b.press_prompt, b.press_fill, b.press_again], [View.HANG, 0.0, false], "%s, %.0f s: no bar and no ask" % [first, ht])
+		b.holding = false
+		_prompt(b, at.call("read"), 1, 27.0)
+		b.holding = true
+		_prompt(b, at.call("read"), 1, 28.0)
+		_prompt(b, at.call("read"), 1, 28.0 + Rules.HANG * 0.5)
+		t.check(absf(b.press_fill - 0.5) < 0.01, "a new press has one")
+		b.free()
+
 func test_the_needle_and_the_pointer(t: T) -> void:
 	t.check(View.turn_of(0.0) > View.turn_of(Rules.SOUND.y) and View.turn_of(Rules.SOUND.y) > View.turn_of(Rules.MARKED) and View.turn_of(Rules.MARKED) > View.turn_of(Rules.HOLLOW.x), "from the left to the right")
 	for swing: int in [Rules.SOUND.x, Rules.SOUND.y, Rules.HOLLOW.x, Rules.HOLLOW.y]:

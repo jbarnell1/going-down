@@ -453,6 +453,9 @@ var pending_pick := false
 ## F pressed for a hide (the Playroom); tests: W held in a hide (peek), or null for the keyboard.
 var pending_hide := false
 var pending_hide_fast := false
+## MP1d: when F was pressed at a thing whose prompt says that a tap hides (-1: not), and how long a tap is.
+var _tap_hide_at := -1
+const TAP_MS := 250
 ## MOVE1: Space pressed this frame (a hop, when the host's move.leaps is on: client/play_link.gd, sim/leap.gd).
 var pending_hop := false
 ## WH1d: F was pressed for a Ward home's hide and is still held (it then works no door: _game_input).
@@ -460,6 +463,9 @@ var _hide_f_held := false
 ## WA1: F was pressed for the call button and is still held: it works no door meanwhile. And a call from the test channel, which asks
 ## for no look.
 var _call_f_held := false
+## WA1c: when F was last asked for at a danger (ms), and how long until F kept down asks again.
+var _press_sent := -100000
+const PRESS_AGAIN := 250
 var pending_call_asked := false
 var _reel_skip_at: Variant
 ## Whether S was held in a desk last frame (a new press of S crawls out).
@@ -2247,8 +2253,12 @@ func _input(event: InputEvent) -> void:
 		if deal_view != null and not _esc_menu and not wheel_open and deal_view.key(k):
 			get_viewport().set_input_as_handled()
 			return
-		if k.physical_keycode == KEY_F and press_lock():
-			return
+		if k.physical_keycode == KEY_F:
+			if dangers_view != null and is_instance_valid(dangers_view):
+				dangers_view.let_go()
+			if not (hides_on_tap() and Input.is_action_pressed("sprint")) and press_lock():
+				dangers_view.went_down()
+				return
 		if k.physical_keycode == KEY_F and hud.prompt == AnnexNotesView.PROMPT and not annex_note_focus.is_empty() and not _esc_menu and not wheel_open:
 			note_reader.open_wall(int(annex_note_focus["id"]), str(annex_note_focus["text"]))
 			sfx.play("search_paper")
@@ -2564,14 +2574,20 @@ func job_at_hand() -> bool:
 		or HintCues.at_a_job(job_view.job, snap.get("me", {}), null if announcer.late_floor == "ward" else link.plan)
 
 ## PZ1: F at the two-view lock: asks the host to work the thing the prompt is about (sim/dangers/lens_lock.gd). False when
-## the prompt on screen is not the lock's.
+## the prompt on screen is not the lock's. MP1d: where a tap of F still hides, let go within TAP_MS it does (_game_input).
 func press_lock() -> bool:
 	if mode != "game" or _esc_menu or wheel_open or dangers_view == null or not is_instance_valid(dangers_view) or dangers_view.press < 0 \
 			or hud.prompt != dangers_view.press_prompt:
 		return false
 	pending_inv_op = "lock"
 	pending_inv_arg = dangers_view.press
+	_press_sent = _ticks()
+	_tap_hide_at = _ticks() if dangers_view.tap_hides else -1
 	return true
+
+## MP1d: whether F tapped gets into the hide here while F held works what the prompt is about (with SHIFT it hides at once).
+func hides_on_tap() -> bool:
+	return dangers_view != null and is_instance_valid(dangers_view) and dangers_view.tap_hides
 
 ## BRIGHTNESS (the Esc menu's B): the card over whatever is on screen; the game goes on behind it.
 func _open_brightness() -> void:
@@ -3263,6 +3279,9 @@ func _game_input(dt: float) -> Dictionary:
 	# mouth (sim/station.gd crawl_step_ok, the host's own check), with the prompt below.
 	var hold: bool = t_hold if t_hold != null else (mode == "game" and Input.is_action_pressed("use") and bool(me.get("nearHold", false)))
 	var use: bool = t_use if t_use != null else (mode == "game" and not kiosk.is_open() and not settings_panel.is_open() and Input.is_action_pressed("use"))
+	if _tap_hide_at >= 0 and not use:
+		pending_hide = pending_hide or _ticks() - _tap_hide_at <= TAP_MS
+		_tap_hide_at = -1
 	var call: bool = (pending_call or pending_call_asked) and bool(me.get("canCall", false))
 	# WA1: on the Ward F is what its line says: a door's, a winch's or a crewmate's, or else the button's, never two at once.
 	if call and not pending_call_asked and _ward_prompt() != "":
@@ -3282,6 +3301,9 @@ func _game_input(dt: float) -> Dictionary:
 		in_hide = true
 	var seated := my_seek is Dictionary and str(my_seek.get("status", "")) == "taken"
 	var hide: bool = pending_hide and not call and (int(snap.get("nearHide", -1)) >= 0 or in_hide or seated)
+	# EV1: by a hide with a door, a winch, a crewmate or a crank under F too, F is what the line says (client/ward/view.gd at_the_hide).
+	if hide and not in_hide and ward_hide is Dictionary and _ward_prompt_on() and (_ward_prompt() != "" or _ward_floor.f_taken):
+		hide = false
 	# WH1d: on the Ward F held also works a door; the press that got you into or out of a hide works none while held.
 	if ward_hide is Dictionary:
 		if hide:
@@ -3327,6 +3349,13 @@ func _game_input(dt: float) -> Dictionary:
 	if inv_sel >= 0:
 		_inv_want = inv_sel
 		_inv_want_at = now_ms
+	# WA1c: F kept down on what nobody has in hand asks again, where it went down (dangers_view.gd here); anything else that waits goes first.
+	if use and pending_inv_op == "" and now_ms - _press_sent >= PRESS_AGAIN and dangers_view != null and is_instance_valid(dangers_view) and dangers_view.press_again \
+			and dangers_view.here:
+		var tapped := _tap_hide_at   # (the tap that hides is still F's first moment)
+		if press_lock():
+			dangers_view.asked()
+		_tap_hide_at = tapped
 	var inv_op := pending_inv_op
 	var inv_arg: Variant = pending_inv_arg
 	if sprint and not _sprint_was_held and not still and inv_op == "" and snap.get("wind") is Dictionary and link != null:
@@ -4133,6 +4162,9 @@ func _ward_frame(_dt: float) -> void:
 			ward["rigger"] = drawn
 	_ward_floor.can_call = bool((snap.get("me", {}) as Dictionary).get("canCall", false))
 	_ward_floor.f_taken = dangers_view != null and is_instance_valid(dangers_view) and dangers_view.press >= 0 and hud.prompt == dangers_view.press_prompt
+	var near_hide := int(snap.get("nearHide", -1)) if snap.get("wardHide") is Dictionary else -1
+	_ward_floor.near_hide = [near_hide / 64, near_hide % 64] if near_hide >= 0 else [-1, -1]
+	_ward_floor.in_hide = snap.get("wardHide") is Dictionary and bool((snap["wardHide"] as Dictionary).get("in", false))
 	_ward_floor.line_dead = JobView.missing_in(latest.get("dangers"))   # WA1: which house the button is in is said once its line is connected
 	_ward_floor.update(ward, host_now, link.my_id(), feet, latest["players"], c.events, link.names(), cam.global_transform, self)
 	# POL-C: placed in the Ward's lift (the arrival), face out of its doors as on every other floor (client/play_link.gd
@@ -4562,6 +4594,7 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 		and not (hud.menu_on or wheel_open or note_reader.is_open() or kiosk.is_open() or settings_panel.is_open())
 	dangers_view.look = {"at": PlayLink.camera_point(me), "yaw": yaw, "pitch": pitch, "level": int(me["level"])} if can_work else {}
 	dangers_view.lamps = lamp_view.beams
+	dangers_view.f_told = true
 	dangers_view.holding = t_use if t_use != null else (mode == "game" and Input.is_action_pressed("use"))
 	dangers_view.flares = flare_view.lights
 	dangers_view.resident = (s.get("orderly", {}) as Dictionary).get("pose") if s.get("orderly") is Dictionary else null   # PZ5
@@ -4569,6 +4602,8 @@ func _dangers_frame(s: Dictionary, me: Dictionary, dt: float) -> void:
 	dangers_view.searching = hide_view != null and hide_view.count_phase == "seek"   # PO2
 	dangers_view.hidden = my_hide is Dictionary and str((my_hide as Dictionary)["phase"]) == "inside"
 	dangers_view.at_hide = int(s.get("nearHide", -1)) >= 0   # MP1c: in a count F there hides
+	dangers_view.room_here = link.hide_has_room(int(s.get("nearHide", -1)))   # MP1d
+	dangers_view.fronts = link.hide_fronts()
 	dangers_view.tuning = c.tuning if c != null else null
 	dangers_view.update(dg, float(s.get("hostNow", 0.0)), feet, dt)
 
@@ -4594,8 +4629,9 @@ func _show_down(s: Dictionary, now: int, dt: float, noise: bool) -> void:
 	var shown := not noise and hud.end_lines.is_empty()
 	hud.down_head = down_view.head if shown else ""
 	if _down_note != "" and hud.down_head != "":
-		hud.note = _down_note
-		_note_until = now + 7000
+		if down_view.line != DownView.NOBODY:   # EV1: not how often a friend can still help where none is left to
+			hud.note = _down_note
+			_note_until = now + 7000
 		_down_note = ""
 	hud.down_left = down_view.left
 	hud.down_line = down_view.line
@@ -5717,7 +5753,10 @@ func _command(c: String) -> String:
 						shown = Array(lk.get("glows"))
 				return JSON.stringify({"prompt": was, "press": dangers_view.press if dangers_view != null else -1, "fill": hud.prompt_fill, "paint": shown,
 					"dark": cut_now, "hush": dangers_view != null and dangers_view.hush})
-			return JSON.stringify({"ok": press_lock(), "prompt": was, "press": dangers_view.press if dangers_view != null else -1})
+			var took := press_lock()
+			if took:
+				dangers_view.went_down()
+			return JSON.stringify({"ok": took, "prompt": was, "press": dangers_view.press if dangers_view != null else -1})
 		"mark":
 			# DR3: Q in the Annex, a crew mark at this player's feet where they face (the host checks the pad as for Q).
 			pending_mark = true

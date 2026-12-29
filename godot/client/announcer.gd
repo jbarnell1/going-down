@@ -183,8 +183,9 @@ const WARD_LINES := {
 const WARD_PRIORITY := 3
 ## Lines whose words are no longer true anywhere: "Welcome back to the surface" (the prison is under the lid) and
 ## "storage halls" (there are none). PO2: and one that says how the Minder finds people, which is for a crew to find out.
+## MP1d: and the two said after a count, which explained the health bar (its rates stand under it with DISPLAY held).
 ## Kept as recordings, never dealt.
-const RETIRED := ["banked_3", "ride_2", "hint_play_no_run_2"]
+const RETIRED := ["banked_3", "ride_2", "hint_play_no_run_2", "hint_play_after_1", "hint_play_after_2"]
 ## AV7A: "keep your arms, legs and hopes inside the car. Going down shortly" was one of the greetings, and a greeting is
 ## said as the doors open: the crew walked off under it. It is a line of the ride down, said only while the car is shut:
 ## it starts early enough to be over when the doors open (IN_THE_CAR, _in_time), or another ride line is said instead.
@@ -557,8 +558,11 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 				if not day_lock_on or (late_floor == "ward" and not ward_called):
 					# The Ward's lift comes on its clock: no "CALL READY" and no call still needed under the day's line.
 					request("day_met", EXPIRE_BOARD_MS, DayCaption.caption(e))
+				elif matching is Dictionary and job_missing:
+					# EV1: no car comes yet, so not the line that says BANK and DOWN are open. Both sums stand in the corner.
+					request("day_met", EXPIRE_BOARD_MS, JOB_OPEN, "day_met_3")
 				elif matching is Dictionary:
-					request("day_met", EXPIRE_BOARD_MS, DayCaption.caption(e) + "\n" + _floor_caption(matching, job_missing), "day_met_1")
+					request("day_met", EXPIRE_BOARD_MS, DayCaption.caption(e) + "\n" + _floor_caption(matching), "day_met_1")
 				else:
 					var detail := "\nBANK UNLOCKED"
 					# A newer floor event can be in the same packet as the original day unlock.
@@ -665,17 +669,23 @@ func _boarding_hint() -> bool:
 			q["expires"] = maxi(int(q.expires), _ms() + BOARD_WAIT_MS)
 	return true
 
+const JOB_OPEN := "THE REQUIRED JOB IS NOT DONE."
+
 static func _floor_caption(e: Dictionary, job := false) -> String:
-	return "FLOOR RECORDED %d OF %d. %s" % [int(e.get("earned", 0)), int(e.get("needed", 0)), "THE REQUIRED JOB IS NOT DONE." if job else "CALL READY."]
+	return "FLOOR RECORDED %d OF %d. %s" % [int(e.get("earned", 0)), int(e.get("needed", 0)), JOB_OPEN if job else "CALL READY."]
 
 ## BC1: whether the floor's required job still keeps the car away (client/main.gd sets it from the newest snapshot).
 var job_missing := false
 
-## BC1: the job done with the pay met already: now the quota's own line is true, so it is said, with `text` under it.
+## What every job's last line ends with (client/job_view.gd SAID); each of the quota's own lines says it already.
+const MAY_CALL := " The car may be called."
+
+## BC1: the job done with the pay met already: now the quota's own line is true, so it is said, with `text` under it (EV1: without
+## saying a second time that the car may be called).
 func job_done_said(text: String) -> void:
 	drop_stale(["hint_call_dead"])   # PO1: nothing is owed any more
 	if by_moment.has("quota"):
-		request("quota", EXPIRE_LONG_MS, text)
+		request("quota", EXPIRE_LONG_MS, text.trim_suffix(MAY_CALL))
 	else:
 		deal_say(text)
 
@@ -863,15 +873,13 @@ func say_count(line: String, text: String, ms: int, number := -1, length := 0, l
 	if said_count.size() > 80:
 		said_count.pop_front()
 	# The Playroom's hints wait for these lines to end: "Hide." (a provoked count), "Coming, ready or
-	# not!" (the search), "All done!" (and 2 s more).
+	# not!" (the search). (MP1d: after "All done!" nothing is said any more.)
 	match line:
 		"hide":
 			hints.new_count()
 			_after_count.append({"id": "hint_play_instruments", "delay": 0})
 		"search":
 			_after_count.append({"id": "hint_play_no_run", "delay": 0})
-		"done":
-			_after_count.append({"id": "hint_play_after", "delay": 2000})
 	if id == "":
 		return
 	var which := "number" if line == "number" else "count"
@@ -1265,6 +1273,9 @@ func line_ok(id: String) -> bool:
 	# PO1: "works when the floor quota is met. Not before." is not all of it while the floor's job is open.
 	if id == "hint_call_dead_1" and job_missing:
 		return false
+	# MP1d: "Creep with Control."
+	if id == "hint_play_arrive_2" and not creeps_with_control():
+		return false
 	# FT1: it says what windows three and four do.
 	if id == "hint_home_2" and not skills_open:
 		return false
@@ -1274,6 +1285,11 @@ func line_ok(id: String) -> bool:
 	if PLACE_ONLY.has(id) and not (PLACE_ONLY[id] as Array).has(where):
 		return false
 	return not (PLACE_NEVER.has(id) and (PLACE_NEVER[id] as Array).has(where))
+
+## Whether Control is a key this player creeps with (client/main.gd _add_actions makes it one where nothing else is set).
+static func creeps_with_control() -> bool:
+	return not InputMap.has_action("creep") or InputMap.action_get_events("creep").any(func(e: InputEvent) -> bool:
+		return e is InputEventKey and KEY_CTRL in [(e as InputEventKey).physical_keycode, (e as InputEventKey).keycode])
 
 func _deal(moment: String) -> String:
 	if not by_moment.has(moment):

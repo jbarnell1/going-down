@@ -43,6 +43,11 @@ var step_duration := PackedFloat32Array()
 var resting_since := -1.0
 ## Once planted at rest, the breathing clip must not trigger tiny repeated steps.
 var settled := PackedByteArray()
+## The loaded leg can swivel a little around its fixed hip-to-claw axis.
+## Check room only when taking a hold, never raycast on every idle frame.
+var bracing := false
+var brace_limit := PackedFloat32Array()
+var brace_angle := PackedFloat32Array()
 
 ## Tests: the ankle each held leg was solved to (world) this frame.
 var ankles: Array = []
@@ -70,6 +75,8 @@ func setup(sk: Skeleton3D, solids_: G) -> void:
 	step_at.resize(LEGS.size())
 	feet.resize(LEGS.size())
 	settled.resize(LEGS.size())
+	brace_limit.resize(LEGS.size())
+	brace_angle.resize(LEGS.size())
 	step_duration.resize(LEGS.size())
 	ankles.resize(LEGS.size())
 	reset()
@@ -77,6 +84,8 @@ func setup(sk: Skeleton3D, solids_: G) -> void:
 ## Forget every hold (he was drawn somewhere new: out of his lair, or a jump in the host's pose).
 func reset() -> void:
 	load_amount = 0.0
+	brace_limit.fill(INF)
+	brace_angle.fill(0.0)
 	last_centre = Vector3.INF
 	last_time = -1.0
 	cycle = -0.001
@@ -161,10 +170,13 @@ func _process_modification() -> void:
 				planted[i] = step_to[i]
 				step_at[i] = -1.0
 		var ankle := Vector3.INF
+		var pole := up
 		if foot != Vector3.INF:
 			ankle = ankle_at(hip, foot, up, out, lens, tip)
 		if ankle == Vector3.INF:
 			# Free of the line in the open shaft, curl the claws under the body.
+			brace_limit[i] = INF
+			brace_angle[i] = 0.0
 			planted[i] = Vector3.INF
 			step_at[i] = -1.0
 			feet[i] = Vector3.INF
@@ -172,9 +184,41 @@ func _process_modification() -> void:
 			ankle = ankle_at(hip, foot, up, out, lens, tip)
 		else:
 			feet[i] = foot
+			var target := 0.0
+			if bracing and settled[i] != 0 and step_at[i] < 0.0:
+				if brace_limit[i] == INF:
+					brace_limit[i] = _brace_room(hip, ankle, foot, up, lens, i)
+				target = brace_limit[i] * _pressure(now, i)
+			else:
+				brace_limit[i] = INF
+			# Ease out on release even when a snapshot switches directly to crawling.
+			brace_angle[i] = move_toward(brace_angle[i], target, 0.24 * clampf(dt, 0.0, 0.1))
+			if brace_angle[i] != 0.0:
+				var axis := hip.direction_to(foot)
+				ankle = hip + (ankle - hip).rotated(axis, brace_angle[i])
+				pole = up.rotated(axis, brace_angle[i])
 		ankles[i] = ankle
 		if ankle != Vector3.INF:
-			solve_leg(sk, ids, lens, to_skel * ankle, to_skel.basis * up, to_skel * foot)
+			solve_leg(sk, ids, lens, to_skel * ankle, to_skel.basis * pole, to_skel * foot)
+
+## A short pull, a pause under load and a slow release. The diagonal groups
+## trade support as on the climb, with the rear joints following the front.
+static func _pressure(clock: float, leg: int) -> float:
+	var beat := fposmod(clock - 5.8 * float(PHASE[leg]), 5.8)
+	return smoothstep(0.0, 0.65, beat) * (1.0 - smoothstep(1.05, 2.8, beat))
+
+## Rotating the pole and ankle together preserves both bone lengths and the
+## knee bend. Leave a leg still if its sweep would cross the wall or a line.
+func _brace_room(hip: Vector3, ankle: Vector3, foot: Vector3, up: Vector3, lens: Array, leg: int) -> float:
+	var axis := hip.direction_to(foot)
+	var angle := 0.065 if leg < 4 else -0.065
+	var knee := knee_at(hip, ankle, up, lens)
+	for fraction: float in [0.5, 1.0]:
+		var a := hip + (ankle - hip).rotated(axis, angle * fraction)
+		var k := hip + (knee - hip).rotated(axis, angle * fraction)
+		if not _clear(hip, k) or not _clear(k, a) or not _clear(a, foot):
+			return 0.0
+	return angle
 
 ## Lean the shoulders into the pull as the front claw lands. The abdomen
 ## follows late. SkeletonModifier3D restores the underlying clip after drawing.

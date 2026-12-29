@@ -469,6 +469,9 @@ func press_of(rec: Dictionary, look: Dictionary) -> Array:
 func warns(rec: Dictionary, feet: Vector3) -> bool:
 	return StringName(str(rec["state"])) in [&"stir", &"rise"] and feet.distance_to(Rules.point_of(rec, Vector3(0, 0, Rules.HIP))) <= WARNS_WITHIN
 
+func bar_from_press() -> bool:
+	return true
+
 ## The bar while a hand is on the band or the chart; none for what one press does.
 func press_fill_of(rec: Dictionary, holding: bool) -> float:
 	if Rules.is_register(rec) or str(rec["state"]) == "drawn":

@@ -306,6 +306,66 @@ func test_a_crank_in_parts(t: T) -> void:
 	s.tick(400)
 	t.eq([s.states(), Rules.done_of(s.recs)], [["done", "done"], 2], "for good")
 
+## Two keep F down on one crank and the first lets go: the second goes on from there, their screen asking again as it does
+## (client/main.gd). Two are no faster than one, nothing is counted twice, and a request that comes after F is up turns nothing.
+func test_a_second_hand_goes_on(t: T) -> void:
+	var s := Sim.new("wa-1", ["a", "b"])
+	for id: String in s.who:
+		s.at(id, 0)
+		(s.who[id] as Api.Who).use = true
+	var t0 := s.t
+	var over := -1.0
+	var fastest := 0.0
+	var was := 0.0
+	while s.t - t0 < 8.0 and s.states()[0] != "done":
+		if s.t - t0 > 1.0:
+			(s.who["a"] as Api.Who).use = false
+		for id: String in s.who:
+			var w: Api.Who = s.who[id]
+			if w.use and s.states()[0] == "lit" and roundi((s.t - t0) / DT) % 5 == 0:
+				w.press = Rules.FIRST
+		s.tick()
+		fastest = maxf(fastest, s.far(0) - was)
+		was = s.far(0)
+	over = s.t - t0
+	t.check(s.states()[0] == "done" and over >= Rules.CRANK - 0.01 and over < Rules.CRANK + 0.7, "the one lets go, the other goes on: through after %.2f s" % over)
+	t.check(fastest <= DT + 0.002, "never faster than one hand (%.3f s in a tick)" % fastest)
+	t.eq(s.noises().size(), 1, "and as loud as one crank")
+	var late := Sim.new()
+	late.at("a", 0)
+	(late.who["a"] as Api.Who).press = Rules.FIRST
+	late.tick(8)
+	t.eq([late.states()[0], late.far(0)], ["lit", 0.0], "a request that comes when F is up turns nothing")
+
+## The same by the host and two clients with 200 ms each way, each asking by what its own screen has heard (the view's word).
+func test_a_second_hand_with_delay(t: T) -> void:
+	var view := View.new()
+	for away: bool in [false, true]:
+		var g := game(400, ["a", "b"], true, QUIET, 0.2)
+		var ids: Array = ["a"] if away else ["a", "b"]
+		for id: String in ids:
+			g.at(id, 0)
+			g.held[id] = true
+		var hub := Rules.hub_of(g.recs()[0])
+		var t0 := g.now
+		var asked := {}
+		while g.now - t0 < 10.0 and g.states()[0] != "done":
+			if not away and g.now - t0 > 1.4:
+				g.held.erase("a")
+			# (One alone who looks behind them for half a second.)
+			var p: Vector3 = g.bodies["a"]
+			g.yaws["a"] = atan2(p.x - hub.x, p.z - hub.z) + (PI if away and absf(g.now - t0 - 1.6) < 0.25 else 0.0)
+			for id: String in g.held:
+				var there: Variant = (g.clients[id] as Client).latest.get("dangers")
+				var mine: Array = Rules.parts_of(there["r"]) if there is Dictionary else []
+				if not mine.is_empty() and view.press_again_of(mine[0]) and g.now - float(asked.get(id, -1.0)) >= 0.25:
+					asked[id] = g.now
+					g.ops[id] = Rules.FIRST
+			g.tick()
+		var secs := g.now - t0
+		t.check(g.states()[0] == "done" and secs > Rules.CRANK and secs < Rules.CRANK + 2.4, "%s: through after %.1f s" % ["looked away and back" if away else "a friend goes on", secs])
+	view.free()
+
 func test_who_may_crank(t: T) -> void:
 	var s := Sim.new("wa-1", ["a", "b"])
 	var a: Api.Who = s.who["a"]
@@ -340,12 +400,21 @@ func test_how_often_it_is_heard(t: T) -> void:
 	s.hold("a", 0, 0.2)
 	t.eq(s.noises().size(), 0, "a touch is not heard")
 	s.hold("a", 0, Rules.CRANK)
-	t.eq(s.noises().size(), 2, "a whole crank is heard twice")
+	t.eq(s.noises().size(), 1, "a whole crank is heard once")
 	for n: Array in s.noises():
 		t.check(float(n[2][1]) <= 80.0, "no farther than the call of the lift (%.0f m)" % float(n[2][1]))
 		var at: Move.Body = n[2][0]
 		t.check(Vector2(at.x - (s.who["a"] as Api.Who).body.x, at.z - (s.who["a"] as Api.Who).body.z).length() < 0.01, "where the one who cranks stands")
 	t.eq(s.asks.filter(func(q: Array) -> bool: return q[1] == &"cue").map(func(q: Array) -> String: return str(q[2][0])), ["crank", "crank", "through"], "and what the screens are told")
+	# As long as the host sets it: one noise for every three seconds of it, the first as soon as ever.
+	for row: Array in [[1.0, 1], [2.0, 1], [3.0, 1], [6.0, 2], [9.0, 3], [10.0, 4]]:
+		var long := Sim.new()
+		long.recs[0]["n"][Rules.TOTAL] = row[0]
+		var t0 := long.t
+		long.hold("a", 0, float(row[0]) + 0.2)
+		t.eq([long.states()[0], long.noises().size()], ["done", row[1]], "a crank of %.0f s" % row[0])
+		if not long.noises().is_empty():
+			t.check(float(long.noises()[0][0]) - t0 <= Rules.LOUD_FROM + DT + 0.01, "heard from %.2f s on" % (float(long.noises()[0][0]) - t0))
 
 # --- 4. a real game ----------------------------------------------------------------------------------------------------
 
@@ -377,13 +446,14 @@ class Game:
 	var bodies := {}
 	var yaws := {}
 	var held := {}
+	var gaits := {}
 	var calls := {}
 	var ops := {}
 	var now := 0.0
 
-	func _init(seed: String, ids: Array, on := true, given := {}) -> void:
+	func _init(seed: String, ids: Array, on := true, given := {}, delay := 0.0) -> void:
 		rules = Me.rules_of_the_game(on)
-		net = Transport.MemoryNetwork.new(seed, Transport.LinkConfig.make(0.0))
+		net = Transport.MemoryNetwork.new(seed, Transport.LinkConfig.make(delay))
 		var roster: Array[String] = []
 		roster.assign(ids)
 		host = Host.new(net.connect_peer("host"), seed, roster, now, Callable(rules, "prepare"), Callable(rules, "step"), roster)
@@ -432,6 +502,7 @@ class Game:
 				l.body = Move.Body.make(at.x, at.z, 0, at.y)
 				l.yaw = yaws[id]
 				l.use = held.has(id)
+				l.gait = gaits.get(id, "walk")
 				l.call = calls.has(id)
 				if ops.has(id):
 					l.inv_op = "lock"
@@ -504,9 +575,9 @@ class Game:
 		return host.event_log.map(func(row: Variant) -> Dictionary: return row.e).filter(func(e: Dictionary) -> bool: return str(e.get("type", "")) == type)
 
 ## A ward of the game that has the job, from `first` on.
-static func game(first: int, ids: Array, on := true, given := {}) -> Game:
+static func game(first: int, ids: Array, on := true, given := {}, delay := 0.0) -> Game:
 	for k in 12:
-		var g := Game.new("wa-game-%d" % (first + k), ids, on, given)
+		var g := Game.new("wa-game-%d" % (first + k), ids, on, given, delay)
 		if not on or not g.recs().is_empty():
 			return g
 	return null

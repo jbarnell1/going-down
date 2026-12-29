@@ -2415,7 +2415,9 @@ class Bot extends RefCounted:
 				if near(hung.x, hung.z, Run.HEAL_REACH - 0.3):
 					inp["use"] = true
 				else:
-					_ward_go(Vector3(hung.x, body.y, hung.z), Run.HEAL_REACH - 0.35)
+					# At the height of the ground under the web, not their own: from 1.003 m up no spot there was within the route's
+					# GOAL_RISE, and it searched the whole Ward for a minute, every 4 s.
+					_ward_go(w.hang_points[int(w.webbed[id2].point)].at, Run.HEAL_REACH - 0.35)
 				return
 		# WA1: the call line first: one cranks, the others wait by the lift. Not in a house he is at.
 		if Run.quota_reached(s) and Run.job_missing(s) and g.now - _floor_t < 600.0:

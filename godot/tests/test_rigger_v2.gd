@@ -234,6 +234,48 @@ func test_the_head_leads_and_the_wrist_stays_on_the_host_arm(t: T) -> void:
 	view.walk_model.roam = null
 	view.free()
 
+func test_after_a_search_he_listens_once_at_the_opening(t: T) -> void:
+	var view: View = _searching(1).view
+	var sk := _skeleton(view.rigger)
+	var head := sk.find_bone("head")
+	var wrist := sk.find_bone("hand")
+	var block := {"encounter": "searching", "house": 0, "armPoints": [[0.79, 2.48, 4.96], [2.5, 2.48, 5.3]],
+		"rigger": {"at": [0, 0, 0], "rot": [0, 0, 0, 1], "out": true}}
+	for frame in 48:
+		view._show_roaming(block, 10.0 + frame / 24.0)
+	block.armPoints = []
+	block.encounter = "lingering"
+	block.house = -1
+	var start := Transform3D.IDENTITY
+	var previous := Transform3D.IDENTITY
+	var slip := 0.0
+	var jump := 0.0
+	for frame in 169:
+		view._show_roaming(block, 12.0 + frame / 24.0)
+		sk.reset_bone_poses()
+		var anchor := sk.get_bone_global_pose(wrist)
+		if view.watch.active:
+			view.watch._process_modification()
+		var face := sk.get_bone_global_pose(head)
+		var hand := sk.get_bone_global_pose(wrist)
+		slip = maxf(slip, anchor.origin.distance_to(hand.origin))
+		if frame == 0:
+			start = face
+			t.check(not view.hand.visible and not view.watch.fracture.playing, "arm and stretch sound are gone")
+		else:
+			jump = maxf(jump, previous.origin.distance_to(face.origin))
+		previous = face
+		if frame == 15:
+			t.check(start.basis.y.distance_to(face.basis.y) > 0.20 and start.origin.distance_to(face.origin) < 0.001, "head tips before the shoulders move")
+		if frame == 48 or frame == 66:
+			var travel := start.origin.distance_to(face.origin)
+			t.check(travel > 0.10 and travel < 0.48, "shoulders carry the head into a held lean (%.3f m)" % travel)
+			t.check(start.basis.z.distance_to(face.basis.z) < 0.001, "gaze stays on the opening")
+	t.check(jump < 0.05 and slip < 0.001, "smooth release, fixed wrist (max step %.4f m, slip %.5f m)" % [jump, slip])
+	t.check(not view.watch.active, "the pose releases and does not repeat while he waits")
+	view.walk_model.roam = null
+	view.free()
+
 func test_fingers_close_at_the_probe_inside_the_palm_radius(t: T) -> void:
 	var view: View = _searching(1).view
 	var watch := view.watch

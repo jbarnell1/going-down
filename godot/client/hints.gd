@@ -82,7 +82,7 @@ const TABLE := {
 	"hint_play_anger": {"pri": 2, "floor": 1, "who": "C", "only": ["playroom"], "waits": "the anger bar"},
 	"hint_play_instruments": {"pri": 4, "floor": 1, "who": "C", "only": ["playroom"], "wired": true},
 	"hint_play_no_run": {"pri": 4, "floor": 3, "count": 1, "who": "C", "only": ["playroom"], "wired": true},
-	"hint_play_after": {"pri": 3, "floor": 1, "who": "C", "only": ["playroom"], "wired": true},
+	"hint_play_after": {"pri": 3, "floor": 1, "who": "C", "only": ["playroom"], "waits": "nothing: retired (MP1d), its two lines are never dealt"},
 	"hint_play_table": {"pri": 2, "day": 1, "who": "Y", "only": ["playroom"], "waits": "T15h (the horn on F at the party table)"},
 	"hint_listen": {"pri": 2, "night": 1, "who": "C", "wired": true},
 	"hint_new_floor": {"pri": 2, "night": 1, "who": "C", "replaces": "doors", "wired": true},

@@ -2,8 +2,8 @@
 // would: into the hall, to the fuse while the lights hold, takes it at the cut, sends the light on at the levers until the
 // panel has it, and puts the fuse in. It knows only what the screen is sent (`late`, `dangers`) and holds F only on the prompt
 // the screen shows. The four are there and hunt as they always do: it runs from one that runs, and creeps past one that looks about.
-//   doBorrowedLight(cmd, wait, { plan, log, at, now, turn, pace, steps, only }) -> { ok, why, sent, prompts, seconds, downs }
-// `steps`: at every lever on the way, one section at a time; else only at the last. `only`: stop once the first lever is worked.
+//   doBorrowedLight(cmd, wait, { plan, log, at, now, turn, pace, only }) -> { ok, why, sent, prompts, seconds, downs }
+// `only`: stop once the first lever is worked.
 // `ahead`: a crewmate at the lever between C and B who waits there for the cut, sends the light ahead and watches from the lever.
 // `left`: the light goes to A before this player has moved (as by a friend's hand), who crosses what is dark to it.
 // `at(stage, record)` is called at each step (hall, fuse, cut, taken, lever, sent, panel, done); `now` and `turn` are a film's
@@ -13,7 +13,7 @@ const CELL = 2, LEVER = [0, 1.02, 0.6], FACE = 0.07, LETTERS = ['A', 'B', 'C'];
 /** A point in a record's own frame, in the world. */
 const spotOf = (r, p) => ({ x: r.x + p[0] * Math.cos(r.yaw) + p[2] * Math.sin(r.yaw), y: p[1], z: r.z - p[0] * Math.sin(r.yaw) + p[2] * Math.cos(r.yaw) });
 
-export async function doBorrowedLight(cmd, wait, { plan, log = () => {}, at = async () => {}, now = Date.now, turn = null, pace = 3, steps = true, only = false, left = false, along = null, gaze = null, tour = false, ahead = false }) {
+export async function doBorrowedLight(cmd, wait, { plan, log = () => {}, at = async () => {}, now = Date.now, turn = null, pace = 3, only = false, left = false, along = null, gaze = null, tour = false, ahead = false }) {
   const json = async (c) => JSON.parse(await cmd(c));
   const prompts = new Set(), sent = [];
   const t0 = now();
@@ -140,11 +140,11 @@ export async function doBorrowedLight(cmd, wait, { plan, log = () => {}, at = as
     const where = lit(ls);
     if (where <= 0) break;
     const m = await me();
-    // The nearest lever on the way to the lift, from its far side; it sends the light past itself, or on from there.
-    const line = steps && where === 2 && m.z < ls[1].z ? 1 : 0;
+    // The lever that brings it a section nearer the panel, from the side this player is on: C to B, then B to A.
+    const line = where - 1;
     const r = ls[line];
     const stand = { ...spotOf(r, [0, 0, 1 - FACE]) };
-    stand.z -= 1;
+    stand.z += m.z > r.z ? 1 : -1;
     if (gaze && m.z < r.z - 8) {
       // A film: the sign over the lever as it reads from eight metres.
       if (!(await go({ x: stand.x, z: r.z - 8 }, 0.7, 20000))) return answer(false, 'caught on the way to a lever');
@@ -160,6 +160,7 @@ export async function doBorrowedLight(cmd, wait, { plan, log = () => {}, at = as
     prompts.add(a.prompt);
     const moved = a.ok && await until(async () => lit(await levers()) !== where, 3500);
     await cmd('use -');
+    if (!moved && (await me()).status === 'down') return answer(false, 'caught at the lever');
     if (!moved) return answer(false, `the lever did nothing (${JSON.stringify(a)}, ${JSON.stringify(await me())})`);
     sent.push(LETTERS[lit(await levers())]);
     log(`lever ${line}: light in ${sent.at(-1)}`);

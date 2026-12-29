@@ -20,6 +20,7 @@
 #  - Red spots: one stain on the floor where each player who went out lay, for everyone, this floor only.
 extends RefCounted
 
+const NOBODY := "NOBODY IS LEFT TO HELP YOU UP"
 const Run = preload("res://sim/run.gd")
 
 ## A crewmate this close (metres, feet to feet, same level) can be helped: the rules' reach, a little
@@ -133,7 +134,7 @@ func update(s: Dictionary, my: String, names: Dictionary, holding: bool, place :
 		elif _anyone_standing(s):
 			line = "A CREWMATE CAN HOLD F BESIDE YOU"
 		else:
-			line = "NOBODY IS LEFT TO HELP YOU UP"
+			line = NOBODY
 		line2 = "BEING DRAGGED" if dragged else "CRAWL: W A S D"
 		return
 	if status != "ok":

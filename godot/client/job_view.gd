@@ -120,6 +120,8 @@ func update(block: Variant, floor_key: String, phase: String, met: bool, hud: Ob
 		announcer.call("brief", "")   # the floor is left: not a word of its job in the car
 	if job.is_empty() or phase == "arriving":
 		return
+	if job["job"] == &"borrowed_light" and int(job["part"]) < 0 and not bool(job["done"]):
+		return   # told at the cut: until then every lamp burns and there is nothing to send
 	var words: Array = SAID[job["job"]]
 	if _told != floor_key:
 		_told = floor_key

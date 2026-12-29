@@ -6,6 +6,8 @@
 #   the look elsewhere (or a wall or the shut door between): "CLOSE DOOR" or "OPEN DOOR", the door is worked, and no call.
 #   And at an exchange (F at its crank, held) the same: the look on the crank and a door in reach, "HOLD F  CRANK", it is cranked
 #   through and no door moves; the look elsewhere, the door's.
+# EV1: by a hide and a door both in reach the same: the look on the furniture, the hide's line, into it and no door moves; in it, the
+#   way out and no door's line; the look elsewhere, the door's line, the door is worked and nobody hides.
 extends RefCounted
 
 const T = preload("res://tests/t.gd")
@@ -16,6 +18,8 @@ const Session = preload("res://net/session.gd")
 const Places = preload("res://sim/places.gd")
 const QuotaView = preload("res://client/quota_view.gd")
 const WardView = preload("res://client/ward/view.gd")
+const WardHides = preload("res://client/ward/hides_view.gd")
+const HideView = preload("res://client/hide_view.gd")
 const HostRules = preload("res://net/host_rules.gd")
 const Rules = preload("res://sim/dangers/wrong_address.gd")
 const WrongView = preload("res://client/dangers/wrong_address_view.gd")
@@ -70,6 +74,9 @@ static func _on_the_ward(t: T) -> Game:
 static func _exchange(lr: LocalRoom) -> String:
 	return str(Rules.parts_of(lr.host.state.dangers.records)[0]["state"])
 
+static func _cranked(lr: LocalRoom) -> float:
+	return float(Rules.parts_of(lr.host.state.dangers.records)[0]["n"][Rules.BEFORE])
+
 ## Every door of the Ward as the host has it: the front doors, then the inner ones.
 static func _doors(ward: Variant) -> Array:
 	return [ward.requested_doors.duplicate(), ward.houses.map(func(h: Variant) -> Array: return Array(h.inner_open))]
@@ -97,9 +104,29 @@ func test_f_at_the_crank_is_the_cranks(t: T) -> void:
 			_frames(game, 0.4)
 			_look(game, hub)
 			_frames(game, 0.3)
-			var was := _doors(ward)
 			t.eq(game.hud.prompt, WrongView.CRANK, "the look on the crank: the line says so")
+			# F gone down with the look elsewhere is the door's, and stays so: a look at the crank under it turns nothing.
+			var before := _doors(ward)
+			_look(game, game.cam.global_position * 2.0 - hub)
+			_frames(game, 0.3)
 			_f(game, true)
+			_frames(game, 0.3)
+			_look(game, hub)
+			_frames(game, 1.2)
+			t.eq([game.hud.prompt, _exchange(lr), _cranked(lr), _doors(ward) != before], [WrongView.CRANK, "lit", 0.0, true], "F from the door, then a look at the crank: the door was worked, the crank stands")
+			_f(game, false)
+			_frames(game, 0.3)
+			var was := _doors(ward)
+			_f(game, true)
+			# A look behind on the way: it stops; the look back goes on, F still down and not pressed again.
+			for _k in 40:
+				_frames(game, 0.1)
+				if _exchange(lr) == "turning":
+					break
+			_look(game, game.cam.global_position * 2.0 - hub)
+			_frames(game, 0.5)
+			t.eq([_exchange(lr), _doors(ward) == was], ["lit", true], "a look behind: nobody turns it, and F does not go over to the door")
+			_look(game, hub)
 			for _k in 60:
 				_frames(game, 0.2)
 				if _exchange(lr) == "done":
@@ -110,6 +137,67 @@ func test_f_at_the_crank_is_the_cranks(t: T) -> void:
 			_look(game, game.cam.global_position * 2.0 - hub)
 			_frames(game, 0.3)
 			t.check(game.hud.prompt in ["F   CLOSE DOOR", "F   OPEN DOOR"], "the look elsewhere: the door's line (%s)" % game.hud.prompt)
+		Input.action_release("use")
+		game.free()
+	Session.deck = deck
+
+## Where somebody stands with a hide and an inner door both in reach, no crank and no button: [the place, the hide's middle, house, door].
+static func _by_a_hide(ward: Variant, call_at: Vector3, crank: Vector3) -> Array:
+	for i: int in ward.houses.size():
+		var h: Variant = ward.houses[i]
+		for d: int in h.inner_doors.size():
+			var door: Vector3 = h.to_world(h.inner_doors[d].at)
+			for k in 120:
+				var at := door + Vector3(0.85 - 0.1 * float(k / 24), 0, 0).rotated(Vector3.UP, TAU * float(k % 24) / 24.0)
+				if at.distance_to(call_at) < 3.5 or at.distance_to(crank) < 3.5 or not ward.walk_clear(at, at) or ward._inner_door_near(at) != [i, d]:
+					continue
+				var pick: Array = WardHides.near(ward, at, null)
+				if int(pick[0]) != i:
+					continue
+				var middle: Vector3 = h.to_world((h.hides[int(pick[1])].box as AABB).get_center())
+				# (Never on the edge of the door's reach. The door is not behind the furniture: a look away from the one is not on the other.)
+				if ward._walls_clear(at + Vector3.UP, Vector3(middle.x, at.y + 1.0, middle.z)) and Vector2(middle.x - at.x, middle.z - at.z).length() > 0.3:
+					return [at, middle, i, d]
+	return []
+
+func test_f_by_a_hide_and_a_door(t: T) -> void:
+	var deck := Session.deck
+	Session.deck = Places.FULL
+	var game := _on_the_ward(t)
+	if game != null:
+		var lr := game.link.rc as LocalRoom
+		var ward: Variant = lr.host._ward_review
+		var spot := _by_a_hide(ward, ward.station, Rules.hub_of(Rules.parts_of(lr.host.state.dangers.records)[0]))
+		if t.check(not spot.is_empty(), "somebody can stand with a hide and a door both in reach"):
+			var at: Vector3 = spot[0]
+			var hide: Vector3 = spot[1]
+			game._ward_test_command(PackedStringArray(["wardat", str(at.x), str(at.y), str(at.z)]))
+			_frames(game, 0.4)
+			_look(game, hide)
+			_frames(game, 0.3)
+			var was := _doors(ward)
+			t.eq([game.hud.prompt, game.hud.seek_note], ["", HideView.HIDE_PROMPT], "the look on the furniture: the hide's line")
+			_f(game, true)
+			_frames(game, 0.6)
+			_f(game, false)
+			_frames(game, 0.4)
+			t.eq([ward.hidden.size(), _doors(ward) == was], [1, true], "F: in it, and no door has moved")
+			t.eq([game.hud.prompt, game.hud.seek_note], ["", "F  GET OUT"], "in it: the way out, and no door's line")
+			_f(game, true)
+			_frames(game, 0.6)
+			_f(game, false)
+			_frames(game, 0.4)
+			t.eq([ward.hidden.size(), _doors(ward) == was], [0, true], "F again: out, and no door has moved")
+			game._ward_test_command(PackedStringArray(["wardat", str(at.x), str(at.y), str(at.z)]))
+			_frames(game, 0.4)
+			_look(game, game.cam.global_position * 2.0 - Vector3(hide.x, game.cam.global_position.y, hide.z))
+			_frames(game, 0.3)
+			t.check(game.hud.prompt in ["F   CLOSE DOOR", "F   OPEN DOOR"], "the look elsewhere: the door's line (%s)" % game.hud.prompt)
+			_f(game, true)
+			_frames(game, 0.6)
+			_f(game, false)
+			_frames(game, 0.4)
+			t.eq([ward.hidden.size(), _doors(ward) != was], [0, true], "F: the door is worked, and nobody hides")
 		Input.action_release("use")
 		game.free()
 	Session.deck = deck

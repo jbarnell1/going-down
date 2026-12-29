@@ -5,7 +5,9 @@
 #   3. The ball: it falls, it is heard, the flap swings; one at a time; what it costs the bar; nothing in a count.
 #   3b. As the floor's required job (sim/assignment.gd): the lift asks for it and the pay, its words, off by the flag for jobs.
 #   4. The elbow: taken, carried, fitted, the ball gets through, the toy pays its first stage once and goes on.
-#   5. It is never lost: found, fallen, gone; it goes into no hide and not into the lift; a friend takes it from a hand (MP1c).
+#   5. It is never lost: found, fallen, gone; it goes not into the lift; a friend takes it from a hand (MP1c).
+#   5b. Whoever hides keeps it with them; a friend takes it out of the hide without a sound, not in a count and through no wall;
+#       the Minder does the same with it and without; and alone it comes through a count (MP1d).
 #   6. Alone on foot; and by somebody who was never there.
 #   7. The network: bytes, and whoever comes late.
 # Its live settings are tests/test_danger_track_gap.gd's.
@@ -21,6 +23,8 @@ const Floor = preload("res://sim/floor.gd")
 const Move = preload("res://sim/move.gd")
 const Run = preload("res://sim/run.gd")
 const Rng = preload("res://sim/rng.gd")
+const Seek = preload("res://sim/seek.gd")
+const Sight = preload("res://sim/sight.gd")
 const Places = preload("res://sim/places.gd")
 const Playroom = preload("res://sim/playroom.gd")
 const Protocol = preload("res://net/protocol.gd")
@@ -370,43 +374,255 @@ static func _front(rig: Rig, i: int) -> Move.Body:
 	var h: Playroom.Hide = hides[i % hides.size()]
 	return Move.Body.make(h.front.x / 100.0, h.front.y / 100.0, h.level, Move.feet_height(rig.s.plan, h.level, h.front.x / 100.0, h.front.y / 100.0))
 
-## MP1c: into no hide: it lies on the open floor before it, laid down quietly, is quiet as long as somebody sits in there, and
-## is there to be taken. The Minder is told nothing of it. And not into the lift.
-func test_it_goes_into_no_hide_and_no_lift(t: T) -> void:
+## `id` gets into (or out of) the hide it stands before.
+static func _climb(rig: Rig, id: String) -> void:
+	rig.hide[id] = true
+	rig.tick(Prop._ticks(2.0))
+
+## `id` before the hide with this front, looking at its inside from `far` metres in front of the front spot.
+static func _at_hide(rig: Rig, id: String, h: Playroom.Hide, far := 0.0) -> void:
+	var out := Vector2(h.front - h.inside).normalized()
+	var x := h.front.x / 100.0 + out.x * far
+	var z := h.front.y / 100.0 + out.y * far
+	rig.at[id] = [Move.Body.make(x, z, h.level, Move.feet_height(rig.s.plan, h.level, x, z)), atan2(out.x, out.y), 0.0]
+
+## MP1d: whoever hides takes it in with them, sits with it and comes out with it, and it says nothing meanwhile. If they are found
+## or leave the game in there, it lies on the open floor before the hide.
+func test_whoever_hides_keeps_it(t: T) -> void:
 	for i in 3 if t.quick else 12:
-		var bar: Array = []
-		for carries: bool in [true, false]:
-			var rig := Rig.new("mp1-hide-%d" % i, 2, {}, true)
-			rig.out_of_car()
-			if rig.job().is_empty():
-				break
-			if carries:
-				rig.take("p0")
-			var front := _front(rig, i * 5)
-			rig.at["p0"][0] = front
-			rig.tick(2)
-			rig.hide["p0"] = true
-			rig.tick(Prop._ticks(3.0))
-			t.eq(rig.sp("p0").phase, &"inside", "(floor %d: in the hide)" % i)
-			bar.append(rig.anger())
-			if not carries:
-				continue
+		var rig := Rig.new("mp1-hide-%d" % i, 2, {}, true)
+		rig.out_of_car()
+		if rig.job().is_empty():
+			continue
+		rig.take("p0")
+		var front := _front(rig, i * 5)
+		var cues := rig.cues().size()
+		rig.at["p0"][0] = front
+		rig.tick(2)
+		var line := Assignment.line(rig.job_())
+		var had: Array = []
+		rig.hide["p0"] = true
+		for _k in Prop._ticks(4.0):
+			rig.tick()
+			had.append(Rules.carried_by(rig.job()["elbow"], "p0"))
+		t.eq(rig.sp("p0").phase, &"inside", "(floor %d: in the hide)" % i)
+		t.check(not had.has(false), "it goes in with them and stays with them")
+		t.eq(Assignment.line(rig.job_()), line, "the counter says what it said")
+		if i % 3 > 0:
+			if i % 3 == 1:
+				rig.sp("p0").status = &"found"
+			else:
+				rig.s.players.remove_at(0)
+			rig.tick(3)
 			var e: Dictionary = rig.job()["elbow"]
-			t.eq([rig.state("elbow"), rig.cues().count("lay"), rig.cues().count("drop")], ["lying", 1, 0], "it does not go in, and is laid down quietly")
-			t.check(Vector2(e["x"] - front.x, e["z"] - front.z).length() < 0.05 and e["level"] == front.level and absf(e["y"] - front.y) < 0.05, "it lies on the floor before it")
-			t.check(not Rules.calls(e), "and is quiet while somebody is in there")
-			rig.tick(20)
-			t.eq([rig.state("elbow"), rig.cues().count("lay")], ["lying", 1], "once")
-			rig.hide["p0"] = true
-			rig.tick(Prop._ticks(3.0))
-			t.eq(rig.sp("p0").phase, &"out", "(out again)")
-			t.check(Rules.calls(rig.job()["elbow"]), "with nobody in there it rattles")
+			t.check(rig.state("elbow") == "lying" and Vector2(e["x"] - front.x, e["z"] - front.z).length() < 0.05 and int(e["level"]) == front.level, "%s in there: it lies before the hide" % ["", "found", "gone"][i % 3])
 			rig.at["p1"] = [front, 0.0, 0.0]
 			rig.press["p1"] = Rules.TAKE
 			rig.tick()
-			t.check(Rules.carried_by(rig.job()["elbow"], "p1"), "and is there for whoever takes it")
-		t.check(bar.size() != 2 or bar[0] == bar[1], "the Minder's bar is the same with it and without (%s)" % str(bar))
-	# Aboard.
+			t.check(Rules.carried_by(rig.job()["elbow"], "p1"), "for a friend to take")
+			continue
+		_climb(rig, "p0")
+		t.eq([rig.sp("p0").phase, Rules.carried_by(rig.job()["elbow"], "p0")], [&"out", true], "and out again with them")
+		t.eq(rig.cues().size(), cues, "not a sound of it in all that")
+
+## MP1d: what a friend does with F at the hide somebody sits in with it.
+func test_a_friend_takes_it_out_of_a_hide(t: T) -> void:
+	var kinds := {}
+	for i in 4 if t.quick else 16:
+		var rig := Rig.new("mp1-out-%d" % i, 2, {}, true)
+		rig.out_of_car()
+		if rig.job().is_empty():
+			continue
+		rig.take("p0")
+		var hides := Playroom.hides(rig.s.plan, rig.s.plan.seed)
+		var h: Playroom.Hide = hides[i * 7 % hides.size()]
+		kinds[h.kind] = true
+		_at_hide(rig, "p0", h)
+		rig.tick(2)
+		_climb(rig, "p0")
+		if not t.check(rig.sp("p0").phase == &"inside", "(in the %s)" % h.kind):
+			continue
+		var cues := rig.cues().size()
+		var anger := rig.anger()
+		_at_hide(rig, "p1", h, Seek.HIDE_REACH + Rules.REACH_SLACK + 0.2)
+		_hold_hand(rig, "p1", Rules.HAND_FOR + 0.2)
+		t.check(Rules.carried_by(rig.job()["elbow"], "p0"), "%s: not from too far" % h.kind)
+		_at_hide(rig, "p1", h)
+		rig.at["p1"][1] += PI
+		_hold_hand(rig, "p1", Rules.HAND_FOR + 0.2)
+		t.check(Rules.carried_by(rig.job()["elbow"], "p0"), "%s: not looking away" % h.kind)
+		_at_hide(rig, "p1", h)
+		_hold_hand(rig, "p1", 0.35)
+		t.check(Rules.carried_by(rig.job()["elbow"], "p0"), "%s: a tap takes nothing" % h.kind)
+		rig.tick(10)
+		var events := rig.events.size()
+		_hold_hand(rig, "p1", Rules.HAND_FOR + 0.1)
+		t.check(Rules.carried_by(rig.job()["elbow"], "p1"), "%s: F held before it takes the piece out" % h.kind)
+		t.eq([rig.sp("p0").phase, rig.sp("p0").status, rig.sp("p1").phase], [&"inside", &"ok", &"out"], "%s: the one inside stays inside" % h.kind)
+		t.eq(rig.cues().size(), cues, "%s: without a sound" % h.kind)
+		t.check(rig.events.slice(events).all(func(e: Dictionary) -> bool: return str(e["type"]) in ["dangerState"]), "%s: and nothing else happens (%s)" % [h.kind, str(rig.events.slice(events).map(func(e: Dictionary) -> String: return str(e["type"])))])
+		t.check(rig.anger() <= anger, "%s: nor to the Minder's bar" % h.kind)
+	t.note("out of %s" % str(kinds.keys()))
+	# In a count F there is only ever the hide's.
+	var rig := _give("mp1-hand", 2, true)
+	var h: Playroom.Hide = Playroom.hides(rig.s.plan, rig.s.plan.seed)[0]
+	_at_hide(rig, "p0", h)
+	rig.tick(2)
+	_climb(rig, "p0")
+	_count(rig, "p1")
+	_at_hide(rig, "p1", h)
+	_hold_hand(rig, "p1", Rules.HAND_FOR + 0.3)
+	t.check(rig.counting() and Rules.carried_by(rig.job()["elbow"], "p0"), "not in a count")
+
+## No wall lets a hand through to a hide on its other side.
+func test_out_of_a_hide_through_no_wall(t: T) -> void:
+	var w := Dangers.Api.Who.new()
+	w.up = true
+	w.id = "p1"
+	var other := Dangers.Api.Who.new()
+	other.up = true
+	other.hidden = true
+	other.id = "p0"
+	var would := 0
+	var behind := 0
+	var through := 0
+	for i in 2 if t.quick else 12:
+		var rig := Rig.new("mp1-wall-%d" % i, 1)
+		if rig.job().is_empty():
+			continue
+		var plan := rig.s.plan
+		var here := Prop.Reach._tick_of(rig.s)
+		here.players.assign([other, w])
+		var parts := rig.job().duplicate(true)
+		parts["elbow"]["state"] = &"carried"
+		parts["elbow"]["n"] = [Rules.tag("p0")]
+		parts["elbow"]["k"]["who"] = "p0"
+		for h in Playroom.hides(plan, plan.seed):
+			other.body = Seek.hide_inside_body(plan, h)
+			other.front = Seek.hide_front_body(plan, h)
+			var f := other.front
+			for k in 32:
+				var far := 1.1 if k < 16 else Seek.HIDE_REACH + Rules.REACH_SLACK - 0.05
+				var x := f.x + sin(TAU * k / 16.0) * far
+				var z := f.z + cos(TAU * k / 16.0) * far
+				if not Move.clear_at(plan, Run.solids_in(rig.s), h.level, x, z, 0.3):
+					continue
+				w.body = Move.Body.make(x, z, h.level, Move.feet_height(plan, h.level, x, z))
+				w.yaw = atan2(x - other.body.x, z - other.body.z)
+				var got := Rules.may_work(parts, Rules.HAND, w, here)
+				if Sight.has_line_of_sight(plan, Sight.Point3.make(x, w.body.y + 1.65, z, h.level), Sight.Point3.make(f.x, f.y + Rules.HANDS.y, f.z, h.level)):
+					would += 1 if got else 0
+				else:
+					behind += 1
+					through += 1 if got else 0
+	t.check(would > 0 and behind > 0 and through == 0, "through no wall (%d of %d; %d from before it)" % [through, behind, would])
+
+## A count, begun by a ball `id` sends with the bar nearly full.
+static func _count(rig: Rig, id: String) -> void:
+	rig.s.seek.anger = 0.95
+	rig.ball(id)
+	for _k in Prop._ticks(8.0):
+		if not rig.counting():
+			rig.tick()
+
+## All that the Minder is and wants, and what he knows of everybody.
+static func _his(rig: Rig) -> Array:
+	var s: Seek.SeekState = rig.s.seek
+	var m := s.minder
+	return [m.body.x, m.body.z, m.body.level, m.yaw, m.mode, m.goal_kind, m.goal_id, m.timer, m.draw_hide, m.look_hide, m.victim, s.anger, s.noise, s.counting, s.reasons.duplicate(),
+		s.players.map(func(p: Seek.SeekPlayer) -> Array: return [p.status, p.phase, p.hide, p.sight, p.gap, p.zone, p.health])]
+
+## MP1d: concealment. The same two players do the same on the same floor, the one with the piece and the other without: the Minder's
+## bar, his way, his choices and what he finds are the same tick for tick, from the hiding to the end of the search; also when a
+## friend takes it out of the hide before the count, and when one stands there trying in it.
+func test_the_minder_knows_nothing_of_it(t: T) -> void:
+	var looked := 0
+	var found := 0
+	for i in 2 if t.quick else 8:
+		for friend: String in ["hides", "takes", "tries"]:
+			var traces: Array = []
+			for carries: bool in [true, false]:
+				var rig := Rig.new("mp1-knows-%d" % i, 2, {}, true)
+				rig.out_of_car()
+				if rig.job().is_empty():
+					break
+				rig.stand("p0", Rules.TAKE)
+				if carries:
+					rig.press["p0"] = Rules.TAKE
+				rig.tick()
+				var hides := Playroom.hides(rig.s.plan, rig.s.plan.seed)
+				var h: Playroom.Hide = hides[i * 5 % hides.size()]
+				var trace: Array = []
+				_at_hide(rig, "p0", h)
+				rig.tick(2)
+				_climb(rig, "p0")
+				if friend == "takes":
+					_at_hide(rig, "p1", h)
+					_hold_hand(rig, "p1", Rules.HAND_FOR + 0.2)
+					trace.append(_his(rig))
+				t.eq(Rules.carried_by(rig.job()["elbow"], "p1" if friend == "takes" else "p0"), carries, "(%s it)" % ["without", "with"][int(carries)])
+				_count(rig, "p1")
+				t.check(rig.counting(), "(a count)")
+				if friend == "tries":
+					_at_hide(rig, "p1", h)
+				else:
+					_at_hide(rig, "p1", hides[(i * 5 + 3) % hides.size()])
+					rig.tick(2)
+					rig.hide["p1"] = true
+				var k := 0
+				var up := func(p: Seek.SeekPlayer) -> bool: return p.status == &"ok"
+				while rig.counting() and k < Prop._ticks(120.0) and (rig.s.seek.players as Array).any(up):
+					if friend == "tries":
+						if k % 20 == 0:
+							rig.press["p1"] = Rules.HAND
+						rig.held["p1"] = true
+					rig.tick()
+					trace.append(_his(rig))
+					k += 1
+				t.check(not rig.counting() or not (rig.s.seek.players as Array).any(up), "(over)")
+				if carries:
+					looked += rig.events.filter(func(e: Dictionary) -> bool: return e["type"] in ["look", "sweep"]).size()
+					found += rig.events.filter(func(e: Dictionary) -> bool: return e["type"] == "found").size()
+				traces.append(trace)
+			if traces.size() == 2:
+				t.check(traces[0] == traces[1], "floor %d, the friend %s: the Minder does the same with it and without (%d ticks)" % [i, friend, traces[0].size()])
+	t.check(looked > 0, "(he searches)")
+	t.note("he looked in %d places, found %d" % [looked, found])
+
+## MP1d: alone: into a hide with it, through the count, out, and the job done with it.
+func test_alone_it_comes_through_a_count(t: T) -> void:
+	var done := 0
+	var floors := 0
+	for i in 3 if t.quick else 12:
+		var rig := Rig.new("mp1-through-%d" % i, 1, {}, true)
+		rig.out_of_car()
+		if rig.job().is_empty():
+			continue
+		floors += 1
+		var hides := Playroom.hides(rig.s.plan, rig.s.plan.seed)
+		_count(rig, "p0")
+		rig.take("p0")
+		_at_hide(rig, "p0", hides[i * 5 % hides.size()])
+		rig.tick(2)
+		_climb(rig, "p0")
+		for _k in Prop._ticks(120.0):
+			if rig.counting():
+				rig.tick()
+		if rig.sp("p0").phase != &"inside" or rig.sp("p0").status != &"ok":
+			t.note("floor %d: found in there" % i)
+			floors -= 1
+			continue
+		t.check(Rules.carried_by(rig.job()["elbow"], "p0"), "floor %d: the search is over and it is still theirs" % i)
+		_climb(rig, "p0")
+		rig.hold("p0", Rules.FIT, Rules.SET + 0.1)
+		t.eq(rig.state("gap"), "fitted", "fitted")
+		rig.ball("p0")
+		rig.tick(Prop._ticks(Rules.THROUGH + 1.0))
+		done += 1 if rig.state("gap") == "whole" else 0
+	t.check(floors > 0 and done == floors, "the ball runs through on %d of %d" % [done, floors])
+
+## MP1c: not into the lift: it lies before it, laid down quietly.
+func test_it_goes_into_no_lift(t: T) -> void:
 	var rig := Rig.new("mp1-lift-in", 1)
 	rig.until("doorsOpened", 5.0)
 	var inside: Move.Body = rig.at["p0"][0]
@@ -503,7 +719,7 @@ func test_a_friend_takes_it_from_a_hand(t: T) -> void:
 	rig.tick(40)
 	t.eq([Rules.carried_by(rig.job()["elbow"], "p1"), rig.cues().count("take")], [true, 2], "two at once: one gets it, once")
 
-## MP1c: no way for a carrier to keep it from a crew: silent, on the stairs, in a count, and through no wall.
+## MP1c: no way for a carrier in the open to keep it from a crew: silent, on the stairs, in a count, and through no wall.
 func test_nobody_keeps_it_from_the_crew(t: T) -> void:
 	var rig := _give("mp1-hand", 2, true)
 	rig.s.seek.anger = 0.95

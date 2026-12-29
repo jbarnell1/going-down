@@ -83,6 +83,8 @@ class Who:
 	var down := false
 	var out := false
 	var hidden := false
+	## MP1d: hidden: the spot before the hide they sit in, where its opening is reached from (null when they are not).
+	var front: Move.Body = null
 	var pinned := false
 	var aboard := false
 	## F held this tick (read-only; the kind decides what it means, e.g. a pinned player kicking).
