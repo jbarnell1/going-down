@@ -23,6 +23,13 @@
 #            - on the Ward they try the first 150 s in the open, then from the hides, and get out while he still lingers; the first
 #              60 s they walk to a friend in the web. In the Reactor they are the "careless" crew of sim/bot.gd, the careful its
 #              "sensible" one, until three minutes in the dark with the fuse known: then they go straight for the cabinet.
+#   passing  the new crew with one thing more (`eyes`, class Passing): on the Clinic, until its first call is refused, whoever has a
+#            patient's bay in clear view near them goes and reads the band. Their mistakes and their luck are the new crew's.
+# With `wind` ("one": the first player, "all") players own Second Wind, bought at the prison's window and brought along in their save
+# (_wind_bought), and press sprint again half a second after they are winded and still want to run. With `tune` live settings are
+# in force as if the host had set them before the start, so that the floor is laid by them; with `tune_from` only from that second on,
+# on the floor as it is without them.
+# What only these runs ask about is kept apart, in a floor's row under "more".
 # Two things the bots are given: a bot that floor_pay.gd put up against a hide's furniture is set beside it once (_ward), and nobody
 # is lost: they know the floor's ways. So real strangers are slower than `new`.
 # A run ends after `floors` floors, after `minutes` on floors, at the third miss, or when one floor takes 25 minutes (stuck).
@@ -60,6 +67,15 @@ const Contract = preload("res://sim/contract.gd")
 const Ward = preload("res://sim/ward/state.gd")
 const Bot0 = preload("res://sim/bot.gd")
 const Rng = preload("res://sim/rng.gd")
+const Sight = preload("res://sim/sight.gd")
+const Beds = preload("res://sim/dangers/bed_count.gd")
+const Bay = preload("res://sim/dangers/bed_bay.gd")
+const Sign = preload("res://sim/dangers/signatures.gd")
+const Effects = preload("res://sim/dangers/effects.gd")
+const Profiles = preload("res://net/profiles.gd")
+const Save = preload("res://net/save_slip.gd")
+const Shop = preload("res://sim/shop.gd")
+const Upgrades = preload("res://sim/upgrades.gd")
 
 const DT := 0.05
 ## tests/floor_pay.gd's way on each floor, where it is not the careful one. In the Playroom sitting back and in the Arboretum 5 m from
@@ -83,8 +99,115 @@ class Link extends PlayLink:
 		super(RoomClient.new(), true)
 		rc.client = Client.new(Transport.Transport.new(), "h", "x", 0.0)
 
+## Who reads the bands of the beds they pass: sees a bay (nothing of the plan is asked), goes there, draws the curtain, holds the band.
+class Passing extends Worker:
+	## A bay is noticed this near, in the middle of the view this wide to each side, with neither a wall nor a drawn curtain before it.
+	const SEES := 7.0
+	const VIEW := 45.0
+	## While the pay is open nobody goes to a bed with him nearer than where they earn it (tests/floor_pay.gd READ_FAR), and
+	## they leave it when he comes as near as they turn round for; with the pay made, not with him this near.
+	const HIM_PAY := 7.0
+	const HIM_LEAVE := 3.0
+	const PATIENCE := 20.0
+	## For the break of tests/test_evening_ways.gd only.
+	static var through_walls := false
+	var bed := -1
+	var since := 0.0
+	var next_look := 0.0
+	var let_be := {}
+	var him_pay := HIM_PAY
+	var sight := SEES
+	## Every unread bed they had in clear view, wherever he was: bed -> [second of the run, how far he was (-1: another storey)].
+	var viewed := {}
+	## Every bed gone to: [second of the run, bed, how it ended, seconds].
+	var went: Array = []
+
+	static func sees(s: Run.RunState, at: Move.Body, facing: float, rec: Dictionary, beds: Array, how_far := SEES) -> bool:
+		if int(rec["level"]) != at.level:
+			return false
+		for part: Vector3 in [Vector3(0.0, 1.2, Bay.DEEP + 0.1), Vector3(Bay.HALF + 0.1, 1.2, 1.2), Vector3(-Bay.HALF - 0.1, 1.2, 1.2)]:
+			var q := Beds.point_of(rec, part)
+			var d := Vector2(q.x - at.x, q.z - at.z)
+			if d.length() > how_far or absf(angle_difference(facing, atan2(-d.x, -d.y))) > deg_to_rad(VIEW):
+				continue
+			if through_walls:
+				return true
+			if not Sight.has_line_of_sight(s.plan, Sight.eye_point(at, 1.65), Sight.Point3.make(q.x, q.y, q.z, at.level)):
+				continue
+			var hid := false
+			for b: Dictionary in beds:
+				hid = hid or int(b["level"]) == at.level and str(b["state"]) == Bay.DRAWN and Effects._segment_hits_box(at.x, at.z, q.x, q.z, Bay.box(float(b["x"]), float(b["z"]), float(b["yaw"])))
+			if not hid:
+				return true
+		return false
+
+	func _leave(s: Run.RunState, how: String) -> void:
+		went.append([snappedf(since, 0.1), bed, how, snappedf(s.t - since, 0.1)])
+		let_be[bed] = s.t + PATIENCE
+		bed = -1
+
+	## This tick's step to a band or at it, from `from`; false: nothing of the kind to do. `gap`: how far he is; `taken`: beds others are at.
+	func pass_by(s: Run.RunState, from: Move.Body, facing: float, gap: float, taken: Array, dt: float) -> bool:
+		body = from
+		press = -1
+		var held := use
+		use = false
+		var job := Assignment.of_floor(s.dangers)
+		if job.get("job", &"") != &"bed_count" or bool(job["done"]):
+			return false
+		var beds: Array = job["beds"]
+		var rec := {}
+		for b: Dictionary in beds:
+			if int(b["n"][Beds.PLATE]) == bed:
+				rec = b
+		if not rec.is_empty():
+			if int(rec["n"][Beds.MARK]) != Beds.UNREAD:
+				_leave(s, "read")
+			elif gap < HIM_LEAVE and not Run.quota_reached(s):
+				_leave(s, "he came")
+			elif s.t - since > PATIENCE:
+				_leave(s, "gave up")
+		if bed < 0:
+			if s.t < next_look:
+				return false
+			next_look = s.t + 0.2
+			for b: Dictionary in beds:
+				var plate := int(b["n"][Beds.PLATE])
+				if not viewed.has(plate) and int(b["n"][Beds.MARK]) == Beds.UNREAD and sees(s, from, facing, b, beds, sight):
+					viewed[plate] = [snappedf(s.t, 0.1), snappedf(gap, 0.1) if is_finite(gap) else -1.0]
+			# Two bands with one number are known: there is nothing more to read.
+			if gap < (HIM_LEAVE if Run.quota_reached(s) else him_pay) or not Worker.false_bed(beds).is_empty() or s.blink != null and s.blink.ends_at != null:
+				return false
+			var near := INF
+			for b: Dictionary in beds:
+				var n := int(b["n"][Beds.PLATE])
+				var d := Vector2(float(b["x"]) - from.x, float(b["z"]) - from.z).length()
+				if d < near and int(b["n"][Beds.MARK]) == Beds.UNREAD and not n in taken and s.t >= float(let_be.get(n, -INF)) and sees(s, from, facing, b, beds, sight):
+					near = d
+					rec = b
+			if near == INF:
+				return false
+			bed = int(rec["n"][Beds.PLATE])
+			since = s.t
+			walk = null
+		if str(rec["state"]) in ["stir", "rise"]:
+			_face(Beds.wrist_of(rec))
+		elif _go(s, Worker.reading_spot(rec, from_foot), "read%d" % bed, dt):
+			_face(Beds.wrist_of(rec))
+			if str(rec["state"]) == Bay.DRAWN:
+				press = Beds.thing_of(rec)
+			else:
+				_hold(Beds.thing_of(rec), held)
+		return true
+
 class Player extends Whole.Bot:
 	var worker: Worker = null
+	var passing: Passing = null
+	var passing_on := ""
+	## Whether they want to run this tick; since when they are winded and do; whether this want of breath is counted.
+	var runs := false
+	var dry_since := -1.0
+	var dry_counted := false
 	var look_until := -1.0
 	var look_goal := ""
 	var refused := ""
@@ -206,7 +329,10 @@ class Player extends Whole.Bot:
 			# the Temp (2.6 m/s, always coming) is led round until its way to them is long enough; 60 s at most.
 			var way := float(Floor.distances_from(s.plan, Move.cell_of(s.plan, res.body))[Floor.pos_index(s.plan, Move.cell_of(s.plan, body))]) * s.plan.cell_size
 			var job := Assignment.of_floor(s.dangers) if s.assignments else {}
-			var room := 38.0 if job.get("job") == &"signatures" and int(job["part"]) == 1 and s.phase == &"away" else 11.0
+			var room := 11.0
+			if job.get("job") == &"signatures" and int(job["part"]) == 1 and s.phase == &"away":
+				# (Made for the 12 s the desk takes to warm; a desk that warms sooner wants less room, if they go by that.)
+				room = 38.0 if (g as Evening).lead_as_12 else 38.0 - 2.6 * (12.0 - float(job["two"]["n"][0]))
 			if hunted and not _past and gap < (2.5 if careless else 4.0):
 				_past = true
 				_led = s.t
@@ -332,6 +458,16 @@ class Player extends Whole.Bot:
 
 	func _job(s: Run.RunState, inp: Dictionary) -> void:
 		var ev := g as Evening
+		if ev.eyes and ev.passes(s, self, body, yaw):
+			want = Vector2(passing.body.x - body.x, passing.body.z - body.z)
+			_goal = Vector3(passing.body.x, body.level, passing.body.z)
+			yaw = passing.yaw
+			pitch = -0.3
+			inp["use"] = passing.use
+			if passing.press >= 0:
+				inp["invOp"] = "lock"
+				inp["invArg"] = passing.press
+			return
 		var first := _lead(s)
 		var lead := g.row(first)
 		if lead != null and first != id:
@@ -500,6 +636,26 @@ class Player extends Whole.Bot:
 class Evening extends Whole.Game:
 	var fresh := false
 	var jobs := true
+	## The new crew that reads the bands it passes; who owns Second Wind ("", "one", "all"); live settings, and from when.
+	var eyes := false
+	var wind := ""
+	var tune := {}
+	var tune_from := 0.0
+	var _tuned := [{}, 0]
+	## Alone on the Annex: the Temp is led round for as much room as a desk that warms in 12 s wants, whatever this one takes.
+	var lead_as_12 := false
+	## A run to hold the others against: the first player stands still for so many seconds, 20 s after the doors open, and nothing
+	## else is changed. How often that alone turns a floor's end says how much a turned end says elsewhere.
+	var nudge := 0.0
+	## While they earn the pay the bots have a tank of their own (tests/floor_pay.gd), and in a lapse it is stepped twice a tick, once
+	## walking and once running: they run on at full speed though the host has them winded. True: they go by the host's tank. Off, for
+	## the evenings played before are kept; whatever asks about breath needs it on (`wind` turns it on).
+	var breath := false
+	## The passing crew goes to a bed only with him further off than this while the pay is open.
+	var him_off := Passing.HIM_PAY
+	## How far off it notices a bay.
+	var bed_sight := Passing.SEES
+	var _owners: Array[String] = []
 	var quick: Quick = null
 	var rules: HostRules = null
 	var floors_most := 7
@@ -570,8 +726,13 @@ class Evening extends Whole.Game:
 		var rev := r.desk.rev
 		r.host.close()
 		quick = Quick.new(Transport.Transport.new(), seed, ids, 0.0, Callable(rules, "prepare"), Callable(rules, "step"), ids)
+		breath = breath or wind != ""
+		if wind != "":
+			_owners.assign(ids if wind == "all" else [ids[0]])
+			quick.state = _wind_bought(quick.state, _owners)
 		quick.enable_late_floors("")
-		quick.set_tuning(tuning, rev)
+		_tuned = [tuning, rev]
+		quick.set_tuning(tuning.merged(tune, true) if tune_from <= 0.0 else tuning, rev)
 		HostRules.test_off.clear()
 		if quick.state.recreation != null:
 			quick.state.recreation.secret = "whole"
@@ -582,8 +743,63 @@ class Evening extends Whole.Game:
 			hp.name = "P%d" % (i + 1)
 			bots.append(Player.new(self, Link.new(), ids[i], i))
 
+	## Second Wind the way a player comes by it: one share in the wallet, the purchase at the prison's window made by the game's own
+	## step, kept in their stamped save, and the save handed in as the run starts (server/room.gd _start).
+	static var _slip := {}
+	static func _wind_bought(s0: Run.RunState, owners: Array[String]) -> Run.RunState:
+		if _slip.is_empty():
+			var cabinet: GDScript = load("res://tests/prop_cabinet.gd")
+			var shopping: GDScript = load("res://tests/prop_shop.gd")
+			var home: Run.RunState = cabinet.home_run("evening-wind", cabinet.ids_of(1))
+			home = Run.with_second_wind(Run.with_deep_pockets(shopping.with_credits(home, {"p0": Shop.SHARE})))
+			home = cabinet.tick(home, {"p0": shopping.window(home, 3)}, {"p0": ["skill", 2]}).state
+			_slip = Profiles.collect(home, "p0", Save.fresh("0123456789abcdef"), "P", false)
+		var key := PackedByteArray()
+		key.resize(32)
+		var saves := Profiles.new(key)
+		var s := s0
+		for id in owners:
+			var mine := _slip.duplicate(true)
+			mine["player"] = "%016x" % (id.hash() + 1)
+			saves.join(id, id, Save.seal(mine, key))
+			s = saves.apply_for(s, id, id)
+			var got: Upgrades.UpgradeState = s.wallets.get(id)
+			assert(got != null and got.owned == (["second_wind"] as Array[String]) and got.credits == 0, "Second Wind was not bought")
+		return s
+
 	func host() -> Host:
 		return quick
+
+	## Whether this one reads a band they pass; `b.passing` has the step.
+	func passes(s: Run.RunState, b: Player, from: Move.Body, facing: float) -> bool:
+		if not eyes or s.phase != &"away" or s.plan.place != &"clinic" or row_now.is_empty() or int(row_now["refused"]) > 0:
+			return false
+		if b.passing == null or b.passing_on != _floor_key:
+			b.passing = Passing.new()
+			b.passing_on = _floor_key
+			b.passing.from_foot = b.k % 2 == 0
+			b.passing.him_pay = him_off
+			b.passing.sight = bed_sight
+			row_now["more"]["passes"][b.id] = b.passing.went
+			row_now["more"]["viewed"][b.id] = b.passing.viewed
+		var him := Run.nearest_orderly(s, from)
+		var gap := Vector2(him.body.x - from.x, him.body.z - from.z).length() if him != null and him.body.level == from.level else INF
+		return b.passing.pass_by(s, from, facing, gap, bots.filter(func(o: Player) -> bool: return o != b and o.passing != null).map(func(o: Player) -> int: return o.passing.bed), DT)
+
+	## Winded and still wanting to run: counted once for each want of breath, and whoever owns Second Wind presses sprint again.
+	func _breath(s: Run.RunState, b: Player, hp: Host.HostPlayer) -> void:
+		if not hp.stamina.winded:
+			b.dry_counted = false
+		if not hp.stamina.winded or not b.runs or row_now.is_empty():
+			b.dry_since = -1.0
+			return
+		if b.dry_since < 0.0:
+			b.dry_since = now
+		if not b.dry_counted:
+			b.dry_counted = true
+			row_now["more"]["winded"].append([snappedf(s.t - float(row_now["opened"]), 0.1), b.id])
+		if _owners.has(b.id) and now - b.dry_since >= 0.5 and hp.inv_pending.is_empty() and Run.can_second_wind(s, b.id):
+			hp.inv_pending = [&"skill", 3]   # (client/main.gd: sprint pressed again while winded)
 
 	func station_input(id: String) -> Run.PlayerInput:
 		if _mind == null:
@@ -633,6 +849,8 @@ class Evening extends Whole.Game:
 		var t1 := Time.get_ticks_usec()
 		tick_from = t1
 		at_part = 5
+		if tune_from > 0.0 and now >= tune_from and not tune.is_empty() and quick.tune_rev == int(_tuned[1]):
+			quick.set_tuning((_tuned[0] as Dictionary).merged(tune, true), int(_tuned[1]) + 1)
 		quick._step(now)
 		at_part = 6
 		quick._prebuild_roam()
@@ -770,6 +988,8 @@ class Evening extends Whole.Game:
 			whistle[b.id] = false
 		if inp.has("invOp"):
 			hp.inv_pending = [StringName(str(inp["invOp"])), inp.get("invArg")]
+		b.runs = p.status == &"ok" and b.gait == &"sprint" and b.want.length() > 1e-5
+		_breath(s, b, hp)
 
 	func _abed(s: Run.RunState, id: String) -> bool:
 		return s.bed != null and s.bed.in_bed.has(id)
@@ -786,14 +1006,24 @@ class Evening extends Whole.Game:
 		var was := {}
 		for p in s.players:
 			was[p.id] = p.body
+			if breath and pay_crew.minds.has(p.id):
+				(pay_crew.minds[p.id] as FP.P).stamina = host()._players[p.id].stamina
 		for i in FP.inputs(pay_crew, s, DT):
 			var b: Player = bot_of(i.id)
 			var p := row(i.id)
 			if p.status != &"ok":
 				continue
 			var shout := false
+			b.runs = false
+			if breath:
+				(pay_crew.minds[b.id] as FP.P).stamina = host()._players[b.id].stamina
 			if fresh:
 				shout = _lapses(s, b, i, was[i.id])
+			if b.k == 0 and s.phase == &"away" and s.t - float(row_now.get("opened", s.t)) >= 20.0 and s.t - float(row_now.get("opened", s.t)) < 20.0 + nudge:
+				i.body = was[i.id]
+				(pay_crew.minds[b.id] as FP.P).body = i.body
+				i.gait = &"walk"
+			var ask := _reads(s, b, i, was[i.id]) if eyes else -1
 			if s.plan.place == &"arboretum" and s.garden != null:
 				# floor_pay.gd creeps off from him in a straight line; against the lift's wall it stands for ever. Then the way round.
 				var at := Vector2(p.body.x, p.body.z)
@@ -816,6 +1046,36 @@ class Evening extends Whole.Game:
 						i.gait = &"creep"
 						i.raised = false
 			_hand_in(b, i, shout)
+			var hp: Host.HostPlayer = host()._players[p.id]
+			if ask >= 0:
+				hp.inv_pending = [&"lock", ask]
+			_breath(s, b, hp)
+
+	## A band read while the floor's pay is open: not in a lapse (looking about at the start of a floor is none), and not by whoever
+	## is to pick a friend up. The thing F asks for, or -1.
+	func _reads(s: Run.RunState, b: Player, i: Run.PlayerInput, from: Move.Body) -> int:
+		var l: Dictionary = lapse.get(b.id, {})
+		if s.phase != &"away" or b.held() or i.use == true or s.t < float(l.get("until", 0.0)) and not l.get("first", false) or FP._hurt_of(s, row(b.id)) != null:
+			return -1
+		var mind: FP.P = pay_crew.minds[b.id]
+		var was_at := b.passing != null and b.passing.bed >= 0
+		if not passes(s, b, from, b.yaw):
+			if was_at:
+				mind.walk = null
+				mind.route = null
+				mind.repath_at = 0.0
+			return -1
+		mind.body = b.passing.body
+		mind.yaw = b.passing.yaw
+		i.body = mind.body
+		i.yaw = mind.yaw
+		i.pitch = -0.3
+		i.gait = &"walk"
+		i.raised = false
+		i.hide_use = false
+		i.emote_sound = false
+		i.use = b.passing.use
+		return b.passing.press
 
 	func _hand_in(b: Player, i: Run.PlayerInput, shout: bool) -> void:
 		var hp: Host.HostPlayer = host()._players[b.id]
@@ -841,10 +1101,11 @@ class Evening extends Whole.Game:
 			return false
 		var l: Dictionary = lapse.get(b.id, {})
 		if l.get("floor", "") != _floor_key:
-			l = {"floor": _floor_key, "kind": 0, "until": s.t + cuts.randf_range(20.0, 60.0), "next": 0.0}
+			l = {"floor": _floor_key, "kind": 0, "until": s.t + cuts.randf_range(20.0, 60.0), "next": 0.0, "first": true}
 			l["next"] = float(l["until"]) + cuts.randf_range(35.0, 55.0)
 			lapse[b.id] = l
 		if s.t >= float(l["next"]):
+			l["first"] = false
 			l["kind"] = cuts.randi_range(0, 2)
 			l["until"] = s.t + cuts.randf_range(6.0, 10.0)
 			l["next"] = float(l["until"]) + cuts.randf_range(35.0, 55.0)
@@ -878,7 +1139,7 @@ class Evening extends Whole.Game:
 					mind.walk = null
 					mind.repath_at = 0.0
 				var g := FP._fast(mind)
-				CB._walk_to(s, mind, l["to"], DT, Stamina.speed_for(g))
+				b.runs = CB._walk_to(s, mind, l["to"], DT, Stamina.speed_for(g))
 				mind.stamina = Stamina.step_stamina(mind.stamina, g, Stamina.speed_for(g), DT)
 				i.gait = g
 			2:
@@ -967,7 +1228,8 @@ class Evening extends Whole.Game:
 
 	func _new_row(s: Run.RunState) -> void:
 		row_now = {"day": s.day_index, "depth": s.depth, "place": String(place()), "opened": -1.0, "pay": -1.0, "job": "", "job_done": -1.0, "called": -1.0, "left": -1.0,
-			"needed": 0, "earned": 0.0, "caught": 0, "healed": 0, "out": 0, "behind": 0, "job_caught": 0, "refused": 0, "at_lift": 0.0, "nerve": [], "quiet": 0.0, "quiet_at": 0.0, "quiet_in": "", "secs": 0.0, "parts": []}
+			"needed": 0, "earned": 0.0, "caught": 0, "healed": 0, "out": 0, "behind": 0, "job_caught": 0, "refused": 0, "at_lift": 0.0, "nerve": [], "quiet": 0.0, "quiet_at": 0.0, "quiet_in": "", "secs": 0.0, "parts": [],
+			"more": {"refused_at": -1.0, "read_then": 0, "passes": {}, "viewed": {}, "caught": [], "winded": [], "gasps": [], "desk": {"held": 0.0, "tries": 0, "warm": 0, "caught": 0, "at": []}}}
 		rows.append(row_now)
 		_quiet_from = s.t
 		_mark = ""
@@ -1014,6 +1276,8 @@ class Evening extends Whole.Game:
 				r["secs"] = s.t - float(r["opened"])
 				if s.going_up:
 					r["up"] = true
+			if floors_most == 1:
+				_after(s)   # (One floor alone ends as its lift leaves, up or down; longer evenings are counted at home, as they always were.)
 			return
 		on_floors += DT
 		r["secs"] = s.t - float(r["opened"])
@@ -1029,6 +1293,13 @@ class Evening extends Whole.Game:
 				(r["parts"] as Array).append([int(job["part"]), snappedf(s.t - float(r["opened"]), 0.1)])
 			if bool(job["done"]) and float(r["job_done"]) < 0.0:
 				r["job_done"] = s.t
+			if job["job"] == &"signatures":
+				_desk(s, r, job["two"], job)
+		for g: Dictionary in r["more"]["gasps"]:
+			if s.t - float(r["opened"]) - float(g["t"]) <= 10.0:
+				var by := row(str(g["id"]))
+				g["after"] = _him(s, by.body) if by != null else -1.0
+				g["nearest"] = minf(float(g["nearest"]), float(g["after"])) if float(g["after"]) >= 0.0 else g["nearest"]
 		if s.phase in [&"coming", &"boarding"] and float(r["called"]) < 0.0:
 			r["called"] = s.t
 		if float(r["pay"]) >= 0.0 and Run.job_missing(s) and ward() == null:
@@ -1067,6 +1338,40 @@ class Evening extends Whole.Game:
 			r["quiet_at"] = _quiet_from - float(r["opened"])
 			r["quiet_in"] = "pay" if float(r["pay"]) < 0.0 else ("job" if Run.job_missing(s) else "lift")
 
+	## How far the resident is, in metres; -1 on another storey.
+	func _him(s: Run.RunState, at: Move.Body) -> float:
+		var o := Run.nearest_orderly(s, at)
+		return snappedf(Vector2(o.body.x - at.x, o.body.z - at.z).length(), 0.1) if o != null and o.body.level == at.level else -1.0
+
+	## Desk TWO: the seconds somebody holds it, how often it was begun, how often it got warm.
+	var _two_was := ""
+	func _desk(s: Run.RunState, r: Dictionary, two: Dictionary, job: Dictionary) -> void:
+		var d: Dictionary = r["more"]["desk"]
+		if (d["at"] as Array).is_empty():
+			for rec: Dictionary in [job["one"], two, job["blot"]]:
+				(d["at"] as Array).append_array([snappedf(rec["x"], 0.01), snappedf(rec["z"], 0.01), int(rec["level"])])
+		var state := str(two["state"])
+		if s.phase == &"away" and not bool(job["done"]):
+			if state != "cold":
+				d["held"] += DT
+			if state == "warming" and _two_was != "warming":
+				d["tries"] += 1
+			if state == "warm" and _two_was != "warm":
+				d["warm"] += 1
+		_two_was = state
+
+	## Where and when somebody was caught, for "more".
+	func _caught(s: Run.RunState, e: Dictionary) -> void:
+		var m: Dictionary = row_now["more"]
+		var id := str(e.get("playerId", e.get("id", "")))
+		var p := row(id)
+		var b := bot_of(id)
+		var stage := "pay" if float(row_now["pay"]) < 0.0 else ("lift" if float(row_now["called"]) >= 0.0 else "job")
+		m["caught"].append([snappedf(s.t - float(row_now["opened"]), 0.1), id, str(e.get("type")), stage, "at a band" if b != null and b.passing != null and b.passing.bed >= 0 else ""])
+		var job := Assignment.of_floor(s.dangers) if s.assignments else {}
+		if p != null and job.has("two") and p.body.level == int(job["two"]["level"]) and Vector2(p.body.x - job["two"]["x"], p.body.z - job["two"]["z"]).length() < 2.5:
+			m["desk"]["caught"] += 1
+
 	func _events(s: Run.RunState) -> void:
 		while _ev < host().event_log.size():
 			var e: Dictionary = host().event_log[_ev].e
@@ -1080,6 +1385,7 @@ class Evening extends Whole.Game:
 					_tick_event = true
 					if not row_now.is_empty() and type != "dangerDown":
 						row_now["caught"] += 1
+						_caught(s, e)
 						if float(row_now["pay"]) >= 0.0 and float(row_now["called"]) < 0.0:
 							row_now["job_caught"] += 1
 				"healed", "ward_cut", "tableFreed":
@@ -1094,8 +1400,21 @@ class Evening extends Whole.Game:
 					note("left behind %s" % str(e.get("playerId", "")))
 					if not row_now.is_empty():
 						row_now["behind"] += 1
+				"secondWind":
+					var by := bot_of(str(e["playerId"]))
+					if not row_now.is_empty() and by != null:
+						var his := _him(s, by.body if by.body != null else row(by.id).body)
+						row_now["more"]["gasps"].append({"t": snappedf(s.t - float(row_now["opened"]), 0.1), "id": by.id, "gap": his, "nearest": his if his >= 0.0 else 999.0, "after": his,
+							"mode": String(Run.nearest_orderly(s, row(by.id).body).mode), "stage": "pay" if float(row_now["pay"]) < 0.0 else ("lift" if float(row_now["called"]) >= 0.0 else "job")})
+					if by != null and pay_crew != null and pay_crew.minds.has(by.id):
+						# (client/play_link.gd: the screen's own tank is full again too.)
+						var mind: FP.P = pay_crew.minds[by.id]
+						mind.stamina = Stamina.Stamina.make(1.0, false, mind.stamina.tank)
 				"callRefused":
 					if not row_now.is_empty():
+						if int(row_now["refused"]) == 0:
+							row_now["more"]["refused_at"] = snappedf(s.t - float(row_now["opened"]), 0.1)
+							row_now["more"]["read_then"] = int((Assignment.of_floor(s.dangers) if s.assignments else {}).get("part", 0))
 						row_now["refused"] += 1
 				"wiped":
 					wipes += 1

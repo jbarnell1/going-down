@@ -639,8 +639,8 @@ func test_off_nothing_is_read_written_or_sent(t: T) -> void:
 		if m.name == "_init":
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
-	t.eq(names[-1], "nerve_recovery_", "the last parameter")
-	t.eq(names[-2], "rigger_near_", "after AV7C's")
+	t.eq(names[-2], "nerve_recovery_", "the last parameter but DESK6's solo_desk_")
+	t.eq(names[-3], "rigger_near_", "after AV7C's")
 	t.check(not HostRules.new(true, 1).nerve_recovery, "HostRules: off unless asked")
 	var args: Array = [true, 1]
 	for n: String in names.slice(2):
@@ -655,7 +655,7 @@ func test_off_nothing_is_read_written_or_sent(t: T) -> void:
 	t.check(not HostRules.nerve_recovery_by_arg(), "and then do not")
 	HostRules.test_off = [] as Array[String]
 	for path: String in ["res://net/local_room.gd", "res://server/room.gd"]:
-		t.check(FileAccess.get_file_as_string(path).contains("HostRules.nerve_recovery_by_arg())"), "%s asks for it last" % path)
+		t.check(FileAccess.get_file_as_string(path).contains("HostRules.nerve_recovery_by_arg()"), "%s asks for it" % path)
 	# Off: the fields it added are never read, so nonsense in them changes nothing; and the bar is as it was.
 	var a := fixture(["A", "B"], 40.0, 2.0, false)
 	var b := a.copy()

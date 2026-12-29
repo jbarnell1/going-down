@@ -38,6 +38,8 @@ class Place:
 	var crew := 1
 	## MP1: whether the Playroom's required job is laid after this (sim/dangers/track_gap.gd).
 	var gap_job := false
+	## DESK6: whether the Annex's second desk warms sooner for a crew of one (sim/dangers/signatures.gd).
+	var solo_desk := false
 
 	## Whether a disc of radius r at (level, x, z) touches none of keep_clear.
 	func clear(level: int, x: float, z: float, r: float) -> bool:
@@ -109,6 +111,9 @@ class Tick:
 	var floor_t: float = -1.0
 	## PZ5: whether a count runs in the Playroom, the counting aloud and the search: as long as the lights are out.
 	var counting := false
+	## DESK6: as Place's: how many players the floor's quota is set for now, and whether the run has the piece.
+	var crew := 1
+	var solo_desk := false
 	var players: Array[Who] = []
 	## This tick's run events (read-only).
 	var events: Array[Dictionary] = []

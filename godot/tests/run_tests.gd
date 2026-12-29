@@ -64,6 +64,8 @@ const FILES: Array[String] = [
 	"test_station_view",
 	"test_crew_rise",
 	"test_crew_near",
+	# BENCH1 the tool that plays whole evenings
+	"test_evening_ways",
 	"test_floor_media",
 	"test_rigger_v2",
 	"test_rigger_look",
@@ -217,7 +219,7 @@ const FILES: Array[String] = [
 	"prop_bed_count", "test_danger_bed_count", "test_bed_count_view",
 	# END bed_count
 	# AX1 signatures, the Annex's required job
-	"prop_signatures", "test_danger_signatures", "test_signatures_view", "test_former_marks",
+	"prop_signatures", "prop_solo_desk", "test_danger_signatures", "test_signatures_view", "test_former_marks",
 	# WA1 wrong_address, the Hanging Ward's required job
 	"prop_wrong_address", "test_danger_wrong_address", "test_wrong_address_view", "test_ward_button",
 	# BL1 borrowed_light, the Reactor's required job

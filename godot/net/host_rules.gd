@@ -239,10 +239,14 @@
 #    Rigger has to come close, with nothing solid between, before he rears and before his arm takes anybody
 #    (sim/ward/roam.gd `near`). The game's rooms ask for it unless started with `rigger_near=0` (rigger_near_by_arg), alone
 #    with the full deck. Off: he rears and takes as before, from wherever he is.
-#  - NERVE3, `nerve_recovery`, the last parameter: off unless asked, and only with `nerve_passive`. Nerve comes back out of
+#  - NERVE3, `nerve_recovery`, the parameter after `rigger_near_`: off unless asked, and only with `nerve_passive`. Nerve comes back out of
 #    danger: slowly and part of the way alone, faster and all the way standing by a teammate or in the returned lift
 #    (sim/run.gd nerve_danger, sim/nerve.gd), and the bar shows by an arrow whether it rises or falls. The game's rooms ask
 #    for it unless started with `nerve_recovery=0` (nerve_recovery_by_arg). Off: nothing changes.
+#  - DESK6, `solo_desk`, the last parameter, after `nerve_recovery_`: off unless asked, and only with `assignments`. On an Annex
+#    floor that begins with a crew of one the second desk of the two signatures is warm sooner (live setting
+#    danger.signatures.warm_alone; sim/dangers/signatures.gd). Told once a floor; no place and no other time changes. The game's
+#    rooms ask for it unless started with `solo_desk=0` (solo_desk_by_arg), alone with the full deck. Off: nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
 extends RefCounted
 
@@ -431,6 +435,8 @@ var assignments := false
 var rigger_near := false
 ## NERVE3: Nerve comes back out of danger (see the header).
 var nerve_recovery := false
+## DESK6: the Annex's second desk warms sooner for somebody alone (see the header).
+var solo_desk := false
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -471,8 +477,9 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		clinic_once_: bool = false, rec_pct_: bool = false, resume_floors_: bool = false, shop_cabinet_: bool = false,
 		with_skeletons_: bool = false, gone_mark_: bool = false, with_annex2_: bool = false,
 		deep_pay_: bool = false, chase_share_: bool = false, assignments_: bool = false,
-		rigger_near_: bool = false, nerve_recovery_: bool = false) -> void:
+		rigger_near_: bool = false, nerve_recovery_: bool = false, solo_desk_: bool = false) -> void:
 	assignments = assignments_
+	solo_desk = solo_desk_ and assignments_
 	gone_mark = gone_mark_
 	# PY4: only on top of PY1.
 	deep_pay = deep_pay_ and economy_fix_
@@ -813,6 +820,8 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 		s.nerve_passive = true
 	if nerve_recovery and not s.nerve_recovery:
 		s = Run.with_nerve_recovery(s)
+	if solo_desk and not s.solo_desk:
+		s = Run.with_solo_desk(s)
 	if field_dressing:
 		s = Run.with_field_dressing(s)
 	if quick_fingers:
@@ -1072,6 +1081,10 @@ static func rigger_near_by_arg() -> bool:
 ## NERVE3: in the game's rooms unless started with `nerve_recovery=0` (or `?nerve_recovery=0` on the web page).
 static func nerve_recovery_by_arg() -> bool:
 	return not _arg_off("nerve_recovery")
+
+## DESK6: in the game's rooms unless started with `solo_desk=0` (or `?solo_desk=0` on the web page).
+static func solo_desk_by_arg() -> bool:
+	return not _arg_off("solo_desk")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

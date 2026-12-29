@@ -2,7 +2,8 @@
 // alone would: stamps the form at the first desk, walks to the blotter and wets the strip again, stands at the second desk
 // until it is warm and stamps. It knows only what the screen is sent (`dangers`) and presses F only on the prompt the screen
 // shows (`lock look`). The resident is kept at the far end of the floor meanwhile (`residentto`): this is a check of the job.
-//   doSignatures(cmd, wait, { plan, log, at, now, turn, pace, straight, arrows, gaze, along }) -> { ok, why, wets, prompts, seconds, arrows }
+//   doSignatures(cmd, wait, { plan, log, at, now, turn, pace, straight, arrows, gaze, along }) -> { ok, why, wets, prompts, seconds, arrows, warm }
+// `warm`: what the screen was sent for the second desk's warming (s).
 // `straight`: to the second desk first, cold as it is, as somebody does who has not thought about it.
 // `arrows`: from place to place by the former crew's arrows (sim/former_marks.gd), one after the other; it stops for a moment and
 // looks (`gaze`) at each. `along`: turns the look the way it walks.
@@ -18,12 +19,12 @@ export async function doSignatures(cmd, wait, { plan, log = () => {}, at = async
   const json = async (c) => JSON.parse(await cmd(c));
   const prompts = new Set();
   const t0 = now();
-  let wets = 0, metArrows = 0;
+  let wets = 0, metArrows = 0, warm = null;
   const parts = async () => {
     const rs = (await json('dangers')).filter((r) => r.kind === 'signatures');
     return { one: rs.find((r) => r.state === 'one'), two: rs.find((r) => TWO.includes(r.state)), blot: rs.find((r) => r.state === 'blotter'), form: rs.find((r) => FORM.includes(r.state)) };
   };
-  const answer = (ok, why) => ({ ok, why, wets, prompts: [...prompts], arrows: metArrows, seconds: Math.round((now() - t0) / 1000) });
+  const answer = (ok, why) => ({ ok, why, wets, prompts: [...prompts], arrows: metArrows, warm, seconds: Math.round((now() - t0) / 1000) });
   const park = async (r) => {
     let best = null, far = -1;
     for (let y = 0; y < plan.height; y++) for (let x = 0; x < plan.width; x++) {
@@ -96,6 +97,7 @@ export async function doSignatures(cmd, wait, { plan, log = () => {}, at = async
 
   let v = await parts();
   if (!v.one || !v.two || !v.blot || !v.form) return answer(false, 'no two signatures on this floor');
+  warm = v.two.n[0];
   await goTo(v.one, DESK, STAMP, 0);
   await at('one', v.one);
   if (!(await hold((q) => q.form.n[SIGNED] === 1))) return answer(false, `no first stamp (${JSON.stringify(await json('lock look'))})`);

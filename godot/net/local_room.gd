@@ -443,7 +443,9 @@ func start_run() -> void:
 		# AV7C: the Rigger must be close before he grabs out of doors, the full deck (rigger_near=0 switches it off).
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.rigger_near_by_arg(),
 		# NERVE3: Nerve comes back out of danger, wherever the bar is on (nerve_recovery=0 switches it off).
-		HostRules.nerve_recovery_by_arg())
+		HostRules.nerve_recovery_by_arg(),
+		# DESK6: the Annex's second desk warms sooner for somebody alone, the full deck (solo_desk=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.solo_desk_by_arg())
 	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
 	if HostRules.hoist_alone_by_arg():
 		rules.add_hoist()

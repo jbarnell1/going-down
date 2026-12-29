@@ -7,9 +7,15 @@
 # there the straight way does; whoever comes to a cold desk goes by the BLOTTER, close to desk TWO and off the straight way,
 # which wets the strip again as often as they like. A form stamped twice is filed, for good.
 #
+# DESK6 (the run's solo_desk): on a floor that began with a crew of one (the count its pay is set for: Run.quota_crew) desk TWO
+# is warm after WARM_ALONE seconds. Told once a floor, as the lift's doors open (a player admitted at the stop counts), and kept in
+# desk TWO's own record: whoever joins or leaves later changes nothing before the next floor. Where the three stand and how long the
+# strip lasts never ask for it.
+#
 # RECORDS a floor, from its seed, the same for every player:
 #   desk ONE     state one. At its wall's face, yaw facing into the room, as the other two.
-#   desk TWO     cold -> warming -> warm -> cold ... Warm stays while somebody stands there. n = [how long it takes to warm (s)].
+#   desk TWO     cold -> warming -> warm -> cold ... Warm stays while somebody stands there. n = [how long it takes to warm on
+#                this floor (s)]: what every screen shows it by.
 #   the blotter  state blotter.
 #   the form     tray (in desk ONE's tray) -> carried -> lying (where its carrier fell or was taken; anybody takes it) ->
 #                carried ... -> filed. It goes back into the tray when its carrier leaves the game, so it is never lost.
@@ -34,11 +40,13 @@ const Reach = preload("res://sim/dangers/reach.gd")
 const KIND := "signatures"
 const S_SLACK := &"danger.signatures.slack"
 const S_WARM := &"danger.signatures.warm"
+const S_WARM_ALONE := &"danger.signatures.warm_alone"
 const S_STAMP := &"danger.signatures.stamp"
 const S_WET := &"danger.signatures.wet"
 const S_LOUD := &"danger.signatures.loud"
 const SLACK := 25.0
 const WARM := 12.0
+const WARM_ALONE := 6.0
 const STAMP := 1.5
 const WET := 1.0
 const LOUD := 8.0
@@ -125,8 +133,14 @@ func place(p: Api.Place) -> Array[Dictionary]:
 			return _records(p, got)
 	return none
 
+## What a crew's desk TWO takes to warm. The places are chosen by it for everybody (_three).
 static func warm_of(tuning: Settings.Values) -> float:
 	return maxf(0.0, Settings.f(tuning, S_WARM, WARM))
+
+## DESK6: what this floor's desk TWO takes: on a floor somebody began alone the shorter time, and never longer than a crew's.
+static func warm_here(two: Dictionary, tuning: Settings.Values) -> float:
+	var crew := warm_of(tuning)
+	return minf(crew, maxf(0.0, Settings.f(tuning, S_WARM_ALONE, WARM_ALONE))) if bool((two["k"] as Dictionary).get("alone", false)) else crew
 
 ## How long a wet strip lasts for a straight way of `metres`.
 static func strip_for(metres: float, tuning: Settings.Values) -> float:
@@ -295,7 +309,11 @@ static func box_of(face: Vector2, n: Vector2, half: float, deep: float) -> Packe
 static func _records(p: Api.Place, got: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	out.append(Beds._record(got[0], &"one", [], {"laid": false}))
-	out.append(Beds._record(got[1], &"cold", [snappedf(warm_of(p.tuning), 0.1)], {"laid": false, "seen": -1.0}))
+	var two := Beds._record(got[1], &"cold", [], {"laid": false, "seen": -1.0})
+	if p.solo_desk:
+		two["k"]["alone"] = p.crew == 1
+	two["n"] = [snappedf(warm_here(two, p.tuning), 0.1)]
+	out.append(two)
 	out.append(Beds._record(got[2], &"blotter", [], {"laid": false}))
 	var form := Beds._record(got[0], &"tray", [0, 0.0, snappedf(strip_for(got[3], p.tuning), 0.1), 0], {"home": [], "hold": null, "who": "", "at": null, "seen": -1.0, "way": got[3]})
 	var tray := point_of(form, Vector3(-0.32, 0.0, 0.30))
@@ -426,7 +444,10 @@ static func _step_two(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 	var form: Dictionary = parts_of(k.records).get("form", {})
 	if form.is_empty() or str(form["state"]) == "filed":
 		return
-	(rec["n"] as Array)[0] = snappedf(warm_of(k.tuning), 0.1)
+	# DESK6: who is waiting at the stop is let in after the records are laid, up to the tick the doors open.
+	if k.solo_desk and (k.phase == &"arriving" or k.floor_t == 0.0):
+		rec["k"]["alone"] = k.crew == 1
+	(rec["n"] as Array)[0] = snappedf(warm_here(rec, k.tuning), 0.1)
 	if k.players.any(func(w: Api.Who) -> bool: return at_desk(rec, w, k)):
 		rec["k"]["seen"] = k.t
 	var there := k.t - float(rec["k"]["seen"]) <= AWAY + 1e-9 and float(rec["k"]["seen"]) >= 0.0
@@ -439,7 +460,7 @@ static func _step_two(rec: Dictionary, k: Api.Tick, ask: Api.Asks) -> void:
 			if not there:
 				ask.set_state(rec, &"cold")
 				ask.cue(rec, &"off", _body_at(rec))
-			elif k.t - float(rec["since"]) >= warm_of(k.tuning) - 1e-9:
+			elif k.t - float(rec["since"]) >= warm_here(rec, k.tuning) - 1e-9:
 				ask.set_state(rec, &"warm")
 				ask.cue(rec, &"warm", _body_at(rec))
 		&"warm":

@@ -1465,6 +1465,8 @@ class RunState:
 	var annex_drag := false
 	## Per-owner floor readings. A missing owner on an enabled floor starts full.
 	var nerve_readings: Dictionary = {}
+	## DESK6 (with_solo_desk): the Annex's second desk warms sooner for somebody alone (sim/dangers/signatures.gd).
+	var solo_desk := false
 	## NERVE3 (with_nerve_recovery; see nerve_danger). Off: nothing reads or writes the two below.
 	## `nerve_calm`: {player id: [seconds clear of danger, seconds without a step]}. `nerve_arrow`: {player id: [1 while
 	## their reading rises, -1 while it falls, 0 while it is steady; seconds a single change still shows]}. Both replaced, never edited.
@@ -1661,6 +1663,7 @@ class RunState:
 		s.annex_drag = annex_drag
 		s.nerve_readings = nerve_readings
 		s.nerve_recovery = nerve_recovery
+		s.solo_desk = solo_desk
 		s.nerve_calm = nerve_calm
 		s.nerve_arrow = nerve_arrow
 		s.flare = flare
@@ -2296,6 +2299,12 @@ static func with_rigger_near(s0: RunState) -> RunState:
 static func with_nerve_recovery(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.nerve_recovery = s.nerve_passive
+	return s
+
+## Turns DESK6 on (see solo_desk); the floors laid from now on have it.
+static func with_solo_desk(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.solo_desk = true
 	return s
 
 ## Whether this floor has a job that has to be done before the lift comes, and it is not.

@@ -593,6 +593,7 @@ const ROWS: Array = [
 	# DANGER signatures rows (AX1: not a danger, the Annex's required job; sim/dangers/signatures.gd)
 	[&"danger.signatures.slack", &"danger_signatures", "THE INK OUTLASTS THE WALK BY", "of the time the straight way between the two desks takes at a walk", "in 100", 25.0, 0.0, 200.0, 5.0, &"floor", &"DG", F],
 	[&"danger.signatures.warm", &"danger_signatures", "THE SECOND DESK WARMS UP IN", "with somebody standing at it; it is cold again when they leave", "s", 12.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
+	[&"danger.signatures.warm_alone", &"danger_signatures", "ALONE, THE SECOND DESK WARMS IN", "on a floor somebody began alone; never longer than a crew's", "s", 6.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
 	[&"danger.signatures.stamp", &"danger_signatures", "A STAMP TAKES", "with F held", "s", 1.5, 0.5, 5.0, 0.1, &"now", &"DG", F],
 	[&"danger.signatures.wet", &"danger_signatures", "WETTING THE INK TAKES", "at the blotter, with F held", "s", 1.0, 0.5, 5.0, 0.1, &"now", &"DG", F],
 	[&"danger.signatures.loud", &"danger_signatures", "A STAMP CARRIES", "how far a resident that hunts by sound hears it (the Temp does not)", "m", 8.0, 0.0, 30.0, 1.0, &"now", &"DG", F],
@@ -892,7 +893,7 @@ const WIRED_IDS: Array[StringName] = [
 	&"danger.bed_count.springers", &"danger.bed_count.warn", &"danger.bed_count.nerve", &"danger.bed_count.health", &"danger.bed_count.arm", &"danger.bed_count.read", &"danger.bed_count.jam", &"danger.bed_count.buzz_loud",
 	# END bed_count wired
 	# DANGER signatures wired
-	&"danger.signatures.slack", &"danger.signatures.warm", &"danger.signatures.stamp", &"danger.signatures.wet", &"danger.signatures.loud",
+	&"danger.signatures.slack", &"danger.signatures.warm", &"danger.signatures.warm_alone", &"danger.signatures.stamp", &"danger.signatures.wet", &"danger.signatures.loud",
 	# END signatures wired
 	# DANGER borrowed_light wired
 	&"danger.borrowed_light.hold", &"danger.borrowed_light.hold_far", &"danger.borrowed_light.from",

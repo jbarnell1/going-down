@@ -39,8 +39,9 @@ class Rig:
 	var gone := {}
 	var events: Array[Dictionary] = []
 
-	func _init(seed: String, ids: Array[String], depth := 1, tuning := {}, entity := false, kinds: Array = []) -> void:
+	func _init(seed: String, ids: Array[String], depth := 1, tuning := {}, entity := false, kinds: Array = [], solo_desk := false) -> void:
 		rules = Me._rules(true, depth, entity, kinds)
+		rules.solo_desk = solo_desk
 		s = rules.prepare(Run.create_run(seed, ids, rules.deck))
 		if not tuning.is_empty():
 			s = Run.with_tuning(s, tuning)

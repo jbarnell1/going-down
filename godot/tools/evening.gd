@@ -5,8 +5,15 @@
 #   (the switches are the home server's own: server/run-on-host.sh)
 #
 # runs, from   seeds ev-<from> to ev-<from+runs-1>; `seed` changes the word before the number
-# crews, bots (careful,new), jobs (1,0)   each combination is one run for each seed
-# floors       floors to play (7); minutes: minutes on floors a run may take (90)
+# crews, bots (careful,new,passing), jobs (1,0)   each combination is one run for each seed
+# wind         who owns Second Wind: one (the first player) or all; tune=<setting>:<value>,...   live settings as if set before the
+#              start; tune_from=<second>   only from then on (1: on a floor laid as without them); lead12=1 alone on the Annex the Temp is led round as for 12 s at the second desk whatever the setting says.
+#              breath=1   the new crew is winded in its runs as the host has it (evening_bench.gd `breath`; wind= turns it on)
+#              him=<metres>   the passing crew goes to a bed only with the resident further off than this (7)
+#              sight=<metres>   how far off the passing crew notices a bay (7)
+#              nudge=<seconds>   the first player stands still that long, 20 s after the doors open, and nothing else is changed.
+#              Such runs need an `out` of their own: these are written into a line, but a run already in `out` is known by the rest.
+# floors       floors to play (7; 1 ends with the first one, left or lost); minutes: minutes on floors a run may take (90)
 # start        begins on that floor by the lobby's floor picker (for a look at one floor)
 # out          a file each run adds one line of JSON to; runs already in it are not played again, so it goes on where it stopped
 # budget       seconds after which no new run is begun
@@ -101,7 +108,17 @@ func _set_watched(g: Bench.Evening, named: Dictionary) -> void:
 	_lock.unlock()
 
 func _one(seed: String, n: int, kind: String, jobs: int, a: Dictionary, tap: Bench.Whole.Tap) -> Dictionary:
-	var g := Bench.Evening.new(seed, n, kind == "new", jobs == 1)
+	var g := Bench.Evening.new(seed, n, kind != "careful", jobs == 1)
+	g.eyes = kind == "passing"
+	g.wind = str(a.get("wind", ""))
+	for pair in str(a.get("tune", "")).split(",", false):
+		g.tune[StringName(pair.get_slice(":", 0))] = float(pair.get_slice(":", 1))
+	g.tune_from = float(a.get("tune_from", "0"))
+	g.lead_as_12 = a.has("lead12")
+	g.breath = a.has("breath")
+	g.him_off = float(a.get("him", str(Bench.Passing.HIM_PAY)))
+	g.bed_sight = float(a.get("sight", str(Bench.Passing.SEES)))
+	g.nudge = float(a.get("nudge", "0"))
 	g.tap = tap
 	g.verbose = a.has("verbose")
 	g.show_every = float(a.get("trace", "0"))
@@ -127,4 +144,4 @@ func _one(seed: String, n: int, kind: String, jobs: int, a: Dictionary, tap: Ben
 			print("   %s: %d ticks, %.2f ms, worst %.1f" % [k, g.tick_us[k][0], g.tick_us[k][1] / 1000.0 / g.tick_us[k][0], g.tick_us[k][2] / 1000.0])
 	for f in g.faults:
 		print("   ", Bench.Whole.Game.fault_line(f))
-	return {"seed": seed, "crew": n, "bots": kind, "jobs": jobs, "ended": g.ended, "minutes": snappedf(g.on_floors / 60.0, 0.01), "wipes": g.wipes, "rows": g.rows, "days": g.day_rows, "ms": ms, "seconds": snappedf(g.now, 0.1), "faults": g.faults, "host_worst": g.host_worst, "no_way": g.no_way}
+	return {"seed": seed, "crew": n, "bots": kind, "jobs": jobs, "wind": g.wind, "tune": str(a.get("tune", "")), "tune_from": g.tune_from, "lead12": g.lead_as_12, "nudge": g.nudge, "breath": g.breath, "him": g.him_off, "sight": g.bed_sight, "ended": g.ended, "minutes": snappedf(g.on_floors / 60.0, 0.01), "wipes": g.wipes, "rows": g.rows, "days": g.day_rows, "ms": ms, "seconds": snappedf(g.now, 0.1), "faults": g.faults, "host_worst": g.host_worst, "no_way": g.no_way}

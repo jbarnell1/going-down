@@ -414,6 +414,7 @@ static func _asked(l: Laying, k: StringName, records: Array[Dictionary]) -> Api.
 		p.flares = _flares(s)
 		p.crew = Run.quota_crew(s.players)
 		p.gap_job = l.extras.has(&"track_gap")
+		p.solo_desk = s.solo_desk
 	return p
 
 ## A placed record as the floor keeps it.
@@ -463,7 +464,7 @@ static func _laid_ahead(k: StringName, p: Api.Place) -> Array[Dictionary]:
 ## kind. The records before it are compared without their numbers and times, which no kind places by.
 static func _same_place(a: Api.Place, b: Api.Place) -> bool:
 	return is_same(a.plan, b.plan) and is_same(a.ward, b.ward) and a.place == b.place and a.depth == b.depth and a.floor_seed == b.floor_seed \
-		and is_same(a.tuning, b.tuning) and is_same(a.car, b.car) and a.flares == b.flares and a.crew == b.crew and a.gap_job == b.gap_job and a.lift_steps == b.lift_steps \
+		and is_same(a.tuning, b.tuning) and is_same(a.car, b.car) and a.flares == b.flares and a.crew == b.crew and a.gap_job == b.gap_job and a.solo_desk == b.solo_desk and a.lift_steps == b.lift_steps \
 		and a.keep_clear == b.keep_clear and a.pieces == b.pieces and a.hides == b.hides and _bare(a.taken) == _bare(b.taken)
 
 static func _bare(records: Array[Dictionary]) -> Array:
@@ -616,6 +617,8 @@ static func _tick(c: Ctx, inputs: Array[Run.PlayerInput], dt: float) -> Api.Tick
 	k.floor_t = c.t - d.opened_at if d.opened_at >= 0.0 else -1.0
 	k.events = c.events
 	k.counting = s.seek != null and s.seek.counting
+	k.solo_desk = s.solo_desk
+	k.crew = Run.quota_crew(c.players)
 	# Its feet only (level, x, z; y kept so the body is whole), never its mode, target or anything else.
 	k._resident = Move.Body.make(s.orderly.body.x, s.orderly.body.z, s.orderly.body.level, s.orderly.body.y) if s.orderly != null and s.orderly.body != null else null
 	var blink := Run.blinking(s)
