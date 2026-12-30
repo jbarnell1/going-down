@@ -217,6 +217,19 @@ func _wear(on: bool) -> void:
 	for part: MeshInstance3D in searching:
 		part.visible = not on
 
+## WC2: his own hand worn for the web's scene, closed `shut` (client/ward/view.gd hold_throat); let_go puts it off again.
+func hold(at: Transform3D, shut: float) -> void:
+	if palm == null:
+		return
+	_wear(true)
+	palm.set_blend_shape_value(0, clampf(shut, 0.0, 1.0))
+	view.hand.global_transform = at
+
+func let_go() -> void:
+	if phase == "":
+		view.hand.hide()
+		_wear(false)
+
 func clear() -> void:
 	if phase == "":
 		return

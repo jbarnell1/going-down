@@ -449,7 +449,7 @@ var shown_lift := {}
 
 ## WC1: the web as every screen draws it from the host's times: while a catch is carried (caughtAt to hangAt) a wrapped
 ## bundle at the hand; from hangAt a cocoon hanging from the ceiling at the hang point, swaying slowly; gone once cut.
-func _show_web(extras: Dictionary, host_now: float, _id: String, _crew: Array) -> void:
+func _show_web(extras: Dictionary, host_now: float, id: String, _crew: Array) -> void:
 	var rows: Dictionary = extras.get("web", {})
 	var points: Array = extras.get("hangPoints", [])
 	var carrying := false
@@ -458,7 +458,8 @@ func _show_web(extras: Dictionary, host_now: float, _id: String, _crew: Array) -
 		var k := int(row.point)
 		if host_now < float(row.hangAt):
 			# MOVE2: a fall is hung at once and never carried in his hand.
-			carrying = carrying or row.get("fall", false) != true
+			# WC2: whoever is carried sees out of the bundle, never the bundle: it stood white before their eyes.
+			carrying = carrying or (row.get("fall", false) != true and wid != id)
 			continue
 		if not cocoons.has(wid) and k < points.size():
 			var c := make_cocoon(colors)
@@ -484,6 +485,22 @@ func _show_web(extras: Dictionary, host_now: float, _id: String, _crew: Array) -
 		carried.position = hand.global_position + Vector3.UP * 0.6
 	elif carried != null:
 		carried.visible = false
+
+## WC2: his own hand at this player's throat (client/ward/web_view.gd hand, shut), after everything else of this
+## frame is placed. leave_throat puts the search hand back.
+var _throat := false
+func hold_throat(at: Transform3D, shut: float) -> void:
+	_throat = true
+	if strike != null:
+		strike.hold(at, shut)
+	hand.visible = true
+	hand.global_transform = at
+
+func leave_throat() -> void:
+	if _throat:
+		_throat = false
+		if strike != null:
+			strike.let_go()
 
 ## WC1: the cocoon, built here from nothing: an upside-down wrapped body (the feet bound together at the top, tied to the
 ## ceiling by a few strands, the head a rounded bulge at the bottom), pale silk with darker wound strands round it. Its

@@ -317,10 +317,17 @@ func _update_web(extras: Dictionary, host_now: float, my_id: String, eye: Transf
 	if row is Dictionary and int(row.point) < points.size():
 		var p: Array = points[int(row.point)]
 		hang = Vector3(float(p[0]), float(p[1]), float(p[2]))
+	var fresh: bool = web_view.phase in ["", "free"]
 	web_view.update(row, host_now, eye, _block.get("armPoints", []), hang)
-	if web_view.phase == "grab" and view != null and view.hand != null:
-		view.hand.visible = true
-		view.hand.global_position = web_view.grab_point()
+	if fresh and web_view.phase == "grab" and view != null and view.strike != null and view.strike.phase in ["strike", "hold"] and view.strike.prey == my_id:
+		web_view.came = view.hand.global_transform
+	if web_view.phase in ["grab", "pull"] and row is Dictionary and row.get("fall", false) != true and view != null and view.hand != null:
+		view.hold_throat(web_view.hand(), web_view.shut())
+	elif view != null:
+		view.leave_throat()
+	# WC2: no words over the hand and the pull; the web's line comes once they hang.
+	if web_view.phase in ["grab", "pull"]:
+		prompt_line = ""
 
 ## MOVE2: this player's struggle in the web from the host's block ({"fill": 0 to 1, "left": seconds}), or null.
 func struggle_of(id: String, host_now: float) -> Variant:

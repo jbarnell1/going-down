@@ -502,6 +502,15 @@ var voice_pref := VoicePref.new()
 var mic: Mic = null
 var mic_hud: MicHud = null
 var _catch_scene := false
+## WC2: the Rigger's own catch took this player (no fall): the web's scene (client/ward/web_view.gd: his hand, the pull along
+## his arm) has the picture, not the cut and the static.
+var _ward_catch := false
+## Where this player looked from on the Ward before that catch.
+var _ward_eye := Transform3D.IDENTITY
+## The Ward's block as last sent while its lift was there, and the host's time of the catch.
+var _ward_last := {}
+var _ward_gone_at := -1
+var _ward_catch_t := 0.0
 var _catch_downs := false
 var _minder_scene_shown := false
 var _annex_note_at := -1
@@ -3131,7 +3140,7 @@ func _frame(delta: float) -> void:
 		# FL1: the Ward and the Reactor are drawn by their own scenes, alone or joined, with this same room.
 		var into := floor_handover(rc.client.latest)
 		# WN1: a native Ward whose lift has gone leaves this scene first, even on a frame that swaps or draws nothing.
-		if _ward_floor != null and not ward_native_on(rc.client.latest):
+		if _ward_floor != null and not ward_native_on(rc.client.latest) and not _ward_held_on(rc.client.latest):
 			_leave_ward_floor()
 		if into.is_empty():
 			_floor_media_missing = ""
@@ -3714,9 +3723,9 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	_mark("welcome")
 
 	# The picture and the display.
-	var noise := _noise_on()
+	var noise := _noise_on() and not _ward_scene_on(now)
 	# CS1: a resident's caught scene draws its own black (client/caught_scene.gd).
-	var black := caught_at >= 0 and now - caught_at < BLACK_MS and not _catch_scene
+	var black := caught_at >= 0 and now - caught_at < BLACK_MS and not _catch_scene and not _ward_scene_on(now)
 	tape_mat.set_shader_parameter("darkness", 1.0 if dark else 0.0)
 	tape_mat.set_shader_parameter("tired", 0.85 * pow(exertion, 1.4))
 	tape_mat.set_shader_parameter("shaken", 1.0 if shaken else 0.0)
@@ -4085,12 +4094,32 @@ func _apply_watch() -> void:
 ## LS1: the caught player's own catch scene keeps the first moments after a catch (another piece's); the wipe's scene
 ## waits this long after this screen's catch before it takes the picture.
 const CATCH_KEEP_MS := 1200
+## WC2: the Rigger's catch shows his hand and the whole pull first (client/ward/web_view.gd GRAB and PULL).
+const WARD_CATCH_MS := 1850
+## WC2: whether the Ward stays on this screen though its lift has gone with nobody: only for this player's own catch by the
+## Rigger, and only as long as his hand and the pull last.
+## `gone_at` is when the lift was first seen gone without them: the catch is told a frame or two after that.
+static func ward_scene_held(catch: bool, caught_at_ms: int, gone_at: int, now: int) -> bool:
+	if catch and caught_at_ms >= 0:
+		return now - caught_at_ms < WARD_CATCH_MS
+	return gone_at >= 0 and now - gone_at < WARD_ROW_MS
+
+## How long the picture waits, clear, for the web's row to come after the catch itself; without one the static shows as before.
+const WARD_ROW_MS := 150
+
+## WC2: whether the web's scene has the picture at `now` (this player taken by the Rigger's hand).
+func _ward_scene_on(now: int) -> bool:
+	if not _ward_catch or caught_at < 0 or not _noise_on():
+		return false
+	if now - caught_at < WARD_ROW_MS:
+		return true
+	return _ward_floor != null and is_instance_valid(_ward_floor) and _ward_floor.web_view != null and _ward_floor.web_view.phase in ["grab", "pull", "held"]
 
 ## LS1 and CS1: whether the wipe's scene waits on this screen at `now`: CATCH_KEEP_MS after this screen's own catch
 ## (`caught_at`), and as long after a caught scene started (`scene_at`, -1 for none) that is still playing here, so an
 ## out player watching the crewmate who is caught sees that crewmate's scene first too (client/crew_watch.gd).
-static func wipe_held(caught_at_ms: int, scene_at: int, now: int) -> bool:
-	if caught_at_ms >= 0 and now - caught_at_ms < CATCH_KEEP_MS:
+static func wipe_held(caught_at_ms: int, scene_at: int, now: int, keep := CATCH_KEEP_MS) -> bool:
+	if caught_at_ms >= 0 and now - caught_at_ms < keep:
 		return true
 	return scene_at >= 0 and now - scene_at < CATCH_KEEP_MS
 ## LS1: after the scene, black until the prison is drawn (the ride's last moments), at most this long.
@@ -4112,7 +4141,7 @@ func _last_stand_frame(s: Dictionary, now: int) -> void:
 	var w: Variant = s.get("wipe")
 	var here := w is Dictionary and level != null and lift != null and int((w as Dictionary)["depth"]) == built_depth and int((w as Dictionary)["depth"]) == int(s["depth"])
 	var scene_at := int(caught_scene.get(&"started")) if caught_scene != null and bool(caught_scene.call(&"playing", now)) else -1
-	var playing := here and WipeScene.playing(w, host_now) and not wipe_held(caught_at, scene_at, now)
+	var playing := here and WipeScene.playing(w, host_now) and not wipe_held(caught_at, scene_at, now, WARD_CATCH_MS if _ward_scene_on(now) else CATCH_KEEP_MS)
 	if not playing:
 		if wipe_on:
 			wipe_on = false
@@ -4165,11 +4194,45 @@ func _standee_shown() -> Dictionary:
 const WARD_TUG_SECONDS := 0.35
 const WARD_TUG_DIP := 0.05
 
+## WC2: the arm the last one standing is drawn along when the host sends none any more: from him to them, ARM_MOST at most.
+const ARM_MOST := 6.0
+static func ward_arm(rigger: Variant, eye: Vector3) -> Array:
+	var hand := eye - Vector3.UP * 0.4
+	var at: Variant = (rigger as Dictionary).get("at") if rigger is Dictionary else null
+	if not at is Array or (at as Array).size() < 3:
+		return []
+	var from := hand + (Vector3(float(at[0]), float(at[1]), float(at[2])) - hand).limit_length(ARM_MOST)
+	return [[from.x, from.y, from.z], [hand.x, hand.y, hand.z]]
+
+## WC2: whether the Ward stays drawn now though its lift has gone (ward_scene_held). Whoever rode is not kept a moment.
+func _ward_held_on(latest: Variant) -> bool:
+	if ward_native_on(latest) or _ward_floor == null or not is_instance_valid(_ward_floor) or _ward_last.is_empty():
+		_ward_gone_at = -1
+		return false
+	if _ward_gone_at < 0:
+		if not latest is Dictionary or int(latest.get("depth", 0)) <= 0 or bool((snap.get("me", {}) as Dictionary).get("aboard", false)):
+			return false
+		_ward_gone_at = _ticks()
+	return ward_scene_held(_ward_catch, caught_at, _ward_gone_at, _ticks())
+
 func _ward_frame(_dt: float) -> void:
 	var c: Variant = link.client() if link != null else null
 	var latest: Variant = c.latest if c != null else null
 	var ward: Variant = latest.get("ward") if latest is Dictionary else null
-	var on: bool = ward_native_on(latest) and level != null
+	# WC2: whoever was the last one standing is shown the hand and the pull too: the Ward stays until they are over.
+	var held_on := _ward_held_on(latest)
+	var on: bool = (ward_native_on(latest) or held_on) and level != null
+	if ward_native_on(latest):
+		_ward_last = ward
+	elif held_on:
+		# The host's own row of the catch is gone with the lift: the last picture of the Ward stands, and the row is made here.
+		ward = _ward_last.duplicate()
+		var kept: Dictionary = (ward.get("extras", {}) as Dictionary).duplicate()
+		if _ward_catch:
+			kept["web"] = {link.my_id(): {"point": 0, "caughtAt": _ward_catch_t, "hangAt": _ward_catch_t + WARD_CATCH_MS / 1000.0}}
+			if not ward.get("armPoints") is Array or (ward["armPoints"] as Array).size() < 2:
+				ward["armPoints"] = ward_arm(ward.get("rigger"), _ward_eye.origin)
+		ward["extras"] = kept
 	if not on:
 		if _ward_floor != null:
 			_leave_ward_floor()
@@ -4199,7 +4262,9 @@ func _ward_frame(_dt: float) -> void:
 	_ward_floor.near_hide = [near_hide / 64, near_hide % 64] if near_hide >= 0 else [-1, -1]
 	_ward_floor.in_hide = _in_ward_hide()
 	_ward_floor.line_dead = JobView.missing_in(latest.get("dangers"))   # WA1: which house the button is in is said once its line is connected
-	_ward_floor.update(ward, host_now, link.my_id(), feet, latest["players"], c.events, link.names(), cam.global_transform, self)
+	_ward_floor.update(ward, host_now, link.my_id(), feet, latest["players"], c.events, link.names(), _ward_eye if held_on else cam.global_transform, self)
+	if not held_on and (not _ward_catch or caught_at < 0):
+		_ward_eye = cam.global_transform
 	# POL-C: placed in the Ward's lift (the arrival), face out of its doors as on every other floor (client/play_link.gd
 	# faces the floor plan's car, which is not drawn here).
 	var placed_at: Variant = snap.get("placed")
@@ -4219,6 +4284,10 @@ func _ward_frame(_dt: float) -> void:
 	hud.tenant_beat = true   # HUD1: the Ward's own lift clock keeps its place
 	# WN2: with no Ward line of its own, a tape or an item in reach keeps the main game's prompt (F takes it).
 	var own_prompt := hud.prompt
+	# WC2: held on after the lift has gone there is nobody left to cut them down, and nothing to press.
+	if held_on:
+		own_prompt = ""
+		_ward_floor.prompt_line = ""
 	hud.prompt = _ward_floor.prompt_line
 	if hud.prompt == "" and own_prompt != "" and (own_prompt == inv_view.prompt or own_prompt == "F  PICK UP" or own_prompt == QuotaView.CALL_PROMPT \
 			or (dangers_view != null and is_instance_valid(dangers_view) and dangers_view.press >= 0 and own_prompt == dangers_view.press_prompt)):   # PZ4
@@ -5181,6 +5250,8 @@ func _present(events: Array, now: int) -> void:
 					caught_at = now
 					raise_latch = false
 					_catch_scene = false
+					_ward_catch_t = float(e.get("t", snap.get("hostNow", 0.0)))
+					_ward_catch = caught_roar(e) and _ward_floor != null and is_instance_valid(_ward_floor)   # Its lift may have gone in this very snapshot.
 					_catch_downs = snap.get("downs") is Dictionary
 				if scene_kind != "":
 					_start_caught_scene(scene_kind, now, mine, op)
@@ -5428,7 +5499,7 @@ func _rec_f_frame() -> void:
 func _headline(r: Dictionary, s: Dictionary) -> String:
 	var sm: Variant = s.get("summary")
 	if bool(r.get("wiped", false)) or (sm is Dictionary and bool((sm as Dictionary).get("wiped", false))):
-		return "GOING UP.  NOBODY CAME BACK.  NOTHING BANKED"
+		return "GOING UP.  NOBODY CAME BACK.  NOTHING BANKED" if not _ward_scene_on(_ticks()) else ""
 	# The day lock (FD3): BANK only opens once the day is earned, so the day is made whatever came back.
 	if DayView.lock_of(s.get("day")) != null:
 		return "GOING UP.  DAY MADE.  BANKED %d" % int(r["banked"])

@@ -20,6 +20,11 @@ const GRAB := 0.35
 const PULL := 1.5
 const ROLL := 1.0
 const PEEL := 0.8
+var _since := 0.0
+var _limb: Array = []
+## Where his hand was on them already as the grab began (out of doors, client/ward/rigger_strike.gd), or null.
+var came: Variant = null
+var _at := Vector3.ZERO
 ## The held view: this far below the ceiling at the hang point, looking down and out.
 const HELD_EYE := 1.6
 ## A room's ceiling above its floor (sim/ward/house.gd HEIGHT).
@@ -93,13 +98,22 @@ func update(row: Variant, host_now: float, eye: Transform3D, limb: Array, hang: 
 			_eye = eye
 			_freed_at = -1.0
 			_hook("defer_watching")
+			_limb = []
+			came = null
+		# WC2: the host shows his arm only a moment after the grab: the pull goes on along the arm as it was last seen.
+		if limb.size() > 1:
+			_limb = limb
+		elif row.get("fall", false) != true:
+			limb = _limb
 		var since := host_now - caught_at
+		_since = since
 		if since < GRAB:
 			phase = "grab"
 			grey = 0.0
 			web = 0.0
 			roll = 0.0
 			_camera = _eye
+			_at = _eye.origin
 		elif since < GRAB + PULL:
 			phase = "pull"
 			var f := clampf((since - GRAB) / PULL, 0.0, 1.0)
@@ -108,7 +122,9 @@ func update(row: Variant, host_now: float, eye: Transform3D, limb: Array, hang: 
 			roll = PI * clampf((since - GRAB - (PULL - ROLL)) / ROLL, 0.0, 1.0)
 			var along := _eye.origin
 			if limb.size() >= 2:
-				along = _along(limb, smoothstep(0.0, 1.0, f))
+				# WC2: from the eye into the arm's path without a jump: the hand has them by the throat, below the eye.
+				along = _eye.origin.lerp(_along(limb, smoothstep(0.0, 1.0, f)), smoothstep(0.0, 0.3, f))
+			_at = along
 			var xf := Transform3D(_eye.basis, along)
 			_camera = xf.rotated_local(Vector3.FORWARD, roll)
 		else:
@@ -148,9 +164,43 @@ func update(row: Variant, host_now: float, eye: Transform3D, limb: Array, hang: 
 func camera() -> Variant:
 	return _camera
 
-## Where the hand closes in the grab: just under the camera, a little ahead (the throat).
+## WC2: his hand in the grab and the pull: up from below, the palm under the eyes and a little ahead (at the throat), the
+## fingers rising before them and closing, and so it leads the way out. Palm's middle at the origin, fingers +z, back +y
+## (client/ward/rigger_strike.gd, which uses the same places for his grab out of doors).
+const HAND_AHEAD := 0.74
+const HAND_UNDER := 0.56
+const HAND_FROM := 1.05
+## In the pull it leads: this far ahead and under, so that the way out is seen past it.
+const HAND_LEADS := Vector2(0.98, 0.7)
+## Leant towards them more than this, its nearest fingers are cut by the picture and no hand is seen.
+const HAND_LEAN := 0.2
+## Drawn this much smaller and as much nearer: the same picture, but it is in the air before a wall, not in the wall.
+const HAND_NEAR := 0.45
+## Fully closed the fingertips would go through the eyes.
+const HAND_SHUT := 0.5
+func hand() -> Transform3D:
+	var up := smoothstep(0.0, 0.5, _since / GRAB)
+	var z := (_eye.basis.y + _eye.basis.z * HAND_LEAN).normalized()
+	var y := (-_eye.basis.z).slide(z).normalized()
+	var leads := smoothstep(0.0, 0.35, (_since - GRAB) / PULL)
+	var under := lerpf(lerpf(HAND_FROM, HAND_UNDER, up), HAND_LEADS.y, leads)
+	var off := -_eye.basis.y * under - _eye.basis.z * lerpf(HAND_AHEAD, HAND_LEADS.x, leads)
+	var turned := Basis(y.cross(z), y, z).orthonormalized().get_rotation_quaternion()
+	if came is Transform3D:
+		# It is on them already: from there, not up from below a second time.
+		var k := smoothstep(0.0, 0.9, _since / GRAB)
+		off = ((came as Transform3D).origin - _eye.origin).lerp(-_eye.basis.y * lerpf(HAND_UNDER, HAND_LEADS.y, leads) - _eye.basis.z * lerpf(HAND_AHEAD, HAND_LEADS.x, leads), k)
+		turned = (came as Transform3D).basis.orthonormalized().get_rotation_quaternion().slerp(turned, k)
+	return Transform3D(Basis(turned).scaled_local(Vector3.ONE * HAND_NEAR), _at + off * HAND_NEAR)
+
+## How far its fingers are closed, 0 to 1.
+func shut() -> float:
+	if came is Transform3D:
+		return lerpf(1.0, HAND_SHUT, smoothstep(0.0, 0.9, _since / GRAB))
+	return HAND_SHUT * smoothstep(0.45, 0.95, _since / GRAB)
+
 func grab_point() -> Vector3:
-	return _eye.origin - _eye.basis.y * 0.22 - _eye.basis.z * 0.22
+	return hand().origin
 
 ## A point a fraction of the way back along the arm, from the hand (its last point) to the shoulder (its first).
 static func _along(limb: Array, f: float) -> Vector3:
