@@ -37,9 +37,13 @@ func _ready() -> void:
 	title.text = "PRISON CASSETTE DECK"
 	title.add_theme_font_size_override("font_size",24)
 	panel.add_child(title)
-	panel.add_child(video)
+	# RF2: the film keeps its own 16:9, whole, with the dark wall beside or above and below it.
+	var picture := AspectRatioContainer.new()
+	picture.ratio = 16.0 / 9.0
+	picture.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(picture)
+	picture.add_child(video)
 	video.expand = true
-	video.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	video.finished.connect(natural_end)
 	panel.add_child(status)
 	panel.add_child(button)

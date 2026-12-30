@@ -2256,6 +2256,11 @@ func _input(event: InputEvent) -> void:
 		if k.physical_keycode == KEY_F:
 			if dangers_view != null and is_instance_valid(dangers_view):
 				dangers_view.let_go()
+			# WR7: in a hide F is the way out, whatever else is in reach there (an item that no hand is free for, a friend).
+			if _in_hide():
+				pending_hide = true
+				pending_hide_fast = Input.is_action_pressed("sprint")
+				return
 			if not (hides_on_tap() and Input.is_action_pressed("sprint")) and press_lock():
 				dangers_view.went_down()
 				return
@@ -3262,6 +3267,16 @@ func _ward_prompt_on() -> bool:
 func _ward_prompt() -> String:
 	return str(_ward_floor.prompt_line) if _ward_prompt_on() else ""
 
+## WR7: whether this player sits in a hide, as the last frame drew it: a Ward home's (client/play_link.gd wardHide), or any
+## other floor's (mySeek).
+func _in_ward_hide() -> bool:
+	var wh: Variant = snap.get("wardHide")
+	return wh is Dictionary and bool((wh as Dictionary).get("in", false))
+
+func _in_hide() -> bool:
+	var my_seek: Variant = snap.get("mySeek")
+	return _in_ward_hide() or my_seek is Dictionary and str((my_seek as Dictionary)["phase"]) == "inside"
+
 ## The player's intents this frame (keyboard and mouse, or the test's overrides).
 func _game_input(dt: float) -> Dictionary:
 	var ended := not hud.end_lines.is_empty() or str(snap.get("phase", "")) == "ended"
@@ -3301,11 +3316,9 @@ func _game_input(dt: float) -> Dictionary:
 		_call_f_held = false
 	# The Playroom: F at a hide's front, or in a hide, is for the hide (the call wins at the lift).
 	var my_seek: Variant = snap.get("mySeek")
-	var in_hide := my_seek is Dictionary and str((my_seek as Dictionary)["phase"]) == "inside"
 	# WH1d: in a Ward home's hide (client/play_link.gd wardHide), F gets you out.
 	var ward_hide: Variant = snap.get("wardHide")
-	if ward_hide is Dictionary and bool((ward_hide as Dictionary).get("in", false)):
-		in_hide = true
+	var in_hide := _in_hide()
 	var seated := my_seek is Dictionary and str(my_seek.get("status", "")) == "taken"
 	var hide: bool = pending_hide and not call and (int(snap.get("nearHide", -1)) >= 0 or in_hide or seated)
 	# EV1: by a hide with a door, a winch, a crewmate or a crank under F too, F is what the line says (client/ward/view.gd at_the_hide).
@@ -3844,6 +3857,8 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	if not ended and not noise and not kiosk.is_open() and not _lights_out and not me_down:
 		if note_reader.wall_text != "":
 			prompt = ""
+		elif _in_hide():
+			prompt = ""   # WR7: F is the way out, and the hide's own line says so (client/hide_view.gd seek_note). WR8: beside a downed friend too
 		elif down_view.prompt != "":
 			prompt = down_view.prompt
 			hud.prompt_fill = down_view.fill
@@ -3877,6 +3892,8 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 				prompt = "F  OPEN SKILLS"
 			else:
 				prompt = PrisonView.prompt_for(here) if station == "shop" and s.get("shop") != null and wake_left < 0.0 else PrisonView.tonight_prompt_for(here)
+		elif deck != null and deck.prompt_line() != "":
+			prompt = deck.prompt_line()   # RF2: the prison's cassette deck in reach (client/reactor_station.gd, key E)
 		elif wake_left >= 0.0:
 			# The morning in the cells (S2): what is in your cabinet goes down with you only if you take it out.
 			prompt = "LIFT LEAVES IN %d. CHECK YOUR CABINET" % ceili(wake_left)
@@ -3918,8 +3935,8 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	if prompt == MarkPeel.PROMPT:
 		hud.prompt_fill = mark_peel.fill
 	# UX1: a new player's one-time key prompts (client/first_steps.gd), only when no other prompt and no inventory note
-	# is up: one line at a time.
-	if prompt.is_empty() and not me_down and not ended and not noise and str(me.get("status", "")) == "ok" and inv_view.message_now(now) == "":
+	# is up: one line at a time. WR8: never in a hide, whose way out it would stand over.
+	if prompt.is_empty() and not _in_hide() and not me_down and not ended and not noise and str(me.get("status", "")) == "ok" and inv_view.message_now(now) == "":
 		prompt = _first_step_line(s, me)
 	# BC2: a patient at the bed stirs: nothing under the crosshair takes the eye from the hand. Being down says its own.
 	if warned() and down_view.prompt == "":
@@ -4180,7 +4197,7 @@ func _ward_frame(_dt: float) -> void:
 	_ward_floor.f_taken = dangers_view != null and is_instance_valid(dangers_view) and dangers_view.press >= 0 and hud.prompt == dangers_view.press_prompt
 	var near_hide := int(snap.get("nearHide", -1)) if snap.get("wardHide") is Dictionary else -1
 	_ward_floor.near_hide = [near_hide / 64, near_hide % 64] if near_hide >= 0 else [-1, -1]
-	_ward_floor.in_hide = snap.get("wardHide") is Dictionary and bool((snap["wardHide"] as Dictionary).get("in", false))
+	_ward_floor.in_hide = _in_ward_hide()
 	_ward_floor.line_dead = JobView.missing_in(latest.get("dangers"))   # WA1: which house the button is in is said once its line is connected
 	_ward_floor.update(ward, host_now, link.my_id(), feet, latest["players"], c.events, link.names(), cam.global_transform, self)
 	# POL-C: placed in the Ward's lift (the arrival), face out of its doors as on every other floor (client/play_link.gd

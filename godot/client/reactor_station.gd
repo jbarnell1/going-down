@@ -4,6 +4,7 @@ extends Node
 ## station's last block, net/host.gd _station_block).
 const Review = preload("res://net/reactor_review.gd")
 const Screen = preload("res://client/reactor_screening.gd")
+const PROMPT := "E  USE PRISON CASSETTE DECK"
 
 var game: Variant
 var station: Node3D
@@ -27,19 +28,20 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	if game.link == null:
 		overlay.hide()
+		_put_away()
+		nearby = false
 		return
 	overlay.show()
 	var client: Variant = game.link.client()
 	if client == null or client.latest == null or game.level == null or not game.level.has_meta("prison"):
 		hint.hide()
-		screen.hide()
-		open = false
+		_put_away()
 		nearby = false
 		return
 	var reactor: Variant = client.latest.get("reactor")
 	if reactor == null or not reactor.lift:
 		hint.hide()
-		screen.hide()
+		_put_away()
 		nearby = false
 		return
 	if not is_instance_valid(station):
@@ -50,9 +52,15 @@ func _process(_dt: float) -> void:
 	if not nearby and open:
 		close_screen()
 	hint.visible = not open and not game._esc_menu
-	hint.text = "E  USE PRISON CASSETTE DECK" if nearby else ("Recovered cassette  /  Tape deck in east cell block" if archive.recovered else "")
+	hint.text = "Recovered cassette  /  Tape deck in east cell block" if archive.recovered and not nearby else ""
 	if open:
 		screen.show_archive(archive, game.link.my_id())
+
+## RF2: the line at the deck, for the game's own prompt line under the crosshair (client/main.gd, which lets the
+## stronger prompts stand before it). "" away from it, with its screen open or with the Esc menu up.
+func prompt_line() -> String:
+	var here: bool = nearby and not open and not game._esc_menu and game.level != null and game.level.has_meta("prison")
+	return PROMPT if here else ""
 
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or game._esc_menu: return
@@ -78,6 +86,16 @@ func close_screen() -> void:
 		game.link.rc.reactor_screening("skip",screen.ticket)
 	screen.video.stop()
 	screen.ticket = 0
+	open = false
+	screen.hide()
+
+## RF1: the prison or its deck is gone from under the screen (the crew moved on, the room left): the film stops, sound
+## and all, and the next visit starts with the deck closed. Nothing is sent: the host has ended the playing itself.
+func _put_away() -> void:
+	screen.video.stop()
+	screen.ticket = 0
+	screen.reported_end = false
+	screen.stopped_early = false
 	open = false
 	screen.hide()
 

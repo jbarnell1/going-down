@@ -321,6 +321,9 @@ var _calls := 0
 var _pick_ups := 0
 var _hides := 0
 var _fast_hides := 0
+## WR6: how many hide presses have gone out, and the number of the first input the newest of them went out with.
+var _hides_sent := 0
+var _hide_seq := 0
 var _marks := 0
 var _peels := 0
 var _peel_id := -1
@@ -1368,6 +1371,13 @@ func correct_stamina(local_: Stamina.Stamina) -> Stamina.Stamina:
 			_tank_at[k] = fix.call(_tank_at[k])
 	return fix.call(local)
 
+## WR6: whether `latest` was written after the host took this player's newest hide press: it had handled the input the press
+## went out with ("ackIn"), and what has arrived is always in the tick a snapshot is written after (net/host.gd update). So
+## what `latest` says of this player and the hides is the host's answer to that very press; older snapshots, and answers to
+## older presses, are not.
+func hide_answered() -> bool:
+	return _hides > 0 and _hides_sent == _hides and latest is Dictionary and int((latest as Dictionary).get("ackIn", 0)) >= _hide_seq
+
 func _make_report(a: Dictionary, b: Dictionary, alpha: float, pose: Dictionary) -> Dictionary:
 	_report_id += 1
 	var r := {"id": _report_id, "depth": a["depth"], "a": a["tick"], "b": b["tick"], "alpha": Protocol.q3(alpha), "pose": pose}
@@ -1417,6 +1427,9 @@ func _send(now: float, cam: Pose.Camera, local: LocalFrame, rt: float, lip := fa
 		if local.search_fast:
 			m["searchFast"] = true
 	if _hides > 0:
+		if _hides != _hides_sent:
+			_hides_sent = _hides
+			_hide_seq = _seq
 		m["hides"] = _hides
 		m["fastHides"] = _fast_hides
 	if _marks > 0 or _peels > 0:

@@ -27,6 +27,7 @@ const Rng = preload("res://sim/rng.gd")
 const Run = preload("res://sim/run.gd")
 const Dangers = preload("res://sim/dangers.gd")
 const Api = preload("res://sim/dangers/api.gd")
+const Session = preload("res://net/session.gd")
 const Settings = preload("res://sim/settings.gd")
 const Places = preload("res://sim/places.gd")
 const GustsView = preload("res://client/dangers/gusts_view.gd")
@@ -127,6 +128,7 @@ class Ride:
 	var ward_whole := true
 
 	func _init(seed: String, crew: int, depth: int, ahead: bool, after: int, on_ride := Callable()) -> void:
+		var deck := Session.deck   # (the crew plays the whole deck; the tests after this one have their own back)
 		var g := Texts.Crew.new(seed, crew, depth - 1)
 		var ctx := HashingContext.new()
 		ctx.start(HashingContext.HASH_SHA256)
@@ -164,6 +166,7 @@ class Ride:
 				break
 		bytes = ctx.finish().hex_encode().substr(0, 20)
 		g.close()
+		Session.deck = deck
 
 	func _step(g: Texts.Crew, ahead: bool, ctx: HashingContext) -> void:
 		if not ahead:
@@ -265,6 +268,7 @@ func test_a_guess_is_compared_in_everything(t: T) -> void:
 # --- 5. every day's graph -----------------------------------------------------------------------------------------
 
 func test_the_next_days_graph_is_made_ahead(t: T) -> void:
+	var deck := Session.deck
 	var g := Texts.Crew.new("days-0", 1, 1)
 	var h := g.host()
 	var s := h.state
@@ -283,6 +287,7 @@ func test_the_next_days_graph_is_made_ahead(t: T) -> void:
 	var other := Roam.key_of(h.late_seed(h.state), h._ward_options())
 	t.check(other != today and Roam.kept(other) != null, "a setting that lays the Ward out otherwise: its graph")
 	g.close()
+	Session.deck = deck
 
 # --- 6. the wind ----------------------------------------------------------------------------------------------------
 

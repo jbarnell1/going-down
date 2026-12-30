@@ -50,9 +50,19 @@ static func hidden_of(latest: Variant, id: String) -> Array:
 		return [int(row[0]), int(row[1])]
 	return []
 
+## WR8: whether the host works the Ward's keys now (sim/ward/state.gd step: a hide's, a door's, a winch's, a cut): not before the
+## lift has left the crew (somebody is still in it or in its doorway), and not once it has gone.
+static func keys_on(ward: Variant) -> bool:
+	return ward is Dictionary and str((ward as Dictionary).get("phase", "")) in ["away", "boarding"]
+
 ## The hide F gets a player standing at `feet` (world) into: the rules' pick, offered only where the rules keep them in
-## it. [house, hide], or [-1, -1].
+## it, and only while they take the key (keys_on). [house, hide], or [-1, -1]. `latest` null: nobody hidden, any time.
 static func near(model: Ward, feet: Vector3, latest: Variant) -> Array:
+	if latest is Dictionary and not keys_on((latest as Dictionary).get("ward")):
+		return [-1, -1]
+	return _pick(model, feet, latest)
+
+static func _pick(model: Ward, feet: Vector3, latest: Variant) -> Array:
 	model.set_hidden_wire(_hidden_rows(latest))
 	var pick: Array = model.hide_in_reach(feet)
 	if int(pick[0]) < 0:
@@ -80,7 +90,7 @@ static func stand_spot(model: Ward, house: int, hide: int, latest: Variant = nul
 			var d := Vector2(w.x - spot.x, w.z - spot.z).length()
 			if d >= best_d or not model.walk_clear(w, w):
 				continue
-			var pick := near(model, w, latest)
+			var pick := _pick(model, w, latest)
 			if int(pick[0]) == house and int(pick[1]) == hide:
 				best = w
 				best_d = d

@@ -390,8 +390,10 @@ var _late_plan: Floor.FloorPlan
 var _reactor_late := false
 ## RN1, the Reactor as a place (net/host_rules.gd reactor_place): its rules are the run's (state.station); the host
 ## keeps only the recovered tape's archive (sim/reactor_archive.gd, at late_archive_path), the station whose arrival it
-## last saw, and, once the crew has gone up with the lift, the last block, sent on in the prison (lift on, so the
-## prison's tape deck works) until the next descent. With the flag off none of these is ever set.
+## last saw, and the last block (lift on), sent only in the prison: on every visit of this run once the archive holds the
+## tape, else only on the one straight after the Reactor, where the empty deck says so (RF1; _deck_home): the prison's
+## tape deck works from it. _station_home_plan: the prison the crew is in now (null anywhere else), so a film still
+## running as they leave it ends there. With the flag off no block is kept.
 var _station_archive: ReactorReview.Archive
 var _station_plan: Floor.FloorPlan
 var _station_home: Dictionary = {}
@@ -2168,7 +2170,7 @@ func world(full: bool = false) -> Dictionary:
 			out["ward"]["extras"] = extras
 	if _reactor_review != null:
 		out["reactor"] = _reactor_review.snapshot()
-	elif s.station != null or not _station_home.is_empty():
+	elif s.station != null or _deck_home(s):
 		out["reactor"] = _station_block(s)
 	# The Tenant clock (TT1; net/host_rules.gd, Protocol "tenant"): the floor's deadline in host time. Never beside
 	# the Ward's or the Reactor's own clock. Absent with the flag off.
@@ -2747,33 +2749,44 @@ func _step_reactor_review(s: Run.RunState, inputs: Array[Run.PlayerInput]) -> vo
 
 ## RN1: after each tick on the station's rules (state.station): the archive is opened when the crew reaches the
 ## station (a tape already recovered is not on the table again), and banked when the tape is carried out; the last
-## block is kept for the prison once the lift has gone up, and dropped at the next descent.
+## block is kept for the prison once the lift has gone up (RF1: or from the arrival, with the tape already in the
+## archive: that crew may come home by a wipe). RF1: whoever still watches as the crew leaves the prison is done, and
+## without the tape the block goes with that visit.
 func _step_station_host(st: Run.RunState, events: Array[Dictionary]) -> void:
 	var sf: Run.StationRules.StationFloor = st.station
 	if sf != null and sf.plan != _station_plan:
 		_station_plan = sf.plan
 		_station_home = {}
-		_station_home_plan = null
 		if _station_archive == null:
 			_station_archive = ReactorReview.Archive.new(late_archive_path)
 		if _station_archive.recovered and not sf.collected:
 			# This tick's own copy (the run made it this tick): the tape is already in the archive.
 			sf.collected = true
+		if _station_archive.recovered:
+			_station_home = _station_block(st)
+			_station_home["lift"] = true
 	for e in events:
 		if e["type"] == "tapeExtracted" and _station_archive != null:
 			_station_archive.bank()
 	if sf != null and sf.returned:
-		_station_home = {}
 		_station_home = _station_block(st)
-		_station_home_plan = null
-	elif sf == null and not _station_home.is_empty():
-		if _station_home_plan == null and st.depth == 0:
-			_station_home_plan = st.plan
-		elif _station_home_plan != st.plan:
-			_station_home = {}
-			_station_home_plan = null
+	var prison: Floor.FloorPlan = st.plan if _in_prison(st) else null
+	if prison != _station_home_plan:
+		_station_home_plan = prison
+		if _station_archive != null:
+			_station_archive.tickets.clear()
+	if sf == null and prison == null and _station_archive != null and not _station_archive.recovered:
+		_station_home = {}
 
-## RN1: the world's "reactor" block on the station (or, in the prison after its lift, the last one kept), with every
+static func _in_prison(s: Run.RunState) -> bool:
+	return s.depth == 0 and s.plan != null and s.plan.place == Places.PRISON
+
+## RF1: whether the prison's tape deck is out: the crew is in the prison with a block kept (_step_station_host). The
+## archive itself refuses to play a tape it does not hold.
+func _deck_home(s: Run.RunState) -> bool:
+	return s.station == null and not _station_home.is_empty() and _in_prison(s) and _station_archive != null
+
+## RN1: the world's "reactor" block on the station (or, in the prison (_deck_home), the last one kept), with every
 ## field the old floor's block has (net/reactor_review.gd snapshot), positions in the plan's metres, plus native.
 func _station_block(s: Run.RunState) -> Dictionary:
 	var sf: Run.StationRules.StationFloor = s.station
@@ -2791,9 +2804,9 @@ func _station_block(s: Run.RunState) -> Dictionary:
 	return block
 
 func reactor_screening(peer: String, operation: String, ticket: int) -> bool:
-	if _reactor_review == null and _station_archive != null and not _station_home.is_empty():
+	if _reactor_review == null and _deck_home(state):
 		# RN1: the prison's tape deck after the station's lift.
-		if not _players.has(peer) or not _players[peer].connected or state.depth != 0: return false
+		if not _players.has(peer) or not _players[peer].connected: return false
 		if operation == "watch":
 			var at: Move.Body = _players[peer].body
 			if not ReactorReview.at_prison_station(at.x, at.z): return false

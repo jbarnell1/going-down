@@ -49,6 +49,34 @@ static func _until(game: Node, n: int, ok: Callable) -> bool:
 		_frames(game, 1)
 	return ok.call()
 
+## RF2: the screen in a window of each size: the film 16:9 inside the panel, nothing outside the window.
+static func _film_keeps_its_shape(t: T, screen: Control) -> void:
+	var home := screen.get_parent()
+	var box := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(box)
+	screen.reparent(box, false)
+	for size: Vector2i in [Vector2i(640, 360), Vector2i(1280, 720), Vector2i(1280, 960), Vector2i(2560, 720)]:
+		box.size = size
+		_sort(box)
+		var film: Rect2 = screen.video.get_global_rect()
+		var panel: Rect2 = (screen.title.get_parent() as Control).get_global_rect()
+		var tag := "%dx%d" % [size.x, size.y]
+		print("  RF2 %s film %s in panel %s" % [tag, film, panel])
+		t.check(absf(film.size.x / maxf(film.size.y, 1.0) - 16.0 / 9.0) < 0.02 and film.size.y >= 180.0, "%s: the film is 16:9 and large: %s" % [tag, film])
+		t.check(panel.grow(1.0).encloses(film) and film.get_center().distance_to(Vector2(size.x * 0.5, film.get_center().y)) <= 1.0,
+			"%s: inside the panel, in its middle: %s in %s" % [tag, film, panel])
+		for c: Control in [screen.title, screen.video, screen.status, screen.button]:
+			t.check(Rect2(Vector2.ZERO, Vector2(size)).encloses(c.get_global_rect()), "%s: %s whole in the window: %s" % [tag, c.get_class(), c.get_global_rect()])
+	screen.reparent(home, false)
+	box.free()
+
+## Containers sort their children at the end of a frame, and none passes here: asked for, outermost first.
+static func _sort(n: Node) -> void:
+	if n is Container:
+		n.notification(Container.NOTIFICATION_SORT_CHILDREN)
+	for c in n.get_children():
+		_sort(c)
+
 func test_the_tape_from_the_native_reactor_plays_in_the_prison(t: T) -> void:
 	var original := Session.deck
 	Session.deck = Places.FULL
@@ -118,9 +146,26 @@ func test_the_tape_from_the_native_reactor_plays_in_the_prison(t: T) -> void:
 	var at := Review.STATION_POSITION
 	host._place(LocalRoom.ME, Move.Body.make(at.x, at.z + 0.8, 0, 0.0), 0, host.state)
 	t.check(_until(game, 240, func() -> bool: return deck.nearby), "at the deck the player is in reach")
-	t.eq(deck.hint.text, "E  USE PRISON CASSETTE DECK", "the prompt at the deck")
+	# RF2: the line at the deck is the game's own prompt under the crosshair, and only there.
+	const LINE := "E  USE PRISON CASSETTE DECK"
+	t.check(_until(game, 60, func() -> bool: return game.hud.prompt == LINE), "the prompt at the deck is on the prompt line: \"%s\"" % game.hud.prompt)
+	t.eq(deck.hint.text, "", "and no second line beside it")
+	game._esc_menu = true
+	_frames(game, 4)
+	t.check(game.hud.prompt != LINE and not deck.hint.visible, "not with the Esc menu")
+	game._esc_menu = false
+	# A stronger prompt wins: the head of the chain (a note held up to the wall) stands before it.
+	_frames(game, 4)
+	t.eq(game.hud.prompt, LINE, "back after the menu")
+	game.note_reader.wall_text = "a note"
+	_frames(game, 2)
+	t.eq(game.hud.prompt, "", "a stronger rule of the prompt chain stands before it")
+	game.note_reader.wall_text = ""
+	_frames(game, 4)
 	_press(game, KEY_E)
 	t.check(deck.open, "E opens the deck")
+	t.check(game.hud.prompt != LINE and not deck.hint.visible, "with its screen open neither line stands: \"%s\"" % game.hud.prompt)
+	_film_keeps_its_shape(t, deck.screen)
 	_press(game, KEY_E)
 	var playing := _until(game, 120, func() -> bool: return int((host.world().reactor.archive.playing as Dictionary).get(LocalRoom.ME, 0)) != 0)
 	t.check(playing, "E plays the tape: the host logs this player watching (%s)" % str(host.world().reactor.archive))

@@ -152,7 +152,7 @@ func _f(id: StringName, fallback: float) -> float:
 var hidden := {}
 ## How near a hide (flat, to its furniture) a player must stand to get in; how far from it they may move before they
 ## are out; how near an inner door to shut or open it.
-const HIDE_REACH := 0.9
+const HIDE_REACH := House.HIDE_REACH
 const HIDE_LEAVE := 1.3
 const INNER_DOOR_REACH := 0.9
 
@@ -500,7 +500,7 @@ func step(now: float, delta: float, boarding_seconds: float, crew: Dictionary) -
 			toggle_hide(id, at, bool(member.get("hide_fast", false)) or bool(member.get("sprint", false)), now, events)
 		if hidden.has(id):
 			var spot := hide_feet(id)
-			if Vector2(at.x - spot.x, at.z - spot.z).length() > HIDE_LEAVE:
+			if _out_of_hide(at, spot):
 				hidden.erase(id)
 				events.append({"kind": &"hide_out", "at": now, "id": id})
 			else:
@@ -1116,6 +1116,10 @@ func toggle_hide(id: String, feet: Vector3, fast: bool, now: float, events: Arra
 	var best := hide_in_reach(feet)
 	if best[0] < 0:
 		return false
+	# WR5: when the hide offered was taken a moment before, the next one may be too far off for step to keep them in it:
+	# nobody gets in there, so nothing is heard from it either.
+	if _out_of_hide(feet, hide_feet_at(best[0], best[1])):
+		return false
 	hidden[id] = {"house": best[0], "hide": best[1], "heard": false}
 	events.append({"kind": &"hide_in", "at": now, "id": id, "house": best[0], "hide": best[1], "fast": fast})
 	if fast:
@@ -1123,9 +1127,15 @@ func toggle_hide(id: String, feet: Vector3, fast: bool, now: float, events: Arra
 		_heard_from_hide(id)
 	return true
 
+## Whether a player standing at `feet` is too far from a hide's own point `spot` to be kept in it.
+static func _out_of_hide(feet: Vector3, spot: Vector3) -> bool:
+	return Vector2(feet.x - spot.x, feet.z - spot.z).length() > HIDE_LEAVE
+
 ## The hide a player (feet) not in one would get into: the nearest free one within reach in a home, as [house, hide],
 ## or [-1, -1]. A screen asks it too (client/ward/hides_view.gd), with `hidden` taken from the block.
-func hide_in_reach(feet: Vector3) -> Array:
+## WR7: only one that some part of can be reached from there with no wall and no shut door between (house.gd hide_open).
+## `through_walls`: whatever is between, as it was before (where an exchange may hang asks this: sim/dangers/wrong_address.gd).
+func hide_in_reach(feet: Vector3, through_walls := false) -> Array:
 	var best := [-1, -1]
 	var near := HIDE_REACH
 	for i in houses.size():
@@ -1140,10 +1150,14 @@ func hide_in_reach(feet: Vector3) -> Array:
 				continue
 			var flat := Rect2(box.position.x, box.position.z, box.size.x, box.size.z)
 			var gap := (Vector2(local.x, local.z) - Vector2(local.x, local.z).clamp(flat.position, flat.end)).length()
-			if gap <= near and _hide_room(i, k) < int(hide.capacity):
+			if gap <= near and _hide_room(i, k) < int(hide.capacity) and (through_walls or h.hide_open(k, local, _front_open(i))):
 				near = gap
 				best = [i, k]
 	return best
+
+## Whether a house's front door lets a walker by now (walk_clear's own answer).
+func _front_open(house: int) -> bool:
+	return arm.door_open if resident_house == house and arm != null else bool(requested_doors.get(house, true))
 
 ## WH1d: a screen's walk model takes who is hidden where from the block's extras ({id: [house, hide]}), so it asks
 ## hide_in_reach with the hides' room as the host has it.

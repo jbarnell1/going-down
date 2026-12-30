@@ -892,6 +892,68 @@ func _homes_walk_clear(a: Vector3, b: Vector3, radius: float) -> bool:
 			return false
 	return true
 
+## WR7: whether a walker with their feet at `local` can reach some part of hide `hide` within HIDE_REACH with nothing solid
+## between: a line at their waist, where walk_clear has it, past every wall and every shut door. A doorway and an open door are
+## free, and so is what stands in the rooms; a window is a wall to a walker.
+func hide_open(hide: int, local: Vector3, front_open: bool) -> bool:
+	var solid := _hide_walls(hide)
+	if not front_open:
+		solid = solid.duplicate()
+		solid.append(door)
+	for k in inner_doors.size():
+		if inner_open[k] == 0:
+			solid = solid.duplicate()
+			solid.append(inner_doors[k].leaf)
+	var box: AABB = hides[hide].box
+	var from := local + Vector3.UP * WAIST
+	if _line_open(from, Vector3(clampf(local.x, box.position.x, box.end.x), from.y, clampf(local.z, box.position.z, box.end.z)), solid):
+		return true
+	# The nearest part is behind something. If any other part within reach is not, the first of it to come into view does so
+	# past an upright edge of what is in the way: looking just past every such edge is looking everywhere.
+	var piece := AABB(Vector3(box.position.x, from.y - 1.0, box.position.z), Vector3(box.size.x, 2.0, box.size.z))
+	for b in solid:
+		for x: float in [b.position.x, b.end.x]:
+			for z: float in [b.position.z, b.end.z]:
+				var way := Vector3(x - from.x, 0.0, z - from.z)
+				if way.length() > HIDE_REACH or way.length() < 0.001:
+					continue
+				for past: float in [-EDGE_PAST, EDGE_PAST]:
+					var at: Variant = piece.intersects_segment(from, from + way.normalized().rotated(Vector3.UP, past) * HIDE_REACH)
+					if at != null and _line_open(from, at, solid):
+						return true
+	return false
+
+## How near a hide (flat, to its furniture) a player must stand to get in.
+const HIDE_REACH := 0.9
+## A walker's waist above their feet (walk_clear), and how far past an edge hide_open looks (radians: under 1 mm at arm's length).
+const WAIST := 0.84
+const EDGE_PAST := 0.001
+
+static func _line_open(from: Vector3, to: Vector3, solid: Array[AABB]) -> bool:
+	for b in solid:
+		if b.intersects_segment(from, to) != null:
+			return false
+	return true
+
+## The walls that can stand between a hide and a walker within reach of it, worked out once a hide (they never change).
+var _walls_by_hide := {}
+
+func _hide_walls(hide: int) -> Array[AABB]:
+	if not _walls_by_hide.has(hide):
+		var box: AABB = hides[hide].box
+		# (Feet up to 0.6 m over or under the hide's floor: sim/ward/state.gd hide_in_reach.)
+		var about := AABB(box.position + Vector3(-HIDE_REACH, WAIST - 0.6, -HIDE_REACH), Vector3(box.size.x + HIDE_REACH * 2.0, 1.2, box.size.z + HIDE_REACH * 2.0))
+		var near: Array[AABB] = []
+		var every: Array[AABB] = walls.duplicate()
+		every.append_array(upper_envelope)
+		for floor in storeys:
+			every.append_array(floor.partitions)
+		for b in every:
+			if b.intersects(about):
+				near.append(b)
+		_walls_by_hide[hide] = near
+	return _walls_by_hide[hide]
+
 ## The parts of a box outside a hole through it (up to six), for cutting a window out of a wall.
 static func _subtract(box: AABB, hole: AABB) -> Array[AABB]:
 	var out: Array[AABB] = []

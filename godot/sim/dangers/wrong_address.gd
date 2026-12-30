@@ -182,7 +182,7 @@ static func spots(ward: Variant, id: int, taken: Array = []) -> Array[Dictionary
 static func _free_round(ward: Variant, house: House, r: Rect2, stand: Vector2) -> bool:
 	for k in 8:
 		var at := stand + Vector2(ROUND, 0).rotated(TAU * k / 8.0)
-		if r.has_point(at) and Weight.door_near(ward, house.to_world(Vector3(at.x, 0, at.y))):
+		if r.has_point(at) and Weight.door_near(ward, house.to_world(Vector3(at.x, 0, at.y)), true):   # WR7: hides through walls count here still, so every exchange hangs where it did
 			return false
 	return true
 

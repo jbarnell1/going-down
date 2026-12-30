@@ -294,7 +294,7 @@ func show_host(ward: Dictionary, host_now: float, id: String, crew: Array) -> vo
 		prompt.text = "THE HAND CAUGHT YOU"
 		if host_now - caught_at >= WATCH_DELAY:
 			prompt.text = _watch(watch_targets(crew, ward, id), crew)
-	elif phase != "departed":
+	elif HidesView.keys_on(ward):   # WR8: while somebody is still in the lift the host works no door, winch or cut: no line says it does
 		var cut := _cut_prompt(extras, host_now, id)
 		if in_hide:
 			pass

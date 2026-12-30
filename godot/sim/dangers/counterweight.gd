@@ -264,8 +264,9 @@ static func hand_comes(house: House, room: StringName) -> bool:
 	return false
 
 ## Whether F at these feet (world) works a winch, a door or a hide of the Ward: nothing of ours is offered or taken there.
-static func door_near(ward: Variant, feet: Vector3) -> bool:
-	if int(ward.hide_in_reach(feet)[0]) >= 0:
+## `through_walls`: sim/ward/state.gd hide_in_reach.
+static func door_near(ward: Variant, feet: Vector3, through_walls := false) -> bool:
+	if int(ward.hide_in_reach(feet, through_walls)[0]) >= 0:
 		return true
 	for button: Dictionary in ward.switches:
 		if feet.distance_to(button.position) <= ward.WINCH_REACH:

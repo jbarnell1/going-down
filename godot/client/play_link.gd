@@ -89,7 +89,8 @@ const PIT_PEEK_EYE := 0.47
 const PIT_SAT_EYE := 0.42
 ## Peeking: how far up or down the gap lets you look.
 const PEEK_PITCH := 0.35
-## After F for a hide, the body waits this long at most for the host's answer before it may move.
+## After F for a hide, the body waits this long at most for the host's answer before it may move: until they are in it, or
+## until the host has taken that press and they are not (WR6).
 const HIDE_WAIT := 1.0
 ## A downed player crawls this fast (m/s): a little under the rules' crawl speed, so the run's body follows
 ## the screen's exactly (sim/run.gd CRAWL_SPEED).
@@ -267,7 +268,7 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 		s_phase = "inside" if not ward_in.is_empty() else "out"
 	if _hide_wait > 0.0:
 		_hide_wait -= clampf(float(inp.get("dt", 0.0)), 0.0, 0.1)
-		if s_phase != _hide_wait_phase:
+		if s_phase != _hide_wait_phase or (s_phase == "out" and c.hide_answered()):
 			_hide_wait = 0.0
 	var held_here := seek_row != null and (s_phase != "out" or s_status != "ok" or _hide_wait > 0.0) and not crawling
 	if ward_hides and (not ward_in.is_empty() or _hide_wait > 0.0) and not crawling:
@@ -413,9 +414,9 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 	_ward_was_in = not hide_cam.is_empty() and hide_cam.get("ward", false) == true
 	eye = _eye.update(BED_EYE if in_bed else want_eye, dt)
 	# MOVE1: the hop lifts the eyes, to the centimetre the input carries (what counts as looking is what is drawn).
-	if hop_rise != 0.0:
-		# Never past what the wire carries for an eye (net/protocol.gd: 0 to 10 m).
-		eye = Pose.q2(clampf(eye + hop_rise, 0.0, 9.0))
+	# Never past what the wire carries for an eye (net/protocol.gd: 0 to 10 m), or the host takes nothing more from this player.
+	# WR7: in a hide too, whose eyes may be under the feet of somebody who got in from a step or a stair.
+	eye = Pose.q2(clampf(eye + hop_rise, 0.0, 9.0))
 	# F held (the bunk; beside a downed crewmate, the heal): only sent when the run has days or downs.
 	var use: bool = (day != null or downs_on) and (playing or danger_held) and inp.get("use") == true  # DG0R3: a pinned player's F (a kick) goes to the host
 	var at_bunk := day != null and int(latest["depth"]) == 0 and body != null and Run.at_bunk(plan, body)
@@ -904,7 +905,7 @@ func _snapshot(c: Client, f: Client.Frame, latest: Dictionary, me_row: Variant, 
 			"stamina": tank.level,
 			"winded": tank.winded,
 			"exertion": Stamina.exertion(tank),
-			"canCall": _can_call(phase, vb, in_car_now),
+			"canCall": _can_call(phase, vb, in_car_now) and not _ward_was_in,   # WR7: in a Ward hide F is the way out, always
 			"nearHold": phase == "boarding" and in_car_now and M.hypot2(local_uv[0] - 0.3, local_uv[1] - HOLD_BUTTON_V) <= 0.75,
 			"cell": Floor.pos_plain(Move.cell_of(plan, vb)),
 		},

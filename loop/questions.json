@@ -2252,6 +2252,30 @@
           "label": "No, leave it: stopping is always deadly"
         }
       ]
+    },
+    {
+      "id": "annex-alone-nerve",
+      "title": "Playing the Annex alone: should being alone keep costing nerve?",
+      "context": "Somebody alone in the Annex loses 1 nerve a second all the time and can never get any back until the lift comes. In 192 test floors played by bots everybody was shaken after about 75 seconds and at zero when the pay was made. Shaken means you can sprint only about 4 seconds instead of 7, and searching takes longer. In a crew nothing would change. Claude suggests the first answer.",
+      "type": "single",
+      "default": [],
+      "options": [
+        {
+          "id": "free",
+          "label": "Being alone costs nothing",
+          "note": "The dark, a chase and standing near the Temp still cost nerve. You would still often be at zero when the pay is made, but shaken for about 35 seconds before it instead of 110. The first minute feels calmer."
+        },
+        {
+          "id": "rest",
+          "label": "Keep the loss, but let a pause help a little",
+          "note": "Standing still in safety would win back half a point a second. Shaken for about 75 seconds before the pay."
+        },
+        {
+          "id": "keep",
+          "label": "Leave it as it is",
+          "note": "Alone in the Annex stays the hardest way to play. Only a juice carton from a drawer helps."
+        }
+      ]
     }
   ]
 }
