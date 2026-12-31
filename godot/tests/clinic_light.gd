@@ -16,8 +16,11 @@ static func lum(c: Color) -> float:
 
 ## The lamps' light arriving at point p on a surface facing n (luminance, before the albedo).
 static func lamp_light(level: Level, p: Vector3, n: Vector3, lower_mesh: bool) -> float:
+	return light_of(level.main_lights, p, n, lower_mesh)
+
+static func light_of(lights: Array, p: Vector3, n: Vector3, lower_mesh: bool) -> float:
 	var sum := 0.0
-	for l: Light3D in level.main_lights:
+	for l: Light3D in lights:
 		if not l.visible or l.light_energy <= 0.0:
 			continue
 		if lower_mesh and (l.light_cull_mask & Level.LOWER_LAYER) == 0:
@@ -101,10 +104,29 @@ static func seen(level: Level, m: ShaderMaterial, p: Vector3, n: Vector3, t: flo
 		if whole > 0.0:
 			var kept := minf(whole, _param(m, "cs_dark", 0.0))
 			var up := clampf((whole - kept) / _param(m, "cs_day", 1.0), 0.0, 1.0)
-			own = (kept * (1.0 - (1.0 - _param(m, "cs_night", 1.0)) * (1.0 - up)) + (whole - kept) * here.x * _param(m, "cs_own", 1.0)) / whole
+			own = (kept * lerpf(_param(m, "cs_night", 1.0), here.x * _param(m, "cs_own", 1.0), up) + (whole - kept) * here.x * _param(m, "cs_own", 1.0)) / whole
 		if n.y > 0.5:
 			touch = shade.touch_at(clampi(floori((p.y + 0.05) / Level.LH), 0, 1), p.x, p.z)
 	return albedo(m, t) * touch * (lamp_light(level, p, n, lower_mesh) + AMBIENT_ENERGY * lum(AMBIENT) + own_light(m, t) * own)
+
+## The same with the lamps out: the emergency lamps, the light round a player whose eye is at `eye` and the emergency's
+## ambient (client/main.gd: energy 0.05 in the floor's own dark colour) instead of the lamps' time's.
+const OUT_AMBIENT := 0.05
+const NEAR_COLOR := Color(0.62, 0.72, 1.0)
+static func seen_out(level: Level, m: ShaderMaterial, p: Vector3, n: Vector3, t: float, lower_mesh: bool, eye: Vector3) -> float:
+	var shade: Shade = Shade.of(level)
+	if shade != null:
+		t = maxf(t, shade.here(p, n).y * Shade.LET_GO)
+	var near := OmniLight3D.new()
+	near.position = eye
+	near.light_color = NEAR_COLOR
+	near.light_energy = 1.1 * float(level.get_meta(&"near_light_gain", 1.0))
+	near.omni_range = 4.0
+	near.omni_attenuation = 1.6
+	var got := light_of(level.emergency_lights + [near], p, n, lower_mesh) + OUT_AMBIENT * lum(level.ambient_color(1.0)) + own_light(m, t) * _param(m, "cs_night", 1.0)
+	near.free()
+	var touch := shade.touch_at(clampi(floori((p.y + 0.05) / Level.LH), 0, 1), p.x, p.z) if shade != null and n.y > 0.5 else 1.0
+	return albedo(m, t) * touch * got
 
 ## A wall edge of cell (x, y) on storey lv, in direction o (one of the four steps): the edge's kind.
 static func edge(level: Level, lv: int, x: int, y: int, o: Vector2i) -> String:
@@ -211,6 +233,9 @@ const ORDERLY := 0.129
 const FOG := 0.035
 const FOG_LUM := 0.0585
 const EYE := 1.65
+## The heights its outline is looked at (m): it is 2.6 m tall (sim/entity.gd ORDERLY_HEIGHT), and its head stands before the
+## ceiling, not the walls. (Until AV14 they ended at 1.8, and a lost head was not seen.)
+const OUTLINE: Array[float] = [0.5, 0.9, 1.3, 1.7, 2.1, 2.45]
 
 ## What a ray from `from` (on storey `lv`) meets first past `least` metres: {p, n, m (material), t (corruption), d}; empty for nothing.
 static func behind(level: Level, lv: int, from: Vector3, dir: Vector3, least: float) -> Dictionary:
@@ -253,7 +278,7 @@ static func outline(level: Level, lv: int, eye: Vector3, figure: Vector3, shown 
 	var across := Vector3(-to_eye.z, 0, to_eye.x)
 	var sum := 0.0
 	var n := 0
-	for h: float in [0.5, 0.9, 1.3, 1.6, 1.8]:
+	for h: float in OUTLINE:
 		var body := ORDERLY * (lamp_light(level, figure + Vector3(0, h, 0), to_eye, lv == 0) + AMBIENT_ENERGY * lum(AMBIENT))
 		var far := from.distance_to(figure + Vector3(0, h, 0))
 		body = foggy(body, far)
@@ -263,7 +288,7 @@ static func outline(level: Level, lv: int, eye: Vector3, figure: Vector3, shown 
 			if hit.is_empty():
 				return -1.0
 			var back := seen(level, hit.m, hit.p, hit.n, hit.t, lv == 0)
-			if (hit.n as Vector3).y > -0.5 and Shade.of(level) != null:
+			if Shade.of(level) != null:
 				back += (Shade.of(level) as Shade).shine(hit.p, hit.n, dir, _param(level.mat_floor, "emit", 0.0) / Level.WALL_LIT)
 			back = foggy(back, hit.d)
 			sum += absf(pow(back, 1.0 / 2.2) - pow(body, 1.0 / 2.2)) if shown else absf(back - body) / (back + body)

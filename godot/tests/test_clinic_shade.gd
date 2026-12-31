@@ -1,10 +1,12 @@
 extends RefCounted
 ## AV12: the Clinic's own light and shade (client/clinic_shade.gd), looks only. One floor seed is lit the same on every
-## screen; a few landmarks stand out and what lies between them is dimmer, but no spot is darker than the far side was;
-## the corridors go lit pool, dark gap, lit pool, far from as dark as the lights-out, and the Orderly stands out in them as
-## much as before;
+## screen; a few landmarks stand out and what lies between them is dimmer;
+## the corridors go lit pool, dark gap, lit pool, far from as dark as the lights-out;
 ## the register and the bed count's beds are lit, the beds all alike; one ceiling lamp throws shadows and no lamp, mesh
-## or material pass is added; the lobby and the dark are as they were; and no other place changes.
+## or material pass is added; and no other place changes.
+## AV14: the whole floor is darker, by the lift too (so what AV12 held against the floor as it was is held against laws of
+## its own now): hardly a spot without any lamp's light, the lights-out still a shock, darker itself as well, and the
+## Orderly an outline 6 m off by what is lit behind it.
 ## Round 3: no stamped stains on corridor walls, less of the walls' and the ceiling's own light in Forward+ alone, and made
 ## a piece at a time it is the same.
 
@@ -23,6 +25,8 @@ const Flush = preload("res://client/clinic_floor_dress.gd")
 const ClinicDress = preload("res://client/clinic_dress.gd")
 const L = preload("res://tests/clinic_light.gd")
 const BuildAhead = preload("res://client/build_ahead.gd")
+const LampCut = preload("res://client/lamp_cut.gd")
+const BedView = preload("res://client/dangers/dangers_view.gd")
 
 static func _built(fp: Variant, plain := false, shadows := true) -> Level:
 	Shade.off = plain
@@ -110,6 +114,16 @@ func test_one_lamp_throws_shadows_and_none_is_added(t: T) -> void:
 			some += int(l.shadow_enabled)
 		t.eq(some, 0, "%s: none where the light setting has shadows off" % f[0])
 		t.eq(on.main_lights.size(), was.main_lights.size(), "%s: as many lamps as before" % f[0])
+		# Last of all the finished floor's patches that meet too many lamps are cut in two (client/lamp_cut.gd), by the lamps'
+		# boxes. AV14 made most cones narrower and so their boxes smaller: a patch or two need no cut any more, and the floor
+		# has fewer meshes with the very same triangles. So the floors are held against each other as they are before that cut.
+		t.check(on.get_child_count() <= was.get_child_count(), "%s: no mesh more than before (%d, %d)" % [f[0], on.get_child_count(), was.get_child_count()])
+		on.free()
+		was.free()
+		LampCut.off = true
+		on = _built(f[1])
+		was = _built(f[1], true)
+		LampCut.off = false
 		t.eq(on.get_child_count(), was.get_child_count(), "%s: nothing is added to the floor" % f[0])
 		var same := true
 		for i in on.get_child_count():
@@ -122,38 +136,53 @@ func test_one_lamp_throws_shadows_and_none_is_added(t: T) -> void:
 		was.free()
 		low.free()
 
-## In the part of the floor between the lobby and the far side: more contrast between lit and dim than before, and no
-## spot where a player walks darker than a dim spot of the far side already was.
+## The lamps by a bed or the register get their full cone back once the dangers are known, after the patches were cut to the
+## lamps they meet: still no mesh meets more than the renderer lights it with.
+func test_no_mesh_meets_too_many_lamps_once_the_beds_are_known(t: T) -> void:
+	for i in (4 if t.quick else 12):
+		var got := _with_beds("av12-b%d" % i)
+		var on := _built(got[0])
+		Flush.keep_clear(on, got[1])
+		var lamps := [[], []]
+		var meshes: Array = []
+		LampCut._collect(on, Transform3D.IDENTITY, "", lamps, meshes)
+		var most := 0
+		for m: Array in meshes:
+			most = maxi(most, LampCut._met(m[1] * (m[0] as MeshInstance3D).get_aabb(), (m[0] as MeshInstance3D).layers, lamps))
+		t.check(not _beds(got[1]).is_empty() and meshes.size() > 100 and most <= LampCut.room(), "av12-b%d: of %d meshes none meets more than %d lamps (%d)" % [i, meshes.size(), LampCut.room(), most])
+		on.free()
+
+## In the part of the floor between the lobby and the far side: the landmarks stand out, and nowhere is black. The least a
+## wall can show is the lamps' time's ambient alone, which nobody here may change. (Until AV14 the floor was held against its
+## far side as it was; now the good side is meant to be as dark as that.) Few spots have hardly more than that.
+const BARE := 1.1
+const BARE_AT_MOST := 0.05
+
 func test_landmarks_stand_out_and_nowhere_is_black(t: T) -> void:
 	for f: Array in _plans(t):
 		var on := _built(f[1])
-		var was := _built(f[1], true)
 		var k: Shade = Shade.of(on)
-		var far: Array[float] = []
+		var amb := L.AMBIENT_ENERGY * L.lum(L.AMBIENT)
 		var least := INF
 		var at := ""
+		var cells := 0
+		var bare := 0
 		for level in 2:
 			for y in on.H:
 				for x in on.W:
-					if not on.walkable(level, x, y):
+					var tt := on.corruption(level, x, y)
+					if not on.walkable(level, x, y) or tt >= 0.5:
 						continue
 					var c := on.cell_center(level, x, y)
-					var tt := on.corruption(level, x, y)
 					# What a wall here shows at 1.5 m: the lamps, the ambient and the wall's own light.
-					var p := Vector3(c.x, level * Level.LH + 1.5, c.z)
-					var amb := L.AMBIENT_ENERGY * L.lum(L.AMBIENT)
-					if tt > 0.6:
-						far.append(_best(was, level, c.x, c.z, 1.5) + amb + L.own_light(was.mat_wall, tt))
-					if tt < 0.5:
-						var here := k.here(p, Vector3.ZERO)
-						var v := _best(on, level, c.x, c.z, 1.5) + amb + L.own_light(on.mat_wall, maxf(tt, here.y * Shade.LET_GO)) * here.x
-						if v < least:
-							least = v
-							at = "%d %d,%d" % [level, x, y]
-		far.sort()
-		if far.size() > 20:
-			var dim := far[far.size() / 10]
-			t.check(least >= dim, "%s: the darkest spot of the good side (%s) %.3f, a dim one of the far side as it was %.3f" % [f[0], at, least, dim])
+					var here := k.here(Vector3(c.x, level * Level.LH + 1.5, c.z), Vector3.ZERO)
+					var v := _best(on, level, c.x, c.z, 1.5) + amb + L.own_light(on.mat_wall, maxf(tt, here.y * Shade.LET_GO)) * here.x
+					cells += 1
+					bare += int(v < amb * BARE)
+					if v < least:
+						least = v
+						at = "%d %d,%d" % [level, x, y]
+		t.check(cells > 200 and bare <= cells * BARE_AT_MOST, "%s: %d of %d spots of the good side have hardly more than the ambient" % [f[0], bare, cells])
 		var marks: Array[float] = []
 		var rest: Array[float] = []
 		for a in k.lamps:
@@ -163,9 +192,8 @@ func test_landmarks_stand_out_and_nowhere_is_black(t: T) -> void:
 		marks.sort()
 		if not marks.is_empty() and rest.size() > 6:
 			t.check(marks[0] >= rest[rest.size() / 4] * 1.5, "%s: the weakest landmark's lamp %.2f, a dim lamp %.2f" % [f[0], marks[0], rest[rest.size() / 4]])
-		t.note("%s: darkest %.3f; landmarks %d" % [f[0], least, marks.size()])
+		t.note("%s: darkest %.3f at %s, %d of %d near the ambient; landmarks %d" % [f[0], least, at, bare, cells, marks.size()])
 		on.free()
-		was.free()
 
 ## The corridors' pattern (round 2). Away from the lift neighbouring lamps are out in pairs, never more than two in a row in
 ## a line of lamps, with a strong lamp beyond both ends; the walls and the old panels there are dark with them.
@@ -180,9 +208,8 @@ func test_corridors_have_dark_gaps_between_strong_pools(t: T) -> void:
 		for a in k.lamps:
 			var c: Vector2i = a.cell
 			lamp[[int(a.level), c]] = a
-		var walls_ := INF
+		var near: Array[float] = []
 		var far: Array[float] = []
-		var where := ""
 		var panels := 0.0
 		for g in k.gaps:
 			all += 1
@@ -226,15 +253,17 @@ func test_corridors_have_dark_gaps_between_strong_pools(t: T) -> void:
 						if on.corruption(level, from.x, from.y) >= 0.6:
 							# The far side's walls never had light of their own: only its few lamps make the difference there.
 							far.append(bright / dark)
-						elif bright / dark < walls_:
-							walls_ = bright / dark
-							where = "%d %s, corruption %.2f" % [level, g.from, on.corruption(level, from.x, from.y)]
-		t.check(walls_ >= 2.0, "%s: a pool's wall is at least %.2f times as bright as the gap's beside it" % [f[0], walls_])
+						else:
+							near.append(bright / dark)
+		# (Until AV14 every pool's wall was twice the gap's: by the walls' own light, of which there is little left.)
+		near.sort()
+		var half := near[near.size() / 2] if not near.is_empty() else 9.0
+		t.check(half >= 2.0, "%s: a pool's wall is mostly %.2f times as bright as the gap's beside it" % [f[0], half])
 		far.sort()
 		var middle := far[far.size() / 2] if not far.is_empty() else 9.0
 		t.check(middle >= 1.4, "%s: on the far side mostly %.2f times" % [f[0], middle])
 		t.check(panels <= 0.2, "%s: the panels of its lamps look off (%.2f)" % [f[0], panels])
-		t.note("%s: %d gaps, pool to gap at least %.2f at %s, on the far side mostly %.2f, at least %.2f" % [f[0], k.gaps.size(), walls_, where, middle, far[0] if not far.is_empty() else 9.0])
+		t.note("%s: %d gaps, pool to gap mostly %.2f, at least %.2f, on the far side mostly %.2f, at least %.2f" % [f[0], k.gaps.size(), half, near[0] if not near.is_empty() else 9.0, middle, far[0] if not far.is_empty() else 9.0])
 		on.free()
 	t.check(why * 2 >= all, "%d of %d gaps are at a doorway, the stairs or a turn" % [why, all])
 
@@ -343,110 +372,166 @@ func test_no_gap_where_light_is_needed(t: T) -> void:
 		on.free()
 	t.check(gaps >= 4, "%d gaps checked" % gaps)
 
-## The Orderly is a dark figure, seen by what is behind it: along a gap's corridor, from the eye of whoever it is after, 6, 10
-## and 15 m off, in the gap and in the pools beside it, its outline stands out at least as much as before this pass.
-## Whoever is chased runs in the Orderly's own line of lamps or in the one beside it. In its own line it stands out at
-## least as much as before at every place. From the other line it is seen at a slant, against the gap's own side wall and
-## past a doorway into a room, and both are darker than they were: there it may lose some, seldom (at most ACROSS percent
-## of those views), and never more than a quarter. Measured on 12 floors: 1.5 percent, the least 0.77.
-const ACROSS := 3
-const ACROSS_LEAST := 0.75
+## The Orderly is a dark figure: whoever it is after sees it by what is behind it. Until AV14 its outline had to stand out as
+## much as on the floor as first built, but that floor's walls were bright all over, which is just what the owner wanted
+## gone: held against it, only a floor as bright passes. So the law is now what an eye needs: READ at 6 m, READ_FAR at 10 m
+## where it is smaller. (Set by looking at pictures of the game in Compatibility, not by this file's results: at 6 m .05 to
+## .08 was nearly lost and .10 an outline, at 10 m .15 nearly lost and .20 an outline.) Its trolley is heard in any case.
+## Every pair of cells of the floor in a straight line, 6 or 10 m apart, with nothing between.
+## In the corridors, where it follows somebody, it is an outline at 6 m; in the far rooms, whose walls never had any light,
+## it is not everywhere, and never was (the floor as built: 25 of 100 views). There no less than before may be seen.
+const READ := 0.10
+const READ_FAR := 0.15
+## At least so many of 100 views: [corridor or room, how far off, by the corruption: under 0.3, under 0.6, beyond].
+const SEEN := {"corridor 6": [97, 97, 85], "corridor 10": [88, 85, 50], "room 6": [90, 80, 38], "room 10": [35, 35, 0]}
 
-func test_the_orderly_stands_out_as_much_as_before(t: T) -> void:
-	var n := {"gap": 0, "pool": 0, "across": 0}
-	var less := 0
-	var least := INF
+func test_the_orderly_is_an_outline_against_what_is_lit_behind_it(t: T) -> void:
+	var n := {}
+	var ok := {}
 	for f: Array in _plans(t):
 		var on := _built(f[1])
-		var was := _built(f[1], true)
-		var worst := INF
-		var at := ""
-		var k: Shade = Shade.of(on)
-		for g in k.gaps:
-			var axis := Vector2(g.axis as Vector2i)
-			var over := Vector2(axis.y, axis.x)
-			var level := int(g.level)
-			for lanes: Array in ([[0, 0], [1, 1], [0, 1], [1, 0]] if g.wide else [[0, 0]]):
-				for spot: float in [-2.0, 1.5, 5.0]:
-					var p := (Vector2(g.from as Vector2i) + axis * spot + over * float(lanes[0]) + Vector2(0.5, 0.5)) * Level.S
-					if on.kind(level, floori(p.x / Level.S), floori(p.y / Level.S)) != "corridor":
+		for level in 2:
+			for y in on.H:
+				for x in on.W:
+					if not on.walkable(level, x, y) or (t.quick and (x + y) % 2 == 1):
 						continue
-					for metres: float in [-15.0, -10.0, -6.0, 6.0, 10.0, 15.0]:
-						var e := p + axis * metres + over * float(int(lanes[1]) - int(lanes[0])) * Level.S
-						if not on.walkable(level, floori(e.x / Level.S), floori(e.y / Level.S)):
-							continue
-						var eye := Vector3(e.x, level * Level.LH, e.y)
-						var figure := Vector3(p.x, level * Level.LH, p.y)
-						# As the picture shows it, and as a ratio of the light itself: neither may be less.
-						var share := INF
-						for shown: bool in [true, false]:
-							var before := L.outline(was, level, eye, figure, shown)
-							if before > 0.0:
-								share = minf(share, L.outline(on, level, eye, figure, shown) / before)
-						if share == INF:
-							continue   # a wall between them
-						if lanes[0] != lanes[1]:
-							n.across += 1
-							less += int(share < 0.999)
-							least = minf(least, share)
-							continue
-						n["gap" if spot == 1.5 else "pool"] += 1
-						if share < worst:
-							worst = share
-							at = "%s at %d %s seen from %.0f m" % ["in the gap" if spot == 1.5 else "in a pool", level, p, metres]
-		t.check(worst >= 0.999, "%s: where it stands out least against before (%s) it has %.3f of the contrast" % [f[0], at, worst])
-		t.note("%s: least %.3f of before, %s" % [f[0], worst, at])
+					var tt := on.corruption(level, x, y)
+					for d: Vector2i in L.STEPS:
+						for metres: int in [6, 10]:
+							var e := Vector2i(x, y) + d * (metres / 2)
+							if e.x < 0 or e.y < 0 or e.x >= on.W or e.y >= on.H or not on.walkable(level, e.x, e.y):
+								continue
+							var o := L.outline(on, level, on.cell_center(level, e.x, e.y), on.cell_center(level, x, y))
+							if o < 0.0:
+								continue   # a wall between them
+							var key := ["%s %d" % ["corridor" if on.kind(level, x, y) == "corridor" else "room", metres], 0 if tt < 0.3 else (1 if tt < 0.6 else 2)]
+							n[key] = int(n.get(key, 0)) + 1
+							ok[key] = int(ok.get(key, 0)) + int(o >= (READ if metres == 6 else READ_FAR))
 		on.free()
-		was.free()
-	t.check(n.gap >= 40 and n.pool >= 80 and n.across >= 80, "%d views of it in a gap, %d in a pool, %d from the other line" % [n.gap, n.pool, n.across])
-	t.check(less * 100 <= int(n.across) * ACROSS and least >= ACROSS_LEAST, "from the other line %d of %d views show it less than before, the least %.3f" % [less, n.across, least])
-	t.note("from the other line %d of %d views show it less than before, the least %.3f" % [less, n.across, least])
+	for what: String in SEEN:
+		for i in 3:
+			var of := int(n.get([what, i], 0))
+			var share := 100.0 * int(ok.get([what, i], 0)) / maxi(1, of)
+			t.check(of >= 100 and share >= float(SEEN[what][i]), "%s m, %s: it is an outline in %.1f of 100 views (%d), at least %d" % [what, ["the near part", "the middle", "the far part"][i], share, of, SEEN[what][i]])
+			t.note("%s m, %s: %.1f of 100 (%d views)" % [what, ["near", "middle", "far"][i], share, of])
 
-## The lights-out must still be a shock: the darkest spot of a gap has at least this many times the light it has with the
-## lamps out and only the emergency lighting's ambient (client/main.gd: energy 0.05) left.
-const LIT_TO_OUT := 3.0
-## On the far side (corruption 0.6 on) the walls never had light of their own: between two lamps there it was the ambient
-## alone before this pass as well, 0.12 to 0.05.
-const LIT_TO_OUT_FAR := 2.4
-const OUT_AMBIENT := 0.05
-
-func test_a_gap_is_far_from_lights_out(t: T) -> void:
+## Some of the lamps that hang there anyway burn strong and wide for that, at irregular places: nobody can learn where.
+func test_the_lamps_behind_it_are_irregular(t: T) -> void:
+	var waits := {}
+	var ends := 0
+	var ends_lit := 0
 	for f: Array in _plans(t):
 		var on := _built(f[1])
-		var least := {"wall": INF, "floor": INF, "ceiling": INF, "far": INF}
 		var k: Shade = Shade.of(on)
+		var by := {}
+		for a in k.lamps:
+			by[[int(a.level), a.cell]] = a
+			if a.what == "back":
+				var l := on.main_lights[int(a.i)] as SpotLight3D
+				t.check(is_equal_approx(l.spot_angle, Level.LAMP_ANGLE) and float(a.k) >= 1.0 and float(a.t) >= Shade.BACK_IN, "%s: the lamp at %s burns wide and no weaker than built, away from the lift" % [f[0], a.cell])
+		for w in k._corridors:
+			var c: Vector2i = w.first
+			var since := -1
+			var last := false
+			while true:
+				for v: Vector2i in [Vector2i.ZERO, Vector2i((w.axis as Vector2i).y, (w.axis as Vector2i).x)]:
+					var a: Dictionary = by.get([int(w.level), c + v], {}) if v == Vector2i.ZERO or k._goes(int(w.level), c, v) else {}
+					# (Only the lamps that might have been one: not a gap's, a ward's, a station's.)
+					if a.is_empty() or float(a.t) < Shade.BACK_FROM or not a.what in ["", "pool", "back"]:
+						continue
+					last = a.what == "back"
+					if last:
+						if since >= 0:
+							waits[since] = int(waits.get(since, 0)) + 1
+						since = 0
+					elif since >= 0:
+						since += 1
+				if not k._goes(int(w.level), c, w.axis):
+					break
+				c += w.axis
+			if since >= 0:
+				ends += 1
+				ends_lit += int(last)
+		on.free()
+	var most := 0
+	var all := 0
+	for n: int in waits.values():
+		most = maxi(most, n)
+		all += n
+	t.check(all >= 20 and waits.size() >= 3 and most * 2 <= all, "how many other lamps hang between two of them varies, no number is the usual one (%s)" % waits)
+	t.note("other lamps between two of them: %s; %d of %d halls end in one" % [waits, ends_lit, ends])
+	t.check(ends >= 6 and ends_lit > 0 and ends_lit * 3 <= ends * 2, "%d of %d halls end in one: some, not all" % [ends_lit, ends])
+
+## The lights-out must still be a shock (AV14: on a darker floor the dark is darker too): from one moment to the next a spot
+## of a corridor loses most of its light. With the lamps out are left the red emergency lamps, their ambient (which nobody
+## here may change) and the little light round a player, 3 m off. Half of the walls and of the floor had at least SHOCK times
+## as much, three quarters of the walls SHOCK_MOST; the ceiling, dark in both, SHOCK_CEILING. (Not three quarters of the
+## floor: right under the red lamps it is as light as before, or lighter. They are the way out.)
+const SHOCK := 3.0
+const SHOCK_MOST := 2.0
+const SHOCK_CEILING := 2.0
+
+func test_the_lights_out_is_a_shock(t: T) -> void:
+	for f: Array in _plans(t):
+		var on := _built(f[1])
 		var lit := {}
+		var by := {"wall": [], "floor": [], "ceiling": []}
 		for dark: bool in [false, true]:
 			if dark:
 				on.set_light_level(0.0)
 				on.set_emergency(1.0)
 				on.update_lights(0.1, Vector3.ZERO)
-			for g in k.gaps:
-				var level := int(g.level)
-				for c: Vector2i in g.cells:
-					var m := on.cell_center(level, c.x, c.y)
-					var base := Vector3(m.x, level * Level.LH, m.z)
-					var tt := on.corruption(level, c.x, c.y)
-					var spots: Array = [["floor", on.mat_floor, base, Vector3.UP], ["ceiling", on.mat_ceiling, base + Vector3(0, Level.LH - 0.02, 0), Vector3.DOWN]]
-					for o: Vector2i in L.STEPS:
-						if L.edge(on, level, c.x, c.y, o) == "wall":
-							var v := Vector3(o.x, 0, o.y)
-							spots.append(["wall", on.mat_wall, base + v * (Level.S - Level.WALL_T) * 0.5 + Vector3(0, 1.5, 0), -v])
-					for s: Array in spots:
-						var key := [s[2], s[0]]
-						var seen := L.seen(on, s[1], s[2], s[3], tt, level == 0)
-						if not dark:
-							lit[key] = seen
-						else:
-							# L.seen counts the ambient of the lamps' time: take the emergency's instead.
-							seen -= L.albedo(s[1], maxf(tt, k.here(s[2], s[3]).y * Shade.LET_GO)) * (L.AMBIENT_ENERGY - OUT_AMBIENT) * L.lum(L.AMBIENT) * (k.touch_at(level, m.x, m.z) if s[0] == "floor" else 1.0)
-							var what: String = "far" if tt >= 0.6 and s[0] != "ceiling" else s[0]
-							least[what] = minf(least[what], float(lit[key]) / seen)
-		t.check(minf(least.wall, least.floor) >= LIT_TO_OUT, "%s: a gap's wall has at least %.2f and its floor %.2f times their light with the lamps out" % [f[0], least.wall, least.floor])
-		t.check(least.far >= LIT_TO_OUT_FAR, "%s: on the far side at least %.2f times" % [f[0], least.far])
-		t.check(least.ceiling >= 1.2, "%s: and its ceiling %.2f times" % [f[0], least.ceiling])
-		t.note("%s: wall %.2f, floor %.2f, ceiling %.2f, far side %.2f times lights-out" % [f[0], least.wall, least.floor, least.ceiling, least.far])
+			for level in 2:
+				for y in on.H:
+					for x in on.W:
+						if on.kind(level, x, y) != "corridor":
+							continue
+						var m := on.cell_center(level, x, y)
+						var base := Vector3(m.x, level * Level.LH, m.z)
+						var tt := on.corruption(level, x, y)
+						var spots: Array = [["floor", on.mat_floor, base, Vector3.UP], ["ceiling", on.mat_ceiling, base + Vector3(0, Level.LH - 0.02, 0), Vector3.DOWN]]
+						for o: Vector2i in L.STEPS:
+							if L.edge(on, level, x, y, o) == "wall":
+								var v := Vector3(o.x, 0, o.y)
+								spots.append(["wall", on.mat_wall, base + v * (Level.S - Level.WALL_T) * 0.5 + Vector3(0, 1.5, 0), -v])
+						for s: Array in spots:
+							var key := [s[0], s[2]]
+							if not dark:
+								lit[key] = L.seen(on, s[1], s[2], s[3], tt, level == 0)
+								continue
+							var eye := base + Vector3(0, L.EYE, 0) + (Vector3(s[3].z, 0, s[3].x) if s[0] == "wall" else Vector3.RIGHT) * 3.0
+							(by[s[0]] as Array).append(float(lit[key]) / L.seen_out(on, s[1], s[2], s[3], tt, level == 0, eye))
+		var note := PackedStringArray()
+		for what: String in by:
+			var all: Array = by[what]
+			all.sort()
+			var half: float = all[all.size() / 2]
+			var most: float = all[all.size() / 4]
+			t.check(all.size() > 60 and half >= (SHOCK_CEILING if what == "ceiling" else SHOCK), "%s: half of the %s had %.2f times the light" % [f[0], what, half])
+			if what == "wall":
+				t.check(most >= SHOCK_MOST, "%s: three quarters of the %s %.2f times" % [f[0], what, most])
+			note.append("%s %.2f, three quarters %.2f" % [what, half, most])
+		t.note("%s: lit to lights-out: %s" % [f[0], "; ".join(note)])
 		on.free()
+
+## The emergency lamps and the light round a player are dimmed in the Clinic alone, and neither goes out.
+func test_the_dark_is_darker_in_the_clinic_only(t: T) -> void:
+	var on := _built(Clinic.generate_clinic("av12-0", 1))
+	var was := _built(Clinic.generate_clinic("av12-0", 1), true)
+	var fp := AnnexPlan.generate_annex("av12", 3)
+	var annex := Level.new()
+	annex.build(PlanDump.dump(fp, Run.car_geometry(fp)), fp.seed, fp)
+	var gain := float(on.get_meta(&"near_light_gain", 1.0))
+	t.check(gain >= 0.5 and gain <= 0.7, "a player's own light in the dark is %.2f of what it is elsewhere, never under a half" % gain)
+	t.check(not was.has_meta(&"near_light_gain") and not annex.has_meta(&"near_light_gain"), "elsewhere it is as it was")
+	t.check(on.emergency_lights.size() == was.emergency_lights.size() and on.emergency_lights.size() > 10, "%d emergency lamps, none taken away" % on.emergency_lights.size())
+	for i in on.emergency_lights.size():
+		var share := L.lum(on.emergency_lights[i].light_color) / L.lum(was.emergency_lights[i].light_color)
+		if share < 0.25 or share > 0.6:
+			t.check(false, "emergency lamp %d burns %.2f of what it did" % [i, share])
+	on.free()
+	was.free()
+	annex.free()
 
 func test_the_register_and_the_beds_are_lit_and_all_beds_alike(t: T) -> void:
 	var beds := 0
@@ -505,7 +590,9 @@ func test_a_lamp_changed_by_a_rule_is_left_alone(t: T) -> void:
 	t.check(kept, "no lamp's strength was given back")
 	lv.free()
 
-func test_the_lobby_and_the_dark_are_as_they_were(t: T) -> void:
+## AV14: the lobby is darker with the rest, but nothing lies in ruins or gaps there: every lamp burns the same share, in its
+## own colour, but for one that ends a gap or stands at a ward's entrance or a station; and it is still the brightest part.
+func test_the_lobby_is_even_and_the_dark_is_dark(t: T) -> void:
 	for f: Array in _plans(t):
 		var on := _built(f[1])
 		var was := _built(f[1], true)
@@ -516,11 +603,13 @@ func test_the_lobby_and_the_dark_are_as_they_were(t: T) -> void:
 			if float(a.t) <= Shade.CLEAN:
 				lobby += 1
 				var i := int(a.i)
-				same = same and is_equal_approx(on._base_energy[i], was._base_energy[i]) and on.main_lights[i].light_color.is_equal_approx(was.main_lights[i].light_color)
-		t.check(lobby > 0 and same, "%s: the %d lamps by the lift are as they were" % [f[0], lobby])
+				var share := on._base_energy[i] / was._base_energy[i]
+				same = same and (is_equal_approx(share, Shade.LAMPS_NEAR) if a.what in ["", "hall"] else share > Shade.LAMPS_NEAR and share < 1.5) and on.main_lights[i].light_color.is_equal_approx(was.main_lights[i].light_color)
+		t.check(lobby > 0 and same, "%s: the %d lamps by the lift all burn the same share, in the colour they had" % [f[0], lobby])
 		var c := on.cell_center(on.landing.x, on.landing.y, on.landing.z)
 		var here := k.here(c + Vector3(0, 1.5, 0), Vector3.ZERO)
-		t.check(absf(here.x - 1.0) < 0.02 and here.y < 0.01, "%s: the walls by the lift keep their light (%.2f) and nothing is let go (%.2f)" % [f[0], here.x, here.y])
+		t.check(absf(here.x - Shade.OWN_NEAR) < 0.02 and here.y < 0.01, "%s: the walls by the lift keep their share of light (%.2f) and nothing is let go (%.2f)" % [f[0], here.x, here.y])
+		t.check(Shade.OWN_DEEP < Shade.OWN_NEAR * 0.5 and Shade.LAMPS_DEEP < Shade.LAMPS_NEAR * 0.5, "%s: deeper in it is darker still" % f[0])
 		for lv: Level in [on, was]:
 			lv.set_light_level(0.0)
 			lv.update_lights(0.1, Vector3.ZERO)
@@ -598,15 +687,17 @@ func test_no_stamped_stains_on_corridor_walls(t: T) -> void:
 ## less. The ceiling gives up more than the walls (the Orderly is seen against those), and neither is put out.
 func test_only_forward_plus_dims_the_own_light(t: T) -> void:
 	for name: String in ["gl_compatibility", "mobile", "dummy", ""]:
-		t.eq(Shade.own_share(name), Vector2.ONE, "'%s' shows all of it" % name)
+		t.eq(Shade.own_share(name), Vector2(1.0, Shade.CEILING), "'%s' shows all of the walls', and the ceiling's as far as the floor is darkened" % name)
+		t.eq([Shade.lamp_share(name), Shade.gleam_share(name)], [1.0, 1.0], "'%s': and all of the lamps and the gleam" % name)
 	var share := Shade.own_share("forward_plus")
-	t.eq(share, Vector2(Shade.FPLUS_WALLS, Shade.FPLUS_CEILING), "Forward+ goes by the two named shares")
+	t.eq(share, Vector2(Shade.FPLUS_WALLS, Shade.FPLUS_CEILING * Shade.CEILING), "Forward+ goes by the two named shares")
 	t.check(share.x < 1.0 and share.y < share.x and share.y > 0.2, "the ceiling gives up more than the walls, and is not put out (%s)" % share)
+	t.check(Shade.lamp_share("forward_plus") < 1.0 and Shade.gleam_share("forward_plus") < 1.0, "and there the lamps and the gleam are less too")
 	# (tests/clinic_light.gd counts it so as well: only what a surface shows over its light in the dark is dimmed.)
 	# The engine of the tests is not Forward+, so both shares are 1 on the floors below: which is told which is read off the code.
 	var said: String = (Shade as GDScript).source_code
 	t.check(said.contains('own_share(RenderingServer.get_current_rendering_method())') and said.contains('lv.mat_wall.set_shader_parameter("cs_own", share.x)') and said.contains('lv.mat_ceiling.set_shader_parameter("cs_own", share.y)') and said.contains('\t\t\tm.set_shader_parameter("cs_own", share.x)'), "the walls and the furniture are told the walls' share, the ceiling its own")
-	t.check(Shade.surface_shader().code.contains("(min(self_light, cs_dark) * (1.0 - (1.0 - cs_night) * (1.0 - clamp((self_light - cs_dark) / cs_day, 0.0, 1.0))) + max(self_light - cs_dark, 0.0) * cs.x * cs_own)"), "what is left with the lamps out goes by a share of its own")
+	t.check(Shade.surface_shader().code.contains("(min(self_light, cs_dark) * mix(cs_night, cs.x * cs_own, clamp((self_light - cs_dark) / cs_day, 0.0, 1.0)) + max(self_light - cs_dark, 0.0) * cs.x * cs_own)"), "what is left with the lamps out goes by a share of its own")
 	for f: Array in _plans(t).slice(0, 2):
 		var lv := _built(f[1])
 		var now := Shade.own_share(RenderingServer.get_current_rendering_method())
@@ -629,8 +720,8 @@ func test_only_forward_plus_dims_the_own_light(t: T) -> void:
 						var key := "%s %s %s" % [what, lamps_on, own == 1.0]
 						var tt := lv.corruption(int(g.level), floori(c.x), floori(c.y))
 						var seen := L.seen(lv, lv.mat_ceiling, p, Vector3.DOWN, tt, int(g.level) == 0)
-						if not lamps_on:   # (the emergency's ambient, as in test_a_gap_is_far_from_lights_out)
-							seen -= L.albedo(lv.mat_ceiling, maxf(tt, k.here(p, Vector3.DOWN).y * Shade.LET_GO)) * (L.AMBIENT_ENERGY - OUT_AMBIENT) * L.lum(L.AMBIENT)
+						if not lamps_on:   # (the emergency's ambient)
+							seen -= L.albedo(lv.mat_ceiling, maxf(tt, k.here(p, Vector3.DOWN).y * Shade.LET_GO)) * (L.AMBIENT_ENERGY - L.OUT_AMBIENT) * L.lum(L.AMBIENT)
 						lit[key] = float(lit.get(key, 0.0)) + seen
 		t.check(is_equal_approx(lit["gap false true"], lit["gap false false"]) and is_equal_approx(lit["pool false true"], lit["pool false false"]), "%s: with the lamps out the ceiling is as dark in both" % f[0])
 		t.check(lit["pool true false"] < lit["pool true true"], "%s: with them on it is darker in Forward+" % f[0])
@@ -777,15 +868,15 @@ func test_hung_again_it_is_on_its_storey_from_the_first(t: T) -> void:
 	t.check(wrong.is_empty(), "on the lower storey's layer from the first (%s)" % [wrong.keys()])
 	lv.free()
 
-## In the blackout the ceiling falls in Forward+ too: what it keeps with the lamps out has a share of its own there. Not
-## in Compatibility, where it always fell, and nothing of it with the lamps on, in either.
-func test_only_forward_plus_dims_the_ceiling_in_the_dark(t: T) -> void:
+## In the blackout the ceiling falls: what it keeps with the lamps out has a share of its own, less in Forward+, where it
+## hardly fell, than in Compatibility; nothing of it is taken with the lamps on, in either. (Until AV14 Compatibility kept
+## all of it; with the lit ceiling darker that was no fall any more.)
+func test_the_ceiling_falls_in_the_dark(t: T) -> void:
 	for name: String in ["gl_compatibility", "mobile", "dummy", ""]:
-		t.eq(Shade.dark_share(name), 1.0, "'%s' shows all of it" % name)
+		t.eq(Shade.dark_share(name), Shade.CEILING_NIGHT, "'%s' goes by its own named share" % name)
 	var share := Shade.dark_share("forward_plus")
 	t.eq(share, Shade.FPLUS_CEILING_DARK, "Forward+ goes by the named share")
-	# (On film the ceiling is still a pale plane at a half, and at nothing the room's edges are lost.)
-	t.check(share >= 0.15 and share < 0.5, "a share that falls and still shows the room's edges: %.2f" % share)
+	t.check(share > 0.0 and share < Shade.CEILING_NIGHT and Shade.CEILING_NIGHT < 0.25, "both fall, Forward+ more: %.2f and %.2f" % [Shade.CEILING_NIGHT, share])
 	t.check((Shade as GDScript).source_code.contains('lv.mat_ceiling.set_shader_parameter("cs_night", dark_share(RenderingServer.get_current_rendering_method()))'), "and the ceiling is told it by the renderer's name")
 	for f: Array in _plans(t).slice(0, 2):
 		var lv := _built(f[1])
@@ -806,12 +897,46 @@ func test_only_forward_plus_dims_the_ceiling_in_the_dark(t: T) -> void:
 						var tt := lv.corruption(int(g.level), c.x, c.y)
 						var p := Vector3((c.x + 0.5) * Level.S, (int(g.level) + 1) * Level.LH - 0.02, (c.y + 0.5) * Level.S)
 						sum += L.seen(lv, lv.mat_ceiling, p, Vector3.DOWN, tt, int(g.level) == 0)
-						if pk == 0.0:   # (the emergency's ambient, as in test_a_gap_is_far_from_lights_out)
-							sum -= L.albedo(lv.mat_ceiling, maxf(tt, k.here(p, Vector3.DOWN).y * Shade.LET_GO)) * (L.AMBIENT_ENERGY - OUT_AMBIENT) * L.lum(L.AMBIENT)
+						if pk == 0.0:   # (the emergency's ambient)
+							sum -= L.albedo(lv.mat_ceiling, maxf(tt, k.here(p, Vector3.DOWN).y * Shade.LET_GO)) * (L.AMBIENT_ENERGY - L.OUT_AMBIENT) * L.lum(L.AMBIENT)
 				lit[[shared, pk]] = sum
 		t.eq(lit[[true, 1.0]], lit[[false, 1.0]], "%s: with every lamp on nothing is taken" % f[0])
 		t.check(lit[[true, 0.5]] < lit[[false, 0.5]] and lit[[true, 0.5]] > lit[[true, 0.0]] and lit[[true, 0.5]] < lit[[true, 1.0]], "%s: it comes in as the lamps go" % f[0])
 		var fall: float = lit[[true, 0.0]] / lit[[true, 1.0]]
-		t.check(fall <= 0.4, "%s: in the dark a gap's ceiling has %.2f of its light" % [f[0], fall])
+		# (A gap's ceiling has hardly more than the ambient with the lamps on, and the ambient alone falls to 0.42 only.)
+		t.check(fall <= 0.5, "%s: in the dark a gap's ceiling has %.2f of its light" % [f[0], fall])
 		t.note("%s: a gap's ceiling in the dark has %.2f of its light, without the share %.2f" % [f[0], fall, lit[[false, 0.0]] / lit[[false, 1.0]]])
 		lv.free()
+
+## What a job needs read (the register's sign and pages, a bed's plate and chart) has light of its own on the Clinic's dark
+## walls: more than the wall it hangs on, every bed's alike, and none with the lamps out.
+func test_the_sheets_one_must_read_are_lit(t: T) -> void:
+	var got := _with_beds("av12-b0")
+	var on := _built(got[0])
+	Flush.keep_clear(on, got[1])
+	var beds := BedView.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(beds)
+	beds.setup({"level": on})
+	beds.update(got[1], 1.0, null, 0.016)
+	var lit := {}
+	for lamps_on: bool in [true, false]:
+		on.set_light_level(1.0 if lamps_on else 0.0)
+		on.set_emergency(0.0 if lamps_on else 1.0)
+		on.update_lights(0.1, Vector3.ZERO)
+		for v: Node3D in beds._views.values():
+			for name: String in ["Sign", "Plate", "Chart"]:
+				var mi := v.get_node_or_null(name) as MeshInstance3D
+				if mi == null:
+					continue
+				var m := mi.material_override as ShaderMaterial
+				var emit: Variant = m.get_shader_parameter("emit")
+				t.check(emit != null and m.shader.resource_path.ends_with("bed_sheet.gdshader"), "%s: it has the sheet's own shader" % name)
+				var key := "%s %s" % [name, lamps_on]
+				if not lit.has(key):
+					lit[key] = float(emit)
+				t.check(is_equal_approx(float(lit[key]), float(emit)), "%s: alike on every bed" % name)
+	for name: String in ["Sign", "Plate", "Chart"]:
+		t.check(float(lit.get(name + " true", 0.0)) > Level.WALL_LIT, "%s: with the lamps on it has %.2f, more than any wall" % [name, lit.get(name + " true", 0.0)])
+		t.eq(float(lit.get(name + " false", -1.0)), 0.0, "%s: and none with them out" % name)
+	beds.free()
+	on.free()

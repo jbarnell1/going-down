@@ -395,7 +395,11 @@ func test_a_dressing_laid_again_is_cut_again(t: T) -> void:
 	var danger := {"r": [{"kind": "trapdoor", "x": 1.0, "z": 1.0, "level": 0}]}
 	var toys := {"r": [{"kind": "waking_toys", "x": 1.0, "z": 1.0, "level": 0}]}
 	for f: Array in [["ring", "seed-4", 1, "_lflush"], ["ring", "seed-%d" % DRESS_OVER, 1, "_ldress"], ["playroom", "seed-%d" % PLAYROOM_OVER, 4, "_pdr4"]]:
+		# (AV14: with the Clinic's narrower lamps no piece of its wall dressing meets too many of them any more, so it is hung
+		# with the lamps as the level built them: what is checked here is the cutting, not the light.)
+		Shade.off = str(f[0]) == "ring"
 		var level := built(f[0], f[1], f[2]) as Level
+		Shade.off = false
 		var suffix: String = f[3]
 		var what := "%s %s/%d %s" % f
 		var before := _ending(level, suffix)

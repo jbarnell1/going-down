@@ -34,7 +34,8 @@ const MAP := 2
 const TOUCH := 8
 ## A lamp's share of its strength as built: at a landmark, in a dim stretch, and the least a lamp keeps.
 const LANDMARK := 1.35
-const BED_LAMP := 1.6
+const REGISTER := 2.0
+const BED_LAMP := 2.6
 const DIM := 0.42
 ## Beside a landmark (within BESIDE cells) a lamp keeps at most this, so the landmark stands out.
 const BESIDE := 2.6
@@ -58,7 +59,7 @@ const LEFT := 0.34
 ## A corridor is where one is chased, and the Orderly is a dark figure: against a dim wall its outline and the trolley's
 ## were lost (filmed 30 Dec). So outside the gaps a corridor's lamps keep at least WAY_DIM and its walls WAY_LEFT of their
 ## own light; the ruin shows in the gaps only, WAY_GONE of it.
-const WAY_DIM := 1.0
+const WAY_DIM := 0.40
 ## The corridors' pattern (round 2): GAPs, stretches of GAP_CELLS cells whose lamps are out, two in a row in each line of
 ## lamps, between POOLs whose lamps burn strong. So whoever crosses a gap is an outline against the light behind it.
 ## Levels are not final: change them here only.
@@ -71,13 +72,15 @@ const GAP_WALL := 0.20    # what the walls and the ceiling in a gap keep of thei
 ## It goes out with the lamps (level.gd lit_furniture sets `emit` with the walls' light).
 const GAP_GLEAM := 0.46   # the floor
 const WALL_GLEAM := 0.42  # the painted walls
+const TOP_GLEAM := 0.55   # the ceiling, of the light on the floor beyond: he is taller than the eye, his head is seen against it
+const TOP_FLAT := 6.0     # only some way off, where it is seen nearly edge on; none in a gap itself
 const FLOOR_FLAT := 5.0   # how fast that fades as one looks less flat along the floor
 const WALL_FLAT := 4.0    # and along the walls: slower, for whoever looks from one side of the corridor to the other
 const POOL_GLEAM := 0.5   # the share of it in the pools beside the gap
 const POOL_LAMP := 1.1    # a lamp that ends a gap
 const POOL_FAR := 0.4     # and so much more far from the lift, where the walls have little light of their own
 const POOL_BARE := 0.7    # but no stronger than built where a corridor ends beyond this corruption
-const POOL_WALL := 1.8    # and the walls' own light round it, at least
+const POOL_WALL := 1.3    # and the walls' own light round it, at least
 const POOL_CELLS := 3     # a pool is at least this long, from gap to gap
 const POOL_LONG := 4      # and as little longer than this as the corridor allows (_rhythm)
 const POOL_REACH := 3     # cells from a gap's end within which its strong lamps are
@@ -88,8 +91,52 @@ const GAP_FROM_LIFT := 8  # no gap within this many cells' walk of the lift
 const GAP_FROM_HIDE := 4.0   # m from the front of a hiding place in a corridor
 const WAY_ROOM := 0.80    # a room's lamp right by a corridor
 const WAY_NEAR := 0.6     # a lamp two cells off a corridor
-const WAY_LEFT := 1.35    # the walls' own light in a corridor, outside the gaps
+const WAY_LEFT := 0.90    # the walls' own light in a corridor, outside the gaps
 const WAY_GONE := 0.45    # how much of the ruin shows in a gap
+## AV14: how dark the whole floor is, on top of the pattern above and in both renderers: the share that is left of the light
+## walls, ceiling and furniture have of their own, and of the lamps, by the lift (NEAR) and from the middle of the floor on
+## (DEEP); in between it goes by the corruption, MIDDLE_FROM to MIDDLE_TO. Change the floor's darkness here only.
+const MIDDLE_FROM := 0.10
+const MIDDLE_TO := 0.42
+const OWN_NEAR := 0.22
+const OWN_DEEP := 0.07
+const CEILING := 0.80       # the ceiling's, as a share of the walls'
+const LAMPS_NEAR := 0.65
+const LAMPS_DEEP := 0.22
+const LAMPS_FAR := 0.90     # on the far side, where the level built them few and weak already
+## The lamps that end a gap and those at the wards' entrances, and the walls round a gap's ends: the few pools that stay.
+const POOLS := 1.05
+const POOL_OWN := 0.12
+const THING := 0.75         # the furniture's own light, at least (the pale beds; it fades with the corruption as it did)
+## The walls a gap's corridor ends in keep more: against them one sees who stands in the way.
+const END_OWN := 0.50
+## How wide the lamps throw (degrees from straight down, Level.LAMP_ANGLE as built): narrower, so that they light the floor
+## and the foot of the walls and leave the walls above and the stretch to the next lamp alone.
+const CONE_NEAR := 60.0
+const CONE_DEEP := 50.0
+const CONE_POOL := 67.0      # the lamps that end a gap: the walls behind whoever stands in it are lit
+const CONE_SOFT := 1.0
+## Light behind whoever stands in the deep part: here and there one of the lamps that hang there anyway burns strong and as
+## wide as it was built, so that it lights the walls round it and a dark figure before them is an outline. Which ones is
+## drawn from the floor's seed: in a corridor after BACK_LEAST to BACK_MOST lamps since the last, never by a rule one could
+## learn, and in a room. From this corruption on; nearer the lift the walls carry an outline by themselves.
+const BACK_FROM := 0.34    # in a corridor
+const BACK_IN := 0.22      # in a room
+const BACK_LEAST := 2
+const BACK_MOST := 4
+const BACK := 1.0         # its strength (the level built the lamps by the lift about 0.9, the far ones about 0.45)
+const BACK_ROOM := 0.85   # and in a room
+const BACK_AREA := 10     # one in a room for each so many of its cells, one at least
+## In that part the waxed floor gives back this much (as GAP_GLEAM) of the light beyond: one sees it from a few
+## metres off only, flat along the floor, and legs and trolley before it.
+const DEEP_GLEAM := 0.6
+## With the lamps out the ceiling keeps this share of what it has left then (Level.CEILING_DARK).
+const CEILING_NIGHT := 0.08
+## And the emergency lamps burn this much of what they did: darker lit, darker out.
+const EMERGENCY := 0.36
+## The light each player has round them in the dark (client/main.gd near_light_gain) is this much of what it is elsewhere:
+## enough to see one's hands and the next wall by. With the lamps on it is out anyway.
+const NEAR_LIGHT := 0.6
 ## `cs_map` red holds 0 to this.
 const MOST := 2.0
 ## A let-go place reads as if it were this far from the lift (corruption).
@@ -102,11 +149,13 @@ const OUT := 0.42
 const BY_WALL := 0.66
 ## Forward+ shows the light walls and ceiling have of their own much paler than Compatibility does. There, and only there
 ## (own_share), they keep this share of it with the lamps on.
-const FPLUS_WALLS := 0.80
-const FPLUS_CEILING := 0.45
+const FPLUS_WALLS := 0.50
+const FPLUS_CEILING := 0.40
+const FPLUS_LAMPS := 0.65    # and the lamps this share
+const FPLUS_GLEAM := 0.30    # and what waxed floors and glossy walls give back, which turned white there
 ## And the ceiling keeps this share of what it has left with the lamps out (Level.CEILING_DARK), Forward+ only as well
 ## (dark_share): there it hardly fell in the blackout. It comes in as the lamps go; with them on it does nothing.
-const FPLUS_CEILING_DARK := 0.25
+const FPLUS_CEILING_DARK := 0.03
 ## The shadow lamp's size (m, Forward+ only: how soft its shadows get with distance).
 const LAMP_SIZE := 0.22
 
@@ -139,6 +188,15 @@ vec2 cs_here(vec3 p, vec3 n) {
 }
 """ % MOST
 
+## Furniture keeps THING of its own light at least, so beds and trolleys stand off the dark walls behind them; not in a gap.
+const _THING := """
+float cs_thing(vec3 p) {
+	float storey = clamp(floor((p.y + 0.05) / 3.2), 0.0, 1.0);
+	float gap = smoothstep(0.7, 0.95, texture(cs_map, vec2(clamp(p.x / cs_area.x, 0.0, 1.0), (clamp(p.z / cs_area.y, 0.0, 1.0) + storey) * 0.5)).b);
+	return max(cs_here(p, vec3(0.0, 1.0, 0.0)).x, %.2f * (1.0 - gap));
+}
+""" % THING
+
 const _SURFACE_BODY := """
 float cs_shade(vec3 p) {
 	float storey = clamp(floor((p.y + 0.05) / 3.2), 0.0, 1.0);
@@ -151,6 +209,9 @@ vec3 cs_shine(vec3 p, vec3 n, float up) {
 	float storey = clamp(floor((p.y + 0.05) / 3.2), 0.0, 1.0);
 	vec2 at = clamp((p.xz + n.xz * 0.33) / cs_area, 0.0, 1.0);
 	float here = texture(cs_map, vec2(at.x, (at.y + storey) * 0.5)).b;
+	if (n.y < -0.5) {
+		return vec3(0.90, 1.02, 1.05) * cs_gleam * emit * here * (1.0 - smoothstep(0.7, 0.95, here)) * pow(1.0 - clamp(up, 0.0, 1.0), %.1f);
+	}
 	float flat_ = pow(1.0 - clamp(up, 0.0, 1.0), n.y > 0.5 ? cs_flat.x : cs_flat.y);
 	return vec3(0.90, 1.02, 1.05) * cs_gleam * emit * here * flat_ * (0.75 + 0.5 * wn((p.xz + p.y) * 1.3));
 }
@@ -236,7 +297,7 @@ vec3 cs_worn(vec3 c, float t, float gone, float way) {
 	}
 	return c;
 }
-"""
+""" % TOP_FLAT
 
 ## Where the additions go into the shared shaders' own text: [what is there, what stands there instead]. Were a line gone
 ## from the shared shader, the floor would keep that shader as it is (spliced, and tests/test_clinic_shade.gd).
@@ -245,11 +306,11 @@ const SURFACE_AT: Array = [
 	["\tfloat t = COLOR.r;\n", "\tvec2 cs = cs_here(wpos, wnorm);\n\tfloat way = abs(wnorm.y) < 0.5 ? cs_way(wpos, wnorm) : 0.0;\n\tfloat t = max(COLOR.r, cs.y * %.2f);\n" % LET_GO],
 	["\tc = mix(c, c * st.rgb * 1.15, k);\n", "\tc = mix(c, c * st.rgb * 1.15, k * (1.0 - way));\n"],
 	["\tALBEDO = c;\n", "\tif (wear <= 0.0 || COLOR.a >= 0.5) {\n\t\tc = cs_worn(c, t, cs.y, way);\n\t}\n\tALBEDO = c;\n"],
-	["\tEMISSION = c * self_light * max(1.0 - dirt * self_dirt, piece);", "\tEMISSION = c * (min(self_light, cs_dark) * (1.0 - (1.0 - cs_night) * (1.0 - clamp((self_light - cs_dark) / cs_day, 0.0, 1.0))) + max(self_light - cs_dark, 0.0) * cs.x * cs_own) * max(1.0 - dirt * self_dirt, piece);\n\tif (wnorm.y > -0.5 && cs_gleam > 0.0) {\n\t\tEMISSION += cs_shine(wpos, wnorm, abs(dot(normalize(NORMAL), normalize(VIEW))));\n\t}"],
+	["\tEMISSION = c * self_light * max(1.0 - dirt * self_dirt, piece);", "\tEMISSION = c * (min(self_light, cs_dark) * mix(cs_night, cs.x * cs_own, clamp((self_light - cs_dark) / cs_day, 0.0, 1.0)) + max(self_light - cs_dark, 0.0) * cs.x * cs_own) * max(1.0 - dirt * self_dirt, piece);\n\tif (cs_gleam > 0.0) {\n\t\tEMISSION += cs_shine(wpos, wnorm, abs(dot(normalize(NORMAL), normalize(VIEW))));\n\t}"],
 ]
 const PROP_AT: Array = [
 	["\nvoid fragment() {", "\n%s\nvoid fragment() {"],
-	["\tEMISSION = c * emit;\n", "\tEMISSION = c * emit * cs_own * cs_here(wpos, vec3(0.0, 1.0, 0.0)).x;\n"],
+	["\tEMISSION = c * emit;\n", "\tEMISSION = c * emit * cs_own * cs_thing(wpos);\n"],
 ]
 
 ## Tests and before-and-after pictures only: leaves the Clinic as the level built it.
@@ -306,7 +367,7 @@ static func surface_shader() -> Shader:
 	return spliced("res://client/surface.gdshader", _SURFACE_HEAD + _HERE + _SURFACE_BODY, SURFACE_AT)
 
 static func prop_shader() -> Shader:
-	return spliced("res://client/prop.gdshader", "uniform sampler2D cs_map : filter_linear, repeat_disable, hint_default_white;\nuniform vec2 cs_area = vec2(1.0);\nuniform float cs_own = 1.0;\n" + _HERE, PROP_AT)
+	return spliced("res://client/prop.gdshader", "uniform sampler2D cs_map : filter_linear, repeat_disable, hint_default_white;\nuniform vec2 cs_area = vec2(1.0);\nuniform float cs_own = 1.0;\n" + _HERE + _THING, PROP_AT)
 
 # --- in order ------------------------------------------------------------------------------------------------------
 
@@ -395,6 +456,10 @@ func _noise(x: float, y: float, salt: int) -> float:
 	var fx := smoothstep(0.0, 1.0, x - xi)
 	var fy := smoothstep(0.0, 1.0, y - yi)
 	return lerpf(lerpf(_rand(xi, yi, salt), _rand(xi + 1, yi, salt), fx), lerpf(_rand(xi, yi + 1, salt), _rand(xi + 1, yi + 1, salt), fx), fy)
+
+## What is left of a thing at corruption t that has the share `near` by the lift and `deep` from the middle on.
+static func dimmed(near: float, deep: float, t: float) -> float:
+	return lerpf(near, deep, smoothstep(MIDDLE_FROM, MIDDLE_TO, t))
 
 ## How far this file goes at corruption t: not at all in the lobby.
 static func amount(t: float) -> float:
@@ -605,6 +670,7 @@ func _pick_gaps(keep: Dictionary) -> void:
 				if at.has(id):
 					strong.append(at[id])
 			g["strong"] = strong
+			g["first"] = (g.next as Array).map(func(id: int) -> int: return at[id])
 			for id: int in g.round:
 				used[id] = true
 			gaps.append(g)
@@ -795,13 +861,13 @@ func _index_lamps() -> void:
 		i += 1
 	_set = PackedFloat32Array(lv._base_energy)
 
-## The steady lamp of `region` nearest (x, z) on `level`, -1 for none within `most` metres.
-func _nearest(level: int, region: int, x: float, z: float, most: float) -> int:
+## The steady lamp of `region` nearest (x, z) on `level`, or with `any` one that flickers; -1 for none within `most` metres.
+func _nearest(level: int, region: int, x: float, z: float, most: float, any := false) -> int:
 	var best := -1
 	var d := most
 	for n in lamps.size():
 		var a := lamps[n]
-		if int(a.level) != level or int(a.region) != region or not bool(a.steady):
+		if int(a.level) != level or int(a.region) != region or not (any or bool(a.steady)):
 			continue
 		var c: Vector2i = a.cell
 		var e := Vector2((c.x + 0.5) * S - x, (c.y + 0.5) * S - z).length()
@@ -845,7 +911,7 @@ func _landmarks(beds: Array, desks: Array) -> void:
 					marks.append([n, LANDMARK, "ward"])
 					entrances.append([absf(float(lamps[n].t) - 0.3) + (10.0 if level == 1 else 0.0), n])
 	for d: Array in desks:
-		marks.append([_by(d, 9.0), LANDMARK, "register"])
+		marks.append([_by(d, 9.0), REGISTER, "register"])
 		_kept.append([int(d[0]), d[1], d[2], 3.2])
 	for b: Array in beds:
 		marks.append([_by(b, 9.0), BED_LAMP, "beds"])
@@ -892,6 +958,9 @@ func _landmarks(beds: Array, desks: Array) -> void:
 	await _pick_gaps(keep)
 	if turn != _turn: return
 	for g in gaps:
+		if Pace.due():
+			await Pace.next()
+			if turn != _turn: return
 		# Where the corridor ends far from the lift its end wall has no light of its own: a stronger lamp would only light the
 		# figure, not what it is seen against.
 		var bare := (g.ends as Array).any(func(c: Vector2i) -> bool: return lv.corruption(int(g.level), c.x, c.y) > POOL_BARE)
@@ -907,6 +976,85 @@ func _landmarks(beds: Array, desks: Array) -> void:
 		for n: int in g.out:
 			lamps[n].k = GAP_LAMP
 			lamps[n].what = "gap"
+	# Of the strong lamps round a gap only the first beyond it stay so: a pool at each end, and shade again behind it.
+	var first := {}
+	for g in gaps:
+		for n: int in g.first:
+			first[n] = true
+	var back := await _backs(near)
+	if turn != _turn: return
+	for n in lamps.size():
+		if Pace.due():
+			await Pace.next()
+			if turn != _turn: return
+		var a := lamps[n]
+		a["wide"] = near.has(n) or str(a.what) in ["station", "register", "beds"] or back.has(n)
+		a["first"] = str(a.what) == "pool" and first.has(n)
+		if back.has(n):
+			a.what = "back"
+			a.k = maxf(1.0, float(back[n]) / maxf(0.05, float(a.built)))
+			continue
+		if str(a.what) == "ward" or (str(a.what) == "pool" and first.has(n)):
+			a.k = float(a.k) * POOLS
+		elif str(a.what) in ["", "hall", "pool"] and not near.has(n):
+			a.k = float(a.k) * lerpf(dimmed(LAMPS_NEAR, LAMPS_DEEP, float(a.t)), LAMPS_FAR, smoothstep(FAR - 0.05, FAR + 0.15, float(a.t)))
+
+## The lamps that light what somebody is seen against (BACK): number in `lamps` -> its strength.
+func _backs(near: Dictionary) -> Dictionary:
+	var turn := _turn
+	var out := {}
+	var at := {}
+	var rooms := {}
+	for n in lamps.size():
+		if Pace.due():
+			await Pace.next()
+			if turn != _turn: return out
+		var a := lamps[n]
+		if near.has(n) or not str(a.what) in ["", "pool"] or float(a.t) < (BACK_FROM if int(a.region) == -2 else BACK_IN):
+			continue
+		var c: Vector2i = a.cell
+		at[lv.pidx(int(a.level), c.x, c.y)] = n
+		if int(a.region) != -2 and str(a.what) == "":
+			var id := int(a.level) * 1000 + int(a.region)
+			if not rooms.has(id):
+				rooms[id] = [] as Array[int]
+			(rooms[id] as Array[int]).append(n)
+	for w in _corridors:
+		var level := int(w.level)
+		var axis: Vector2i = w.axis
+		var c: Vector2i = w.first
+		var wait := _wait(level, c, axis)
+		if Pace.due():
+			await Pace.next()
+			if turn != _turn: return out
+		while true:
+			for v: Vector2i in [Vector2i.ZERO, Vector2i(axis.y, axis.x)]:
+				var id := lv.pidx(level, c.x + v.x, c.y + v.y) if v == Vector2i.ZERO or _goes(level, c, v) else -1
+				if at.has(id):
+					wait -= 1
+					if wait <= 0:
+						out[at[id]] = BACK
+						wait = _wait(level, c + v, axis)
+			if not _goes(level, c, axis):
+				break
+			c += axis
+	for id: int in rooms:
+		if Pace.due():
+			await Pace.next()
+			if turn != _turn: return out
+		var of: Array[int] = rooms[id]
+		var cells := (lv.room_at[id / 1000] as Array).count(id % 1000)
+		for i in maxi(1, roundi(float(cells) / BACK_AREA)):
+			if of.is_empty():
+				break
+			var c: Vector2i = lamps[of[0]].cell
+			var n := of[mini(of.size() - 1, int(_rand(c.x, c.y, 71 + i) * of.size()))]
+			of.erase(n)
+			out[n] = BACK_ROOM
+	return out
+
+func _wait(level: int, c: Vector2i, axis: Vector2i) -> int:
+	return BACK_LEAST + int(_rand(c.x + level * 97, c.y, 53 + axis.x) * (BACK_MOST - BACK_LEAST + 0.999))
 
 ## In a corridor or within `cells` of one: without shadows a lamp lights through the wall as well.
 func _by_way(level: int, c: Vector2i, cells: int) -> bool:
@@ -920,7 +1068,9 @@ func _by_way(level: int, c: Vector2i, cells: int) -> bool:
 func _by(r: Array, most: float) -> int:
 	var x := float(r[1]) + sin(float(r[3])) * 1.6
 	var z := float(r[2]) + cos(float(r[3])) * 1.6
-	return _nearest(int(r[0]), _region(int(r[0]), floori(x / S), floori(z / S)), x, z, most)
+	var region := _region(int(r[0]), floori(x / S), floori(z / S))
+	var steady := _nearest(int(r[0]), region, x, z, most)
+	return steady if steady >= 0 else _nearest(int(r[0]), region, x, z, most, true)   # (far off a room may have none but one that flickers)
 
 ## The doorway of a room nearest the lift, from a corridor: [x, z] on the corridor's side; empty for none.
 func _way_in(r: Dictionary) -> Array:
@@ -942,6 +1092,7 @@ func _way_in(r: Dictionary) -> Array:
 ## Gives the lamps their shares. A lamp somebody else has changed since (the failing lights, the breakers) is left alone.
 func _apply() -> void:
 	var turn := _turn
+	var lamps_ := lamp_share(RenderingServer.get_current_rendering_method())
 	for a in lamps:
 		if Pace.due():
 			await Pace.next()
@@ -950,7 +1101,7 @@ func _apply() -> void:
 		var l := lv.main_lights[i]
 		if not is_instance_valid(l) or not is_equal_approx(lv._base_energy[i], _set[i]):
 			continue
-		var e := float(a.built) * float(a.k)
+		var e := float(a.built) * float(a.k) * lamps_
 		lv._base_energy[i] = e
 		_set[i] = e
 		l.light_energy = e * lv._level
@@ -961,6 +1112,9 @@ func _apply() -> void:
 		elif a.what == "beds":
 			col = WARM
 		l.light_color = col
+		if l is SpotLight3D:
+			(l as SpotLight3D).spot_angle = Level.LAMP_ANGLE if bool(a.wide) else CONE_POOL if bool(a.first) else dimmed(CONE_NEAR, CONE_DEEP, float(a.t))
+			(l as SpotLight3D).spot_angle_attenuation = CONE_SOFT
 		var glow := clampf(float(a.k), 0.0, 1.0) if a.what != "gap" else GAP_PANEL
 		(a.panel as ShaderMaterial).set_shader_parameter("color", col * Color(glow, glow, glow) if glow < 1.0 else col)
 		if i == shadow_lamp and lv.shadows and l is SpotLight3D and not l.shadow_enabled:
@@ -1065,6 +1219,8 @@ func _bake() -> void:
 					base = GAP_WALL - LEFT
 				elif strong.has(id):
 					least = POOL_WALL
+				var own := dimmed(OWN_NEAR, END_OWN if ends.has(id) else (POOL_OWN if strong.has(id) else OWN_DEEP), lv.corruption(level, x, y))
+				var shine_ := int(255.0 * DEEP_GLEAM * smoothstep(CLEAN_TO, BACK_FROM, lv.corruption(level, x, y)))
 				# On the bright side by the lift the walls stay as the level built them; one a figure is seen against is lifted less.
 				if least > 1.0:
 					least = lerpf(WAY_LEFT if ends.has(id) else 1.0, least, smoothstep(CLEAN_TO - 0.05, CLEAN_TO + 0.05, lv.corruption(level, x, y)))
@@ -1079,9 +1235,9 @@ func _bake() -> void:
 							for q: Array in near:
 								g *= smoothstep(float(q[3]) * 0.6, float(q[3]), at.distance_to(Vector2(q[1], q[2])))
 						# The lobby's walls keep all of their light, as they were.
-						_map[i * 4] = int(clampf(lerpf(1.0, maxf(sum[i] + base, least), part) / MOST, 0.0, 1.0) * 255.0)
+						_map[i * 4] = int(clampf(lerpf(1.0, maxf(sum[i] + base, least), part) * own / MOST, 0.0, 1.0) * 255.0)
 						_map[i * 4 + 1] = int(g * 255.0)
-						_map[i * 4 + 2] = 255 if dark.has(id) else (int(POOL_GLEAM * 255.0) if strong.has(id) or waxed.has(id) else 0)
+						_map[i * 4 + 2] = 255 if dark.has(id) else (maxi(shine_, int(POOL_GLEAM * 255.0)) if strong.has(id) or waxed.has(id) else shine_)
 						_map[i * 4 + 3] = 255 if way else 0
 	var img := Image.create_from_data(w, h * 2, false, Image.FORMAT_RGBA8, _map)
 	if map_tex == null:
@@ -1094,11 +1250,19 @@ func _touch_image() -> Image:
 
 ## The share of the walls' (x) and the ceiling's (y) own light the renderer of this name shows. The furniture goes with the walls.
 static func own_share(renderer: String) -> Vector2:
-	return Vector2(FPLUS_WALLS, FPLUS_CEILING) if renderer == "forward_plus" else Vector2.ONE
+	return Vector2(FPLUS_WALLS, FPLUS_CEILING * CEILING) if renderer == "forward_plus" else Vector2(1.0, CEILING)
+
+## The share of the lamps' light in the renderer of this name.
+static func lamp_share(renderer: String) -> float:
+	return FPLUS_LAMPS if renderer == "forward_plus" else 1.0
+
+## The share of the gleam (GAP_GLEAM, WALL_GLEAM) in the renderer of this name.
+static func gleam_share(renderer: String) -> float:
+	return FPLUS_GLEAM if renderer == "forward_plus" else 1.0
 
 ## The share the renderer of this name shows of the light the ceiling keeps with the lamps out.
 static func dark_share(renderer: String) -> float:
-	return FPLUS_CEILING_DARK if renderer == "forward_plus" else 1.0
+	return FPLUS_CEILING_DARK if renderer == "forward_plus" else CEILING_NIGHT
 
 func _materials() -> void:
 	touch_tex = ImageTexture.create_from_image(_touch_image())
@@ -1111,14 +1275,17 @@ func _materials() -> void:
 		m.set_shader_parameter("cs_touch", touch_tex)
 		m.set_shader_parameter("cs_area", area)
 	lv.mat_ceiling.set_shader_parameter("cs_dark", Level.CEILING_DARK)
+	for o in lv.emergency_lights:
+		o.light_color = o.light_color * EMERGENCY
+	lv.set_meta(&"near_light_gain", NEAR_LIGHT)
 	var share := own_share(RenderingServer.get_current_rendering_method())
 	lv.mat_wall.set_shader_parameter("cs_own", share.x)
 	lv.mat_ceiling.set_shader_parameter("cs_own", share.y)
 	lv.mat_ceiling.set_shader_parameter("cs_night", dark_share(RenderingServer.get_current_rendering_method()))
 	# (A hair under the whole way up, so that with every lamp on nothing at all is taken.)
 	lv.mat_ceiling.set_shader_parameter("cs_day", maxf(0.01, (lv.ceiling_lit - Level.CEILING_DARK) * 0.99))
-	for a: Array in [[lv.mat_floor, GAP_GLEAM], [lv.mat_wall, WALL_GLEAM]]:
-		(a[0] as ShaderMaterial).set_shader_parameter("cs_gleam", float(a[1]) / Level.WALL_LIT)
+	for a: Array in [[lv.mat_floor, GAP_GLEAM], [lv.mat_wall, WALL_GLEAM], [lv.mat_ceiling, TOP_GLEAM]]:
+		(a[0] as ShaderMaterial).set_shader_parameter("cs_gleam", float(a[1]) / Level.WALL_LIT * gleam_share(RenderingServer.get_current_rendering_method()))
 		(a[0] as ShaderMaterial).set_shader_parameter("emit", lv.wall_self_light(lv._level, lv._emergency))
 		lv.lit_furniture.append([a[0], 1.0])
 	var plain := Level._shader("res://client/prop.gdshader")
@@ -1142,6 +1309,9 @@ func here(p: Vector3, n: Vector3) -> Vector2:
 ## How much a gap's floor or wall facing `n` gives back at p, seen by an eye from which it lies in direction `dir` (cs_shine).
 func shine(p: Vector3, n: Vector3, dir: Vector3, lit_share: float) -> float:
 	var flat_ := 1.0 - absf(dir.dot(n))
+	if n.y < -0.5:
+		var b := _read(p, Vector3.DOWN).z
+		return TOP_GLEAM * pow(flat_, TOP_FLAT) * lit_share * b * (1.0 - smoothstep(0.7, 0.95, b))
 	return (GAP_GLEAM * pow(flat_, FLOOR_FLAT) if n.y > 0.5 else WALL_GLEAM * pow(flat_, WALL_FLAT)) * lit_share * _read(p, n if n.y < 0.5 else Vector3.UP).z
 
 func _read(p: Vector3, n: Vector3) -> Vector3:

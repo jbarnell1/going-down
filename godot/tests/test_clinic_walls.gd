@@ -4,6 +4,9 @@ extends RefCounted
 ## light added and no other floor touched. The lamps point down and light a wall only low down and only beside a lamp,
 ## so the walls carry their own light near the lift (level.gd WALL_LIT), which the corruption takes away. The numbers
 ## come from the lights the level built and the shader's terms (tests/clinic_light.gd).
+## AV14: the owner now wants the whole Clinic darker, by the lift too (client/clinic_shade.gd). What the level builds is as it
+## was, and LA5's laws are held against that, before the shade is laid on it (_as_built). On the floor as it is played there
+## is a law of its own: far darker by the lift, and there still brighter than far off.
 
 const T = preload("res://tests/t.gd")
 const Plans = preload("res://tests/plans.gd")
@@ -40,6 +43,12 @@ static func _built(fp: Variant) -> Level:
 	level.build(PlanDump.dump(fp, Run.car_geometry(fp)), fp.seed, fp)
 	return level
 
+static func _as_built(fp: Variant) -> Level:
+	Shade.off = true
+	var level := _built(fp)
+	Shade.off = false
+	return level
+
 static func _lit(level: Level) -> Level:
 	level.set_light_level(1.0)
 	level.set_emergency(0.0)
@@ -49,7 +58,7 @@ static func _lit(level: Level) -> Level:
 func test_walls_near_the_lift_are_bright_to_the_ceiling(t: T) -> void:
 	var ends := 0
 	for sd: Array in _seeds(t):
-		var level := _lit(_built(Clinic.generate_clinic(sd[0], sd[1])))
+		var level := _lit(_as_built(Clinic.generate_clinic(sd[0], sd[1])))
 		var tag := "%s/%d" % sd
 		var ws := L.walls(level, true)
 		var side := L.summary(level, ws, "side")
@@ -78,7 +87,7 @@ func test_walls_near_the_lift_are_bright_to_the_ceiling(t: T) -> void:
 
 func test_walls_far_from_the_lift_stay_dim(t: T) -> void:
 	for sd: Array in _seeds(t):
-		var level := _lit(_built(Clinic.generate_clinic(sd[0], sd[1])))
+		var level := _lit(_as_built(Clinic.generate_clinic(sd[0], sd[1])))
 		var tag := "%s/%d" % sd
 		var near := L.walls(level, true)
 		var far := L.walls(level, false)
@@ -93,6 +102,32 @@ func test_walls_far_from_the_lift_stay_dim(t: T) -> void:
 		t.check(is_zero_approx(L.own_light(level.mat_wall, 0.85)) and is_zero_approx(L.own_light(level.mat_wall, 1.0)), "%s: the walls' own light is gone by the far side" % tag)
 		t.check(L.own_light(level.mat_wall, 0.5) < L.own_light(level.mat_wall, 0.0) * 0.8, "%s: it fades with the walk from the lift" % tag)
 		level.free()
+
+## AV14, on the floor as it is played: by the lift walls and ceiling have at most this share of what the level built, and a
+## wall there is still brighter than one far off.
+const DARKER := 0.6
+
+func test_the_floor_is_darker_and_brightest_by_the_lift(t: T) -> void:
+	for sd: Array in _seeds(t):
+		var level := _lit(_built(Clinic.generate_clinic(sd[0], sd[1])))
+		var was := _lit(_as_built(Clinic.generate_clinic(sd[0], sd[1])))
+		var tag := "%s/%d" % sd
+		var near := {}
+		for part: String in ["near", "far"]:
+			var ws := L.walls(level, part == "near")
+			for what: String in ["side", "end"]:
+				var a := L.summary(level, ws, what)
+				var b := L.summary(was, ws, what)
+				if a.n == 0:
+					continue
+				if part == "near":
+					near[what] = a.h15
+					t.check(a.h15 <= b.h15 * DARKER and a.ceiling <= b.ceiling * DARKER, "%s near %s walls: %.3f of %.3f, the ceiling %.3f of %.3f (at most %.2f)" % [tag, what, a.h15, b.h15, a.ceiling, b.ceiling, DARKER])
+				elif near.has(what):
+					t.check(a.h15 < float(near[what]), "%s %s walls: far off %.3f, by the lift %.3f" % [tag, what, a.h15, near[what]])
+				t.note("%s %s %s: wall %.3f of %.3f, floor %.3f of %.3f, ceiling %.3f of %.3f" % [tag, part, what, a.h15, b.h15, a.floor, b.floor, a.ceiling, b.ceiling])
+		level.free()
+		was.free()
 
 ## The walls' own light goes with the lamps: in the dark and in the emergency light it is none, as it always was.
 func test_the_walls_go_dark_with_the_lamps(t: T) -> void:

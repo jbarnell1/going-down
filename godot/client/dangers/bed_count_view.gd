@@ -52,6 +52,8 @@ const SIDE_STRENGTH := 3.0
 const SIDE_ON_BED := 0.25
 const INK := Color(0.10, 0.10, 0.12)
 const RED := Color(0.62, 0.10, 0.07)
+## The light a written sheet has of its own (_print), as a share of what the walls by the lift had when they were built (Level.WALL_LIT).
+const SHEET_LIT := 1.7
 
 var bed: Node3D = null
 var patient: Node3D = null
@@ -121,7 +123,7 @@ func _build_bed(rec: Dictionary) -> void:
 	plate.name = "Plate"
 	plate.position = Vector3(0, Bay.RAIL + 0.03 - 0.185, Bay.DEEP - 0.02 + 0.028)
 	add_child(plate)
-	_write(plate, 56, 30, [["BED", INK, 1, 4], [str(int((rec["n"] as Array)[Rules.PLATE])), INK, 2, 13]], Color("#cfd3c6"))
+	_print(plate, 56, 30, [["BED", INK, 1, 4], [str(int((rec["n"] as Array)[Rules.PLATE])), INK, 2, 13]], Color("#cfd3c6"))
 	chart = _sheet(Vector2(0.27, 0.195), 72, 52)
 	chart.name = "Chart"
 	chart.position = Vector3(0, 0.735, 2.0945)
@@ -167,7 +169,7 @@ func _build_register(rec: Dictionary) -> void:
 	sign.name = "Sign"
 	sign.position = Vector3(0, 1.72, 0.012)
 	add_child(sign)
-	_write(sign, 124, 34, [["BED REGISTER", INK, 1, 6], ["VOID THE FALSE ONE", RED, 1, 19]], Color("#d8d1b8"))
+	_print(sign, 124, 34, [["BED REGISTER", INK, 1, 6], ["VOID THE FALSE ONE", RED, 1, 19]], Color("#d8d1b8"))
 	_written(rec)
 
 func _piece(what: String, rec: Dictionary) -> MeshInstance3D:
@@ -266,6 +268,25 @@ static func _write(mi: MeshInstance3D, w: int, h: int, lines: Array, paper: Colo
 	mi.material_override = Level.text_material(ImageTexture.create_from_image(PixelFont.sharp(img)))
 	mi.set_meta(&"says", lines.map(func(l: Array) -> String: return str(l[0])))
 
+## Writes on a sheet a job needs (the register's sign and pages, a bed's plate and chart), with the paper's own light: on the
+## Clinic's dark walls it is the sheet that is lit, not the wall. The same for every bed; it goes out with the lamps.
+func _print(mi: MeshInstance3D, w: int, h: int, lines: Array, paper: Color, bars: Array = []) -> void:
+	var old := mi.material_override
+	_write(mi, w, h, lines, paper, bars)
+	if not _level is Level or (_level as Level).wall_lit <= 0.0:
+		return
+	var lv := _level as Level
+	var m := ShaderMaterial.new()
+	m.shader = Level._shader("res://client/dangers/bed_sheet.gdshader")
+	m.set_shader_parameter("tex", (mi.material_override as ShaderMaterial).get_shader_parameter("tex"))
+	m.set_shader_parameter("emit", lv.wall_self_light(lv._level, lv._emergency) * SHEET_LIT)
+	mi.material_override = m
+	for i in lv.lit_furniture.size():
+		if lv.lit_furniture[i][0] == old:
+			lv.lit_furniture[i] = [m, SHEET_LIT]
+			return
+	lv.lit_furniture.append([m, SHEET_LIT])
+
 ## The band, the chart and the pages as the record has them.
 func _written(rec: Dictionary) -> void:
 	var n: Array = rec["n"]
@@ -284,12 +305,12 @@ func _written(rec: Dictionary) -> void:
 				bars.append([5, 32 + i * 15, 52, 1, faint])
 			if str(rec["state"]) == "done":
 				lines.append(["VOIDED" if k == 0 else "CORRECT", RED, 1, 72])
-			_write(pages[k], 62, 86, lines, Color("#d8d1b8"), bars)
+			_print(pages[k], 62, 86, lines, Color("#d8d1b8"), bars)
 		return
 	var mark := int(n[Rules.MARK])
 	var plate := "BED %d" % int(n[Rules.PLATE])
 	if mark == Rules.UNREAD:
-		_write(chart, 72, 52, [[plate, INK, 1, 4]], Color("#d8d1b8"), [[8, 14, 56, 1, INK], [12, 23, 40, 2, faint], [12, 33, 30, 2, faint]])
+		_print(chart, 72, 52, [[plate, INK, 1, 4]], Color("#d8d1b8"), [[8, 14, 56, 1, INK], [12, 23, 40, 2, faint], [12, 33, 30, 2, faint]])
 		_write(band, 40, 24, [], Color("#e9e7dc"), [[6, 7, 26, 2, faint], [6, 14, 20, 2, faint]])
 		_band_lit()
 		return
@@ -300,7 +321,7 @@ func _written(rec: Dictionary) -> void:
 		lines.append(["VOID", RED, 1, 41])
 	elif mark == Rules.NOT_FALSE:
 		lines.append(["NOT FALSE", Color("#2c4a35"), 1, 41])
-	_write(chart, 72, 52, lines, Color("#d8d1b8"), [[8, 14, 56, 1, INK]])
+	_print(chart, 72, 52, lines, Color("#d8d1b8"), [[8, 14, 56, 1, INK]])
 	_write(band, 40, 24, [[no, INK, 1, 3], [day, INK, 1, 13]], Color("#e9e7dc"))
 	_band_lit()
 
