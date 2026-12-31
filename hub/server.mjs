@@ -29,6 +29,7 @@ const GALLERIES = [
 ];
 const KIND = { '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image', '.txt': 'text', '.glb': 'model', '.mp3': 'audio', '.wav': 'audio' };
 const MIME = {
+  '.mp4': 'video/mp4',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json',
@@ -53,15 +54,32 @@ async function readJson(file, fallback) {
   try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return fallback; }
 }
 
-async function serveFile(res, file, extra = {}) {
+async function serveFile(res, file, extra = {}, movieRequest = null) {
   try {
     const st = await fs.stat(file);
     if (!st.isFile()) return false;
-    res.writeHead(200, {
+    let start = 0, end = st.size - 1;
+    const range = movieRequest?.headers.range?.match(/^bytes=(\d*)-(\d*)$/i);
+    if (movieRequest) extra = { ...extra, 'Accept-Ranges': 'bytes' };
+    if (range) {
+      start = range[1] ? Number(range[1]) : Math.max(0, st.size - Number(range[2]));
+      if (range[1] && range[2]) end = Math.min(end, Number(range[2]));
+      if (start > end) {
+        send(res, 416, '', 'text/plain', { 'Content-Range': 'bytes */' + st.size });
+        return true;
+      }
+      extra['Content-Range'] = `bytes ${start}-${end}/${st.size}`;
+    }
+    res.writeHead(range ? 206 : 200, {
       'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Content-Length': st.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra,
+      'Content-Length': end - start + 1, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra,
     });
-    createReadStream(file).pipe(res);
+    if (movieRequest?.method === 'HEAD') res.end();
+    else {
+      const stream = createReadStream(file, range ? { start, end } : {});
+      res.once('close', () => stream.destroy());
+      stream.on('error', () => res.destroy()).pipe(res);
+    }
     return true;
   } catch { return false; }
 }
@@ -212,8 +230,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/status') return send(res, 200, JSON.stringify(await apiStatus()), MIME['.json']);
     if (p === '/api/progress.md') return (await serveFile(res, PROGRESS)) || send(res, 404, '', 'text/plain');
     if (p.startsWith('/media/')) {
-      const file = KIND[path.extname(p).toLowerCase()] ? inside(MEDIA, p.slice('/media/'.length)) : null;
-      return (file && (await serveFile(res, file))) || send(res, 404, 'Not found', 'text/plain');
+      // Only explicit attachments, never automatically discovered movies in the galleries.
+      const ext = path.extname(p).toLowerCase();
+      const file = KIND[ext] || ext === '.mp4' ? inside(MEDIA, p.slice('/media/'.length)) : null;
+      return (file && (await serveFile(res, file, {}, ext === '.mp4' ? req : null))) || send(res, 404, 'Not found', 'text/plain');
     }
     if (p === '/hub.css') return (await serveFile(res, path.join(HERE, 'hub.css'))) || send(res, 404, '', 'text/plain');
     if (p === '/questions') return (await serveFile(res, path.join(HERE, 'questions.html'))) || send(res, 404, '', 'text/plain');

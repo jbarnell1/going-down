@@ -46,6 +46,17 @@ try {
   await page.click('#boxclose');
   await page.selectOption('#mediaFilter', 'audio');
   assert.deepEqual(await titles(), ['Listen']);
+  media.push({ src: 'R/old.mp4', kind: 'file', caption: 'Older clip', at: media[0].at },
+    { src: 'R/new.mp4', kind: 'video', caption: 'Recent clip', at: media[1].at });
+  await page.evaluate(() => tick());
+  assert.equal(await page.locator('#mediaFilter option[value="video"]').count(), 1);
+  await page.selectOption('#mediaFilter', 'video');
+  assert.deepEqual(await titles(), ['Recent clip', 'Older clip']);
+  await page.locator('#latest button').last().click();
+  assert.equal(await page.locator('#boxbody video[playsinline][controls]').getAttribute('src'), '/media/R/old.mp4');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#boxbody video').count(), 0);
+  await page.selectOption('#mediaFilter', 'audio');
   offline = true;
   await page.evaluate(() => tick());
   assert.ok((await page.innerText('#sync')).includes('retry'));
@@ -57,7 +68,7 @@ try {
   assert.equal((await titles())[0], 'New shot');
   assert.equal((await page.innerText('#sync')).includes('retry'), false);
   assert.deepEqual(errors, []);
-  console.log('Progress phone view passed: task uploads, ordering, activity, report, audio, retry and new image.');
+  console.log('Progress phone view passed: task uploads, ordering, activity, report, audio, old and new videos, retry and new image.');
 } finally {
   await browser.close();
 }

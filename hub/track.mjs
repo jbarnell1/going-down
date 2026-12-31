@@ -112,7 +112,7 @@ function ownership(t) {
   return labels.length ? ' · ' + labels.join(' · ') : '';
 }
 
-const kindOf = (file) => ({ '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image', '.txt': 'text', '.glb': 'model', '.mp3': 'audio', '.wav': 'audio' }[path.extname(file).toLowerCase()] ?? 'file');
+const kindOf = (file) => ({ '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image', '.txt': 'text', '.glb': 'model', '.mp3': 'audio', '.wav': 'audio', '.mp4': 'video' }[path.extname(file).toLowerCase()] ?? 'file');
 
 // Copies a proof file into .local/media so later test runs cannot overwrite it. "path:caption".
 function keep(spec, owner) {

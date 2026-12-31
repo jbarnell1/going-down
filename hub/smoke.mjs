@@ -2,6 +2,8 @@
 // anything outside the folders it is meant to. Run by `npm run check`.
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import { mkdir, writeFile, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -44,6 +46,23 @@ try {
   }
   expect('status api has tasks', Array.isArray(parsed.state?.tasks) && parsed.state.tasks.length > 0);
   expect('status api lists latest files', Array.isArray(parsed.latest));
+  // Only attached movies are served. A phone may request just two bytes before playback.
+  const dir = path.join(HERE, '..', '.local', 'media');
+  const name = randomUUID() + '.mp4';
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, name), '0123456789', { flag: 'wx' });
+  try {
+    const movie = (range) => fetch(`http://127.0.0.1:${PORT}/media/${name}`, range ? { headers: { Range: range } } : {});
+    const full = await movie();
+    expect('attached video', full.status === 200 && full.headers.get('content-type') === 'video/mp4' && await full.text() === '0123456789');
+    for (const [range, bytes, span] of [['0-1','01','0-1'], ['7-','789','7-9'], ['-2','89','8-9'], ['9-20','9','9-9']]) {
+      const part = await movie('bytes=' + range);
+      expect('seek ' + range, part.status === 206 && part.headers.get('content-range') === 'bytes ' + span + '/10' &&
+        part.headers.get('content-length') === String(bytes.length) && await part.text() === bytes);
+    }
+    const bad = await movie('bytes=10-');
+    expect('past end', bad.status === 416 && bad.headers.get('content-range') === 'bytes */10');
+  } finally { await unlink(path.join(dir, name)); }
   const qs = JSON.parse((await get('/api/questions')).body);
   expect('questions api has questions', Array.isArray(qs.questions) && qs.questions.length > 0);
   for (const q of qs.questions) {

@@ -71,6 +71,7 @@
   #box.on { display: block; }
   #box .inner { max-width: 1100px; margin: 0 auto; color: #e8ece9; }
   #box img { max-width: 100%; display: block; margin: 0 auto; image-rendering: pixelated; }
+  #box video { display: block; width: 100%; max-height: 75vh; background: #000; }
   #box pre { font-size: 13px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
   #box .cap { margin: 10px 0; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
   #box a { color: #9fe0b8; }
@@ -94,7 +95,7 @@
 <h2 id="media">Media and reports</h2>
 <select id="mediaFilter" aria-label="Show media by type">
   <option value="">All uploads</option><option value="image">Pictures</option>
-  <option value="audio">Audio</option><option value="text">Reports and maps</option><option value="model">3D models</option>
+  <option value="video">Videos</option><option value="audio">Audio</option><option value="text">Reports and maps</option><option value="model">3D models</option>
 </select>
 <p class="dim" id="latestNote"></p>
 <div class="strip" id="latest"></div>
@@ -147,17 +148,26 @@ async function openBox(item) {
     body.append(pre);
     try { pre.textContent = await (await fetch(item.url)).text(); } catch { pre.textContent = 'Could not load.'; }
   } else if (item.kind === 'audio') body.append(el('audio', { src: item.url, controls: '' }));
+  else if (item.kind === 'video') body.append(el('video', { src: item.url, controls: '', playsinline: '', preload: 'metadata' }));
   else body.append(el('p', { text: 'This is a 3D model or other file. Use "Open file" to download it.' }));
   $('box').classList.add('on');
 }
-$('boxclose').addEventListener('click', () => $('box').classList.remove('on'));
-$('box').addEventListener('click', (e) => { if (e.target === $('box')) $('box').classList.remove('on'); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('box').classList.remove('on'); });
+function closeBox() {
+  $('boxbody').querySelector('video, audio')?.pause();
+  $('boxbody').replaceChildren();
+  $('box').classList.remove('on');
+}
+$('boxclose').addEventListener('click', closeBox);
+$('box').addEventListener('click', (e) => { if (e.target === $('box')) closeBox(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBox(); });
+
+// Older uploads were recorded as generic files.
+const mediaKind = m => /\.mp4$/i.test(m.src) ? 'video' : m.kind;
 
 function tile(item) {
   const b = el('button', { type: 'button', class: 'tile2' });
   if (item.kind === 'image') b.append(el('img', { src: item.url, loading: 'lazy', alt: '' }));
-  else b.append(el('div', { class: 'ph', text: { text: 'Report / map', model: '3D model', audio: 'Audio' }[item.kind] || 'File' }));
+  else b.append(el('div', { class: 'ph', text: { text: 'Report / map', model: '3D model', audio: 'Audio', video: '▶ Video' }[item.kind] || 'File' }));
   if (item.when && item.when > lastVisit && lastVisit > 0) b.append(el('span', { class: 'new', text: 'NEW' }));
   b.append(el('b', { text: item.caption || item.label || '' }), el('small', {},
     item.when ? age(item.when) : null, item.name ? ' · ' + item.name : ''));
@@ -222,7 +232,7 @@ function render(d) {
 
   // Include uploads on waiting tasks. Only use files the tracker already publishes.
   uploads = s.tasks.flatMap(t => (t.media || []).map(m => ({
-    url: '/media/' + m.src, kind: m.kind, when: Date.parse(m.at) || 0, caption: m.caption || t.title, name: t.id
+    url: '/media/' + m.src, kind: mediaKind(m), when: Date.parse(m.at) || 0, caption: m.caption || t.title, name: t.id
   }))).concat(d.latest.map(f => ({ ...f, when: f.mtime }))).sort((a, b) => b.when - a.when);
   showMedia();
 
@@ -259,7 +269,7 @@ function render(d) {
     if (t.todo && t.todo.length) card.append(el('ul', {}, ...t.todo.map((x) => el('li', { text: x }))));
     if (t.media && t.media.length) {
       card.append(el('div', { class: 'strip' }, ...t.media.slice().reverse().map((m) =>
-        tile({ url: '/media/' + m.src, kind: m.kind, caption: m.caption, name: '', when: Date.parse(m.at) }))));
+        tile({ url: '/media/' + m.src, kind: mediaKind(m), caption: m.caption, name: '', when: Date.parse(m.at) }))));
     }
     if (t.status === 'done' && t.finishedAt) card.append(el('p', {}, 'Finished ', age(Date.parse(t.finishedAt))));
     return el('div', { class: 'step ' + t.status }, el('div', { class: 'rail' }, dot, i < list.length - 1 ? el('div', { class: 'line' }) : null), card);
