@@ -44,6 +44,7 @@ const Sight = preload("res://sim/sight.gd")
 const Move = preload("res://sim/move.gd")
 const AnnexView = preload("res://client/annex_view.gd")
 const Sag = preload("res://client/annex_sag.gd")
+const Bent = preload("res://client/temp_bent.gd")
 const NetClient = preload("res://net/client.gd")
 
 const CLICK_STEP := 1.2         # metres walked per click (the host's rule: Entity's click_step)
@@ -87,6 +88,15 @@ const BLEND_M := 0.4
 ## local clock: a held pose stays exactly as drawn). Not into the jab or the bend: the catch reads at once.
 const CARRY_S := 0.25
 const BEND_IN := 0.8
+## Out of the bend he comes up over this long, head and all.
+const BEND_OUT_S := 0.5
+## TP1: how far his head goes from where it hangs in the bend at most (radians, 70 degrees), how much of that is the
+## neck's. What a full breath lifts: the back's lowest and highest joint and the shoulders. His arms hang on through it:
+## they go along with BREATH_ARMS of it, or his hands would swing a hand's breadth with every breath.
+const BENT_MAX := 1.22
+const BENT_NECK := 0.45
+const BREATH := Vector3(0.09, 0.10, 0.16)
+const BREATH_ARMS := 0.2
 const MODEL := preload("res://assets/entities/temp.glb")
 ## The new figure (MT1: the owner's Meshy model with today's six clips, assets_src/blender/temp/build_temp_v2.py),
 ## drawn unless the game was started with `figures=old` (client/figures.gd) or its file is missing. Same clip names, bone
@@ -155,6 +165,7 @@ var _base_pos: Array[Vector3] = []
 var _carry_rot: Array[Quaternion] = []
 var _carry_pos: Array[Vector3] = []
 var _carry_left := 0.0
+var _carry_len := CARRY_S
 var _posed_last := false
 var _held_watch: Variant = null
 var _player: AudioStreamPlayer3D
@@ -178,6 +189,9 @@ var _host_t := -INF
 var _lamps_on := true
 var _due: Array[Dictionary] = []
 var _sag: Sag = null
+## TP1: his breath and his head while he is bent over somebody (client/temp_bent.gd), and where his face hangs at rest.
+var _bent := Bent.new()
+var _bent_rest := Vector2.INF
 ## Where the last click fell on the drawn walk and on its own clock: the hand closes from there.
 var _squeeze_dist := -INF
 var _squeeze_t := -INF
@@ -450,6 +464,8 @@ func show_pose(pose: Variant, show: bool) -> void:
 	if not _due.is_empty() and not held:
 		_squeeze_dist = _dist
 		_squeeze_t = t
+	if anim == "bend" and not held:
+		_step_bent(t)
 	# A click must follow the posed hand even when the listener cannot see the Temp.
 	if show or not _due.is_empty():
 		position = p
@@ -544,25 +560,23 @@ func _pose_figure(anim: String, t: float, dist: float, clock_step := 0.0, jumped
 		_carry_rot = _base_rot.duplicate()
 		_carry_pos = _base_pos.duplicate()
 		# The change came somewhere within the clock's last step: a long step leaves less (or nothing) to fade.
-		_carry_left = maxf(0.0, CARRY_S - clock_step)
+		_carry_len = BEND_OUT_S if _base_key == "bend" else CARRY_S
+		_carry_left = maxf(0.0, _carry_len - clock_step)
 	_base_key = key
 	if _carry_left > 0.0 and _carry_rot.size() == _skel.get_bone_count():
-		var keep := smoothstep(0.0, 1.0, _carry_left / CARRY_S)
+		var keep := smoothstep(0.0, 1.0, _carry_left / _carry_len)
 		for i in _carry_rot.size():
 			_skel.set_bone_pose_rotation(i, _skel.get_bone_pose_rotation(i).slerp(_carry_rot[i], keep))
 			_skel.set_bone_pose_position(i, _skel.get_bone_pose_position(i).lerp(_carry_pos[i], keep))
+	# The bend is kept whole, so that he comes up out of it from the pose he was in.
+	if anim == "bend":
+		_fold(smoothstep(0.0, BEND_IN, t))
+		_pose_bent()
 	_base_rot.resize(_skel.get_bone_count())
 	_base_pos.resize(_skel.get_bone_count())
 	for i in _skel.get_bone_count():
 		_base_rot[i] = _skel.get_bone_pose_rotation(i)
 		_base_pos[i] = _skel.get_bone_pose_position(i)
-	if anim == "bend":
-		var e := smoothstep(0.0, BEND_IN, t)
-		var chew := 0.5 - 0.5 * cos(t * TAU * 1.4)
-		_turn("Spine1", Vector3.RIGHT, 0.38 * e)
-		_turn("Spine2", Vector3.RIGHT, 0.40 * e)
-		_turn("Neck", Vector3.RIGHT, (0.12 + 0.12 * chew) * e)
-		_turn("Head", Vector3.RIGHT, (0.10 + 0.15 * chew) * e)
 	if (anim == "walk" or anim == "duck") and _held_watch is Vector3:
 		_watched_walk(transform.affine_inverse() * (_held_watch as Vector3))
 	if squeeze > 0.0:
@@ -570,6 +584,75 @@ func _pose_figure(anim: String, t: float, dist: float, clock_step := 0.0, jumped
 	# Update the props after the overlays so their grips stay with the visible hands.
 	for attachment: BoneAttachment3D in _attachments:
 		attachment.on_skeleton_update()
+
+## The bend's fold over the clip, `e` of the way: back, neck and head.
+func _fold(e: float) -> void:
+	_turn("Spine1", Vector3.RIGHT, 0.38 * e)
+	_turn("Spine2", Vector3.RIGHT, 0.40 * e)
+	_turn("Neck", Vector3.RIGHT, 0.18 * e)
+	_turn("Head", Vector3.RIGHT, 0.175 * e)
+
+## TP1: what his breath and his head do at `t` of the bend, from the host's own time and snapshots (client/temp_bent.gd).
+func _step_bent(t: float) -> void:
+	if _bent_rest == Vector2.INF:
+		_sample_clip(&"bend", _length(&"bend"))
+		_fold(1.0)
+		_bent_rest = _face_angles(_face_forward())
+	var f: NetClient.Frame = _host.last_frame if _host != null else null
+	var two := _host._bracket(_host_t) if f != null else []
+	var caught := []
+	if not two.is_empty() and int(two[0]["depth"]) == f.depth:
+		caught = Bent.caught_in(two[0])
+	if not caught.is_empty() and (caught[0] != _bent.victim or caught[1] != _bent.since):
+		_bent.begin(str(_plan.seed) if _plan != null else "", caught[0], caught[1], _bent_rest)
+	elif caught.is_empty() and _bent.since == -INF:
+		_bent.begin(str(_plan.seed) if _plan != null else "", "", 0.0, _bent_rest)
+	if not caught.is_empty():
+		for snap: Dictionary in _host._snaps:
+			if int(snap["depth"]) == f.depth and float(snap["ht"]) > _host_t - Bent.SPAN_S and float(snap["ht"]) <= _host_t:
+				_bent.note(snap, _plan)
+	_bent.step(t, _host_t)
+
+## Lays his breath and his head over the folded pose.
+func _pose_bent() -> void:
+	var from := _face_forward()
+	var rest := _face_angles(from)
+	var lift := _bent.breath
+	if lift > 0.0:
+		_turn("Spine", Vector3.RIGHT, -BREATH.x * lift)
+		_turn("Spine2", Vector3.RIGHT, -BREATH.y * lift)
+		_turn("Neck", Vector3.RIGHT, (BREATH.x + BREATH.y) * 0.7 * lift)
+		for side: String in ["Left", "Right"]:
+			var up := BREATH.z * lift * (1.0 if side == "Left" else -1.0)
+			_turn(side + "Shoulder", Vector3.BACK, up)
+			var all := Quaternion(Vector3.BACK, up) * Quaternion(Vector3.RIGHT, -(BREATH.x + BREATH.y) * lift)
+			_turn_by(side + "Arm", Quaternion.IDENTITY.slerp(all.inverse(), 1.0 - BREATH_ARMS))
+	var by := _bent.face - Vector3(_bent_rest.x, _bent_rest.y, 0.0)
+	if by.is_zero_approx():
+		return
+	var at := rest + Vector2(by.x, by.y)
+	var flat := at.normalized() * sin(at.length())
+	var turn := Quaternion(from, Vector3(flat.x, -cos(at.length()), flat.y).normalized())
+	if turn.get_angle() > BENT_MAX:
+		turn = Quaternion.IDENTITY.slerp(turn, BENT_MAX / turn.get_angle())
+	turn = Quaternion((turn * from).normalized(), by.z) * turn
+	var neck := Quaternion.IDENTITY.slerp(turn, BENT_NECK)
+	_turn_by("Neck", neck)
+	_turn_by("Head", turn * neck.inverse())
+
+## Which way his face points now, in his own space, and that as two angles from straight down (client/temp_bent.gd).
+func _face_forward() -> Vector3:
+	var axes := _model_basis()
+	var rest := _skel.get_bone_global_rest(int(_bones["Head"])).basis.orthonormalized().inverse() * (axes.inverse() * Vector3.BACK)
+	return (axes * (_pose_bone("Head").basis.orthonormalized() * rest)).normalized()
+
+static func _face_angles(way: Vector3) -> Vector2:
+	return Vector2(way.x, way.z).normalized() * acos(clampf(-way.y, -1.0, 1.0))
+
+## Turns a joint by a rotation given in his own space.
+func _turn_by(which: String, by: Quaternion) -> void:
+	var axes := _model_basis()
+	_spin(which, (axes.inverse() * Basis(by) * axes).get_rotation_quaternion())
 
 ## The imported rest, then one clip's authored sample at `at` seconds.
 func _sample_clip(clip: StringName, at: float) -> void:
@@ -638,7 +721,8 @@ func _build_model() -> void:
 	for idx in _skel.get_bone_count():
 		var full := _skel.get_bone_name(idx)
 		# Godot can sanitize the Mixamo namespace at import.
-		for short: String in ["Head", "Neck", "Spine1", "Spine2", "RightArm", "RightForeArm", "RightHand"]:
+		for short: String in ["Head", "Neck", "Spine", "Spine1", "Spine2", "LeftShoulder", "RightShoulder", "LeftArm", "RightArm",
+			"RightForeArm", "RightHand"]:
 			if full.ends_with(short):
 				_bones[short] = idx
 	for child: Node in _model.find_children("*", "BoneAttachment3D", true, false):

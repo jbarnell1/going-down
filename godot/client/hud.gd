@@ -591,7 +591,12 @@ static func ring_arc(left: float) -> PackedFloat64Array:
 	var top := -PI * 0.5
 	return PackedFloat64Array([top + TAU * (1.0 - f), top + TAU])
 
-## Down: the ring in the centre of the screen, draining (DR1: no words, no number), then the lines under it
+## Where the first of the two lines stands while you are down: low, so that whoever bends over you is seen, and only the
+## ring is in the middle (the owner wants it there). Never up into the ring on a small screen.
+func _down_y(px: float) -> float:
+	return maxf(floorf(size.y * 0.7), floorf(size.y * 0.5) + (RING_RADIUS + 10.0) * px)
+
+## Down: the ring in the centre of the screen, draining (DR1: no words, no number), then the lines far below it
 ## and, while a crewmate holds F beside you, their hold's bar.
 func _draw_down(px: float) -> void:
 	var red := Color("#ff7a6a")
@@ -602,7 +607,7 @@ func _draw_down(px: float) -> void:
 		var arc := ring_arc(down_left)
 		if arc[1] - arc[0] > 1e-4:
 			draw_arc(centre, r, arc[0], arc[1], maxi(2, ceili(64.0 * (arc[1] - arc[0]) / TAU)), red, RING_WIDTH * px, true)
-	var y := floorf(centre.y + r + 10 * px)
+	var y := _down_y(px)
 	for l: String in [down_line, down_line2]:
 		if l == "":
 			continue
@@ -1058,7 +1063,7 @@ func fixed_rects() -> Array[Rect2]:
 	if seek_note != "" and not black and prompt == "":
 		centred.call(seek_note, floorf(size.y * 0.66))
 	if down_head != "" and not black:
-		var y := floorf(floorf(size.y * 0.5) + RING_RADIUS * px + 10 * px)
+		var y := _down_y(px)
 		for l: String in [down_line, down_line2]:
 			if l != "":
 				centred.call(l, y)
@@ -1364,10 +1369,14 @@ func _subtitle_layout() -> Dictionary:
 			return out
 	# Above the prompts: under the high notes (the host's move line, at a fifth of the height).
 	var hi := size.y * 0.2 + 14.0 * _scale()
-	var above := band.position.y - gap
-	for sc: float in [nat, nat - 1.0, 1.0]:
-		if sc >= 1.0 and above - (n * 10 + 4) * sc >= hi:
-			return {"sc": sc, "w": w, "rows": n, "bottom": above, "below": false}
+	# While you are down also above the ring in the middle, if there is room (not for a long caption in a small window).
+	var above: Array[float] = [band.position.y - gap]
+	if down_head != "":
+		above.push_front(minf(above[0], size.y * 0.5 - (RING_RADIUS + RING_WIDTH) * _scale() - gap))
+	for foot in above:
+		for sc: float in [nat, nat - 1.0, 1.0]:
+			if sc >= 1.0 and foot - (n * 10 + 4) * sc >= hi:
+				return {"sc": sc, "w": w, "rows": n, "bottom": foot, "below": false}
 	out["sc"] = 1.0
 	return out
 
@@ -1387,7 +1396,7 @@ func prompt_band() -> Rect2:
 	if seek_note != "" and not black and prompt == "":
 		parts.append(Rect2(0.0, floorf(size.y * 0.66) - 3.0 * px, size.x, 13.0 * px))
 	if down_head != "" and not black:
-		var y := floorf(floorf(size.y * 0.5) + RING_RADIUS * px + 10 * px)
+		var y := _down_y(px)
 		for l: String in [down_line, down_line2]:
 			if l != "":
 				parts.append(Rect2(0.0, y - 3.0 * px, size.x, 16.0 * px))

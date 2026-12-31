@@ -732,6 +732,9 @@ func _downed_note(t: T, friends: int) -> void:
 		game.link.body = out
 		game.link.rc.place(out)
 		Frames._frames(game, 1)
+	if friends > 0:   # by the lift, still and out of his reach: caught as well, nobody would be left to help, and no note
+		var lift: Dictionary = game.link.plan_dict["car"]
+		game.link.rc.test_standin(Move.Body.make(float(lift["doorX"]) - float(lift["inX"]) * 0.8, float(lift["doorZ"]) - float(lift["inZ"]) * 0.8, 0, 0.0), 0.0, false)
 	host.state.garden.keeper.body = Move.Body.make(game.link.body.x + 1.2, game.link.body.z, 0, 0.0)
 	game._send_emote("button")   # within his reach
 	Frames._frames(game, 1)
@@ -754,6 +757,10 @@ func _downed_note(t: T, friends: int) -> void:
 	t.check(picture >= 40, "the catch has the picture (%d frames)" % picture)
 	t.eq(early, {}, "with no note over it")
 	if friends > 0:
+		var up := true
+		for p: Variant in host.state.players:
+			up = up and (str(p.id) == str(game.link.my_id()) or str(p.status) == "ok")
+		t.check(up, "the friend is still on their feet")
 		t.check(ring and first.begins_with("DOWN. "), "the note comes with the downed view: \"%s\"" % first)
 	else:
 		t.check(ring and game.hud.down_line == "NOBODY IS LEFT TO HELP YOU UP" and first == "", "alone: \"%s\", and no note: \"%s\"" % [game.hud.down_line, first])

@@ -99,6 +99,25 @@ func test_no_caption_covers_a_prompt_at_any_size(t: T) -> void:
 	t.note("%d of %d captions moved above the prompts" % [moved, checked])
 	hud.free()
 
+## Down: only the ring is in the middle, where the owner wants it; the words stand low, off whoever bends over you, and
+## neither they nor a caption lie on the ring (under 720 lines a long caption has no other place).
+func test_down_the_words_stand_low_and_the_ring_is_clear(t: T) -> void:
+	var hud: Node = HudView.new()
+	for wh: Vector2 in SIZES:
+		hud.size = wh
+		_set_prompts(hud, 4, "")
+		hud.subtitle = ""
+		var px: float = hud._scale()
+		var r: float = (HudView.RING_RADIUS + HudView.RING_WIDTH) * px
+		var ring := Rect2(wh * 0.5 - Vector2(r, r), Vector2(r, r) * 2.0)
+		var top: float = hud._down_y(px) - 3.0 * px
+		t.check(top >= ring.end.y and top >= wh.y * 0.65, "at %s the words begin at %.0f, the ring ends at %.0f" % [wh, top, ring.end.y])
+		t.check(hud._down_y(px) + 26.0 * px < wh.y - 21.0 * px, "at %s the words end above the slots" % wh)
+		for c: String in _captions():
+			hud.subtitle = c
+			t.check(wh.y < 720.0 or not hud.subtitle_rect().intersects(ring), "at %s no caption over the ring: %s" % [wh, c.left(24)])
+	hud.free()
+
 func test_the_prompt_never_moves_for_a_caption(t: T) -> void:
 	var hud: Node = HudView.new()
 	for wh: Vector2 in SIZES:
