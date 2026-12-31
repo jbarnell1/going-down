@@ -13,6 +13,8 @@
 #                               the one watcher it walks at while it needs two, or null. Call before
 #                               show_pose. Walking, its head turns to them and the stapler comes up to face
 #                               height. Never while it is held (the frame gives no watcher then).
+#   host_clicks(client)         the host's clicks that are due by the host time this frame is drawn at (net/client.gd).
+#                               Call before show_pose, which sounds them.
 #   reset()
 #
 # The pose-hold rule (a Stillness resident): what is drawn is a pure function of the pose and of the
@@ -22,9 +24,12 @@
 # blend between) follows its pace over the last few tenths of a metre, and a change of what it does fades in
 # over CARRY_S of its own clock; neither moves while the pose is held (PT4, tests/test_temp_motion.gd).
 #
-# The stapler: one click per 1.2 m walked, and one each time its own clock passes a multiple of 4 s
-# while it stands (the clock stops while it is held, so a watched Temp is silent). Heard at its hand
-# out to 30 m, quieter and duller through walls. Its own player; the click is one of the owner's four
+# The stapler: the host says when it clicks (sim/entity.gd _stapler: one per 1.2 m walked, one every 4 s standing, none
+# while a look holds it), and every screen sounds that click when it draws that host time (TL1; before, each counted
+# the metres it had drawn itself, and two players could hear the same step 0.3 s apart). The hand closes on it and, on
+# the Annex, the light sags (client/annex_sag.gd). A click learnt later than CLICK_STALE_S is neither heard nor seen.
+# The floor has one Temp, so the event need not say whose it is.
+# It is heard at its hand out to 30 m, quieter and duller through walls. Its own player; the click is one of the owner's four
 # recorded staples (assets/sfx/annex/staple_*.ogg, dealt in turn, never the same twice running), or the
 # one made here when they are missing; on the "Entity" bus when the bus layout has one, otherwise on
 # "Sfx". Its shuffling steps on the carpet (annex/temp_steps.ogg) are heard only within STEPS_RANGE while
@@ -38,9 +43,14 @@ const Floor = preload("res://sim/floor.gd")
 const Sight = preload("res://sim/sight.gd")
 const Move = preload("res://sim/move.gd")
 const AnnexView = preload("res://client/annex_view.gd")
+const Sag = preload("res://client/annex_sag.gd")
+const NetClient = preload("res://net/client.gd")
 
-const CLICK_STEP := 1.2         # metres walked per click
-const STAND_CLICK := 4.0        # seconds of its own clock per click while standing
+const CLICK_STEP := 1.2         # metres walked per click (the host's rule: Entity's click_step)
+const STAND_CLICK := 4.0        # seconds of standing per click (the host's rule: click_wait)
+## How late a click may be learnt and still sound: under the shortest time between two, so a bunch that comes at once
+## after a gap in the line is never a burst.
+const CLICK_STALE_S := 0.25
 const HEAR_RANGE := 30.0
 const MUFFLED_GAIN := 0.45      # through a wall (Entity.MUFFLED_GAIN)
 const CLICK_DB := 3.0           # the made-in-code click
@@ -107,7 +117,7 @@ var picked := -1
 ## The face picture that went in (decoded from what the player sent, or the blank face), and the page made from it.
 var face_source: Image = null
 var paper_image: Image = null
-## Every click so far (tests): {why: "walk"|"stand", gain, muffled, at}.
+## Every click so far (tests): {why: "walk"|"wait", gain, muffled, at}.
 var clicks: Array[Dictionary] = []
 ## Tests only: advance the walk on the local clock, as a broken view would (the pose-hold check must catch it).
 var break_walk_while_seen := false
@@ -157,9 +167,20 @@ var _rng := RandomNumberGenerator.new()
 var _dist := 0.0                # metres the drawn pose has walked
 var _last := Vector3.INF
 var _last_pose: Variant = null
-var _walk_k := 0
-var _stand_k := -1
 var _last_us := 0
+## The host's clicks (host_clicks): whose they are, how many of its events were read, the host times of its clicks, from
+## when on every one of them is known, the host time drawn, whether the lamps are on in it, and the clicks this frame owes.
+var _host: NetClient = null
+var _host_read := 0
+var _times: Array[float] = []
+var _known := INF
+var _host_t := -INF
+var _lamps_on := true
+var _due: Array[Dictionary] = []
+var _sag: Sag = null
+## Where the last click fell on the drawn walk and on its own clock: the hand closes from there.
+var _squeeze_dist := -INF
+var _squeeze_t := -INF
 
 func _init() -> void:
 	_paper_mat = _shade(PAPER_LIGHT)
@@ -210,8 +231,11 @@ func reset() -> void:
 	_held_watch = null
 	_last = Vector3.INF
 	_last_pose = null
-	_walk_k = 0
-	_stand_k = -1
+	_due.clear()
+	_squeeze_dist = -INF
+	_squeeze_t = -INF
+	if _sag != null:
+		_sag.clear()
 	drawn = null
 	watched_at = null
 	visible = false
@@ -242,6 +266,7 @@ static func _shade(self_light: float) -> ShaderMaterial:
 func set_floor(plan: Floor.FloorPlan, lv: Level = null) -> void:
 	_plan = plan
 	set_wear(ResidentWear.enter(plan))
+	_sag = null
 	if lv != null:
 		var mats: Array[ShaderMaterial] = _body_mats + ([_paper_mat] as Array[ShaderMaterial])
 		if _worn_mat != null:
@@ -249,6 +274,7 @@ func set_floor(plan: Floor.FloorPlan, lv: Level = null) -> void:
 		for m: ShaderMaterial in mats:
 			m.shader = load("res://client/annex_shade.gdshader")   # PZ2: a floor with the breakers put its own in
 			lv.panels.append({"mat": m, "dead": false, "k": 1.0})
+		_sag = Sag.begin(lv, plan, mats)
 
 ## WEAR5: how far gone it looks (client/resident_wear.gd: 0 as it always was, 1, 2), by the floor's depth alone. The page
 ## it wears stays the crew's (set_crew): the worn figure's own torn page is drawn with the same material.
@@ -296,6 +322,59 @@ static func pick_index(seed: String, count: int) -> int:
 static func blank_face() -> Image:
 	return CrewView.default_face().get_image()
 
+# --- the host's clicks ---------------------------------------------------------------------------
+
+## Takes the clicks `client`'s host said up to the time its last frame was drawn at. Each is given once.
+func host_clicks(client: NetClient) -> void:
+	_due.clear()
+	var f: NetClient.Frame = client.last_frame if client != null else null
+	if f == null:
+		return
+	if client != _host:
+		_host = client
+		_host_read = 0
+		_times.clear()
+		_known = -INF if client.first_event == 1 else INF
+	_host_t = f.render_time
+	if _sag != null and not is_instance_valid(_sag.lv):
+		_sag = null
+	_lamps_on = not f.dark and (_sag == null or (_sag.lv._level >= 0.999 and _sag.lv._emergency <= 0.0))
+	while _host_read < client.events.size():
+		var e: Dictionary = client.events[_host_read]
+		var t := float(e.get("t", -INF))
+		if e.get("type") == "click":
+			if t > _host_t + 1e-4:
+				break
+			_times.append(t)
+			if _times.size() > 128:
+				_times = _times.slice(64)
+				_known = maxf(_known, _times[0])
+			if _host_t - t <= CLICK_STALE_S:
+				_due.append({"t": t, "why": str(e.get("why", "walk")), "dips": Sag.makes_dip(_times, _times.size() - 1, minf(_known, t))})
+		if _known == INF and t > -INF:
+			_known = t
+		_host_read += 1
+
+## The light of a click just heard: where the host had it then, which every client has in the same snapshots.
+func _light_of(c: Dictionary) -> void:
+	if _sag == null or not bool(c["dips"]) or not _lamps_on or float(clicks[-1]["gain"]) <= 0.0:
+		return
+	var t := float(c["t"])
+	var two := _host._bracket(t)
+	if two.is_empty() or int(two[0]["depth"]) != _host.last_frame.depth:
+		return
+	var a: Dictionary = two[0]["orderly"]
+	var b: Dictionary = two[1]["orderly"]
+	if not a.has("level") or not b.has("level"):
+		return
+	var k: float = two[2]
+	var at := Vector3(float(a["x"]), 0.0, float(a["z"]))
+	if a["level"] == b["level"]:
+		at = at.lerp(Vector3(float(b["x"]), 0.0, float(b["z"])), k)
+	# Never before its own sound: a floor's first staple waits for the hum to step back.
+	var late := FIRST_LEAD if _staple_in >= 0.0 else 0.0
+	_sag.dip(t + late, at, int(a["level"]), late)
+
 # --- drawing ------------------------------------------------------------------------------------
 
 ## pose: {x, y, z, level, yaw, anim, animTime} or null; show: may it be drawn this frame.
@@ -307,6 +386,9 @@ func show_pose(pose: Variant, show: bool) -> void:
 		_carry_left = 0.0
 		if _steps != null and _steps.playing:
 			_steps.stop()
+		_due.clear()
+		if _sag != null:
+			_sag.clear()
 		return
 	var pd: Dictionary = pose
 	var p := Vector3(float(pd["x"]), float(pd["y"]), float(pd["z"]))
@@ -364,28 +446,24 @@ func show_pose(pose: Variant, show: bool) -> void:
 		else:
 			_chase_w = move_toward(_chase_w, 1.0 if _fast else 0.0, step / BLEND_M)
 		_gait_phase = fposmod(_gait_phase + step / lerpf(WALK_CYCLE, CHASE_CYCLE, _chase_w), 1.0)
-	# The clicks: per 1.2 m walked; standing, each 4 s of its own clock (stopped while held).
-	var k := floori(_dist / CLICK_STEP)
-	var click_reason := "walk" if k > _walk_k else ""
-	_walk_k = k
-	if anim == "idle" and step == 0.0:
-		if not held:
-			var sk := floori(t / STAND_CLICK)
-			if _stand_k >= 0 and sk > _stand_k:
-				click_reason = "stand"
-			_stand_k = sk
-	else:
-		_stand_k = -1
+	# The hand closes from where the click falls. A held pose keeps the hand it has.
+	if not _due.is_empty() and not held:
+		_squeeze_dist = _dist
+		_squeeze_t = t
 	# A click must follow the posed hand even when the listener cannot see the Temp.
-	if show or click_reason != "":
+	if show or not _due.is_empty():
 		position = p
 		rotation = Vector3(0, float(pd["yaw"]) + PI, 0)
 		_pose_figure(anim, t, _dist, clock_step, jumped)
 		_posed_last = true
 	else:
 		_posed_last = false
-	if click_reason != "":
-		_click(click_reason, _stapler.global_position)
+	for c in _due:
+		_click(str(c["why"]), _stapler.global_position)
+		_light_of(c)
+	_due.clear()
+	if _sag != null:
+		_sag.show(_host_t, _lamps_on)
 	_shuffle(p, step)
 	visible = show
 	if show:
@@ -431,7 +509,7 @@ func _pose_figure(anim: String, t: float, dist: float, clock_step := 0.0, jumped
 			at = _gait_phase * _length(clip)
 			other = &"walk" if clip == &"chase" else &"chase"
 			other_w = 1.0 - _chase_w if clip == &"chase" else _chase_w
-			squeeze = _pulse(fposmod(dist, CLICK_STEP) / SQUEEZE_M)
+			squeeze = _pulse((dist - _squeeze_dist) / SQUEEZE_M)
 		"reach":
 			clip = &"reach"
 			at = clampf(t / Entity.WIND_UP_TIME, 0.0, 1.0) * _length(clip)
@@ -445,7 +523,7 @@ func _pose_figure(anim: String, t: float, dist: float, clock_step := 0.0, jumped
 			if at >= idle_len:
 				clip = &"look"
 				at -= idle_len
-			squeeze = _pulse(fposmod(t, STAND_CLICK) / SQUEEZE_S)
+			squeeze = _pulse((t - _squeeze_t) / SQUEEZE_S)
 	# Restore unkeyed joints too: every pose starts with the imported rest and the authored sample.
 	var mix_rot: Array[Quaternion] = []
 	var mix_pos: Array[Vector3] = []
@@ -660,6 +738,9 @@ var _staple_in := -1.0
 var _room := RoomDip.new("AnnexRoom")
 
 func _process(delta: float) -> void:
+	# Nobody shows its pose any more (another place, a scene over the picture): no dip stays half way.
+	if _sag != null and _sag.amount > 0.0 and Time.get_ticks_usec() - _last_us > 200000:
+		_sag.clear()
 	if not _staple_heard:
 		return
 	_room.step(delta)
@@ -669,6 +750,8 @@ func _process(delta: float) -> void:
 			_player.play()
 
 func _exit_tree() -> void:
+	if _sag != null:
+		_sag.clear()
 	_room.leave()
 
 ## Its shuffle on the carpet: on while the drawn pose walks (and a moment after), only within

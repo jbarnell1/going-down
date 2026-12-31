@@ -63,6 +63,14 @@ uniform vec3 desk_out[2];
 uniform vec3 desk_tint[2];   // linear light, one a desk
 uniform float desk_reach = 0.9;
 
+// TL1: the light sagging for a moment where the resident is (client/annex_sag.gd, which sets all of this): how deep it is
+// now (`sag`, 0 almost always: then the picture is what it was), what it takes of each colour at the deepest, and how far
+// it goes at each cell's corners (nw, ne, se, sw). What glows by itself, and a desk's own lamp, are not in it.
+uniform float sag = 0.0;
+uniform vec3 sag_take = vec3(0.0);
+uniform vec2 sag_size = vec2(1.0);
+uniform sampler2D sag_field : filter_nearest, repeat_disable, hint_default_black;
+
 varying vec3 wpos;
 varying vec3 wnorm;
 
@@ -90,6 +98,23 @@ float in_cut(vec3 p) {
 	return k * step(cut_y.x, p.y) * step(p.y, cut_y.y);
 }
 #endif
+
+vec3 sag_left() {
+	float storey = clamp(floor((wpos.y + wnorm.y * 0.05) / 3.2), 0.0, 1.0);
+	// An upright face belongs to the cell it looks into.
+	vec2 q = (wpos.xz + wnorm.xz * 0.03) * 0.5;
+	vec2 cell = floor(q);
+	if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= sag_size.x || cell.y >= sag_size.y) {
+		return vec3(1.0);
+	}
+	vec4 k = texelFetch(sag_field, ivec2(cell) + ivec2(int(storey * sag_size.x), 0), 0);
+	vec2 f = q - cell;
+	float here = mix(mix(k.r, k.g, f.x), mix(k.a, k.b, f.x), f.y);
+#ifdef BREAKERS
+	here *= 1.0 - in_cut(wpos + wnorm * 0.01);
+#endif
+	return 1.0 - sag_take * sag * here;
+}
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -468,6 +493,9 @@ void fragment() {
 	}
 	if (shade_part > 0 && glow < 0.02) {
 		c = annex_shade(c);
+	}
+	if (sag > 0.0 && glow < 0.02) {
+		c *= sag_left();
 	}
 	ALBEDO = c;
 	ROUGHNESS = 0.9;

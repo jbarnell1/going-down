@@ -239,7 +239,7 @@ func _rigger_takes(game: Node) -> void:
 
 ## The pictures of a catch from its first frame on, for `ms`: what covered it, the scene's parts and how far the view went.
 func _watch_catch(game: Node, ms: int) -> Dictionary:
-	var o := {"frames": 0, "covered": 0, "worded": 0, "back": 0, "bundle": 0, "phases": [], "far": 0.0, "left": 0, "hand": 0, "said": ""}
+	var o := {"frames": 0, "covered": 0, "worded": 0, "back": 0, "bundle": 0, "phases": [], "far": 0.0, "left": 0, "grab": 0, "hand": 0, "said": ""}
 	var from: Vector3 = game.cam.global_position
 	for i in 900:
 		Frames._frames(game, 1)
@@ -263,8 +263,10 @@ func _watch_catch(game: Node, ms: int) -> Dictionary:
 		var view: Object = game._ward_floor.view
 		if view.carried != null and view.carried.visible:
 			o.bundle += 1
-		if web.phase == "grab" and view.hand.visible:
-			o.hand += 1
+		if web.phase == "grab":
+			o.grab += 1
+			if view.hand.visible:
+				o.hand += 1
 		var gone: float = game.cam.global_position.distance_to(from)
 		if gone < o.far - 0.05:
 			o.back += 1
@@ -273,7 +275,8 @@ func _watch_catch(game: Node, ms: int) -> Dictionary:
 
 func _check_catch(t: T, o: Dictionary, who: String) -> void:
 	t.check(o.frames > 60 and o.covered == 0, "%s: no black and no static over it (%s)" % [who, o])
-	t.check(o.phases.slice(0, 2) == ["grab", "pull"] and o.hand > 10, "%s: his hand first, then the pull" % who)
+	# Every frame drawn of the grab, not a number of them: it lasts 0.35 s of real time, and a busy PC draws only a few.
+	t.check(o.phases.slice(0, 2) == ["grab", "pull"] and o.hand > 0 and o.hand >= o.grab - 1, "%s: his hand first, then the pull (%d of %d frames)" % [who, o.hand, o.grab])
 	t.check(o.far > 2.0 and o.back == 0, "%s: drawn away along his arm, and never back to where they stood" % who)
 	t.check(o.worded == 0 and o.bundle == 0, "%s: no words and no wrapped bundle before their eyes" % who)
 

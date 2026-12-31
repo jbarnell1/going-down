@@ -3510,6 +3510,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	if orderly is OrderlyView:
 		var room_client := link.client()
 		(orderly as OrderlyView).bellydance_on_catch = room_client != null and room_client.catch_dance_enabled()
+	if orderly is TempView: (orderly as TempView).host_clicks(link.client())   # TL1: the host says when the stapler clicks
 	orderly.call(&"show_pose", o.get("pose"), bool(o.get("visible", false)) and not _noise_on() and not _no_resident)
 	_mark("pose")
 	var seen := bool(o.get("seeing", false)) and _resident_kind != "minder"
