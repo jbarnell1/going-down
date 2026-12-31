@@ -430,7 +430,7 @@ func test_no_other_place_gets_it(t: T) -> void:
 		var lv: Level = o[1]
 		t.check(_flush_meshes(lv).is_empty() and not lv.has_meta(&"floor_dressing"), "%s: no floor dressing drawn" % o[0])
 		var n := lv.get_child_count()
-		var got := Flush.build(lv)
+		var got := await Flush.build(lv)
 		t.check(got.is_empty() and lv.get_child_count() == n, "%s: asked to dress it, it adds nothing" % o[0])
 		lv.free()
 

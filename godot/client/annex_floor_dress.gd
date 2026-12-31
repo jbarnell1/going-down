@@ -16,8 +16,9 @@
 # Nothing here is a rule and nothing can be walked into, climbed or hidden behind: the paint is the wall's own picture;
 # the grids lie flat 2 mm under their panels; the clocks are flat discs 1.2 cm off a wall face, 1.74 to 2.26 m up
 # (over the band where the resident's notes go, under the LIFT signs); the sprinklers stand at most SPRINKLER_DROP
-# under the ceiling. No collision, no light, no shadow. The floor is left alone on purpose: it is the crew's, for their
-# marks, and the trapdoor's tell in the Annex is the one carpet tile that looks wrong.
+# under the ceiling. No collision, no light, no shadow. Nothing is laid on the floor on purpose: it is the crew's, for
+# their marks, and the trapdoor's tell in the Annex is the one carpet tile that looks wrong. (The carpet's own shade and
+# its trodden ways, client/annex_shade.gd, are the same in every cell of a make and never step at a cell's border.)
 #
 # Kept clear of the floor's dangers (keep_clear(), called by client/dangers/dangers_view.gd when a record first shows,
 # with the zones danger_zones() makes): the clocks and sprinklers are drawn again without any inside a danger's zone.

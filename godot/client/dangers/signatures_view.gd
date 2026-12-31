@@ -45,15 +45,34 @@ const TOP := 0.76
 const HEAD := Vector3(0.12, TOP + 0.30, 0.365)
 const HEAD_FALLS := 0.105
 const BULB := Vector3(-0.30, TOP + 0.415, 0.24)
-const LAMP_ON := Color(1.0, 0.80, 0.46)
+## A cold task light: the only light on the floor that is not the ceiling's yellow.
+## The colour of a desk's light, one for each state, on either desk: every lit thing of the desk (bulb, glow, pool, gauge, glass
+## on both faces, what it throws on wall and desk) takes its own from this one. Cool and dim until the host says it is warm.
+const LIT_IDLE := Color(0.58, 0.82, 1.0)
+const LIT_WARMING := Color(0.58, 0.82, 1.0)
+const LIT_WARM := Color(1.0, 0.66, 0.26)
+## How brightly a lamp burns that waits (cold: only bulb and glass show it), and desk ONE's, which has nothing to warm.
+const IDLE_COLD := 0.15
+const IDLE_ONE := 0.6
+## How much paler than that light the bulb with its glow and gauge are, and the glass.
+const BULB_PALE := 0.25
+const GLASS_PALE := 0.30
 const LAMP_OFF := Color(0.20, 0.19, 0.16)
 const PANE := Vector2(0.86, 0.54)
 const PANE_AT := Vector3(0.0, 1.78, 0.012)
 const GLASS := Color(0.40, 0.45, 0.40)
-const GLASS_LIT := Color(1.0, 0.86, 0.54)
 ## A warming lamp comes up to this; the rest at once when the desk is warm.
 const WARMING_MOST := 0.6
 const WARMING_LEAST := 0.2
+## How brightly a full lamp shines on its own desk and on the wall behind it (client/annex_shade.gdshader desk_lamp, in the
+## materials there: no light of the engine's), and how far (m). It ends on the desk: no hall's carpet shows it.
+const THROW := 1.15
+const THROW_REACH := 0.95
+## How wide the pool on the desk lies, of its full width: from cold to nearly warm, and all of it at once when it is warm.
+const POOL_FROM := 0.35
+const POOL_TO := 0.62
+## The gauge is a thin line while it fills and a thick full bar when the desk is warm.
+const GAUGE_THIN := 0.45
 const INK := Color(0.10, 0.10, 0.12)
 const RED := Color(0.62, 0.10, 0.07)
 const PAPER := Color("#d8cf9e")
@@ -85,8 +104,12 @@ var former: Former = null
 ## On the strip: how much must be wet yet when the wait at a cold desk 2 begins. And that desk's gauge, how warm it is.
 var notch: MeshInstance3D = null
 var gauge: MeshInstance3D = null
+## Over the strip's place once signed ink has dried: hatching, so that dry is a pattern and not only the lack of a colour.
+var dried: MeshInstance3D = null
 ## Tests: how lit the lamp is, how much of the strip is wet (both 0 to 1), whose hands the form is drawn in.
 var lamp_up := 0.0
+## The state its lamp was last coloured for.
+var lit_state := ""
 var wet := 0.0
 var held_by := ""
 var fell_at := -100.0
@@ -94,6 +117,8 @@ var _hand_on := -1.0
 ## F is down on a stamp at desk 2 that the host has begun, the ink wet as it did (asked_of); until the host would end it (_stamping).
 var _stamps := false
 var _level: Variant = null
+## The materials of this desk's own pieces, which its lamp shines on.
+var _own: Array[ShaderMaterial] = []
 var _lower := false
 
 func build(rec: Dictionary, ctx: Dictionary) -> void:
@@ -110,6 +135,7 @@ func build(rec: Dictionary, ctx: Dictionary) -> void:
 			_build_desk(ctx)
 	if part != "form":
 		_clear_wall(rec)
+		_shade_floor(rec)
 	if part == "one" and ctx.get("plan") is Floor.FloorPlan and base != null:
 		former = Former.new()
 		former.top_level = true
@@ -154,7 +180,7 @@ func _build_desk(ctx: Dictionary) -> void:
 	_sign(part, words, Vector3(0.20, 1.34, 0.012))
 	if part == "two":
 		_bar(GAUGE + Vector2(0.02, 0.02), GAUGE_AT, INK)
-		gauge = _bar(GAUGE, GAUGE_AT + Vector3(0, 0, 0.002), LAMP_ON)
+		gauge = _bar(GAUGE, GAUGE_AT + Vector3(0, 0, 0.002), LIT_WARMING.lerp(Color.WHITE, BULB_PALE))
 	_pane(PANE_AT, false)
 	if _behind(ctx.get("plan")):
 		_pane(Vector3(PANE_AT.x, PANE_AT.y, -2.0 * Bay.FACE - PANE_AT.z), true)
@@ -177,6 +203,10 @@ func _build_form(rec: Dictionary) -> void:
 	notch = _quad(Vector2(0.005, STRIP.y + 0.014), Vector3(0, 0.0120, STRIP_Z))
 	notch.material_override = _plain(null)
 	(notch.material_override as StandardMaterial3D).albedo_color = RED
+	dried = _quad(STRIP, Vector3(0, 0.0112, STRIP_Z))
+	dried.material_override = _plain(hatched())
+	(dried.material_override as StandardMaterial3D).texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	dried.visible = false
 	_written(rec)
 
 ## A plain bar on the wall.
@@ -232,6 +262,8 @@ func _piece(what: String) -> MeshInstance3D:
 	else:
 		m = Level.prop_material(Color.WHITE, made[1])
 	mi.material_override = m
+	if part != "form" and m.shader != null and (_level is Level) and (_level as Level).has_meta(&"annex"):
+		_own.append(m)
 	_ours(mi)
 	return mi
 
@@ -288,6 +320,18 @@ func _readable(mi: MeshInstance3D, bright: float) -> void:
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mi.material_override = m
 
+static var _hatch: ImageTexture = null
+static func hatched() -> ImageTexture:
+	if _hatch != null:
+		return _hatch
+	var img := Image.create(54, 11, true, Image.FORMAT_RGBA8)
+	for y in 11:
+		for x in 54:
+			img.set_pixel(x, y, INK if (x + y) % 6 < 2 else STRIP_DRY)
+	img.generate_mipmaps()
+	_hatch = ImageTexture.create_from_image(img)
+	return _hatch
+
 static var _wire: ImageTexture = null
 ## Frosted glass with a net of wire in it, in a steel frame.
 static func wired() -> ImageTexture:
@@ -298,13 +342,28 @@ static func wired() -> ImageTexture:
 	var img := Image.create(w, h, true, Image.FORMAT_RGBA8)
 	for y in h:
 		for x in w:
-			var c := 0.80 + 0.07 * sin(x * 0.9 + sin(y * 0.7) * 1.7) * sin(y * 1.1 + sin(x * 0.4))
-			if (x + y) % 14 == 0 or posmod(x - y, 14) == 0:
-				c *= 0.50
 			var edge := mini(mini(x, w - 1 - x), mini(y, h - 1 - y))
+			# The frost: a coarse grain and a fine one.
+			var c := 0.86 + 0.07 * sin(x * 0.9 + sin(y * 0.7) * 1.7) * sin(y * 1.1 + sin(x * 0.4)) + 0.05 * sin(x * 0.21 + 1.3 * sin(y * 0.17)) * sin(y * 0.27)
+			# The wire, with the glint of the glass closed round it on its upper side.
+			if (x + y) % 18 < 2 or posmod(x - y, 18) < 2:
+				c *= 0.36
+			elif (x + y) % 18 == 17 or posmod(x - y, 18) == 2:
+				c = minf(c * 1.16, 1.0)
+			# Years of dirt where no cloth gets, thickest in the corners and along the foot.
+			var side := float(mini(x, w - 1 - x) - 7)
+			var up := float(mini(y, (h - 1 - y) * 2 / 3) - 7)
+			var clean := clampf(side / 13.0, 0.0, 1.0) * clampf(up / 11.0, 0.0, 1.0)
+			clean = clampf(clean + 0.13 * sin(x * 0.53) * sin(y * 0.47 + x * 0.11), 0.0, 1.0)
+			c *= lerpf(0.55, 1.0, sqrt(clean))
+			var col := Color(c, c, c).lerp(Color(c, c * 0.93, c * 0.78), 1.0 - clean)
+			# The steel round it: a lit upper edge, a dark seam at the glass.
 			if edge < 7:
 				c = 0.20 + 0.03 * float(edge)
-			img.set_pixel(x, y, Color(c, c, c))
+				if edge == 6:
+					c = 0.07
+				col = Color(c, c, c)
+			img.set_pixel(x, y, col)
 	img.generate_mipmaps()
 	_wire = ImageTexture.create_from_image(img)
 	return _wire
@@ -321,6 +380,18 @@ func _pane(at: Vector3, turned: bool) -> void:
 	_ours(mi)
 	add_child(mi)
 	panes.append(mi)
+
+## The even light's shade under it, as the furniture has (client/annex_shade.gd).
+func _shade_floor(rec: Dictionary) -> void:
+	if not _level is Level or not (_level as Level).has_meta(&"annex"):
+		return
+	var shade: RefCounted = ((_level as Level).get_meta(&"annex") as RefCounted).get("shade")
+	if shade == null:
+		return
+	var size := Vector2(0.60, 0.40) if part == "blot" else Vector2(1.20, 0.62)
+	var xf := Transform3D(Basis(Vector3.UP, float(rec["yaw"])), Vector3(float(rec["x"]), 0.0, float(rec["z"])))
+	var box := (xf * AABB(Vector3(-size.x * 0.5, 0.0, 0.0), Vector3(size.x, 0.1, size.y))).abs()
+	shade.call("stand", _level, int(rec["level"]), Rect2i(roundi(box.position.x * 100.0), roundi(box.position.z * 100.0), roundi(box.size.x * 100.0), roundi(box.size.z * 100.0)))
 
 ## What hangs where this stands, or behind it where the pane is, comes down (client/dangers/breakers_view.gd).
 func _clear_wall(rec: Dictionary) -> void:
@@ -400,16 +471,58 @@ func frame(rec: Dictionary, ht: float, _delta: float) -> void:
 			gauge.visible = full > 0.0
 			gauge.scale.x = maxf(full, 0.001)
 			gauge.position.x = GAUGE_AT.x - GAUGE.x * 0.5 * (1.0 - full)
+			gauge.scale.y = 1.0 if str(rec["state"]) == "warm" else GAUGE_THIN
 		var up := lamp_of(rec, ht)
-		if up != lamp_up or panes[0].get_meta(&"lit", -1.0) != up:
+		var state := str(rec["state"])
+		if up != lamp_up or lit_state != state:
+			lit_state = state
 			lamp_up = up
-			(bulb.material_override as StandardMaterial3D).albedo_color = LAMP_OFF.lerp(LAMP_ON * 1.5, up)
+			var lit := lit_of(state)
+			var burn := burn_of(state, up)
+			var pale := lit.lerp(Color.WHITE, BULB_PALE)
+			if gauge != null:
+				(gauge.material_override as StandardMaterial3D).albedo_color = pale
+			(bulb.material_override as StandardMaterial3D).albedo_color = LAMP_OFF.lerp(pale * 1.5, burn)
 			for mi: MeshInstance3D in [glow, pool]:
 				mi.visible = up > 0.0
-				(mi.material_override as StandardMaterial3D).albedo_color = Color(LAMP_ON, up * (0.85 if mi == glow else 0.5))
+				(mi.material_override as StandardMaterial3D).albedo_color = Color(pale, burn * (0.85 if mi == glow else 0.5))
+			pool.scale = Vector3.ONE * (1.0 if up >= 1.0 else remap(up, WARMING_LEAST, WARMING_MOST, POOL_FROM, POOL_TO))
+			_shine(burn if up > 0.0 else 0.0, lit)
 			for p in panes:
-				(p.material_override as StandardMaterial3D).albedo_color = GLASS.lerp(GLASS_LIT * 1.15, up)
-				p.set_meta(&"lit", up)
+				(p.material_override as StandardMaterial3D).albedo_color = GLASS.lerp(lit.lerp(Color.WHITE, GLASS_PALE) * 1.15, burn)
+
+## The colour of a lamp and how brightly it burns: by the host's own word for the desk, never by a clock of this screen.
+static func lit_of(state: String) -> Color:
+	return LIT_WARM if state == "warm" else (LIT_WARMING if state == "warming" else LIT_IDLE)
+
+static func burn_of(state: String, up: float) -> float:
+	return IDLE_COLD if state == "cold" else (IDLE_ONE if state == "one" else up)
+
+## The lamp on what stands under it: this desk's own pieces and the wall it is against, whose far face it does not reach.
+func _shine(burn: float, lit: Color) -> void:
+	if _own.is_empty():
+		return
+	var v: RefCounted = (_level as Level).get_meta(&"annex")
+	var which := 0 if part == "one" else 1
+	var at := transform * BULB
+	var mats: Array[ShaderMaterial] = _own.duplicate()
+	mats.append(v.get("mat_wall"))
+	for m in mats:
+		var lamps: Variant = m.get_shader_parameter("desk_lamp")
+		var now := PackedVector4Array([Vector4.ZERO, Vector4.ZERO]) if lamps == null else PackedVector4Array(lamps)
+		now[which] = Vector4(at.x, at.y, at.z, burn * THROW)
+		m.set_shader_parameter("desk_lamp", now)
+		var outs: Variant = m.get_shader_parameter("desk_out")
+		var out := PackedVector3Array([Vector3.ZERO, Vector3.ZERO]) if outs == null else PackedVector3Array(outs)
+		out[which] = Vector3(transform.basis.z.x, transform.basis.z.z, BULB.z + Bay.FACE)
+		m.set_shader_parameter("desk_out", out)
+		# Each desk has its own: one may be warm while the other is not.
+		var tints: Variant = m.get_shader_parameter("desk_tint")
+		var tint := PackedVector3Array([Vector3.ZERO, Vector3.ZERO]) if tints == null else PackedVector3Array(tints)
+		var c := lit.srgb_to_linear()
+		tint[which] = Vector3(c.r, c.g, c.b)
+		m.set_shader_parameter("desk_tint", tint)
+		m.set_shader_parameter("desk_reach", THROW_REACH)
 
 ## The form where the host has it: in its tray, on the floor, filed on desk TWO, or in the hands that carry it.
 func _place_form(rec: Dictionary, ht: float) -> void:
@@ -421,6 +534,7 @@ func _place_form(rec: Dictionary, ht: float) -> void:
 	strip.position.x = -STRIP.x * 0.5 * (1.0 - wet)
 	var two: Dictionary = Rules.parts_of((base.get("block") as Dictionary).get("r", [])).get("two", {}) if base != null else {}
 	var need := clampf((float((two["n"] as Array)[0]) + TO_PRESS) / maxf(0.1, float((rec["n"] as Array)[Rules.TOTAL])), 0.0, 1.0) if not two.is_empty() else 0.0
+	dried.visible = Rules.signed(rec) and wet <= 0.0 and str(rec["state"]) != "filed"
 	notch.visible = Rules.signed(rec) and str(rec["state"]) != "filed" and need > 0.0
 	notch.position.x = STRIP.x * (need - 0.5)
 	(strip.material_override as StandardMaterial3D).albedo_color = STRIP_WET if two.is_empty() or ink_lasts(two, rec, ht) else STRIP_SHORT

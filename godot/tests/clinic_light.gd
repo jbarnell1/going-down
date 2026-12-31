@@ -5,6 +5,8 @@ extends RefCounted
 ## (surface.gdshader self_light, less with the corruption). Linear luminance, before fog, tone mapping and the tape.
 ## Used by test_clinic_walls.gd and by the LA5 measuring script.
 
+const Shade = preload("res://client/clinic_shade.gd")
+
 ## The game's ambient with the lights on (client/main.gd): energy and colour.
 const AMBIENT_ENERGY := 0.12
 const AMBIENT := Color(0.55, 0.6, 0.6)
@@ -86,8 +88,23 @@ static func _param(m: ShaderMaterial, name: String, fallback: float) -> float:
 	return fallback if v == null else float(v)
 
 ## How bright surface m reads at point p facing n, at corruption t (linear luminance).
+## AV12: the Clinic's shade map (client/clinic_shade.gd) lifts or lowers the surface's own light by the lamps near it and
+## brings the corruption forward where the place is let go, as the shader does; the shade under things lies on floors.
 static func seen(level: Level, m: ShaderMaterial, p: Vector3, n: Vector3, t: float, lower_mesh: bool) -> float:
-	return albedo(m, t) * (lamp_light(level, p, n, lower_mesh) + AMBIENT_ENERGY * lum(AMBIENT) + own_light(m, t))
+	var shade: Shade = Shade.of(level)
+	var own := 1.0
+	var touch := 1.0
+	if shade != null:
+		var here := shade.here(p, n)
+		t = maxf(t, here.y * Shade.LET_GO)
+		var whole := _param(m, "self_light", 0.0)
+		if whole > 0.0:
+			var kept := minf(whole, _param(m, "cs_dark", 0.0))
+			var up := clampf((whole - kept) / _param(m, "cs_day", 1.0), 0.0, 1.0)
+			own = (kept * (1.0 - (1.0 - _param(m, "cs_night", 1.0)) * (1.0 - up)) + (whole - kept) * here.x * _param(m, "cs_own", 1.0)) / whole
+		if n.y > 0.5:
+			touch = shade.touch_at(clampi(floori((p.y + 0.05) / Level.LH), 0, 1), p.x, p.z)
+	return albedo(m, t) * touch * (lamp_light(level, p, n, lower_mesh) + AMBIENT_ENERGY * lum(AMBIENT) + own_light(m, t) * own)
 
 ## A wall edge of cell (x, y) on storey lv, in direction o (one of the four steps): the edge's kind.
 static func edge(level: Level, lv: int, x: int, y: int, o: Vector2i) -> String:
@@ -186,3 +203,72 @@ static func summary(level: Level, list: Array[Dictionary], what: String) -> Dict
 		for k: String in ["h05", "h10", "h15", "h25", "h30", "floor", "ceiling"]:
 			r[k] /= r.n
 	return r
+
+# --- AV12: a figure against what is behind it ----------------------------------------------------------------------
+
+## The mean linear luminance of the Orderly's own picture (assets/entities/orderly_v2.glb), and the game's fog (main.gd).
+const ORDERLY := 0.129
+const FOG := 0.035
+const FOG_LUM := 0.0585
+const EYE := 1.65
+
+## What a ray from `from` (on storey `lv`) meets first past `least` metres: {p, n, m (material), t (corruption), d}; empty for nothing.
+static func behind(level: Level, lv: int, from: Vector3, dir: Vector3, least: float) -> Dictionary:
+	var cell := Vector2i(floori(from.x / Level.S), floori(from.z / Level.S))
+	var floor_y := lv * Level.LH
+	var vertical := INF
+	if absf(dir.y) > 0.00001:
+		vertical = ((floor_y + Level.LH if dir.y > 0.0 else floor_y) - from.y) / dir.y
+	var at := 0.0
+	for _i in 80:
+		# To the next cell's edge.
+		var tx := INF
+		var tz := INF
+		if absf(dir.x) > 0.00001:
+			tx = ((cell.x + (1 if dir.x > 0.0 else 0)) * Level.S - from.x) / dir.x
+		if absf(dir.z) > 0.00001:
+			tz = ((cell.y + (1 if dir.z > 0.0 else 0)) * Level.S - from.z) / dir.z
+		at = minf(tx, tz)
+		if vertical < at:
+			var p := from + dir * vertical
+			return {"p": p, "n": Vector3.DOWN if dir.y > 0.0 else Vector3.UP, "m": level.mat_ceiling if dir.y > 0.0 else level.mat_floor,
+				"t": level.corruption(lv, cell.x, cell.y), "d": vertical}
+		var o := Vector2i(signi(int(signf(dir.x))), 0) if tx < tz else Vector2i(0, signi(int(signf(dir.z))))
+		var e := edge(level, lv, cell.x, cell.y, o)
+		var h := from.y + dir.y * at - floor_y
+		if e == "wall" or (e == "door" and h > Level.DOOR_H) or not level.walkable(lv, cell.x + o.x, cell.y + o.y):
+			if at < least:
+				return {}
+			var n := Vector3(-o.x, 0, -o.y)
+			return {"p": from + dir * at + n * Level.WALL_T * 0.5, "n": n, "m": level.mat_wall, "t": level.corruption(lv, cell.x, cell.y), "d": at}
+		cell += o
+	return {}
+
+## How the Orderly at `figure` stands out for an eye at `eye` (both on the floor of storey `lv`): the mean over its outline
+## of the difference between its light and what is right behind it, as a share of their sum, fog included; -1 where the eye
+## has no clear line to it.
+static func outline(level: Level, lv: int, eye: Vector3, figure: Vector3, shown := true) -> float:
+	var from := eye + Vector3(0, EYE, 0)
+	var to_eye := (eye - figure).normalized()
+	var across := Vector3(-to_eye.z, 0, to_eye.x)
+	var sum := 0.0
+	var n := 0
+	for h: float in [0.5, 0.9, 1.3, 1.6, 1.8]:
+		var body := ORDERLY * (lamp_light(level, figure + Vector3(0, h, 0), to_eye, lv == 0) + AMBIENT_ENERGY * lum(AMBIENT))
+		var far := from.distance_to(figure + Vector3(0, h, 0))
+		body = foggy(body, far)
+		for side: float in [-0.3, 0.3]:
+			var dir := (figure + across * side + Vector3(0, h, 0) - from).normalized()
+			var hit := behind(level, lv, from, dir, far)
+			if hit.is_empty():
+				return -1.0
+			var back := seen(level, hit.m, hit.p, hit.n, hit.t, lv == 0)
+			if (hit.n as Vector3).y > -0.5 and Shade.of(level) != null:
+				back += (Shade.of(level) as Shade).shine(hit.p, hit.n, dir, _param(level.mat_floor, "emit", 0.0) / Level.WALL_LIT)
+			back = foggy(back, hit.d)
+			sum += absf(pow(back, 1.0 / 2.2) - pow(body, 1.0 / 2.2)) if shown else absf(back - body) / (back + body)
+			n += 1
+	return sum / n
+
+static func foggy(light: float, d: float) -> float:
+	return lerpf(FOG_LUM, light, exp(-FOG * d))

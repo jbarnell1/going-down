@@ -8,6 +8,7 @@ extends RefCounted
 const T = preload("res://tests/t.gd")
 const Plans = preload("res://tests/plans.gd")
 const L = preload("res://tests/clinic_light.gd")
+const Shade = preload("res://client/clinic_shade.gd")
 const Run = preload("res://sim/run.gd")
 const Clinic = preload("res://sim/clinic.gd")
 const AnnexPlan = preload("res://sim/annex.gd")
@@ -28,6 +29,8 @@ const END_AT_LEAST := 0.75
 const FLOOR_SHARE := 0.8
 ## Far from the lift a wall at 1.5 m is at most this share of the same kind of wall near it.
 const FAR_SHARE := 0.35
+## AV12: up to this corruption it is still the lobby (half way through where client/clinic_shade.gd sets in).
+const LOBBY := (Shade.CLEAN + Shade.CLEAN_TO) * 0.5
 
 func _seeds(t: T) -> Array:
 	return [["alpha", 1], ["alpha", 2]] if t.quick else [["alpha", 1], ["alpha", 2], ["beta", 1], ["night-1", 2], ["lt1-4", 1]]
@@ -44,6 +47,7 @@ static func _lit(level: Level) -> Level:
 	return level
 
 func test_walls_near_the_lift_are_bright_to_the_ceiling(t: T) -> void:
+	var ends := 0
 	for sd: Array in _seeds(t):
 		var level := _lit(_built(Clinic.generate_clinic(sd[0], sd[1])))
 		var tag := "%s/%d" % sd
@@ -59,11 +63,18 @@ func test_walls_near_the_lift_are_bright_to_the_ceiling(t: T) -> void:
 			t.check(r.h30 >= r.h10 * TOP_AT_LEAST, "%s %s walls: at 3.0 m %.3f, at 1.0 m %.3f (at least %.2f of it)" % [tag, what, r.h30, r.h10, TOP_AT_LEAST])
 			t.check(r.h15 >= r.floor * FLOOR_SHARE, "%s %s walls: at 1.5 m %.3f, the floor beside %.3f (at least %.2f of it)" % [tag, what, r.h15, r.floor, FLOOR_SHARE])
 			t.check(r.h15 <= r.ceiling, "%s %s walls: at 1.5 m %.3f, no brighter than the ceiling beside %.3f (not washed out)" % [tag, what, r.h15, r.ceiling])
-			if what != "side":
-				t.check(r.h10 >= side.h10 * END_AT_LEAST, "%s %s walls: %.3f at 1.0 m, a side wall %.3f (at least %.2f of it)" % [tag, what, r.h10, side.h10, END_AT_LEAST])
+			# AV12: past the lobby some stretches are lit and some are not, on purpose (client/clinic_shade.gd): a wall at
+			# the end of a dim one is no longer like a side wall of a lit one. In the lobby they are alike as ever.
+			var lobby := L.walls(level, true, LOBBY)
+			var e := L.summary(level, lobby, what)
+			var s := L.summary(level, lobby, "side")
+			if what != "side" and e.n > 0 and s.n > 0:
+				ends += 1
+				t.check(e.h10 >= s.h10 * END_AT_LEAST, "%s %s walls of the lobby: %.3f at 1.0 m, a side wall %.3f (at least %.2f of it)" % [tag, what, e.h10, s.h10, END_AT_LEAST])
 			t.note("%s near %s n=%d: wall 0.5 %.3f, 1.5 %.3f, 2.5 %.3f, 3.0 %.3f; floor %.3f, ceiling %.3f" % [tag, what, r.n, r.h05, r.h15, r.h25, r.h30, r.floor, r.ceiling])
 		t.check(L.summary(level, ws, "lift").n == 1, "%s: the wall facing the lift doors was found" % tag)
 		level.free()
+	t.check(ends > 0, "walls across the way were compared with side walls (%d)" % ends)
 
 func test_walls_far_from_the_lift_stay_dim(t: T) -> void:
 	for sd: Array in _seeds(t):

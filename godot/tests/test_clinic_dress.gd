@@ -712,3 +712,29 @@ func test_nothing_stands_in_the_walkable_space_on_the_spine(t: T) -> void:
 
 func test_nothing_crowds_a_hide_a_findable_or_a_doorway_on_the_spine(t: T) -> void:
 	Plans.on_spine(t, test_nothing_crowds_a_hide_a_findable_or_a_doorway)
+
+## AV12: torn lengths of curtain hang beside the bunched ones away from the lift only, thin and close to the wall, and
+## their holes are cut out of the picture they are drawn with.
+func test_torn_curtains_hang_away_from_the_lift(t: T) -> void:
+	var torn := 0
+	for i in 4:
+		var lv := _built(Clinic.generate_clinic("av12-rags-%d" % i, 1))
+		for r: Dictionary in lv.get_meta(&"dressing", []):
+			var box: AABB = r.aabb
+			if str(r.kind) != "curtain" or maxf(box.size.x, box.size.z) < 0.6:
+				continue
+			torn += 1
+			var c := box.get_center()
+			var tt := lv.corruption(int(r.level), floori(c.x / 2.0), floori(c.z / 2.0))
+			t.check(tt > 0.14, "a torn curtain at corruption %.2f" % tt)
+			t.check(minf(box.size.x, box.size.z) < 0.03, "it is a thin sheet (%.3f m)" % minf(box.size.x, box.size.z))
+		lv.free()
+	t.check(torn >= 4, "torn curtains hang on the four floors (%d)" % torn)
+	var img := Dress.atlas().get_image()
+	var r0: Rect2 = Dress.uv("rags0")
+	var clear := 0
+	var y0 := int(r0.position.y * img.get_height()) + 40
+	for y in range(y0, y0 + 60):
+		for x in range(int(r0.position.x * img.get_width()) + 2, int(r0.end.x * img.get_width()) - 2):
+			clear += int(img.get_pixel(x, y).a < 0.5)
+	t.check(clear > 60, "one sees through its holes (%d points)" % clear)

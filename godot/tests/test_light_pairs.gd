@@ -5,6 +5,7 @@ extends RefCounted
 ## changes as lights change (a carried lamp moving each frame). That was the Clinic's dark circles.
 
 const T = preload("res://tests/t.gd")
+const Shade = preload("res://client/clinic_shade.gd")
 const Plans = preload("res://tests/plans.gd")
 const Clinic = preload("res://sim/clinic.gd")
 const AnnexPlan = preload("res://sim/annex.gd")
@@ -94,7 +95,8 @@ func test_upper_lamps_leave_the_storey_below_alone(t: T) -> void:
 	level.free()
 
 ## A walk through the Clinic's main room (the cells under the atrium): no lamp near the camera fades,
-## goes dark or gains or loses a shadow, except the lamps built to flicker.
+## goes dark or gains or loses a shadow, except the lamps built to flicker. AV12: one lamp of the floor throws shadows
+## (client/clinic_shade.gd), always the same one through the walk; every other one never does.
 func test_clinic_lamps_hold_steady_on_a_walk(t: T) -> void:
 	var level := _built(Clinic.generate_clinic("alpha", 3))
 	var path: Array[Vector3] = []
@@ -107,6 +109,8 @@ func test_clinic_lamps_hold_steady_on_a_walk(t: T) -> void:
 	for f: Dictionary in level.flickers:
 		flicker[int(f.i)] = true
 	var steady := true
+	var shadowed := (Shade.of(level) as Shade).shadow_lamp
+	t.check(shadowed >= 0, "one lamp is picked to throw shadows")
 	var faded := true
 	var why := ""
 	var flicker_moved := false
@@ -121,12 +125,12 @@ func test_clinic_lamps_hold_steady_on_a_walk(t: T) -> void:
 					flicker_moved = true
 				first[i] = l.light_energy
 				continue
-			if not l.visible or l.shadow_enabled or not is_equal_approx(l.light_energy, level._base_energy[i]):
+			if not l.visible or l.shadow_enabled != (i == shadowed) or not is_equal_approx(l.light_energy, level._base_energy[i]):
 				steady = false
 				why = "lamp %d at %s" % [i, l.position]
 			if l.position.distance_to(cam) < 25.0 and l.distance_fade_enabled and l.distance_fade_begin < 25.0:
 				faded = false
-	t.check(steady, "every steady lamp stays on, unshadowed, at its energy on the walk " + why)
+	t.check(steady, "every steady lamp stays on, unshadowed but for the one, at its energy on the walk " + why)
 	t.check(faded, "no lamp within 25 m of the camera has begun to fade")
 	t.check(level.flickers.is_empty() or flicker_moved, "the lamps built to flicker still flicker")
 	level.free()

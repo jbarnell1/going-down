@@ -288,7 +288,7 @@ func _build_place(p: Dictionary, seed_text: String, source_plan: FloorLib.FloorP
 	if Pace.due(): await Pace.next()
 	# T14: the guide line, the atrium's inlay and the far side's fallen tiles, flat on the floor or flush in the ceiling
 	# (client/clinic_floor_dress.gd).
-	CLINIC_FLOOR_DRESS.build(self)
+	await CLINIC_FLOOR_DRESS.build(self)
 	if Pace.due(): await Pace.next()
 	_build_signs_and_decals()
 

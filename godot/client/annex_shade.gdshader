@@ -35,6 +35,34 @@ uniform int wear_part = 0;
 uniform vec4 wear_clear[24];
 uniform float wear_storey[24];
 
+// AV13: the shade even light leaves (client/annex_shade.gd, which sets all of this; part 0 is the picture as it was).
+// 1 the floor, 2 the ceiling, 3 anything upright and the things standing about. All of it comes from what the cell is
+// like (`shade_cells`: its four sides, its corners, its ways) and from the furniture's own footprints (`shade_things`).
+uniform int shade_part = 0;
+uniform sampler2D shade_cells : filter_nearest, repeat_disable, hint_default_black;
+uniform sampler2D shade_things : filter_linear, repeat_disable, hint_default_white;
+uniform sampler2D shade_tread : filter_linear, repeat_enable, hint_default_white;
+uniform vec2 shade_size = vec2(1.0);
+// How much of the light is gone right at it (x) and how far it reaches (y, metres).
+uniform vec2 shade_floor_wall = vec2(0.0, 1.0);
+uniform vec2 shade_ceiling_wall = vec2(0.0, 1.0);
+uniform vec2 shade_corner = vec2(0.0, 1.0);
+uniform vec2 shade_foot = vec2(0.0, 1.0);
+uniform vec2 shade_top = vec2(0.0, 1.0);
+// Under a piece, and on upright things beside one.
+uniform float shade_under = 0.0;
+uniform float shade_beside = 0.0;
+// The trodden way: how much darker (x), half its width (y, metres), how soft its edge is (z), how much the carpet beside it is lighter (w).
+uniform vec4 shade_way = vec4(0.0, 0.4, 0.3, 0.0);
+// The carpet's own level: what the walls' foot takes is given back to the whole of it, so a hall is as light as it was.
+uniform float shade_even = 1.0;
+// The two small lamps of the desks: where each shines from, and how brightly it burns (0: out).
+uniform vec4 desk_lamp[2];
+// Which way out of its wall each desk looks (x, z), and how far the wall's middle lies behind its lamp: nothing beyond that is lit.
+uniform vec3 desk_out[2];
+uniform vec3 desk_tint[2];   // linear light, one a desk
+uniform float desk_reach = 0.9;
+
 varying vec3 wpos;
 varying vec3 wnorm;
 
@@ -261,6 +289,132 @@ vec3 worn_tiles(vec3 c, vec3 code, float px) {
 	return c * mix(0.97, 0.90, third);
 }
 
+// How much light is left `d` metres from something that takes `by.x` of it over `by.y` metres.
+float shade_near(float d, vec2 by) {
+	float k = clamp(1.0 - d / by.y, 0.0, 1.0);
+	return 1.0 - by.x * k * k;
+}
+
+// Half a wall's thickness, half a doorway's width.
+const float WALL_HALF = 0.07;
+const float DOOR_HALF = 0.55;
+// A face of a wall, or what hangs flat on it, lies no farther than this from its line: a wall does not shade itself.
+const float ON_WALL = 0.12;
+// Over how many metres before the stairs the shade at a wall's foot runs out.
+const float STAIRS_FADE = 0.9;
+
+// What the walls round the cell take at `at` (metres from its low corner), over all its sides and corners.
+float shade_walls(vec2 at, int sides, int corners, vec2 by, bool rails) {
+	float k = 1.0;
+	bool shut[4];
+	for (int i = 0; i < 4; i++) {
+		int side = (sides >> (2 * i)) & 3;
+		shut[i] = side != 0;
+		if (side == 0 || (side == 3 && !rails)) {
+			continue;
+		}
+		float off = i == 0 ? at.y : (i == 1 ? 2.0 - at.x : (i == 2 ? 2.0 - at.y : at.x));
+		float along = abs((i % 2 == 0 ? at.x : at.y) - 1.0);
+		// Its own face; the cheek of a doorway, which lies inside the wall's thickness; the top of a low wall or a rail.
+		vec2 out_of = i == 0 ? vec2(0.0, 1.0) : (i == 1 ? vec2(-1.0, 0.0) : (i == 2 ? vec2(0.0, -1.0) : vec2(1.0, 0.0)));
+		if ((off < ON_WALL && dot(out_of, wnorm.xz) > 0.5) || (off < WALL_HALF - 0.005 && abs(wnorm.y) < 0.5) || (shade_part == 3 && off < ON_WALL && wnorm.y > 0.5)) {
+			continue;
+		}
+		float d = max(off - WALL_HALF, 0.0);
+		if (side == 2) {
+			d = length(vec2(d, max(DOOR_HALF - along, 0.0)));
+		}
+		k *= shade_near(d, by);
+	}
+	// The end of a wall that stands in the cells beyond: nw, ne, se, sw.
+	for (int i = 0; i < 4; i++) {
+		if (((corners >> i) & 1) == 0 || shut[i] || shut[(i + 3) % 4]) {
+			continue;
+		}
+		vec2 post = vec2(i == 1 || i == 2 ? 2.0 : 0.0, i > 1 ? 2.0 : 0.0);
+		float d = length(at - post);
+		// The end's own face again.
+		if (shade_part == 3 && d < 0.15) {
+			continue;
+		}
+		k *= shade_near(max(d - WALL_HALF, 0.0), by);
+	}
+	return k;
+}
+
+vec3 annex_shade(vec3 c) {
+	float storey = clamp(floor((wpos.y + wnorm.y * 0.05) / 3.2), 0.0, 1.0);
+	float up = wpos.y - storey * 3.2;
+	bool flat_up = wnorm.y > 0.5;
+	bool flat_down = wnorm.y < -0.5;
+	// An upright face belongs to the cell it looks into.
+	vec2 q = wpos.xz + wnorm.xz * 0.03;
+	vec2 cell = floor(q * 0.5);
+	if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= shade_size.x || cell.y >= shade_size.y) {
+		return c;
+	}
+	ivec3 code = ivec3(texelFetch(shade_cells, ivec2(cell) + ivec2(int(storey * shade_size.x), 0), 0).rgb * 255.0 + 0.5);
+	vec2 at = q - cell * 2.0;
+	int corners = code.g & 15;
+	vec2 beside = shade_part == 3 && !flat_up && !flat_down ? q + wnorm.xz * 0.07 : q;
+	vec2 look = vec2((beside.x * 0.5 + storey * shade_size.x) / (2.0 * shade_size.x), beside.y * 0.5 / (2.0 * shade_size.y));
+	if (shade_part == 1) {
+		float k = shade_walls(at, code.r, corners, shade_floor_wall, true);
+		k *= 1.0 - shade_under * (1.0 - texture(shade_things, look).r);
+		k *= 1.0 - shade_under * 0.4 * (1.0 - texture(shade_things, look + vec2(0.0, 0.5)).r);
+		// The way feet go: from the cell's middle to each side they leave by.
+		vec2 m = at - 1.0;
+		float far = 9.0;
+		int ways = code.g >> 4;
+		for (int i = 0; i < 4; i++) {
+			if (((ways >> i) & 1) == 1) {
+				vec2 dir = i == 0 ? vec2(0.0, -1.0) : (i == 1 ? vec2(1.0, 0.0) : (i == 2 ? vec2(0.0, 1.0) : vec2(-1.0, 0.0)));
+				far = min(far, length(m - dir * clamp(dot(m, dir), 0.0, 1.0)));
+			}
+		}
+		if (far < 8.0) {
+			float tread = texture(shade_tread, at * 0.5).r - 0.5;
+			float on = 1.0 - smoothstep(shade_way.y - shade_way.z * 0.5, shade_way.y + shade_way.z, far + tread * 0.34);
+			k *= 1.0 - shade_way.x * on * (1.0 + tread * 0.5);
+			k *= 1.0 + shade_way.w * smoothstep(shade_way.y, shade_way.y + 0.3, far) * (1.0 - smoothstep(0.7, 1.0, far));
+		}
+		return c * k * shade_even;
+	}
+	if (shade_part == 2) {
+		return c * shade_walls(at, code.r, corners, shade_ceiling_wall, false);
+	}
+	if (up < 0.0 || up > 3.21) {
+		return c;
+	}
+	float k = shade_walls(at, code.r, corners, shade_corner, up < 1.0);
+	if (flat_up) {
+		// The skirting's narrow top is as dark as its face; the top of a piece is not.
+		return c * k * (up < 0.2 ? shade_near(up, shade_foot) : 1.0);
+	}
+	// Where the stairs begin the wall goes on with no floor at its foot: the shade runs out before it gets there.
+	float on = 1.0;
+	for (int i = 0; i < 4; i++) {
+		if (((code.b >> (3 + i)) & 1) == 1) {
+			float off = i == 0 ? at.y : (i == 1 ? 2.0 - at.x : (i == 2 ? 2.0 - at.y : at.x));
+			on = min(on, smoothstep(0.0, STAIRS_FADE, off));
+		}
+	}
+	if ((code.b & 1) == 1) {
+		k *= mix(1.0, shade_near(up, shade_foot), on);
+	}
+	if ((code.b & 2) == 2) {
+		k *= mix(1.0, shade_near(3.2 - up, shade_top), storey > 0.5 ? 1.0 : on);
+	}
+	if (flat_down) {
+		return c * k * (up < 1.2 ? 1.0 - shade_under : 1.0);
+	}
+	float low = 1.0 - texture(shade_things, look).r;
+	float tall = 1.0 - texture(shade_things, look + vec2(0.0, 0.5)).r;
+	k *= 1.0 - shade_beside * low * (1.0 - smoothstep(0.35, 0.95, up));
+	k *= 1.0 - shade_beside * tall * (1.0 - smoothstep(1.1, 1.75, up));
+	return c * k;
+}
+
 void fragment() {
 	vec2 uv = UV;
 	if (triplanar > 0.5) {
@@ -302,9 +456,22 @@ void fragment() {
 		c = mix(c, worn, calm);
 	}
 	float glow = use_vcol * (1.0 - COLOR.a);
+	vec3 lamp = vec3(0.0);
+	for (int i = 0; i < 2; i++) {
+		if (desk_lamp[i].w > 0.0) {
+			vec3 to = desk_lamp[i].xyz - wpos;
+			float d = length(to);
+			float near = clamp(1.0 - d / desk_reach, 0.0, 1.0) * step(dot(to.xz, desk_out[i].xy), desk_out[i].z);
+			float turned = dot(wnorm, to / max(d, 0.001));
+			lamp += c * desk_tint[i] * desk_lamp[i].w * near * near * step(0.0, turned) * (0.35 + 0.65 * turned);
+		}
+	}
+	if (shade_part > 0 && glow < 0.02) {
+		c = annex_shade(c);
+	}
 	ALBEDO = c;
 	ROUGHNESS = 0.9;
-	EMISSION = c * (self_light + glow * 2.5) * energy;
+	EMISSION = c * (self_light + glow * 2.5) * energy + lamp;
 	float d = length(VERTEX);
 	FOG = vec4(haze.rgb * energy, 1.0 - exp(-d * haze_density));
 #ifdef BREAKERS

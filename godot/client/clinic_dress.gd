@@ -35,6 +35,7 @@ const PixelFont = preload("res://client/pixel_font.gd")
 const LensLock = preload("res://sim/dangers/lens_lock.gd")
 const BedCount = preload("res://sim/dangers/bed_count.gd")
 const BedBay = preload("res://sim/dangers/bed_bay.gd")
+const Shade = preload("res://client/clinic_shade.gd")   # AV12: the floor's light and shade
 
 ## A piece stands at most this far off its wall face (m).
 const PROUD_MAX := 0.15
@@ -53,6 +54,11 @@ const RAIL_Y := 2.78
 const CURTAIN_AT := 1.24
 ## The things on a piece of furniture stand within this far of its wall's face (m).
 const TOP_REACH := 0.15
+## AV12: from RAGS_FROM (corruption) on, a torn length of the bay's curtain hangs along the wall beyond the bunch: how
+## wide, and how far off the wall's face.
+const RAGS_FROM := 0.22
+const RAGS_W := 0.84
+const RAGS_OFF := 0.05
 ## The pieces are merged into one mesh per GROUP cells square per storey (few enough lamps meet each for the renderer's per-mesh limit: tests/test_light_pairs.gd).
 const GROUP := 6
 ## The atlas texture's size, texels.
@@ -133,6 +139,8 @@ static func atlas() -> ImageTexture:
 	img.fill_rect(r, PAPER)
 	for k in 6:
 		img.fill_rect(Rect2i(r.position.x + 2, r.position.y + 4 + k * 3, 9 + (k * 5) % 4, 1), Color(0.35, 0.35, 0.4))
+	for i in 2:
+		_draw_rags(img, _alloc(pk, "rags%d" % i, Vector2i(48, 136)), i)
 	_atlas_tex = ImageTexture.create_from_image(img)
 	return _atlas_tex
 
@@ -165,6 +173,27 @@ static func _tear(img: Image, r: Rect2i) -> void:
 	for yy in cut:
 		for xx in yy + 1:
 			img.set_pixel(r.end.x - 1 - xx, r.end.y - cut + yy, Color(0, 0, 0, 0))
+
+## AV12: a length of torn curtain: folds, a top that sags where hooks are gone, slits and holes one sees the wall
+## through, a frayed hem. White cloth: the piece's own colour tints it.
+static func _draw_rags(img: Image, r: Rect2i, which: int) -> void:
+	var holes: Array = [[[11, 52, 4.0, 19.0], [27, 88, 6.0, 13.0], [39, 44, 3.0, 11.0], [18, 112, 3.0, 9.0]],
+		[[34, 60, 5.0, 23.0], [14, 38, 3.0, 9.0], [10, 96, 6.0, 12.0], [40, 108, 3.0, 11.0]]][which]
+	for x in r.size.x:
+		var fold := 0.72 + 0.28 * sin(x * 0.72 + which * 1.9 + 0.8 * sin(x * 0.19))
+		var u := fposmod(x / float(r.size.x) * (3.0 if which == 0 else 2.0), 1.0)
+		var top := int(20.0 * u * (1.0 - u) * (1.0 if x > r.size.x / 2 else 0.35))
+		var hem := r.size.y - 1 - int(10.0 * absf(sin(x * 0.9 + which)) + 24.0 * maxf(0.0, sin(x * 0.17 + 1.0 + which * 2.1)) + (hash(x * 7 + which) & 7))
+		for y in range(top, hem):
+			var cut := false
+			for h: Array in holes:
+				var dx := (x - float(h[0]) - 1.5 * sin(y * 0.35)) / float(h[2])
+				var dy := (y - float(h[1])) / float(h[3])
+				if dx * dx + dy * dy < 1.0:
+					cut = true
+			if not cut:
+				var v := fold * (1.0 - 0.32 * smoothstep(0.55, 1.0, y / float(r.size.y)))
+				img.set_pixel(r.position.x + x, r.position.y + y, Color(v, v, v))
 
 static func _draw_clock(img: Image, r: Rect2i, hour: int, minute: int) -> void:
 	var c := Vector2(r.position) + Vector2(r.size) * 0.5
@@ -215,6 +244,7 @@ var _dirt := 0.0
 ## level's "dressing" meta.
 ## `zones`: wall boxes kept bare (lock_zones(); see keep_clear).
 static func build(level: Level, zones: Array[Dictionary] = []) -> Array[Dictionary]:
+	await Shade.prepare(level)
 	if off:
 		return []
 	var k := new()
@@ -289,9 +319,6 @@ static func keep_clear(level: Variant, block: Variant) -> void:
 			lv0.remove_child(c)
 			c.free()
 	await build(lv0, zones)
-	for c in lv0.get_children():
-		if c is MeshInstance3D and String(c.name).ends_with("_ldress") and String(c.name).begins_with("0_"):
-			(c as MeshInstance3D).layers = Level.LOWER_LAYER
 	Level.LAMP_CUT.fit(lv0, "_ldress")
 
 func _index_furniture() -> void:
@@ -906,7 +933,44 @@ func _curtain(s: Dictionary) -> void:
 			var d := 0.08 + 0.04 * float(k % 2)
 			var bk := bottom + (0.12 * _h(str(s.key) + ":rag%d" % k) if t > 0.55 else 0.0)
 			_part(s, fo, (RAIL_Y + bk) * 0.5, Vector3(0.085, RAIL_Y - bk, d), uv("white"), col * (0.92 + 0.08 * float(k % 2)), 0.0, "curtain")
+		if t > RAGS_FROM:
+			_rags(s, end, col, bottom)
 		return
+
+## AV12: the torn length beyond the bunch, a flat sheet close along the same closed wall, where it is free.
+func _rags(s: Dictionary, end: float, col: Color, bottom: float) -> void:
+	var level := int(s.level)
+	var along: Vector3 = s.along
+	var n: Vector3 = s.n
+	var at: Vector3 = s.at
+	var cell0: Vector2i = s.cell
+	var wv: Vector2i = s.v
+	var off := end * (CURTAIN_AT + 0.17 + RAGS_W * 0.5)
+	var c := at + along * off
+	for k: float in [-0.5, 0.5]:
+		# Its two ends, the outer one short of the room's corner.
+		var q := c + along * k * (RAGS_W + 0.2)
+		var cell := Vector2i(floori(q.x / Level.S), floori(q.z / Level.S))
+		if _region(level, cell.x, cell.y) != _region(level, cell0.x, cell0.y) or not closed_run(level, cell, wv):
+			return
+	var a := c - along * RAGS_W * 0.5
+	var b := c + along * RAGS_W * 0.5 + n * (RAGS_OFF + 0.01)
+	var foot := Rect2(Vector2(minf(a.x, b.x), minf(a.z, b.z)), Vector2(absf(b.x - a.x), absf(b.z - a.z))).grow(0.02)
+	if _crowds(level, foot, 0.3, int(s.get("own", -1))):
+		return
+	for f: Dictionary in _furniture[level]:
+		if (f.rect as Rect2).intersects(foot):
+			return
+	for q: Vector3 in [a, b]:
+		var cell := Vector2i(floori((q.x + n.x * 0.1) / Level.S), floori((q.z + n.z * 0.1) / Level.S))
+		var key := "%d:%d:%d:%d:%d" % [level, cell.x, cell.y, wv.x, wv.y]
+		if cell != cell0 and _taken.has(key):
+			return
+	for q: Vector3 in [a, b]:
+		_taken["%d:%d:%d:%d:%d" % [level, floori((q.x + n.x * 0.1) / Level.S), floori((q.z + n.z * 0.1) / Level.S), wv.x, wv.y]] = true
+	_pid += 1
+	var lo := maxf(0.34, bottom - 0.05)
+	_part(s, off, (RAIL_Y + lo) * 0.5, Vector3(RAGS_W, RAIL_Y - lo, 0.004), uv("rags%d" % (0 if _h(str(s.key) + ":rags") < 0.5 else 1)), col, 0.0, "curtain", false, RAGS_OFF)
 
 ## The curtain's rail round the bay, on the ceiling: out from the wall beyond each end of the bed and across its front.
 func _bay_rail(s: Dictionary) -> void:
@@ -1076,5 +1140,8 @@ func _commit() -> void:
 		mi.mesh = st.commit()
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# As Level.split_storeys does once for a new floor; keep_clear hangs these again after that, and may stop here.
+		if key.begins_with("0_"):
+			mi.layers = Level.LOWER_LAYER
 		lv.add_child(mi)
 	_sts.clear()

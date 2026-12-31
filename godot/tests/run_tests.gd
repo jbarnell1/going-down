@@ -166,6 +166,7 @@ const FILES: Array[String] = [
 	"test_clinic_ceiling",
 	"test_annex_dress",
 	"test_annex_floor_dress",
+	"test_annex_shade",
 	"test_playroom_floor_dress",
 	"test_arboretum_floor_dress",
 	"test_station_floor_dress",
@@ -174,6 +175,7 @@ const FILES: Array[String] = [
 	"prop_ward_stairs",
 	"test_clinic_dress",
 	"test_clinic_floor_dress",
+	"test_clinic_shade",
 	"test_wear",  # WEAR1
 	"test_wear_resident_a",  # WEAR5
 	"test_wear_deep",  # WEAR4

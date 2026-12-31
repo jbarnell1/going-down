@@ -67,6 +67,7 @@ const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), 
 const PLAQUES: Array[String] = ["301", "302", "304", "307", "311", "312", "315", "318"]
 const Playroom = preload("res://sim/playroom.gd")
 const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
+const Shade = preload("res://client/annex_shade.gd")   # AV13
 const Hides = preload("res://sim/hides.gd")
 const AnnexPlan = preload("res://sim/annex.gd")
 const FloorLib = preload("res://sim/floor.gd")
@@ -109,6 +110,8 @@ var mat_decal: ShaderMaterial
 var mat_paint: ShaderMaterial
 var mat_panel: ShaderMaterial
 var mat_exit: ShaderMaterial
+## AV13: the shade the even light leaves (client/annex_shade.gd), or null.
+var shade: RefCounted = null
 
 static var _tex := {}
 static var _catalogue_cache := {}
@@ -125,6 +128,8 @@ static func dress(level: Level, source_plan: FloorLib.FloorPlan = null, source_h
 	level.shadows = false
 	level.ambient_dark = AMBIENT_DARK
 	v._materials()
+	if Pace.due(): await Pace.next()
+	v.shade = await Shade.begin(level)
 	if Pace.due(): await Pace.next()
 	await v._floors_and_ceilings()
 	if Pace.due(): await Pace.next()
@@ -147,6 +152,9 @@ static func dress(level: Level, source_plan: FloorLib.FloorPlan = null, source_h
 	# The furniture is the rules' (sim/furniture.gd): drawn whatever props_on says, since it blocks you.
 	if Pace.due(): await Pace.next()
 	await v._furniture(source_plan)
+	if v.shade != null:
+		await v.shade.furnish(level, level.pieces)
+		v._shade_all()
 	# LA1: cream-painted wooden frames on the doorways, kept off the furniture (client/door_frames.gd).
 	if Pace.due(): await Pace.next()
 	await preload("res://client/door_frames.gd").build(level, FRAME_TRIM)
@@ -1437,6 +1445,13 @@ func _draw_model(type: String, id: int, level: int, xf: Transform3D) -> bool:
 
 const UNMIRROR := Vector3(-1, 1, 1)
 
+## AV13: every surface that has the shade, told what it is.
+func _shade_all() -> void:
+	shade.dress(mat_floor, Shade.PART_FLOOR)
+	shade.dress(mat_ceiling, Shade.PART_CEILING)
+	for m: ShaderMaterial in [mat_wall, mat_props] + _model_mats.values():
+		shade.dress(m, Shade.PART_UPRIGHT)
+
 func _commit_models() -> void:
 	var n := 0
 	for key: String in _batches:
@@ -1472,6 +1487,8 @@ func _model_mat(name: String) -> ShaderMaterial:
 	if not _model_mats.has(name):
 		var m := _shade(model(name)[1], 0.36 * FLAT, true)
 		m.set_shader_parameter("tint", MODEL_TINT)
+		if shade != null:
+			shade.dress(m, Shade.PART_UPRIGHT)
 		_model_mats[name] = m
 	return _model_mats[name]
 

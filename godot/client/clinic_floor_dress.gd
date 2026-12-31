@@ -28,6 +28,8 @@ extends RefCounted
 
 const BedBay = preload("res://sim/dangers/bed_bay.gd")
 const CLINIC_DRESS := preload("res://client/clinic_dress.gd")
+const Pace = preload("res://client/build_ahead.gd")   # SPD3: where building may stop
+const Shade = preload("res://client/clinic_shade.gd")   # AV12: the floor's light and shade
 
 ## Floor sheets lie this far over the floor at most (m): the crew's marks lie at 2.5 cm and draw over them.
 const FLOOR_TOP := 0.016
@@ -107,6 +109,7 @@ var _far := false
 ## also kept as the level's "floor_dressing" meta: [{kind, level, cell, aabb, corr, tint}].
 ## `zones`: per storey, floor rectangles kept clear for the floor's dangers (danger_zones()).
 static func build(level: Level, zones: Array = [[], []]) -> Array[Dictionary]:
+	await Shade.light(level)
 	if off or str(level.plan.get("place", "clinic")) != "clinic":
 		return []
 	var k := new()
@@ -164,8 +167,10 @@ static func danger_zones(block: Variant) -> Array:
 ## (client/dangers/dangers_view.gd). Builds the dressing again without anything in danger_zones(block); nothing when
 ## the zones are the ones it already keeps clear, or the level has no floor dressing.
 static func keep_clear(level: Variant, block: Variant) -> void:
+	await Shade.know(level, block)
 	if not level is Level or not (level as Level).has_meta(&"floor_dressing"):
 		return
+	if Pace.due(): await Pace.next()
 	var lv := level as Level
 	var zones := danger_zones(block)
 	var sig := str(zones)
@@ -175,7 +180,7 @@ static func keep_clear(level: Variant, block: Variant) -> void:
 		if c is MeshInstance3D and String(c.name).ends_with("_lflush"):
 			lv.remove_child(c)
 			c.free()
-	build(lv, zones)
+	await build(lv, zones)
 	Level.LAMP_CUT.fit(lv, "_lflush")
 	lv.set_meta(&"floor_dressing_zones", sig)
 
