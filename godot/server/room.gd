@@ -643,7 +643,9 @@ func _start(now: float) -> void:
 		# NERVE3: Nerve comes back out of danger, wherever the bar is on (nerve_recovery=0 switches it off).
 		HostRules.nerve_recovery_by_arg(),
 		# DESK6: the Annex's second desk warms sooner for somebody alone (solo_desk=0 switches it off).
-		not (ward_review or reactor_review or orientation_review) and HostRules.solo_desk_by_arg())
+		not (ward_review or reactor_review or orientation_review) and HostRules.solo_desk_by_arg(),
+		# SN1: alone on the Annex being alone takes no Nerve (solo_calm=0 switches it off).
+		not (ward_review or reactor_review or orientation_review) and HostRules.solo_calm_by_arg())
 	# RX4: the Reactor's stopped engine is solid when started with engine_solid=1 (the home server is).
 	if not (ward_review or reactor_review or orientation_review) and HostRules.engine_solid_by_arg():
 		rules.add_engine_solid()

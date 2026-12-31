@@ -88,7 +88,7 @@ func test_the_flag(t: T) -> void:
 		if m["name"] == "_init":
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
-	t.eq(names[-9], "with_skeletons_", "the last parameter of HostRules._init but NF1's gone_mark_, SK3's with_annex2_, PY4's two BC1's assignments_, AV7C's rigger_near_ and NERVE3's nerve_recovery_ (then DESK6's solo_desk_)")
+	t.eq(names[-10], "with_skeletons_", "the last parameter of HostRules._init but NF1's gone_mark_, SK3's with_annex2_, PY4's two BC1's assignments_, AV7C's rigger_near_ and NERVE3's nerve_recovery_ (then DESK6's solo_desk_)")
 	var args: Array = [true, 1, Places.FULL]
 	while args.size() < names.find("with_skeletons_"):
 		args.append(plain_default(names[args.size()]))

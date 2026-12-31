@@ -318,7 +318,7 @@ func test_the_flag(t: T) -> void:
 		if m.name == "_init":
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
-	t.eq([names[-1], names[-2]], ["solo_desk_", "nerve_recovery_"], "the last parameter, after NERVE3's")
+	t.eq([names[-2], names[-3]], ["solo_desk_", "nerve_recovery_"], "after NERVE3's, before SN1's solo_calm_")
 	t.check(not HostRules.new(true, 1).solo_desk and not Run.create_run("dk-off", ["a"] as Array[String]).solo_desk, "off unless asked")
 	var args: Array = [true, 1]
 	for n: String in names.slice(2):
@@ -338,7 +338,7 @@ func test_the_flag(t: T) -> void:
 		HostRules.test_off = [] as Array[String]
 		t.eq([asked, (made[0] as HostRules).solo_desk, (made[1] as Run.RunState).solo_desk], [not off, not off, not off], "a server room started %s" % ("with solo_desk=0" if off else "as usual"))
 	for path: String in ["res://net/local_room.gd", "res://server/room.gd"]:
-		t.check(FileAccess.get_file_as_string(path).contains("HostRules.solo_desk_by_arg())"), "%s asks for it last" % path)
+		t.check(FileAccess.get_file_as_string(path).contains("HostRules.solo_desk_by_arg(),"), "%s asks for it" % path)
 
 func test_off_nothing_is_read_or_written(t: T) -> void:
 	var got: Array[String] = []

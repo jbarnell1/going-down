@@ -65,7 +65,7 @@ const FILES: Array[String] = [
 	"test_crew_rise",
 	"test_crew_near",
 	# BENCH1 the tool that plays whole evenings
-	"test_evening_ways",
+	"test_evening_ways", "test_evening_kit",
 	"test_floor_media",
 	"test_rigger_v2",
 	"test_rigger_look",

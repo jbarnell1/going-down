@@ -1467,6 +1467,8 @@ class RunState:
 	var nerve_readings: Dictionary = {}
 	## DESK6 (with_solo_desk): the Annex's second desk warms sooner for somebody alone (sim/dangers/signatures.gd).
 	var solo_desk := false
+	## SN1 (with_solo_calm; see alone_is_free): on the Annex being alone takes no Nerve where nobody else ever was.
+	var solo_calm := false
 	## NERVE3 (with_nerve_recovery; see nerve_danger). Off: nothing reads or writes the two below.
 	## `nerve_calm`: {player id: [seconds clear of danger, seconds without a step]}. `nerve_arrow`: {player id: [1 while
 	## their reading rises, -1 while it falls, 0 while it is steady; seconds a single change still shows]}. Both replaced, never edited.
@@ -1664,6 +1666,7 @@ class RunState:
 		s.nerve_readings = nerve_readings
 		s.nerve_recovery = nerve_recovery
 		s.solo_desk = solo_desk
+		s.solo_calm = solo_calm
 		s.nerve_calm = nerve_calm
 		s.nerve_arrow = nerve_arrow
 		s.flare = flare
@@ -2300,6 +2303,21 @@ static func with_nerve_recovery(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.nerve_recovery = s.nerve_passive
 	return s
+
+## Turns SN1 on (see solo_calm).
+static func with_solo_calm(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.solo_calm = true
+	return s
+
+## Whether one player went down alone and is alone still. Whoever is left over from a crew, because the others are apart, down,
+## out or have left the game since the morning, is not.
+static func crew_of_one(s: RunState) -> bool:
+	return quota_crew(s.players) == 1 and (s.day_state == null or s.day_state.crew_size <= 1)
+
+## SN1: whether being alone takes nothing here: the flag, an Annex, a crew of one. The rule and the screen both ask this.
+static func alone_is_free(s: RunState) -> bool:
+	return s.solo_calm and s.plan.place in [Places.ANNEX, Places.ANNEX2] and crew_of_one(s)
 
 ## Turns DESK6 on (see solo_desk); the floors laid from now on have it.
 static func with_solo_desk(s0: RunState) -> RunState:
@@ -5125,6 +5143,9 @@ static func shaken(s: RunState, id: String) -> bool:
 ## What the screen of player `id` is told about their own bar. With nerve_recovery also the arrow and this room's rates.
 static func nerve_view(s: RunState, id: String) -> Array[float]:
 	var out := Nerve.view(nerve_of(s, id))
+	# SN1: the screen is told what being alone really costs here.
+	if alone_is_free(s):
+		out[3] = 0.0
 	if s.nerve_recovery:
 		out.append(float((s.nerve_arrow.get(id, [0, 0.0]) as Array)[0]))
 		out.append(Settings.f(s.tuning, &"nerve.clear", Nerve.CLEAR))
@@ -5280,7 +5301,7 @@ static func _step_nerve(prev: RunState, s: RunState, input_of: Dictionary, dt: f
 			resident = s.orderly.body
 	var resident2: Move.Body = s.orderly2.body if s.orderly2 != null and not s.seek_off else null
 	var apart := {}
-	if resident != null and resident_of(s).trait_name == &"lonely":
+	if resident != null and resident_of(s).trait_name == &"lonely" and not alone_is_free(s):
 		apart = Lonely.lonely_ids(s.plan, lonely_people(s, s.players, input_of))
 	var dark := blinking(s)
 	var catches := {}

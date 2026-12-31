@@ -42,6 +42,8 @@
 # With `escape` an evening is only the way to one moment, a trial and no evening: the resident is after somebody and comes within so
 # many metres of the first player. There their tank is emptied and they run from him for ESCAPE_FOR seconds; ESCAPE_SEEN seconds after the
 # moment the run ends. With and without Second Wind everything is the same up to there.
+# With `outfit` "own" the crew owns and uses what one can own by floor 6; with it or with `watching` a floor's row has "kit": what the
+# crew was exposed to, stage by stage, and every use of what they own (tests/evening_kit.gd says all of it).
 # What only these runs ask about is kept apart, in a floor's row under "more".
 # Two things the bots are given: a bot that floor_pay.gd put up against a hide's furniture is set beside it once (_ward), and nobody
 # is lost: they know the floor's ways. So real strangers are slower than `new`.
@@ -89,6 +91,7 @@ const Profiles = preload("res://net/profiles.gd")
 const Save = preload("res://net/save_slip.gd")
 const Shop = preload("res://sim/shop.gd")
 const Upgrades = preload("res://sim/upgrades.gd")
+const Kit = preload("res://tests/evening_kit.gd")
 
 const DT := 0.05
 ## tests/floor_pay.gd's way on each floor, where it is not the careful one. In the Playroom sitting back and in the Arboretum 5 m from
@@ -823,6 +826,10 @@ class Evening extends Whole.Game:
 	## How far off it notices a bay.
 	var bed_sight := Passing.SEES
 	var _owners: Array[String] = []
+	## What the crew owns ("", "own"), and whether what they are exposed to is written down without it (tests/evening_kit.gd).
+	var outfit := ""
+	var watching := false
+	var kit: Kit = null
 	var quick: Quick = null
 	var rules: HostRules = null
 	var floors_most := 7
@@ -898,6 +905,10 @@ class Evening extends Whole.Game:
 		if wind != "":
 			_owners.assign(ids if wind == "all" else [ids[0]])
 			quick.state = _wind_bought(quick.state, _owners)
+		if outfit != "" or watching:
+			kit = Kit.new(self)
+		if outfit != "":
+			quick.state = kit.equip(quick.state, ids)
 		quick.enable_late_floors("")
 		_tuned = [tuning, rev]
 		quick.set_tuning(tuning.merged(tune, true) if tune_from <= 0.0 else tuning, rev)
@@ -975,6 +986,8 @@ class Evening extends Whole.Game:
 			return
 		if _owners.has(b.id) and now - b.dry_since >= 0.5 and hp.inv_pending.is_empty() and Run.can_second_wind(s, b.id):
 			hp.inv_pending = [&"skill", 3]   # (client/main.gd: sprint pressed again while winded)
+		if kit != null:
+			kit.wind(s, b, hp)
 
 	## How far off a resident is who is after somebody, on this storey; else -1.
 	func _hunter(s: Run.RunState, at: Move.Body) -> float:
@@ -1316,6 +1329,8 @@ class Evening extends Whole.Game:
 		var hp: Host.HostPlayer = host()._players[b.id]
 		if hp.body == null:
 			return
+		if kit != null:
+			kit.steer(s, b, p, inp)
 		var m := _message(b, _walked(s, b, p, hp), b.gait)
 		m["raised"] = b.raised
 		m["holdDoors"] = inp.get("hold") == true
@@ -1334,6 +1349,8 @@ class Evening extends Whole.Game:
 			whistle[b.id] = false
 		if inp.has("invOp"):
 			hp.inv_pending = [StringName(str(inp["invOp"])), inp.get("invArg")]
+		if kit != null:
+			kit.press(b, hp)
 		b.runs = p.status == &"ok" and b.gait == &"sprint" and b.want.length() > 1e-5
 		_breath(s, b, hp)
 
@@ -1391,10 +1408,14 @@ class Evening extends Whole.Game:
 						i.body = _walked(s, b, p, host()._players[p.id])
 						i.gait = &"creep"
 						i.raised = false
+			if kit != null:
+				kit.steer_pay(s, b, p, i, pay_crew.minds[b.id], was[i.id])
 			_hand_in(b, i, shout)
 			var hp: Host.HostPlayer = host()._players[p.id]
 			if ask >= 0:
 				hp.inv_pending = [&"lock", ask]
+			if kit != null:
+				kit.press(b, hp)
 			_breath(s, b, hp, true)
 
 	## A band read while the floor's pay is open: not in a lapse (looking about at the start of a floor is none), and not by whoever
@@ -1667,6 +1688,8 @@ class Evening extends Whole.Game:
 					r["at_lift"] += DT
 					break
 		_quiet(s, r)
+		if kit != null:
+			kit.watch(s, r)
 		if float(r["secs"]) > STUCK_FLOOR:
 			ended = "stuck on floor %d" % s.depth
 		_after(s)
@@ -1811,6 +1834,8 @@ class Evening extends Whole.Game:
 			var type := str(e.get("type", ""))
 			if said.is_valid():
 				said.call(self, e)
+			if kit != null and not row_now.is_empty():
+				kit.event(s, row_now, e)
 			match type:
 				"downed", "taken", "ward_hung", "dangerDown":
 					note("%s %s %s" % [type, str(e.get("playerId", e.get("id", ""))), str(e.get("cause", e.get("why", "")))])

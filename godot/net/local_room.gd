@@ -445,7 +445,9 @@ func start_run() -> void:
 		# NERVE3: Nerve comes back out of danger, wherever the bar is on (nerve_recovery=0 switches it off).
 		HostRules.nerve_recovery_by_arg(),
 		# DESK6: the Annex's second desk warms sooner for somebody alone, the full deck (solo_desk=0 switches it off).
-		Session.deck == Places.FULL and not _orientation_playtest and HostRules.solo_desk_by_arg())
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.solo_desk_by_arg(),
+		# SN1: alone on the Annex being alone takes no Nerve, the full deck (solo_calm=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.solo_calm_by_arg())
 	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
 	if HostRules.hoist_alone_by_arg():
 		rules.add_hoist()
@@ -740,6 +742,17 @@ func test_rec_secret(secret: String) -> Dictionary:
 ## HS1, TEST ONLY (client/main.gd `hoistnext`, behind testport= only): the next haul of the hoist climbs or slips as
 ## asked, by giving the lowest riding play another seed, tried until its draw comes out so. {ok, notch (the haul's)}.
 ## Someone must have a stake down. A real room has no such hook.
+func test_give(item: String) -> bool:
+	if host == null or host.state == null or not host.state.inventory:
+		return false
+	const Bags = preload("res://sim/inventory.gd")
+	var ns := host.state.copy()
+	var id := ns.players[0].id
+	var got := Bags.add(ns.bags.get(id, Bags.Bag.empty()), item, 1, 1)
+	ns.bags[id] = got.bag
+	host.state = ns
+	return true
+
 func test_hoist_next(climb: bool) -> Dictionary:
 	if host == null or host.state == null or host.state.recreation == null:
 		return {"ok": false}

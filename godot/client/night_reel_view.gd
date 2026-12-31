@@ -57,6 +57,11 @@ func caption() -> String:
 		return copy.left(floori(shot_time * 54.0))
 	return copy
 
+## The words for the camcorder's caption. The monitor types the last line out; under the picture it stands whole from the
+## first beat, so that all of it can be read before the shot is over.
+func subtitle() -> String:
+	return str(cue[2]) if shot >= 0 else ""
+
 func _draw() -> void:
 	if shot < 0:
 		return

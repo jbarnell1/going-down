@@ -731,6 +731,10 @@ func nerve_lines() -> PackedStringArray:
 		lines.append("SEE A CATCH %s" % rates[4])
 	return lines
 
+## SN1: whether being alone takes from the bar, as the host says.
+func nerve_apart_costs() -> bool:
+	return nerve.size() < 4 or float(nerve[3]) != 0.0
+
 ## NERVE3: whether this room's Nerve comes back out of danger on this floor.
 func nerve_recovers() -> bool:
 	return nerve.size() >= 14 and nerve_returns
@@ -750,7 +754,9 @@ func _nerve_recovery_lines(head: String, rates: Array[String]) -> PackedStringAr
 	for i in range(8, 14):
 		n.append(String.num(nerve[i], 2).trim_suffix(".0"))
 	# Six lines at most with the cost under them: more do not fit over a caption and a prompt at 640 x 360.
-	var lines := PackedStringArray([head, "DARK %s/S RESIDENT %s/S APART %s/S SEE CATCH %s" % [rates[0], rates[1], rates[2], rates[4]]])
+	var lines := PackedStringArray([head, "DARK %s/S RESIDENT %s/S%s SEE CATCH %s" % [rates[0], rates[1],
+		# SN1: nothing about being apart where it costs nothing.
+		" APART %s/S" % rates[2] if nerve_apart_costs() else "", rates[4]]])
 	if nerve_alone:
 		lines.append("ALONE: %s S CLEAR, MAX %s  BOARDING +%s/S" % [n[0], n[3], n[5]])
 		lines.append("STAND STILL +%s/S  SLOW IN LIGHT +%s/S" % [n[1], n[2]])
@@ -1266,6 +1272,11 @@ func _subtitle_rows() -> PackedStringArray:
 const SUBTITLE_COLS := 38
 const BRIEF_COLS := 48
 var subtitle_cols := SUBTITLE_COLS
+## While a bedtime film runs the caption lies over the lift's terminal, with letters of its own behind it: a solid backing.
+var subtitle_solid := false
+
+func subtitle_backing() -> Color:
+	return Color(0, 0, 0, 1.0 if subtitle_solid else 0.45)
 
 ## PT4-HOST: the line that says the host is moving the crew (client/main.gd sets and clears it).
 var move_note := ""
@@ -1393,7 +1404,7 @@ func _draw_subtitle(_px: float) -> void:
 	var h := rows.size() * 10 + 4
 	var sc := float(l["sc"])
 	var origin := Vector2((size.x - w * sc) * 0.5, float(l["bottom"]) - h * sc)
-	draw_rect(Rect2(origin, Vector2(w, h) * sc), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(origin, Vector2(w, h) * sc), subtitle_backing())
 	for i in rows.size():
 		var r: String = rows[i]
 		var x := floorf((w - PixelFont.width(r)) / 2.0)

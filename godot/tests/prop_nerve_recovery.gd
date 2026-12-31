@@ -20,6 +20,7 @@ const Move = preload("res://sim/move.gd")
 const Floor = preload("res://sim/floor.gd")
 const Entity = preload("res://sim/entity.gd")
 const Lonely = preload("res://sim/lonely.gd")
+const Day = preload("res://sim/day.gd")
 const Seek = preload("res://sim/seek.gd")
 const Hearing = preload("res://sim/hearing.gd")
 const Hiding = preload("res://sim/hiding.gd")
@@ -639,8 +640,8 @@ func test_off_nothing_is_read_written_or_sent(t: T) -> void:
 		if m.name == "_init":
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
-	t.eq(names[-2], "nerve_recovery_", "the last parameter but DESK6's solo_desk_")
-	t.eq(names[-3], "rigger_near_", "after AV7C's")
+	t.eq(names[-3], "nerve_recovery_", "the last parameter but DESK6's solo_desk_")
+	t.eq(names[-4], "rigger_near_", "after AV7C's")
 	t.check(not HostRules.new(true, 1).nerve_recovery, "HostRules: off unless asked")
 	var args: Array = [true, 1]
 	for n: String in names.slice(2):
@@ -826,3 +827,129 @@ func test_alone_in_the_games_own_room(t: T) -> void:
 	t.check(not arrows.has(-1), "and it never falls")
 	t.note("alone in the game's own room: up at %.2f s, calm at %.2f s" % [first_up, calm_at])
 	room.leave()
+
+# --- SN1, a run of one player on the Annex (the run flag solo_calm; sim/run.gd alone_is_free) -----------------------------------------
+
+## An Annex floor out of the lift, the Temp far off; `went` went down this morning.
+static func annex(ids: Array[String], went: int, calm := true) -> Run.RunState:
+	var s := PropLonely.floor_run("nerve-annex", ["A", "B"], false, false)
+	s.nerve_passive = true
+	s = Run.with_nerve_recovery(s)
+	if calm:
+		s = Run.with_solo_calm(s)
+	s.day_state = Day.DayState.new()
+	s.day_state.crew_size = went
+	var at := Move.Body.make(s.car.door_x - s.car.in_x * 4, s.car.door_z - s.car.in_z * 4, 0, 0)
+	s = PropLonely.stand(s, {"A": at, "B": Move.Body.make(at.x + 0.6, at.z, 0, 0)})
+	s.orderly = s.orderly.copy()
+	s.orderly.body = Move.Body.make(at.x + 30, at.z, 0, 0)
+	if ids.size() == 1:
+		s.players = [s.players[0].copy()] as Array[Run.RunPlayer]
+	s.nerve_readings = {"A": 50.0, "B": 50.0}
+	return s
+
+## Alone on the Annex being alone takes nothing, and five clear seconds bring some back as on every floor; the dark, the Temp
+## close by and its chase cost what they did. Break: `not alone_is_free(s)` out of sim/run.gd _step_nerve.
+func test_a_single_player_loses_nothing_by_being_alone(t: T) -> void:
+	var one := annex(["A"], 1)
+	_is(t, rest(one, 5.0), "A", 50.0, "five seconds: nothing lost")
+	_is(t, rest(one, 9.0), "A", 56.0, "then a rest gives 1.5 a second")
+	_is(t, rest(one, 20.0), "A", 60.0, "up to 60")
+	_is(t, rest(dark(one, true), 2.0), "A", 44.0, "the dark takes three, without the one")
+	var close := one.copy()
+	close.orderly = one.orderly.copy()
+	var me := one.players[0].body
+	close.orderly.body = Move.Body.make(me.x + 4.0, me.z, 0, 0)
+	_is(t, rest(close, 2.0), "A", 46.0, "the Temp close by takes two, without the one")
+	var chased := one.copy()
+	chased.orderly = one.orderly.copy()
+	chased.orderly.lonely_phase = &"chase"
+	chased.orderly.lonely_target = "A"
+	_is(t, rest(chased, 9.0), "A", 50.0, "no rest in a chase")
+	t.eq(float(Run.nerve_view(one, "A")[3]), 0.0, "and the screen is told so")
+
+## Whoever is left of a crew pays as before, and so does everybody without the flag. Break: `s.day_state.crew_size <= 1` or
+## `quota_crew(s.players) == 1` out of crew_of_one.
+func test_whoever_is_left_of_a_crew_pays_as_before(t: T) -> void:
+	_is(t, rest(annex(["A"], 2), 10.0), "A", 40.0, "the others have left the game since the morning")
+	for how: StringName in [&"down", &"caught", &"leftBehind"]:
+		var two := annex(["A", "B"], 2)
+		two.players = two.players.duplicate()
+		two.players[1] = two.players[1].copy()
+		two.players[1].status = how
+		two.players[1].body = Move.Body.make(two.players[0].body.x + 26.0, two.players[0].body.z, 0, 0)
+		_is(t, rest(two, 10.0), "A", 40.0, "the other is %s" % how)
+		t.eq(float(Run.nerve_view(two, "A")[3]), Nerve.APART, "and the screen says so")
+	_is(t, rest(annex(["A"], 1, false), 10.0), "A", 40.0, "off: as it was")
+
+## Tab says nothing about being apart where it costs nothing, and how a rest helps; a crew's sheet is as it was.
+func test_the_sheet_of_a_single_player(t: T) -> void:
+	var hud := Hud.new()
+	hud.nerve = Run.nerve_view(annex(["A"], 1), "A")
+	t.check(not hud.nerve_apart_costs(), "nothing to pay")
+	t.check(not "\n".join(hud.nerve_lines()).contains("APART"), "not a word of it")
+	hud.nerve = Run.nerve_view(annex(["A", "B"], 2), "A")
+	t.check(hud.nerve_apart_costs() and "\n".join(hud.nerve_lines()).contains("APART -1/S"), "a crew's says it")
+	hud.free()
+
+## Only the two Annexes: on every other floor somebody alone is stepped and told exactly what they are without the flag, also under
+## a resident who would go for the lonely there. Break: `s.plan.place in [...]` out of alone_is_free.
+func test_no_other_floor_changes_for_a_single_player(t: T) -> void:
+	for place: StringName in [Places.ANNEX, Places.ANNEX2]:
+		var here := annex(["A"], 1)
+		var was := here.plan.place
+		here.plan.place = place
+		t.check(Run.alone_is_free(here), "%s: free" % place)
+		here.plan.place = was
+	for place: StringName in [Places.CLINIC, Places.PLAYROOM, Places.ARBORETUM, Places.CYCLES, Places.REACTOR]:
+		var got: Array = []
+		for calm: bool in [false, true]:
+			var s := annex(["A"], 1, calm)
+			var was := s.plan.place
+			s.plan.place = place
+			t.check(not Run.alone_is_free(s), "%s: not free" % place)
+			got.append([Run.nerve_view(s, "A"), Run.nerve_view(rest(s, 6.0), "A")])
+			s.plan.place = was
+		t.eq(got[0], got[1], "%s: the same reading and the same sheet with the flag and without" % place)
+		t.eq(float(got[1][0][3]), Nerve.APART, "%s: the sheet names the cost" % place)
+
+func test_the_solo_calm_flag(t: T) -> void:
+	var names: Array[String] = []
+	for m: Dictionary in (HostRules as Script).get_script_method_list():
+		if m.name == "_init":
+			for a: Dictionary in m.args:
+				names.append(str(a.name))
+	t.eq([names[-1], names[-2]], ["solo_calm_", "solo_desk_"], "the last parameter, after DESK6's")
+	t.check(not HostRules.new(true, 1).solo_calm and not Run.create_run("sc-off", ["a"] as Array[String]).solo_calm, "off unless asked")
+	var args: Array = [true, 1]
+	for n: String in names.slice(2):
+		args.append([] if n in ["deck_", "dangers_"] else n in ["nerve_passive_", "solo_calm_"])
+	var rules: HostRules = HostRules.new.callv(args)
+	var on := rules.prepare(Run.create_run("sc-on", ["a"] as Array[String]))
+	t.check(rules.solo_calm and on.solo_calm and on.copy().solo_calm, "on with the bar, and a copied run keeps it")
+	args[names.find("nerve_passive_")] = false
+	rules = HostRules.new.callv(args)
+	t.check(not rules.solo_calm and not rules.prepare(Run.create_run("sc-on", ["a"] as Array[String])).solo_calm, "never without it")
+
+## The rooms themselves, started: the server's, and the one for playing alone with the full deck and with a single floor.
+func test_the_rooms_have_solo_calm(t: T) -> void:
+	const LocalRoom = preload("res://net/local_room.gd")
+	const Session = preload("res://net/session.gd")
+	var saved: Array[StringName] = Session.deck
+	for off: bool in [false, true]:
+		var without: Array[String] = []
+		if off:
+			without.append("solo_calm")
+		HostRules.test_off = without
+		var how := "with solo_calm=0" if off else "as usual"
+		var made := PropCarton._room_with("calm-room", {})
+		t.eq([(made[0] as HostRules).solo_calm, (made[1] as Run.RunState).solo_calm], [not off, not off], "a server room started %s" % how)
+		for full: bool in [true, false]:
+			Session.deck = Places.FULL if full else ([Places.CLINIC] as Array[StringName])
+			var room := LocalRoom.new()
+			room.open_local("calm-alone", "ANA", false)
+			room.start_run()
+			t.eq(room.host.state.solo_calm, full and not off, "alone, %s, %s" % ["the full deck" if full else "one floor's deck", how])
+			room.leave()
+		HostRules.test_off = [] as Array[String]
+	Session.deck = saved

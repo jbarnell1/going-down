@@ -3668,7 +3668,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	# NERVE3: Tab promises only what this floor gives.
 	var nerve_place := StringName(str(link.plan_dict.get("place", "")))
 	hud.nerve_returns = not _on_native_ward()
-	hud.nerve_alone = not nerve_place in [Places.ANNEX, Places.ANNEX2]
+	hud.nerve_alone = not nerve_place in [Places.ANNEX, Places.ANNEX2] or not hud.nerve_apart_costs()
 	# NERVE2: a carton is drunk only where the bar shows and the room has its shop and inventory (sim/run.gd "use");
 	# the shaken hint offers CREW only while another crewmate is on their feet.
 	var juice_here: bool = not hud.nerve.is_empty() and s.get("shop") != null and s.get("inv") != null
@@ -3738,6 +3738,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	var tapes: Dictionary = s["tapes"]
 	hud.set_tapes(int(tapes["count"]), float(tapes["value"]))
 	hud.subtitle = announcer.shown(lc.quota() if lc != null else null)
+	hud.subtitle_solid = false
 	hud.skip_line = ""
 	hud.subtitle_cols = Hud.BRIEF_COLS if announcer.briefing() else Hud.SUBTITLE_COLS
 	# The Tenant clock (TT1): the host's deadline against the newest snapshot's host time.
@@ -3768,11 +3769,12 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		var view := lift._reel_view
 		hud.skip_line = view.status_text   # AV7V: in its own place, never a caption's last row
 		var spoken := hud.subtitle
-		hud.subtitle = view.caption() if bool(me.get("aboard", false)) else ""
+		hud.subtitle = view.subtitle() if bool(me.get("aboard", false)) else ""
 		# A line spoken over the reel keeps its words on screen, above the reel's (AV7A: whichever line it is: with nobody
 		# left the reel already runs behind the Minder's smile, and what the voice said with it had no caption).
 		if spoken != "":
 			hud.subtitle = spoken + ("\n" + hud.subtitle if hud.subtitle != "" else "")
+		hud.subtitle_solid = true
 	hud.center_note = error_text if error_text != "" else ("WATCHING: YOU JOIN AT THE NEXT STOP" if not bool(s.get("playing", true)) else "")
 	hud.wheel_on = wheel_open
 	hud.wheel_labels = EMOTE_LABELS
@@ -5999,7 +6001,7 @@ func _command(c: String) -> String:
 			if not in_game:
 				return JSON.stringify({"ok": false, "error": "no run"})
 			return JSON.stringify(link.teleport(int(p[1]), int(p[2]), int(p[3])))
-		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto", "credits", "standme", "recsecret", "nerveset", "hoistnext":
+		"dangers", "dangerto", "dangerstate", "standin", "dangerfx", "residentto", "credits", "standme", "recsecret", "nerveset", "giveme", "hoistnext":
 			return _danger_test_command(p)
 		"walkto":
 			if not in_game:
@@ -6395,6 +6397,11 @@ func _danger_test_command(p: PackedStringArray) -> String:
 			var rz := float(p[3])
 			var rb := Move.Body.make(rx, rz, rl, Move.feet_height(link.plan, rl, rx, rz))
 			return JSON.stringify({"ok": (link.rc as LocalRoom).test_resident_to(rb), "at": [rb.x, rb.y, rb.z]})
+		"giveme":
+			# DF6: `giveme toy` (alone only, TEST ONLY): one of the shop's items into the hand, for a film.
+			if not (link.local and link.rc is LocalRoom) or p.size() < 2:
+				return JSON.stringify({"ok": false, "error": "giveme <item>, playing alone"})
+			return JSON.stringify({"ok": (link.rc as LocalRoom).test_give(p[1])})
 		"hoistnext":
 			# HS1: `hoistnext climb | slip` (alone only, TEST ONLY): how the hoist's next haul comes out, for a look run.
 			if not (link.local and link.rc is LocalRoom) or p.size() < 2 or not p[1] in ["climb", "slip"]:

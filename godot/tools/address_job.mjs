@@ -1,7 +1,7 @@
 // WA1: does the Hanging Ward's required job, the wrong address (sim/dangers/wrong_address.gd), over the test channel as one player
 // alone would: along the wire to each exchange, F held on the crank, on to the call button. It knows only what the screen is sent
 // (`dangers`), walks by the Ward's own ways (`wardroute`) and presses F only on the prompt the screen shows (`lock look`).
-//   doCallLine(cmd, wait, { log, at, now, turn, look, gaze, pace, until, flee }) -> { ok, why, cranks, prompts, seconds, parts, fled }
+//   doCallLine(cmd, wait, { log, at, now, turn, look, gaze, pace, until, flee, toy, dud }) -> { ok, why, cranks, prompts, seconds, parts, fled }
 // `at(stage, record)` is called at each step (exchange, cranked, station); `now`, `turn`, `look` are a film's own clock and looks
 // (tools/film.mjs); `pace` how fast it walks (m/s). `until`: stop after so many exchanges. `flee`: where the crank has drawn the
 // Rigger, run from it over the walkway they came by, look back, and once he has come close and searches, creep on (he hears no
@@ -10,7 +10,7 @@
 // screen has played, [stop, seconds after its lamp]. `unwired`: on the last leg the look is on the way alone, never on the wire.
 const SPEED = 3;
 
-export async function doCallLine(cmd, wait, { log = () => {}, at = async () => {}, now = Date.now, turn = null, look = null, gaze = null, pace = SPEED, until = 0, flee = false, sprint = false, unwired = false }) {
+export async function doCallLine(cmd, wait, { log = () => {}, at = async () => {}, now = Date.now, turn = null, look = null, gaze = null, pace = SPEED, until = 0, flee = false, sprint = false, unwired = false, toy = 0, dud = false }) {
   const json = async (c) => JSON.parse(await cmd(c));
   const t0 = now();
   const prompts = new Set();
@@ -77,6 +77,29 @@ export async function doCallLine(cmd, wait, { log = () => {}, at = async () => {
   if (gaze) { await gaze(line[0][0]); yaw = null; }
   for (let i = 0; i < 2; i++) {
     const stand = point(ex[i].stand), hub = point(ex[i].hub);
+    if (toy) {
+      // DF6: whoever goes on only while he is not at the exchange's house. Before the first a loud run brings him there; then back
+      // at a creep to `toy` metres, a wind-up toy set down (`dud`: the same stop, nothing set down), and near again at a creep.
+      const ward = async () => (await json('late')).ward ?? {};
+      const his = async () => { const w = await ward(); return /warning|climbing|searching|lingering/.test(w.encounter ?? '') ? Number(w.house) : -1; };
+      const home = Number(ex[i].n[1]), say = async (what) => { const w = await ward(), m = (await json('state')).me; log(`${((now() - t0) / 1000).toFixed(1)} s: ${what}; he is ${w.encounter} at house ${w.house}, the exchange is in house ${home}; ${flat(stand, m).toFixed(1)} m from it, ${m.status}`); };
+      const until9 = async (s) => flat(stand, s.me) < 9;
+      if (await goTo(stand, { wire: line[i], stop: until9 }) === false) return answer(false, 'no way near the exchange');
+      await say('near the exchange');
+      if (i === 0) {
+        await cmd('move 1 0 1 0'); await wait(400); await cmd('stopmove');
+        for (const end = now() + 12000; now() < end && await his() !== home;) await wait(250);
+        await say('after the run'); await at('he_came');
+        const back = line[0].filter((q) => flat(q, stand) > toy).at(-1) ?? line[0][0];
+        if (await goTo({ x: back.x, y: back.y - 2.24, z: back.z }, { creep: true, radius: 1.2 }) === false) return answer(false, 'no way back');
+        if (!dud) { await cmd('inv key 1'); await wait(200); await cmd('inv key use'); } else await wait(200);
+        await say(dud ? 'nothing set down' : 'the toy is set down'); await at(dud ? 'no_toy' : 'toy');
+        await goTo(stand, { creep: true, stop: until9 });
+        await say('near again');
+      }
+      for (const end = now() + 90000; now() < end && await his() === home;) await wait(250);
+      await say('goes in'); await at('goes_in');
+    }
     if (await goTo(stand, { wire: line[i] }) !== true) return answer(false, `no way to exchange ${i + 1} (${JSON.stringify((await json('state')).me)})`);
     await face(hub);
     await at('exchange', ex[i]);

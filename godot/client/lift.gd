@@ -143,6 +143,9 @@ var _day_img: Image
 var _day_tex: ImageTexture
 var _day_key := "-"
 var _day_scroll := 0.0
+## A bedtime film runs on the monitor above (show_reel): this one stands dark, or its letters would look out round the
+## film's caption. What it says is kept and is back with the film's end, a skip or a ride cut short.
+var day_dark := false
 ## DP1: what the next floor demands, in place of the day's rows (show_pressures); [] and the day's rows are drawn.
 var pressure_lines := PackedStringArray()
 var loss_rows := PackedStringArray()
@@ -1115,8 +1118,17 @@ func day_lines() -> PackedStringArray:
 		out.append((tape + tape).substr(at, DAY_COLS))
 	return out
 
+func _set_day_dark(on: bool) -> void:
+	if on == day_dark or _day_img == null:
+		return
+	day_dark = on
+	_draw_day()
+
 func _draw_day() -> void:
 	_day_img.fill(MON_BG)
+	if day_dark:
+		_day_tex.update(PixelFont.sharp(_day_img))
+		return
 	if not pressure_lines.is_empty():
 		var top := (DAY_PX.y - (pressure_lines.size() * 10 - 3)) / 2
 		for i in pressure_lines.size():
@@ -1152,6 +1164,7 @@ func day_point() -> Vector3:
 ## Show the host's reel while riding up. Keep the existing face texture ready underneath.
 func show_reel(reel: Variant, host_now: float, player_id: String, pending: Variant) -> void:
 	var active: bool = reel is Dictionary and not bool(reel.get("skipped", false))
+	_set_day_dark(active)
 	if not active:
 		if _reel_viewport != null:
 			_reel_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED

@@ -15,6 +15,9 @@
 //             the Rigger hears), walk on, stand still. The Reactor (floor 7): to one of the four while the lights hold (the clip starts
 //             --lead seconds, 14, before they fail), stay, back away, stand still, and once down crawl off and look round. Other floors: as the Annex.
 //             --flee=1: on the Ward, once he rears, the player runs the way that leads farthest from him.
+//             --pair=1: a Clinic with two Orderlies (--floor=8): once the player stands and looks at the first it looks round for
+//             the second, back at the first, and runs for the lift (AV4). --still=1: it never turns to the second, and stands with
+//             a fixed view at the end; <name>.trace.json: 12 rows a second, who stands where, how far, degrees right of the view, what sounds.
 //             --run=1: goes to where the resident stands at a sprint, not a walk (AV7A).
 //             --skip=<s>: the clip starts that long after the doors open (a long walk there is not filmed).
 //             The json also has `heard` and `seen` (which sound or figure, how far), `scripted` (what the player did and when).
@@ -27,7 +30,8 @@
 //             --returns=1 (with --parked=1 --until=2): each return heard from some metres off, the gauge read after it, no tag hung.
 //   address   WA1: the Hanging Ward's required job (floor 6) done by one player alone (tools/address_job.mjs) from the lift to the
 //             call button. --until=1: only to the first exchange and through its crank. --flee=1: once the Rigger's line loads the player
-//             lets go and runs, and comes back when he is gone.
+//             lets go and runs, and comes back when he is gone. --toy=<m>: with a wind-up toy in the hand from the start, set down
+//             <m> metres short of the first exchange; --dud=1: the toy stays in the hand, the same stop is made (DF6).
 //   light     BL1: the Reactor's required job from its second visit on (--floor=14), by one player alone (tools/light_job.mjs). The clip
 //             starts --lead seconds before the lights fail. --only=1: as far as the first lever. --tour=1: only the views, for stills.
 //             --ahead=1: a crewmate at the lever between C and B sends the light ahead and backs away from who gets up in it.
@@ -148,7 +152,9 @@ try {
   async function meet() {
     const ward = place === 'ward', reactor = place === 'reactor';
     let see = {}, late = {}, stage = '', stageAt = frame, path = [], leg = 0, before = null, spot = null, close = null, taken = 0, back = false, begun = false, crawls = 0;
-    const trail = [];
+    const trail = [], pair = arg('pair', '0') === '1', PAIR_NEAR = 12;
+    const still = arg('still', '0') === '1', rows = [];
+    let moved = null;
     const did = (what) => { stage = what; stageAt = frame; scripted.push({ f: frame, what }); };
     const age = () => (frame - stageAt) / FPS;
     const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -183,6 +189,8 @@ try {
       // The Reactor's every frame: the script's own `look` in the frame of the catch would undo the view the game gives.
       if (frame % 2 === 0 || reactor) { s = await json('state'); see = await json('filmsees'); if (ward) see.figures = (see.figures ?? []).filter((f) => f.who === 'rigger'); }
       if (!s.me) continue;
+      if (pair && frame % 2 === 0) rows.push({ f: frame, stage, yaw: +yaw.toFixed(1), me: [s.me.x, s.me.y, s.me.z],
+        figures: (see.figures ?? []).map((q) => ({ who: q.who, at: q.at, d: q.d, inFrame: q.inFrame, clear: q.clear, right: +((((yaw - towards(q.at[0], q.at[2])) % 360) + 540) % 360 - 180).toFixed(0) })), heard: see.heard ?? [] });
       if (skip > 0 && !begun && frame >= open + skip * FPS) beginHere();
       if (!trail.length || flat(trail.at(-1), s.me) > 0.4) trail.push({ x: s.me.x, y: s.me.y ?? 0, z: s.me.z });
       if (frame % 6 === 0 && (ward || reactor)) late = await json('late');
@@ -194,7 +202,7 @@ try {
       if (shown && (close === null || shown.d < close)) { close = shown.d; first.nearest_in_picture = { who: shown.who, metres: shown.d, f: frame }; }
       if (!taken && (s.client?.caught || (s.me.status && s.me.status !== 'ok'))) { taken = frame; mark('caught'); did('caught: no more input'); await cmd('stopwalk'); await cmd('stopmove'); }
       for (const e of late.events ?? []) if (/^ward_(line_loaded|chase|weight|rear|contact|hung)$|^power(Hold|Cut)$|^stationStir$|^bodyStands$/.test(e.type)) mark(e.type);
-      if (headless && frame % FPS === 0) log.push(`TRACE ${((frame - open) / FPS).toFixed(0)} ${stage} me ${s.me.x?.toFixed(1)},${s.me.y?.toFixed(1)},${s.me.z?.toFixed(1)} L${s.me.level} ${s.me.status} yaw ${yaw.toFixed(0)} o ${s.orderly?.mode} fig ${JSON.stringify(near && [near.who, near.at.map((v) => +v.toFixed(1)), near.d, near.inFrame, near.clear])} heard ${JSON.stringify((see.heard ?? []).map((h) => [h.name, h.d, h.db]))} enc ${late.ward?.encounter} hold ${late.reactor?.holdLeft?.toFixed?.(1)}\n`);
+      if (headless && frame % FPS === 0) log.push(`TRACE ${((frame - open) / FPS).toFixed(0)} ${stage} me ${s.me.x?.toFixed(1)},${s.me.y?.toFixed(1)},${s.me.z?.toFixed(1)} L${s.me.level} ${s.me.status} yaw ${yaw.toFixed(0)} o ${s.orderly?.mode} both ${pair ? JSON.stringify((see.figures ?? []).map((f) => [f.who, f.at.map(Math.round), f.d, f.inFrame, f.clear])) : ''} fig ${JSON.stringify(near && [near.who, near.at.map((v) => +v.toFixed(1)), near.d, near.inFrame, near.clear])} heard ${JSON.stringify((see.heard ?? []).map((h) => [h.name, h.d, h.db]))} enc ${late.ward?.encounter} hold ${late.reactor?.holdLeft?.toFixed?.(1)}\n`);
       if (taken && reactor) {
         // AV7V: the view is left to the game first, then the player crawls, then looks round: what being down is like.
         const down = (frame - taken) / FPS;
@@ -210,6 +218,7 @@ try {
       pitch += (Math.max(-60, Math.min(60, up)) - pitch) * 0.15;
       await cmd(`look ${yaw.toFixed(3)} ${pitch.toFixed(3)}`);
     }
+    if (pair) writeFileSync(join(out, `${name}.trace.json`), JSON.stringify(rows.filter((q) => q.f >= start).map(({ f, ...q }) => ({ t: +((f - start) / FPS).toFixed(2), ...q }))));
 
     /** The Annex and the Reactor: floors with a plan (the game's own auto-walk, looking where the player likes). */
     async function hallStep(near) {
@@ -256,7 +265,28 @@ try {
         if (!(near && near.clear && (reactor || age() % 3.5 >= 0.9))) { const p = ahead(); if (p) goal = towards(p.x, p.z); up = 0; }
         if (near && near.clear && (reactor || age() % 3.5 >= 0.9)) lookAt(pos(near), eye());
         if (age() > 6) { await cmd('stopmove'); did('stands still and looks at it'); }
-      } else if (near) lookAt(pos(near), eye());
+      } else if (pair) await pairStep();
+      else if (near) lookAt(pos(near), eye());
+    }
+
+    /** --pair=1, from the moment the player stands and looks at the first of two Orderlies: the second is looked for once it is near
+     *  (or after 14 s), the first is looked at again, and the player runs for the lift with one look over the shoulder. */
+    async function pairStep() {
+      const one = (see.figures ?? []).find((f) => f.who === 'orderly'), two = (see.figures ?? []).find((f) => f.who === 'orderly 2');
+      const next = { 'stands still and looks at it': [two && two.d < PAIR_NEAR && age() > 2.5 || age() > 14, 'looks round for the second'],
+        'looks round for the second': [age() > 1.2, 'looks back at the first'],
+        'looks back at the first': [age() > 1, 'runs from both'] }[stage];
+      if (stage === 'looks round for the second' && !still) { if (two) lookAt(pos(two), eye()); }
+      else if (stage === 'runs from both') {
+        // Towards the lift by the game's own way; a look over the shoulder on it.
+        if (moved && flat(moved, s.me) > 0.04) { goal = Math.atan2(-(s.me.x - moved.x), -(s.me.z - moved.z)) * 180 / Math.PI; up = 0; }
+        moved = { x: s.me.x, z: s.me.z };
+        if (age() > 2.4 && age() < 3.4 && one) lookAt(pos(one), eye());
+        if (age() > 7) { await cmd('stopwalk'); did('stands and looks for them'); }
+      } else if (stage === 'stands and looks for them' && still) { if (one && age() < 1.5) lookAt(pos(one), eye()); }
+      else if (stage === 'stands and looks for them') { const f = age() % 4 < 2 ? one : two; if (f) lookAt(pos(f), eye()); }
+      else if (one) lookAt(pos(one), eye());
+      if (next && next[0]) { if (next[1] === 'runs from both') await walkTo(landing.level ?? 0, (landing.x + 0.5) * CELL, (landing.y + 0.5) * CELL, 6); did(next[1]); }
     }
 
     /** The Hanging Ward: out of the first house, on to a walkway, heard there, and what comes. */
@@ -379,6 +409,7 @@ try {
     };
     try {
       await cmd('move 1 0 0 0'); await tick(30); await cmd('stopmove');
+      if (Number(arg('toy', '0'))) { const g = await cmd('giveme toy'); check(JSON.parse(g).ok, `a toy is in the hand: ${g}`); await tick(6); };
       if (arg('panel', '0') === '1') {
         // First the call panel, and a call before the job is done: it names what is missing. The car has to have left.
         let q = await json('state');
@@ -407,9 +438,10 @@ try {
         check(String(q.quota?.view?.lastFlash ?? '').includes({ sign: 'TWO SIGNATURES', piece: 'MISSING PIECE', ring: 'RING TEST', address: 'CALL LINE', light: 'NO POWER' }[route] ?? 'BED COUNT'), `the call is refused for the job: "${q.quota?.view?.lastFlash}"`);
         }
       }
-      const got = await ({ sign: doSignatures, piece: doPiece, ring: doRingTest, address: doCallLine, light: doBorrowedLight }[route] ?? doBedCount)(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { pace: 3, only: arg('only', '0') === '1', left: arg('left', '0') === '1', tour: arg('tour', '0') === '1', ahead: arg('ahead', '0') === '1', careful: arg('careful', '0') === '1', count: { 1: true, 2: 'taken' }[arg('count', '0')] ?? false, straight: arg('straight', '0') === '1', arrows: arg('arrows', '0') === '1', until: Number(arg('until', '0')), stays: arg('stays', '0') === '1', returns: arg('returns', '0') === '1', parked: arg('parked', '0') === '1', wrong: arg('wrong', '0') === '1', flee: arg('flee', '0') === '1', sprint: arg('sprint', '0') === '1', unwired: arg('unwired', '0') === '1', look: async (y, p) => { yaw = y; pitch = p; await cmd(`look ${y.toFixed(3)} ${p.toFixed(3)}`); }, gaze, along, plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
+      const got = await ({ sign: doSignatures, piece: doPiece, ring: doRingTest, address: doCallLine, light: doBorrowedLight }[route] ?? doBedCount)(cmd, (ms) => tick(Math.max(1, Math.round(ms * FPS / 1000))), { pace: 3, only: arg('only', '0') === '1', left: arg('left', '0') === '1', tour: arg('tour', '0') === '1', ahead: arg('ahead', '0') === '1', careful: arg('careful', '0') === '1', count: { 1: true, 2: 'taken' }[arg('count', '0')] ?? false, straight: arg('straight', '0') === '1', arrows: arg('arrows', '0') === '1', until: Number(arg('until', '0')), stays: arg('stays', '0') === '1', returns: arg('returns', '0') === '1', parked: arg('parked', '0') === '1', wrong: arg('wrong', '0') === '1', flee: arg('flee', '0') === '1', sprint: arg('sprint', '0') === '1', unwired: arg('unwired', '0') === '1', toy: Number(arg('toy', '0')), dud: arg('dud', '0') === '1', look: async (y, p) => { yaw = y; pitch = p; await cmd(`look ${y.toFixed(3)} ${p.toFixed(3)}`); }, gaze, along, plan, at, turn, now: () => frame * 1000 / FPS, log: (l) => log.push(`TRACE ${l}\n`) });
       check(got.ok, `the job: ${JSON.stringify(got)}`);
       events.told = got;
+      if (route === 'address' && Number(arg('toy', '0'))) await tick(7 * FPS);
       if (tail !== null && !got.ok && (contact !== null || got.why?.startsWith('caught'))) {
         // The script has given up: the player does nothing, and the film goes on.
         await cmd('stopwalk'); await cmd('stopmove'); await cmd('use -');
