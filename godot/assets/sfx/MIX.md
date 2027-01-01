@@ -21,6 +21,7 @@ The 54 elevator voice files average **V = -16.1 LUFS** integrated (each -16.0 to
 | Ambient beds (hum, vent, drone, ride rumble) | I = V-14, LRA under 1 | Always there, never in the way; the vent plays 4 dB under, the ride 4 dB over. |
 | Effects (blink flicker) | I = V-6 | A warning you must notice. The tube pop: short-term V-2. |
 | Player (winded breathing) | I = V-8 | Yours, close, under the world. |
+| Player (nerve gone, not exerted) | 6 dB under the same breath as it was heard before | One to three whole breaths, then 1 to 14 s of silence, so that the floor can be heard. |
 | Footsteps | momentary max V-8 | Too short to gate: by momentary loudness. |
 | UI (generated chimes, dings, bell, ticks) | momentary max V-8 | `Sfx.SYNTH_DB` puts each generated stand-in there (measured with tools/sfx_levels.gd). |
 

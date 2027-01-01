@@ -3693,11 +3693,13 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	hud.nerve_drinking = link.drink_until > float(s.get("hostNow", 0.0))
 	var shaken: bool = hud.nerve_shaken() and not still and me["status"] == "ok"
 	var exertion := float(me["exertion"]) if not still else 0.0
+	# GASP1: being shaken is no exertion: the breath of it comes and goes by itself (client/shaken_breath.gd).
+	var breath_nerve := Sfx.ShakenBreath.SHAKEN if shaken else (Sfx.ShakenBreath.STEADY if not still and me["status"] == "ok" else Sfx.ShakenBreath.OUT)
 	var wheels_say: Dictionary = o["squeak"] if _resident_kind in ["orderly", "orientation"] and not _no_resident else {}
 	if _resident_kind == "orderly" and not _no_resident:
 		wheels_say = AirSound.with_stand(wheels_say, sfx.wheels, link.plan, o.get("pose"), o, link.view_body(), float(me["eye"]))
-	sfx.update(dt, wheels_say, o.get("pose"), tick_hz, loud, 1.0 if shaken else exertion, bool(me["winded"]), machine,
-		Vector3(float(car["doorX"]), float(car["floorY"]) + 1.5, float(car["doorZ"])), float(o.get("speed", 0.0)), trolley_at)
+	sfx.update(dt, wheels_say, o.get("pose"), tick_hz, loud, exertion, bool(me["winded"]), machine,
+		Vector3(float(car["doorX"]), float(car["floorY"]) + 1.5, float(car["doorZ"])), float(o.get("speed", 0.0)), trolley_at, breath_nerve)
 	_mark("sfx")
 	if not _entry.has("carUnix"):
 		_entry["carUnix"] = Time.get_unix_time_from_system() * 1000.0

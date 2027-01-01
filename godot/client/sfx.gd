@@ -41,6 +41,7 @@ class_name Sfx
 extends Node
 
 const TrolleySound = preload("res://client/trolley_sound.gd")
+const ShakenBreath = preload("res://client/shaken_breath.gd")
 
 const RATE := 22050
 const DIR := "res://assets/sfx/"
@@ -301,6 +302,7 @@ var wheels := TrolleySound.new()  # when the two sound, and how loud against eac
 var orderly_breath: AudioStreamPlayer3D
 var machinery: AudioStreamPlayer3D
 var breath: AudioStreamPlayer
+var gasp := ShakenBreath.new()     # when a shaken player's own breath sounds on it
 var ride_loop: AudioStreamPlayer
 var hum: AudioStreamPlayer
 var vent: AudioStreamPlayer
@@ -423,6 +425,7 @@ func setup(world_parent: Node3D) -> void:
 	breath = _player2d(_rec("player/breath_winded", true), "Effects")
 	if breath.stream == null:
 		breath.stream = _wav(_breathing(), true)
+		gasp.use_made()
 	hum = _player2d(_rec("clinic/hum", true), "Ambience")
 	if hum.stream == null:
 		hum.stream = _wav(_hum(), true)
@@ -670,8 +673,12 @@ func play_at(name: String, pos: Vector3, gain_db := 0.0) -> AudioStreamPlayer3D:
 	_note(name)
 	return p
 
+## The level of your own breath at this exertion (0 to 1, sim/stamina.gd).
+static func breath_level(exertion: float, winded: bool) -> float:
+	return BASE_DB + linear_to_db(clampf((exertion - 0.15) * 1.1, 0.001, 1.0)) - (0.0 if winded else 6.0)
+
 ## Per frame: the trolley from the rules' audibility, the ticking, breathing, the lift's machinery.
-func update(delta: float, sq: Dictionary, pose: Variant, tick_hz: float, loudness: float, exertion: float, winded: bool, machine: float, door_pos: Vector3, speed := HUNT_SPEED, trolley_at: Variant = null) -> void:
+func update(delta: float, sq: Dictionary, pose: Variant, tick_hz: float, loudness: float, exertion: float, winded: bool, machine: float, door_pos: Vector3, speed := HUNT_SPEED, trolley_at: Variant = null, nerve := ShakenBreath.OUT) -> void:
 	var g := clampf(float(sq.get("gain", 0.0)), 0.0, 1.0)
 	var wheels_on := g > 0.0 and pose != null
 	var muffled := wheels_on and bool(sq.get("muffled", false))
@@ -709,12 +716,20 @@ func update(delta: float, sq: Dictionary, pose: Variant, tick_hz: float, loudnes
 	else:
 		_tick_phase = 0.0
 	# Breathing that rises as the tank empties, ragged when winded.
-	var bdb := BASE_DB + linear_to_db(clampf((exertion - 0.15) * 1.1, 0.001, 1.0)) - (0.0 if winded else 6.0)
+	var real := exertion > 0.15
+	var bdb := breath_level(exertion, winded)
+	# GASP1: a shaken player's breath, a phrase now and then on the same player (client/shaken_breath.gd).
+	gasp.step(delta, nerve if _ok("breath") else ShakenBreath.OUT, real, breath.playing, breath.get_playback_position())
+	if gasp.on:
+		bdb = maxf(bdb if real else -80.0, breath_level(1.0, false) + ShakenBreath.QUIETER_DB)
 	if breath.stream is AudioStreamWAV:
 		bdb += float(SYNTH_DB["breath"])
 	# The recording is the crew's own clean breath, already winded: it is not sped up.
 	breath.pitch_scale = (1.1 if winded else 1.0) if breath.stream is AudioStreamWAV else 1.0
-	_loop(breath, "breath", exertion > 0.15, bdb)
+	if gasp.on and not breath.playing:
+		breath.volume_db = bdb
+		breath.play(gasp.from)
+	_loop(breath, "breath", real or gasp.on, bdb)
 	machinery.global_position = door_pos
 	_loop(machinery, "machinery", machine > 0.0, BASE_DB + float(SYNTH_DB["machinery"]) + linear_to_db(clampf(machine, 0.05, 1.0)))
 	_run_later()
