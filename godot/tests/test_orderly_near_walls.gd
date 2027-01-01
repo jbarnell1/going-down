@@ -5,6 +5,7 @@ const T = preload("res://tests/t.gd")
 const View = preload("res://client/orderly_view.gd")
 const HeadRoom = preload("res://client/head_room.gd")
 const Move = preload("res://sim/move.gd")
+const Entity = preload("res://sim/entity.gd")
 const Walls = preload("res://sim/walls.gd")
 const Floor = preload("res://sim/floor.gd")
 const Clinic = preload("res://sim/clinic.gd")
@@ -27,6 +28,14 @@ func _view(plan: Floor.FloorPlan, figures := "new") -> View:
 
 func _pose(anim: String, at: float, x: float, z: float, yaw: float) -> Dictionary:
 	return {"anim": anim, "animTime": at, "catch_active": anim == "bend", "x": x, "y": 0.0, "z": z, "yaw": yaw, "level": 0}
+
+## What the rules say he does there, going.
+static func _word(plan: Floor.FloorPlan, x: float, z: float) -> String:
+	var body := Move.Body.new()
+	body.x = x
+	body.z = z
+	body.level = 0
+	return "duck" if Entity.near_door(plan, body) else "walk"
 
 ## The outside of the head (every vertex that hangs on a head bone first of all, one for each 4 cm), in the head bone's space.
 func _skull(v: View) -> PackedVector3Array:
@@ -208,18 +217,18 @@ func test_held_near_a_wall_he_keeps_still(t: T) -> void:
 		for k in 9:
 			var left := maxi(0, 5 - k)
 			v.set_held_hunt_strain(0.0, false, false, "hunting", 1.0, 19.0 + 0.1 * k)
-			v.show_pose(_pose("walk", 0.1 * mini(k, 5), at.x + 0.02 * left, at.y, yaw + 0.05 * left), true)
+			v.show_pose(_pose(_word(plan, at.x + 0.02 * left, at.y), 0.1 * mini(k, 5), at.x + 0.02 * left, at.y, yaw + 0.05 * left), true)
 		if v.drawn_in == 0.0:
 			continue
 		near += 1
 		var held := _bones(v)
 		for k in 30:
 			v.set_held_hunt_strain(0.0, true, true, "hunting", 1.0, 20.0 + k / 30.0)
-			v.show_pose(_pose("walk", 0.5, at.x, at.y, yaw), true)
+			v.show_pose(_pose(_word(plan, at.x, at.y), 0.5, at.x, at.y, yaw), true)
 		var now := _bones(v)
 		var fresh := _view(plan)
 		fresh._stride = v._stride
-		fresh.show_pose(_pose("walk", 0.5, at.x, at.y, yaw), true)
+		fresh.show_pose(_pose(_word(plan, at.x, at.y), 0.5, at.x, at.y, yaw), true)
 		var theirs := _bones(fresh)
 		fresh.free()
 		for i in held.size():

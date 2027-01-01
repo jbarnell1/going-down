@@ -32,7 +32,7 @@ const FILES: Array[String] = [
 	"prop_brightness", "prop_brightness_curve",
 	"prop_findables", "prop_badge_search", "prop_search", "prop_search_view", "test_findables_data",
 	"prop_inventory", "prop_inventory_net",
-	"test_crew_motion", "test_orderly_motion", "test_orderly_bent", "test_orderly_near_walls", "test_temp_animation", "test_temp_motion",
+	"test_crew_motion", "test_orderly_motion", "test_orderly_bent", "test_orderly_near_walls", "test_orderly_hands_and_doors", "test_temp_animation", "test_temp_motion",
 	"test_temp_v2",
 	"prop_furniture_layout",
 	"prop_resident_navigation", "test_floor_materials", "test_action_sfx", "test_shaken_breath", "test_trolley_sound", "test_trolley_creak", "test_sfx_ear", "prop_host_playtest", "test_host_tools",

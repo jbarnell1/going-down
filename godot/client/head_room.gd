@@ -65,3 +65,32 @@ func between(plan: Floor.FloorPlan, level: int, at: Vector2, head: Vector2, by :
 			var two := Geometry2D.get_closest_points_between_segments(at, head, _from[i], _to[i])
 			way = minf(way, two[0].distance_squared_to(two[1]))
 	return Vector2(sqrt(nearest), sqrt(way))
+
+## How far it is from `from` the way `way` goes to the wall he (`at`) is before, less `air` from the middle of it: metres, below 0
+## when it is through. What goes past the end of a wall has that much more room by how far past.
+func ahead(plan: Floor.FloorPlan, level: int, at: Vector2, from: Vector2, way: Vector2, air: float) -> float:
+	var cell := Vector3i(floori(at.x / plan.cell_size), floori(at.y / plan.cell_size), level)
+	if cell != _cell or plan != _plan:
+		_look_round(plan, cell)
+	var room := INF
+	for i in _from.size():
+		var a := _from[i]
+		var b := _to[i]
+		# Across the wall (0: x) and along it.
+		var c := 0 if a.x == b.x else 1
+		var l := 1 - c
+		var side := 1.0 if at[c] >= a[c] else -1.0
+		var into := -way[c] * side
+		if into > 0.01:
+			var gap := (from[c] - a[c]) * side
+			var meets := from[l] + way[l] * gap / into
+			room = minf(room, (gap - air) / into + 2.0 * maxf(0.0, maxf(a[l] - meets, meets - b[l])))
+		# The end of it, at a doorway or a corner.
+		if at[l] < a[l] or at[l] > b[l]:
+			var end := a[l] if at[l] < a[l] else b[l]
+			var on := way[l] * (1.0 if at[l] < a[l] else -1.0)
+			if on > 0.01:
+				var gap := absf(end - from[l]) * (1.0 if (end - from[l]) * way[l] > 0.0 else -1.0)
+				var off := absf(from[c] + way[c] * gap / on - a[c])
+				room = minf(room, (gap - air) / on + 2.0 * maxf(0.0, off - air))
+	return room

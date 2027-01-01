@@ -16,6 +16,8 @@ extends Node3D
 const Floor = preload("res://sim/floor.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const Move = preload("res://sim/move.gd")
+const Entity = preload("res://sim/entity.gd")
+const Walls = preload("res://sim/walls.gd")
 const NetClient = preload("res://net/client.gd")
 const OrderlyBent = preload("res://client/orderly_bent.gd")
 const HeadRoom = preload("res://client/head_room.gd")
@@ -121,6 +123,26 @@ const UNDER_LINTEL := 1.78
 const DRAW_PACE := 12.0
 const DRAW_AHEAD := 0.25
 
+## OWALL2: from walking to ducking and back he goes over on his way to the door, within so many metres of where the rules have
+## him duck (sim/entity.gd near_door): now the one, now the other, by his stride. It follows from where he is: held on the way
+## he stays half ducked. Where he is headed through the door he begins so much sooner than where he only goes past it.
+const DUCKS_IN := Vector2(0.25, 0.40)
+const DUCKS_SOONER := 0.5
+## And no faster than this (the whole way, so many times a second).
+const DUCKS_PACE := 12.0
+const DUCKS_ALONG := Walls.DOOR_WIDTH / 2.0 + Entity.ORDERLY_RADIUS
+## And from standing to walking and back in so many seconds.
+const STANDS_IN := Vector2(0.16, 0.32)
+## From the wrist to the ends of his claws, and from the middle of a wall to the middle of them (m).
+const HAND_LONG := 0.52
+const HAND_ROOM := 0.15
+## He gives way from so far off (m), and no faster than this (radians a second).
+const HAND_SOFT := 0.25
+const HAND_PACE := 14.0
+## Where the arm that hangs has no room before him it folds: the forearm goes up as far as the first, the hand hangs from it as
+## far as the second (radians from level).
+const ARM_FOLDS := Vector2(1.48, -1.40)
+
 var model: Node3D
 var ap: AnimationPlayer
 var skel: Skeleton3D = null
@@ -172,6 +194,20 @@ var _turned_at := -1.0
 var _turned_by := Vector3.ZERO
 var _strove := false
 var _held := false
+## How long since he was drawn last, for what may not jump (s): 0 while he is held still, below it all is as it belongs at once.
+var _lag := -1.0
+## How far he is over into ducking and into standing (0 to 1), and when he was last drawn doing any of it.
+var ducks := 0.0
+var stands := 0.0
+var _stands_at := -1.0
+var _stood := Vector3.INF
+var _thrown := false
+var _idle_at := 0.0
+## How far he is into ducking by the nearest door, and -1 where there is none near.
+var _by_door := -1.0
+## How far the left arm is folded (NAN), and how each hand is turned at the wrist (null: it was not that way last time).
+var _arm_in := NAN
+var _hand_in := {".L": null, ".R": null}
 var _host: NetClient = null
 var _up_from := Vector3.INF
 var trolley: Node3D
@@ -243,6 +279,9 @@ func reset() -> void:
 	drawn = {}
 	watched_at = null
 	_turned_at = -1.0
+	_stands_at = -1.0
+	_arm_in = NAN
+	_hand_in = {".L": null, ".R": null}
 	visible = false
 
 func set_floor(plan: Floor.FloorPlan, pieces: Array[Furniture.Piece]) -> void:
@@ -504,16 +543,14 @@ func _show_pose(pose: Variant, show: bool) -> void:
 	var clip := _clip_for(anim if ap.has_animation(anim) else "idle")
 	if not ap.has_animation(clip):
 		return
-	var dur := ap.get_animation(clip).length
-	var ct := t
-	if anim == "walk":
-		ct = t * WALK_RATE
-	elif anim == "reach":
-		ct = clampf(t / WIND_UP_TIME, 0.0, 1.0) * dur
-	if anim != "reach" and dur > 0.0:
-		ct = fmod(ct, dur)
-	_seek(clip, ct)
-	_watched_walk(anim == "walk" or anim == "duck")
+	if anim in ["idle", "walk", "duck"]:
+		_go_over(anim, t)
+	else:
+		stands = 1.0
+		_stands_at = -1.0
+		var dur := ap.get_animation(clip).length
+		_seek(clip, clampf(t / WIND_UP_TIME, 0.0, 1.0) * dur if anim == "reach" else (fmod(t, dur) if dur > 0.0 else t))
+	_watched_walk(1.0 - stands)
 	if clearance.x > 0.0:
 		_fold_knees(0.87 * clearance.x)
 	_tuck_arms(clearance.y)
@@ -526,19 +563,142 @@ func _show_pose(pose: Variant, show: bool) -> void:
 		_draw_in(level, 1.0, clearance.x)
 		var elbow := Vector3(0, -1, -0.55)
 		_aim_hand(".R", skel.to_local(_grip_right.global_position), elbow, 1.0)
-		if watched_at == null or anim == "idle":
-			_aim_hand(".L", skel.to_local(_grip_left.global_position), elbow, 1.0)
-		elif _hold() > 0.0:
-			# The arm that hung comes up and takes hold too while he strains.
-			_aim_hand(".L", skel.to_local(_grip_left.global_position), elbow, smoothstep(0.0, 1.0, _hold()))
+		_spare_claws(level, ".R")
+		# The arm that hung comes up and takes hold too while he strains.
+		var grips := 1.0 if watched_at == null else maxf(stands, smoothstep(0.0, 1.0, _hold()))
+		_fold_arm(level, grips < 1.0)
+		if grips > 0.0:
+			_aim_hand(".L", skel.to_local(_grip_left.global_position), elbow, grips)
+			_spare_claws(level, ".L")
+		else:
+			_hand_in[".L"] = null
 		for side: String in [".L", ".R"]:
 			_close_fingers(side, 0.6 * _hold())
 	elif anim == "reach":
 		# The bend over whoever he catches begins where the reach ends, and has its own way with walls.
 		_draw_in(level, 1.0 - smoothstep(0.5 * WIND_UP_TIME, WIND_UP_TIME, t), clearance.x)
 
+## OWALL2: walking, ducking and standing, each as far as it is in him now. A change of clip is no change of him in one frame.
+func _go_over(anim: String, t: float) -> void:
+	var since := _at - _stands_at if _at >= 0.0 and _stands_at >= 0.0 else -1.0
+	# Whom a look holds keeps to how he was when it fell on him, also where he strains and throws himself from there.
+	_thrown = _held and (_thrown or _strain > 0.0 or _shove > 0.0)
+	var down := _by_door if _by_door >= 0.0 else float(anim == "duck")
+	if since < 0.0:
+		# Nothing is known of how he came here: as the rules say, where his place does not go with it.
+		ducks = float(anim == "duck") if down >= 1.0 or down <= 0.0 else down
+	elif _held and (_thrown or _stood.is_equal_approx(position)):
+		pass
+	elif since >= 0.25:
+		ducks = down
+	else:
+		ducks = move_toward(ducks, down, DUCKS_PACE * since)
+	_stood = position
+	var wants := float(anim == "idle")
+	if since < 0.0 or (since >= 0.25 and not _held):
+		stands = wants
+	elif not _held:
+		stands = move_toward(stands, wants, since / lerpf(STANDS_IN.x, STANDS_IN.y, 0.5 + 0.5 * sin(_stride * 7.0)))
+	_stands_at = _at
+	if anim == "idle":
+		_idle_at = t
+	var whole := 0.0
+	var was: Array[Quaternion] = []
+	var hips := skel.find_bone("hips") if skel != null else -1
+	var hung := Vector3.ZERO
+	for part: Array in [["walk", _stride * WALK_RATE, (1.0 - stands) * (1.0 - ducks)], ["duck", _stride, (1.0 - stands) * ducks], ["idle", _idle_at, stands]]:
+		var much: float = part[2]
+		if much < 0.001:
+			continue
+		if whole > 0.0:
+			was.clear()
+			for i in skel.get_bone_count():
+				was.append(skel.get_bone_pose_rotation(i))
+			hung = skel.get_bone_pose_position(hips)
+		var clip := _clip_for(part[0] if ap.has_animation(part[0]) else "idle")
+		var dur := ap.get_animation(clip).length
+		_seek(clip, fmod(part[1], dur) if dur > 0.0 else 0.0)
+		if whole > 0.0:
+			much /= whole + much
+			for i in was.size():
+				skel.set_bone_pose_rotation(i, was[i].slerp(skel.get_bone_pose_rotation(i), much))
+			skel.set_bone_pose_position(hips, hung.lerp(skel.get_bone_pose_position(hips), much))
+		whole += part[2]
+
+## How much room there is from `from` the way `flat` goes, both in the skeleton's own axes (m).
+func _room_ahead(level: int, from: Vector3, flat: Vector2) -> float:
+	var to_world := skel.global_transform
+	var at := to_world * from
+	var way := to_world.basis * Vector3(flat.x, 0.0, flat.y)
+	return _head_room.ahead(floor_plan, level, Vector2(position.x, position.z), Vector2(at.x, at.z), Vector2(way.x, way.z).normalized(), HAND_ROOM)
+
+## A hand on the trolley keeps its hold, and turns up or down at the wrist where its claws would be in a wall.
+func _spare_claws(level: int, side: String) -> void:
+	if floor_plan == null or _near_wall > HEAD_FAR:
+		_hand_in[side] = null
+		return
+	var hand := skel.get_bone_global_pose(skel.find_bone("hand" + side))
+	var claws := hand.basis.y.normalized() * HAND_LONG
+	var flat := Vector2(claws.x, claws.z)
+	var far := flat.length()
+	var turn := 0.0
+	if far > 0.05:
+		var room := _room_ahead(level, hand.origin, flat / far)
+		var up := atan2(claws.y, far)
+		turn = (acos(clampf(room / HAND_LONG, 0.0, 1.0)) * (1.0 if up >= 0.0 else -1.0) - up) * (1.0 - smoothstep(far, far + HAND_SOFT, room))
+	var to := Quaternion(Vector3(-claws.z, 0.0, claws.x).normalized(), turn) if absf(turn) > 0.001 else Quaternion.IDENTITY
+	if _lag >= 0.0 and _hand_in[side] != null:
+		var was: Quaternion = _hand_in[side]
+		var off := was.angle_to(to)
+		if off > HAND_PACE * _lag:
+			to = was.slerp(to, HAND_PACE * _lag / off)
+	_hand_in[side] = to
+	if to.get_angle() > 0.001:
+		_rotate_bone("hand" + side, to.get_axis().normalized(), to.get_angle())
+
+## The arm that hangs before him folds where there is no room for it.
+func _fold_arm(level: int, free: bool) -> void:
+	if not free or floor_plan == null or _near_wall > HEAD_FAR:
+		_arm_in = NAN
+		return
+	var elbow := skel.get_bone_global_pose(skel.find_bone("forearm.L")).origin
+	var hand := skel.get_bone_global_pose(skel.find_bone("hand.L"))
+	var fore := hand.origin - elbow
+	var claws := hand.basis.y.normalized() * HAND_LONG
+	var flat := Vector2(fore.x + claws.x, fore.z + claws.z)
+	var far := flat.length()
+	var folds := 0.0
+	if far > 0.05:
+		flat /= far
+		var long := fore.length()
+		var up := Vector2(asin(clampf(fore.y / long, -1.0, 1.0)), asin(clampf(claws.y / HAND_LONG, -1.0, 1.0)))
+		var room := _room_ahead(level, elbow, flat)
+		if room < far + HAND_SOFT:
+			# As little as it takes.
+			var last := far
+			for step in range(1, 9):
+				var w := step / 8.0
+				var now := long * cos(lerpf(up.x, ARM_FOLDS.x, w)) + HAND_LONG * cos(lerpf(up.y, ARM_FOLDS.y, w))
+				folds = w
+				if now <= room:
+					folds = w - 0.125 * clampf((room - now) / maxf(last - now, 0.001), 0.0, 1.0)
+					break
+				last = now
+			folds *= 1.0 - smoothstep(far, far + HAND_SOFT, room)
+	if _lag >= 0.0 and not is_nan(_arm_in):
+		folds = move_toward(_arm_in, folds, HAND_PACE / (ARM_FOLDS.x - ARM_FOLDS.y) * _lag)
+	_arm_in = folds
+	if folds < 0.001:
+		return
+	var axis := Vector3(-flat.y, 0.0, flat.x)
+	var lift := (ARM_FOLDS.x - asin(clampf(fore.normalized().y, -1.0, 1.0))) * folds
+	var droop := (ARM_FOLDS.y - asin(clampf(claws.y / HAND_LONG, -1.0, 1.0))) * folds
+	_rotate_bone("forearm.L", axis, lift)
+	_rotate_bone("hand.L", axis, droop - lift)
+
 ## Draws his head in, `weight` of it, as far as the walls about him ask for. `lintel`: how much of him is at a doorway.
 func _draw_in(level: int, weight: float, lintel: float) -> void:
+	_lag = -1.0
 	if floor_plan == null or skel == null or _near_wall > HEAD_FAR or weight <= 0.0:
 		_turned_at = -1.0
 		return
@@ -563,6 +723,7 @@ func _draw_in(level: int, weight: float, lintel: float) -> void:
 	var still := _held and not strives and gone.length() < 0.001 and absf(round_by) < 0.001
 	# However long this player's picture hung: whoever is held stays as he is.
 	var goes_on := since >= 0.0 and (since < 0.25 or still)
+	_lag = (0.0 if still else since) if goes_on else -1.0
 	out = _in_by(out, _head_room.between(floor_plan, level, on, there))
 	if goes_on and since > 0.0 and not still and not strives:
 		# On his way: for where he will be in a moment too, whichever asks for more.
@@ -688,7 +849,9 @@ func _wall_pose(p: Vector3, level: int) -> Vector2:
 	var near_door := 0.0
 	var near_wall := 0.0
 	var opening := 0.0
+	_by_door = -1.0
 	if floor_plan != null:
+		var soon := lerpf(DUCKS_IN.x, DUCKS_IN.y, 0.5 + 0.5 * sin(_stride * 5.0))
 		var wall_distance := Move.wall_clearance(floor_plan, level, p.x, p.z)
 		_near_wall = wall_distance
 		near_wall = 1.0 - smoothstep(0.55, 1.25, wall_distance)
@@ -698,6 +861,12 @@ func _wall_pose(p: Vector3, level: int) -> Vector2:
 			var centre := Vector2(door.ax + door.bx + 1, door.ay + door.by + 1) * (0.5 * floor_plan.cell_size)
 			var delta := Vector2(p.x, p.z) - centre
 			var across := absf(delta.x if door.ax == door.bx else delta.y)
+			# Two cells beside each other in x have their wall, and the door in it, along z.
+			var to := delta.abs() if door.ay == door.by else Vector2(absf(delta.y), absf(delta.x))
+			var off := Vector2(maxf(0.0, to.x - Entity.DUCK_DISTANCE), maxf(0.0, to.y - DUCKS_ALONG)).length()
+			if off < 1.0:
+				var through := sin(rotation.y) if door.ay == door.by else cos(rotation.y)
+				_by_door = maxf(_by_door, maxf(0.0, 1.0 - off / (soon + DUCKS_SOONER * through * through)))
 			var proximity := 1.0 - smoothstep(1.15, 1.90, delta.length())
 			near_door = maxf(near_door, proximity * (1.0 - smoothstep(0.55, 1.2, across)))
 			opening = maxf(opening, proximity * (1.0 - smoothstep(0.26, 0.62, across)))
@@ -1055,19 +1224,19 @@ func _show_dance(t: float) -> void:
 
 ## The watched walk on top of the clip just posed: the head turned to the watcher, the left arm down. With
 ## no watcher (or not walking) every bone is as the clip left it.
-func _watched_walk(walking: bool) -> void:
+func _watched_walk(walking: float) -> void:
 	if _skel == null:
 		return
-	var on := walking and watched_at is Vector3
+	var on := walking > 0.0 and watched_at is Vector3
 	var turn := 0.0
 	if on:
 		# Its own frame (it stands straight in the world: a SubViewport child).
 		var local := transform.affine_inverse() * (watched_at as Vector3)
-		turn = clampf(atan2(local.x, local.z), -WATCH_TURN_MAX, WATCH_TURN_MAX)
+		turn = clampf(atan2(local.x, local.z), -WATCH_TURN_MAX, WATCH_TURN_MAX) * walking
 	# The second model's neck is one bone (Mixamo's): it takes the neck's share itself.
 	_twist_bone("neck1" if _skel.find_bone("neck1") >= 0 else "neck", Vector3.UP, turn * WATCH_NECK_SHARE)
 	_twist_bone("head", Vector3.UP, turn * (1.0 - WATCH_NECK_SHARE))
-	_twist_bone("upperarm.L", Vector3.UP, WATCH_ARM_DROP if on else 0.0)
+	_twist_bone("upperarm.L", Vector3.UP, WATCH_ARM_DROP * walking if on else 0.0)
 
 ## Turns one bone by `angle` about its own `axis`, on top of what the clip set this frame (a bone the
 ## clip does not key would otherwise keep last frame's turn: that is taken off first).
