@@ -342,6 +342,14 @@ class OrderlyState:
 	var struggle_on: Struggle = null
 	## How far and to which side he strains in it (-1 to 1), for the screens.
 	var pull := 0.0
+	## TL3 (sim/temp_pace.gd). Stretches drawn so far, the one he is in (its kind, its pace, its seconds left), the metres
+	## since he last stood, and that he has stopped in one and not clicked since.
+	var pace_n := 0
+	var pace_kind := 0
+	var pace_at := 0.0
+	var pace_left := 0.0
+	var pace_run := 0.0
+	var pace_still := false
 
 	## TypeScript: { ...state }.
 	func copy() -> OrderlyState:
@@ -358,6 +366,12 @@ class OrderlyState:
 		s.shove_secs = shove_secs
 		s.struggle_on = struggle_on
 		s.pull = pull
+		s.pace_n = pace_n
+		s.pace_kind = pace_kind
+		s.pace_at = pace_at
+		s.pace_left = pace_left
+		s.pace_run = pace_run
+		s.pace_still = pace_still
 		s.lonely_phase = lonely_phase
 		s.lonely_target = lonely_target
 		s.lonely_left = lonely_left

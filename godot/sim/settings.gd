@@ -170,7 +170,7 @@ const ROWS: Array = [
 	# (temp.dark_speed in the blackout, temp.alone_speed with a crew of one), today's its CHASE_SPEED and
 	# SOLO_CHASE_SPEED. Without Lonely (tests only) the Temp's Stillness hunt reads the same two ids.
 	[&"temp.speed", &"temp", "HUNT SPEED", "how fast it chases a player who is alone", "m/s", 3.9, 2.4, 4.8, 0.05, &"now", &"LS1", F],
-	[&"temp.lurch", &"temp", "UNEVEN STEPS", "percent above and below the usual chase pace", "%", 20.0, 0.0, 25.0, 1.0, &"now", &"RB1", W],
+	[&"temp.lurch", &"temp", "UNEVEN STEPS", "percent above his usual pace at most; slow steps and short stops make up for it", "%", 20.0, 0.0, 25.0, 1.0, &"now", &"RB1", W],
 	[&"temp.dark_speed", &"temp", "SPEED IN THE BLACKOUT", "the same, while the lights are out before the car", "m/s", 3.9, 2.4, 4.8, 0.05, &"now", &"LS1", F],
 	[&"temp.alone_speed", &"temp", "HUNT SPEED, PLAYING ALONE", "its chase in a run of one player (slower than a walk)", "m/s", 2.6, 1.5, 4.5, 0.1, &"now", &"LS1", F],
 	# PAY2 (sim/run.gd floor_quota, fair_pay).

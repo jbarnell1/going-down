@@ -11,6 +11,7 @@ const Move = preload("res://sim/move.gd")
 const Run = preload("res://sim/run.gd")
 const Entity = preload("res://sim/entity.gd")
 const Settings = preload("res://sim/settings.gd")
+const TempPace = preload("res://sim/temp_pace.gd")
 const Client = preload("res://net/client.gd")
 const Protocol = preload("res://net/protocol.gd")
 const Harness = preload("res://tests/net_harness.gd")
@@ -78,12 +79,12 @@ static func controls(t: T) -> void:
 	for i in 600:
 		o.t = i * 0.05
 		peak = maxf(peak, Run._lit_hunt(s, o, 0.05, false))
-		var speed := Run._chase_pace(s, false, o, 0.05)
+		var speed := TempPace.advance(o, Run._temp_steps(s), 3.9, false, INF, 0.05)
 		hi = maxf(hi, speed)
 		low = minf(low, speed)
 		sum += speed
 	t.check(peak <= 6.2001 and peak > 5.0, "host rush speed %s" % peak)
-	t.check(hi <= 4.2901 and low >= 3.5099 and hi - low > 0.2 and absf(sum / 600 - 3.9) < 0.2, "the Temp's pace stays round its own (%.3f to %.3f, %.4f)" % [low, hi, sum / 600])
+	t.check(hi <= 4.2901 and hi > 4.2 and low < 3.5 and absf(sum / 600 - 3.9) < 0.2, "the Temp's pace stays round its own (%.3f to %.3f, %.4f)" % [low, hi, sum / 600])
 	var step := trial(2.3, Settings.f(v, &"orderly.hold", 0), Settings.f(v, &"orderly.struggle", 0), 70)
 	t.check(absf(step.distance - 0.5) < 0.001, "host changes stride and delay")
 	for crew: Array in [[["a"], 3.0], [["a", "b"], 9.0]]:
@@ -415,53 +416,51 @@ static func places(v: Array[float]) -> Array[float]:
 		out.append((ranked.bsearch(x) + ranked.bsearch(x, false)) * 0.5 / v.size() - 0.5)
 	return out
 
-## Neither the Orderly's rush nor the Temp's uneven steps come on a beat: clusters and long quiet stretches both happen, a
-## burst says nothing about the next, and on average the Temp is as fast as it was, without paying any one step back.
+## The Orderly's rush does not come on a beat: clusters and long quiet stretches both happen, and a burst says nothing about the
+## next. (The Temp's uneven steps: test_temp_pace.gd.)
 func test_no_beat_to_learn(t: T) -> void:
-	for temp: bool in [false, true]:
-		var gaps: Array[float] = []
-		var lengths: Array[float] = []
-		var ways: Array[float] = []
-		var total := 0.0
-		var strongest := 0.0
-		for f in 40:
-			var key := "floor-%d/1-1" % f
-			var began := -1.0
-			var run := 0.0
-			var got: Array[float] = []
-			var size: Array[float] = []
-			var way: Array[float] = []
-			var sum := 0.0
-			for j in 12000:
-				var at := j * 0.05
-				var v := Run._uneven(key, at, 0.05) if temp else Run._rush(key, at, 0.05)
-				total += v / 12000 / 40
-				sum = v if absf(v) > absf(sum) else sum
-				strongest = maxf(strongest, absf(v))
-				if v != 0.0:
-					if run == 0.0:
-						if began >= 0.0:
-							got.append(at - began)
-						began = at
-					run += 0.05
-				elif run > 0.0:
-					size.append(run)
-					way.append(sum)
-					run = 0.0
-					sum = 0.0
-			gaps.append_array(got.slice(0, 25))
-			lengths.append_array(size.slice(0, 25))
-			ways.append_array(way.slice(0, 25))
-		var what := "the Temp's steps" if temp else "the rush"
-		t.check(gaps.size() == 1000 and told(gaps, 25) < 0.12 and told(lengths, 25) < 0.12 and told(ways, 25) < 0.12, "%s: one says nothing about the next (%.2f %.2f %.2f)" % [what, told(gaps, 25), told(lengths, 25), told(ways, 25)])
-		var mean := 0.0
-		for g in gaps:
-			mean += g / gaps.size()
-		var short := gaps.filter(func(g: float) -> bool: return g < mean * 0.4).size()
-		var long := gaps.filter(func(g: float) -> bool: return g > mean * 2.0).size()
-		t.check(short > 60 and long > 40, "%s: in clusters (%d of 1000) and after long quiet (%d), %.1f s apart on average" % [what, short, long, mean])
-		t.check(strongest <= 1.0001, "never more than the host set")
-		t.check(absf(total) < 0.01 if temp else total > 0.05 and total < 0.12, "%s: %.4f of its size on average" % [what, total])
+	var gaps: Array[float] = []
+	var lengths: Array[float] = []
+	var sizes: Array[float] = []
+	var total := 0.0
+	var strongest := 0.0
+	for f in 40:
+		var key := "floor-%d/1-1" % f
+		var began := -1.0
+		var run := 0.0
+		var got: Array[float] = []
+		var size: Array[float] = []
+		var way: Array[float] = []
+		var sum := 0.0
+		for j in 12000:
+			var at := j * 0.05
+			var v := Run._rush(key, at, 0.05)
+			total += v / 12000 / 40
+			sum = maxf(sum, v)
+			strongest = maxf(strongest, v)
+			if v != 0.0:
+				if run == 0.0:
+					if began >= 0.0:
+						got.append(at - began)
+					began = at
+				run += 0.05
+			elif run > 0.0:
+				size.append(run)
+				way.append(sum)
+				run = 0.0
+				sum = 0.0
+		gaps.append_array(got.slice(0, 25))
+		lengths.append_array(size.slice(0, 25))
+		sizes.append_array(way.slice(0, 25))
+	t.check(gaps.size() == 1000 and told(gaps, 25) < 0.12 and told(lengths, 25) < 0.12 and told(sizes, 25) < 0.12, "one says nothing about the next (%.2f %.2f %.2f)" % [told(gaps, 25), told(lengths, 25), told(sizes, 25)])
+	var mean := 0.0
+	for g in gaps:
+		mean += g / gaps.size()
+	var short := gaps.filter(func(g: float) -> bool: return g < mean * 0.4).size()
+	var long := gaps.filter(func(g: float) -> bool: return g > mean * 2.0).size()
+	t.check(short > 60 and long > 40, "in clusters (%d of 1000) and after long quiet (%d), %.1f s apart on average" % [short, long, mean])
+	t.check(strongest <= 1.0001, "never more than the host set")
+	t.check(total > 0.05 and total < 0.12, "%.4f of its size on average" % total)
 
 ## The longest and the quickest push over the wire, and a twitch: the screen shows the metres he makes, in the time he makes
 ## them, never back, never a jump, with his steps drawn to the same length.

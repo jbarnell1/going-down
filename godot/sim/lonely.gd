@@ -57,6 +57,7 @@ const Sight = preload("res://sim/sight.gd")
 const Entity = preload("res://sim/entity.gd")
 const M = preload("res://sim/jsmath.gd")
 const Relocate = preload("res://sim/relocate.gd")
+const TempPace = preload("res://sim/temp_pace.gd")
 
 ## Company: within this straight-line distance on the same level (metres)...
 const COMPANY_NEAR := 8.0
@@ -190,8 +191,9 @@ static func _view(p: Person) -> Entity.PlayerView:
 ## Advances the Lonely resident by dt seconds. `views`: every player's view this tick (only for whether it is
 ## seen: firstSeen and waking); `solo`: a crew of one; `relocating`: the run relocates it (a break-off then
 ## waits for that). `chase`: the chase speed the host set (live settings, sim/run.gd _tuned_chase), or -1 for
-## CHASE_SPEED (SOLO_CHASE_SPEED solo). Never mutates `prev`.
-static func step(plan: Floor.FloorPlan, prev: Entity.OrderlyState, people: Array[Person], views: Array[Entity.PlayerView], dt: float, solo: bool, relocating: bool, chase: float = -1.0, solids: Move.Solids = null, line_block: Callable = Callable()) -> Entity.StepResult:
+## CHASE_SPEED (SOLO_CHASE_SPEED solo). `steps` (TL3, sim/temp_pace.gd): his stroll and his chase are uneven, and he
+## does not reach for anybody in a stop nor after one before he has clicked; null: both are even. Never mutates `prev`.
+static func step(plan: Floor.FloorPlan, prev: Entity.OrderlyState, people: Array[Person], views: Array[Entity.PlayerView], dt: float, solo: bool, relocating: bool, chase: float = -1.0, solids: Move.Solids = null, line_block: Callable = Callable(), steps: TempPace.Steps = null) -> Entity.StepResult:
 	var k := Entity.kind_of(prev)
 	var t := prev.t + dt
 	var s := prev.copy()
@@ -297,11 +299,14 @@ static func step(plan: Floor.FloorPlan, prev: Entity.OrderlyState, people: Array
 			events.append({"type": "chaseStarted", "t": t, "playerId": best.id, "at": s.body, "yaw": s.yaw})
 	if s.lonely_phase == &"chase":
 		var target := _person(people, s.lonely_target)
-		if _catch_range(s, target):
+		if _catch_range(s, target) and not (steps != null and s.pace_still):
 			_start_wind_up(s, target, events)
 		else:
 			var one: Array[Entity.PlayerView] = [_view(target)]
-			Entity._hunt(plan, s, one, dt, (SOLO_CHASE_SPEED if solo else CHASE_SPEED) if chase < 0.0 else chase, false, k, solids)
+			var pace := (SOLO_CHASE_SPEED if solo else CHASE_SPEED) if chase < 0.0 else chase
+			if steps != null:
+				pace = TempPace.advance(s, steps, pace, solo, _nearest(s.body, people), dt)
+			Entity._hunt(plan, s, one, dt, pace, false, k, solids)
 		_finish(prev, res, dt, k)
 		return res
 
@@ -321,7 +326,8 @@ static func step(plan: Floor.FloorPlan, prev: Entity.OrderlyState, people: Array
 		s.replan_in = 0.0
 		s.path = []
 	var view: Array[Entity.PlayerView] = [_view(goal)]
-	Entity._hunt(plan, s, view, dt, APPROACH_SPEED, false, k, solids)
+	var stroll := APPROACH_SPEED if steps == null else TempPace.advance(s, steps, APPROACH_SPEED, solo, _nearest(s.body, people), dt)
+	Entity._hunt(plan, s, view, dt, stroll, false, k, solids)
 	_finish(prev, res, dt, k)
 	return res
 
@@ -357,6 +363,14 @@ static func _nearest_prey(plan: Floor.FloorPlan, from: Move.Body, people: Array[
 			best = p
 			best_steps = steps
 			best_line = line
+	return best
+
+## Metres in a straight line to whoever is nearest on his level, company or prey (INF: nobody).
+static func _nearest(from: Move.Body, people: Array[Person]) -> float:
+	var best := INF
+	for p in people:
+		if p.body.level == from.level:
+			best = minf(best, M.hypot2(p.body.x - from.x, p.body.z - from.z))
 	return best
 
 static func _catch_range(s: Entity.OrderlyState, p: Person) -> bool:

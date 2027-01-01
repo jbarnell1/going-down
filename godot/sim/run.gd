@@ -527,6 +527,7 @@ const Walls = preload("res://sim/walls.gd")
 const Relocate = preload("res://sim/relocate.gd")
 const Stamina = preload("res://sim/stamina.gd")
 const Lonely = preload("res://sim/lonely.gd")
+const TempPace = preload("res://sim/temp_pace.gd")
 const Settings = preload("res://sim/settings.gd")
 const Nerve = preload("res://sim/nerve.gd")
 const Furniture = preload("res://sim/furniture.gd")
@@ -3051,9 +3052,8 @@ static func burst_key(plan: Floor.FloorPlan, second: bool) -> String:
 
 ## RB1. Bursts from the seed alone, without the floor's RNG: each stretch of `every` seconds has one with `chance`, or none,
 ## whatever the one before it had, so that several can follow each other and long quiet stretches come too. When in the
-## stretch, how long (`length`, seconds) and how strong (`least` to 1) are drawn each on their own; with `both` half of them
-## go the other way, on average as much as they go forward and never one to make up for another. Integrated over the tick.
-static func _pulse(key: String, at: float, dt: float, every: float, chance: float, length: Vector2, least: float, both: bool) -> float:
+## stretch, how long (`length`, seconds) and how strong (`least` to 1) are drawn each on their own. Integrated over the tick.
+static func _pulse(key: String, at: float, dt: float, every: float, chance: float, length: Vector2, least: float) -> float:
 	if dt <= 0.0:
 		return 0.0
 	var n := floori(at / every)
@@ -3061,15 +3061,12 @@ static func _pulse(key: String, at: float, dt: float, every: float, chance: floa
 		return 0.0
 	var long := lerpf(length.x, length.y, _roll(key, n, "long"))
 	var a := at - n * every - _roll(key, n, "when") * (every - long)
-	var strong := lerpf(least, 1.0, _roll(key, n, "strong")) * (-1.0 if both and _roll(key, n, "way") < 0.5 else 1.0)
+	var strong := lerpf(least, 1.0, _roll(key, n, "strong"))
 	return (clampf(a + dt, 0.0, long) - clampf(a, 0.0, long)) / dt * strong
 
-## The Orderly's rushes, about one in twelve seconds, and the Temp's uneven steps.
+## The Orderly's rushes, about one in twelve seconds.
 static func _rush(key: String, at: float, dt: float) -> float:
-	return _pulse(key, at, dt, 4.0, 0.34, Vector2(0.5, 2.2), 0.5, false)
-
-static func _uneven(key: String, at: float, dt: float) -> float:
-	return _pulse(key, at, dt, 2.5, 0.5, Vector2(0.4, 2.4), 0.4, true)
+	return _pulse(key, at, dt, 4.0, 0.34, Vector2(0.5, 2.2), 0.5)
 
 static func _roll(seed_text: String, n: int, what: String) -> float:
 	return float(hash([seed_text, n, what]) % 10000) / 9999.0
@@ -3082,16 +3079,10 @@ static func _lit_hunt(s: RunState, before: Entity.OrderlyState, dt: float, secon
 	var normal := Entity.HUNT_SPEED if base < 0.0 else base
 	return lerpf(normal, maxf(normal, peak), _rush(burst_key(s.plan, second), before.t, dt))
 
-static func _chase_pace(s: RunState, solo: bool, before: Entity.OrderlyState, dt: float) -> float:
-	var base := _tuned_chase(s, solo)
-	if not s.resident_bursts:
-		return base
-	if base < 0.0:
-		base = Lonely.SOLO_CHASE_SPEED if solo else Lonely.CHASE_SPEED
+## TL3. What the Temp's uneven stroll and chase are drawn from (sim/temp_pace.gd), or null: he keeps one pace.
+static func _temp_steps(s: RunState) -> TempPace.Steps:
 	var gain := Settings.f(s.tuning, &"temp.lurch", 20.0) * 0.01
-	# Solo can still escape at a walk at the default pace. Never turn a host's faster setting down.
-	var headroom := maxf(0.0, (2.98 if solo else 4.95) - base)
-	return base + minf(base * gain, headroom) * _uneven(burst_key(s.plan, false), before.t, dt)
+	return TempPace.Steps.make(burst_key(s.plan, false), gain) if s.resident_bursts and gain > 0.0 else null
 
 ## The Lonely Temp's chase speed (live settings: temp.speed lit, temp.dark_speed in the blackout, temp.alone_speed
 ## with a crew of one), or -1 (Lonely's own constants, sim/lonely.gd CHASE_SPEED and SOLO_CHASE_SPEED) when the
@@ -7244,8 +7235,11 @@ static func _step_lonely(s: RunState, players: Array[RunPlayer], input_of: Dicti
 			return a.level == b.level and DangerFx.line_blocked(dfl, a.level, a.x, a.z, b.x, b.z, cs)
 	# A crew of one is one player still there, however many began the run (with_gone_mark).
 	var solo := crew_there(players) <= 1
-	var er := Lonely.step(s.plan, before, lonely_people(s, players, input_of), views, dt, solo, s.relocation, _chase_pace(s, solo, before, dt), _resident_solids(s), line_block)
+	var steps := _temp_steps(s)
+	var er := Lonely.step(s.plan, before, lonely_people(s, players, input_of), views, dt, solo, s.relocation, _tuned_chase(s, solo), _resident_solids(s), line_block, steps)
 	var next := er.state
+	if steps != null:
+		TempPace.settle(before, next)
 	# Belt and braces: it can never end a tick in (or overlapping) the car.
 	if rect_distance(car.rect, next.body.x, next.body.z) < Entity.ORDERLY_RADIUS - 1e-3 and next.body.level == car.level:
 		next = next.copy()

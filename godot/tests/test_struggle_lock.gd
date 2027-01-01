@@ -225,28 +225,25 @@ func test_the_side_he_strains_to_tells_nothing(t: T) -> void:
 	var sent := Protocol.dec_world(c, Protocol.enc_world(h.host.world()))
 	t.check(not c.bad and absf(float(sent.get("pull", 0.0)) - x.s.orderly.struggle_on.pull) < 0.001, "it goes over the wire: %s" % sent.get("pull"))
 
-## His rushes and the Temp's uneven steps have nothing to lock: when they come is the clock and the floor, never a setting. Between
-## two changes of the setting the pace is one of the two that the settings give, and switched off there is none.
+## His rushes have nothing to lock: when they come is the clock and the floor, never a setting. Between two changes of the setting
+## the pace is one of the two that the settings give, and switched off there is none. (The Temp's steps: test_temp_pace.gd.)
 func test_when_he_rushes_is_no_setting(t: T) -> void:
-	for what: StringName in [&"orderly.rush", &"temp.lurch"]:
-		var lo: float = 5.0 if what == &"orderly.rush" else 10.0
-		var hi: float = 7.0 if what == &"orderly.rush" else 25.0
-		var ids: Array[String] = ["a", "b"]
-		var s := Run.with_resident_bursts(Run.create_run("seed-1", ids))
-		s.orderly = O.hunter(s.plan, s.plan.entity_start)
-		s.orderly.held = false
-		var on := 0
-		for i in 2400:
-			s.orderly.t = i * DT
-			var pace := {}
-			for v: float in [0.0, lo, hi]:
-				s.tuning = Settings.make({what: v})
-				pace[v] = Run._lit_hunt(s, s.orderly, DT, false) if what == &"orderly.rush" else Run._chase_pace(s, false, s.orderly, DT)
-			var still: float = pace[0.0]
-			var a := absf(float(pace[lo]) - still) > 0.0001
-			var b := absf(float(pace[hi]) - still) > 0.0001
-			on += 1 if a else 0
-			if a != b:
-				t.check(false, "%s, %.2f s: %s" % [what, i * DT, pace])
-				break
-		t.check(on > 60 and on < 2300, "%s: %d ticks of it" % [what, on])
+	var ids: Array[String] = ["a", "b"]
+	var s := Run.with_resident_bursts(Run.create_run("seed-1", ids))
+	s.orderly = O.hunter(s.plan, s.plan.entity_start)
+	s.orderly.held = false
+	var on := 0
+	for i in 2400:
+		s.orderly.t = i * DT
+		var pace := {}
+		for v: float in [0.0, 5.0, 7.0]:
+			s.tuning = Settings.make({&"orderly.rush": v})
+			pace[v] = Run._lit_hunt(s, s.orderly, DT, false)
+		var still: float = pace[0.0]
+		var a := absf(float(pace[5.0]) - still) > 0.0001
+		var b := absf(float(pace[7.0]) - still) > 0.0001
+		on += 1 if a else 0
+		if a != b:
+			t.check(false, "%.2f s: %s" % [i * DT, pace])
+			break
+	t.check(on > 60 and on < 2300, "%d ticks of it" % on)
