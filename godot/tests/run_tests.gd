@@ -133,7 +133,7 @@ const FILES: Array[String] = [
 	"test_ward_dress",
 	"test_ward_skin", "test_resident_bursts", "test_struggle_lock", "test_temp_pace",
 	"prop_minder_calm",
-	"prop_down_ring",
+	"prop_down_ring", "prop_alone_ring",
 	"prop_pn_fixes",
 	"test_annex_lookalikes",
 	"prop_last_stand",
@@ -319,7 +319,7 @@ const FILES: Array[String] = [
 	"test_line_moments",
 	"test_warm_floor",
 	# SPD3: a floor made on the ride, a little a frame, is the very floor made in one go; dropped, nothing of it is left.
-	"test_build_ahead",
+	"test_build_ahead", "test_residents_ahead",
 ]
 
 ## Counts every error the engine reports (GDScript has no exceptions to catch).

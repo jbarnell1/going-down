@@ -30,7 +30,7 @@ static func ids(n: int) -> Array[String]:
 
 func test_the_tail(t: T) -> void:
 	var names := init_names()
-	t.eq(names.slice(names.size() - 15), ["clinic_once_", "rec_pct_", "resume_floors_", "shop_cabinet_", "with_skeletons_", "gone_mark_", "with_annex2_", "deep_pay_", "chase_share_", "assignments_", "rigger_near_", "nerve_recovery_", "solo_desk_", "solo_calm_", "resident_bursts_"] as Array[String], "RC1's three come after OC1's clinic_once_, then only SK1's with_skeletons_, NF1's gone_mark_ SK3's with_annex2_, PY4's two, BC1's assignments_, AV7C's rigger_near_ and NERVE3's nerve_recovery_ (then DESK6's solo_desk_)")
+	t.eq(names.slice(names.size() - 16), ["clinic_once_", "rec_pct_", "resume_floors_", "shop_cabinet_", "with_skeletons_", "gone_mark_", "with_annex2_", "deep_pay_", "chase_share_", "assignments_", "rigger_near_", "nerve_recovery_", "solo_desk_", "solo_calm_", "resident_bursts_", "alone_ring_"] as Array[String], "RC1's three come after OC1's clinic_once_, then only SK1's with_skeletons_, NF1's gone_mark_ SK3's with_annex2_, PY4's two, BC1's assignments_, AV7C's rigger_near_ and NERVE3's nerve_recovery_ (then DESK6's solo_desk_)")
 
 func test_off_by_default_and_gated(t: T) -> void:
 	var plain := HostRules.new(true, 1, Places.FULL, true)

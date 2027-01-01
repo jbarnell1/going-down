@@ -448,7 +448,9 @@ func start_run() -> void:
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.solo_desk_by_arg(),
 		# SN1: alone on the Annex being alone takes no Nerve, the full deck (solo_calm=0 switches it off).
 		Session.deck == Places.FULL and not _orientation_playtest and HostRules.solo_calm_by_arg(),
-		Session.deck == Places.FULL and not _orientation_playtest and HostRules.resident_bursts_by_arg())
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.resident_bursts_by_arg(),
+		# ALONE1: 10 s on the floor, not 30, where nobody can help, the full deck (alone_ring=0 switches it off).
+		Session.deck == Places.FULL and not _orientation_playtest and HostRules.alone_ring_by_arg())
 	# HS1: the hoist, wherever the Recreation Room is (hoist=0 takes it out).
 	if HostRules.hoist_alone_by_arg():
 		rules.add_hoist()

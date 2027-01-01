@@ -166,6 +166,7 @@ const Mic = preload("res://client/mic.gd")
 const MicHud = preload("res://client/mic_hud.gd")
 ## LOAD1: a new floor's materials drawn once while it is hidden, and the stand-by card.
 const WarmUpScript = preload("res://client/warm_up.gd")
+const CrewFour = preload("res://client/station_crew_view.gd")
 const LoadCover = preload("res://client/load_cover.gd")
 const BuildAhead = preload("res://client/build_ahead.gd")
 const GustsViewScript = preload("res://client/dangers/gusts_view.gd")
@@ -1679,6 +1680,7 @@ func _clear_world() -> void:
 	_warm_wait = -1
 	_seen_phase = ""
 	warm_up.stop()
+	_drop_next_resident()
 	load_cover.drop()
 
 # --- runs and floors ----------------------------------------------------------------------------
@@ -1686,6 +1688,7 @@ func _clear_world() -> void:
 ## A run has begun on this screen (alone or with friends): the presentation starts fresh.
 func _on_new_run() -> void:
 	_drop_ahead()
+	_drop_next_resident()
 	_held = {}
 	_ward_wire_seen = null
 	hint_cues.reset()
@@ -1989,6 +1992,67 @@ func _ahead_on_ride() -> void:
 		# (The ride from the practice floor is half as long as the others.)
 		(_ahead["job"] as BuildAhead).work(AHEAD_US if _now() - int(_ahead["since"]) < AHEAD_LATE_MS and not c.orientation_prelude else AHEAD_LATE_US)
 
+## ENTRY2: once all of the floor ahead stands, the materials of who lives there are drawn while the doors are shut
+## (client/warm_up.gd start_ahead), or the first look at it would stop the picture on the open floor while they compile.
+## The figure for it is one of its own, hidden and standing still beside the warm-up's boxes far under every floor: never
+## in the car's picture, and it makes no sound. It is kept until the floor's own is made, so that what was compiled stays.
+var _next_resident: Node3D = null
+
+func _resident_on_ride() -> void:
+	if not _warm_on or str(snap.get("phase", "")) != "riding" or load_cover.covering() or _ahead.is_empty() or _ahead.has("drawn") \
+			or not (_ahead["job"] as BuildAhead).done:
+		return
+	_ahead["drawn"] = true
+	_drop_next_resident()
+	var who := _resident_of_ahead()
+	if who != null:
+		warm_up.start_ahead(who)
+
+## Who lives on the floor made ahead: the Ward's Rigger stands in what was made; for anyone else a view is
+## made (the Reactor's crew make their figures only in the tree). Null where nobody lives.
+func _resident_of_ahead() -> Node:
+	var ward: Variant = _ahead.get("ward")
+	if is_instance_valid(ward):
+		return (ward as WardFloor).view.rigger
+	var place := str((_ahead["floor"]["dict"] as Dictionary).get("place", ""))
+	if place != "reactor":
+		if Places.resident(StringName(place)).name == "":
+			return null
+		if resident_kind(place) == _resident_kind:
+			return orderly
+	_next_resident = Node3D.new()
+	_next_resident.name = "NextResident"
+	_next_resident.visible = false
+	_next_resident.process_mode = Node.PROCESS_MODE_DISABLED
+	_next_resident.add_child(CrewFour.new() if place == "reactor" else _new_resident(resident_kind(place)))
+	warm_up.stage.add_child(_next_resident)
+	return _next_resident
+
+func _drop_next_resident() -> void:
+	if is_instance_valid(_next_resident):
+		if warm_up.riding:
+			warm_up.stop()
+		_next_resident.queue_free()
+	_next_resident = null
+
+## The figures that live on the floor that stands, each where it is.
+func _residents_here() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	if is_instance_valid(_ward_floor):
+		if _ward_floor.view != null and is_instance_valid(_ward_floor.view.rigger):
+			out.append(_ward_floor.view.rigger)
+		return out
+	var four := level.find_child("StationCrew", true, false) if level != null else null
+	if four != null:
+		for f: Node in four.get_children():
+			if f is Node3D:
+				out.append(f)
+	elif not _no_resident:
+		out.append(orderly)
+		if orderly2 != null:
+			out.append(orderly2)
+	return out
+
 func _ward_wire_guess(c: Variant) -> Array:
 	if _ward_wire_seen is Array:
 		return _ward_wire_seen
@@ -2047,7 +2111,7 @@ func _load_frame() -> void:
 	if _warm_wait > 0:
 		_warm_wait -= 1
 		if _warm_wait == 0:
-			warm_up.start(sub, cam.global_transform)
+			warm_up.start(sub, cam.global_transform, _residents_here())
 			_frame_tag("warm:%d" % warm_up.left())
 	# Never past the doors: once the floor can be seen and walked, what is left is drawn as it comes into view.
 	if not LoadCover.allowed(phase, true) and (not warm_up.done or _warm_wait > 0):
@@ -2064,33 +2128,39 @@ func _load_frame() -> void:
 	if _held.is_empty():
 		_seen_phase = phase
 
+static func resident_kind(place: String) -> String:
+	match place:
+		"annex":
+			return "temp"
+		"playroom":  # the Minder (client/minder_view.gd): not Stillness, so it follows the un-held pose
+			return "minder"
+		"arboretum":  # the Groundskeeper (client/groundskeeper_view.gd): it hears; looking does nothing
+			return "groundskeeper"
+		"orientation":
+			return "orientation"
+	return "orderly"
+
+static func _new_resident(kind: String) -> Node3D:
+	match kind:
+		"temp": return TempView.new()
+		"minder": return MinderView.new()
+		"groundskeeper": return GroundskeeperView.new()
+		"orientation": return OrientationView.new()
+	return OrderlyView.new()
+
 func _use_resident(plan: Dictionary) -> void:
 	_annex_note_at = -1
-	var kind := "orderly"
-	match str(plan.get("place", "")):
-		"annex":
-			kind = "temp"
-		"playroom":  # the Minder (client/minder_view.gd): not Stillness, so it follows the un-held pose
-			kind = "minder"
-		"arboretum":  # the Groundskeeper (client/groundskeeper_view.gd): it hears; looking does nothing
-			kind = "groundskeeper"
-		"orientation":
-			kind = "orientation"
+	var kind := resident_kind(str(plan.get("place", "")))
 	# The prison has no resident (Places.resident names none): nothing is drawn there.
 	_no_resident = Places.resident(StringName(str(plan.get("place", "")))).name == "" or str(plan.get("place", "")) == "reactor"
 	if kind != _resident_kind:
-		var view: Node3D
-		match kind:
-			"temp": view = TempView.new()
-			"minder": view = MinderView.new()
-			"groundskeeper": view = GroundskeeperView.new()
-			"orientation": view = OrientationView.new()
-			_: view = OrderlyView.new()
+		var view := _new_resident(kind)
 		view.name = kind.capitalize()
 		orderly.queue_free()
 		orderly = view
 		sub.add_child(view)
 		_resident_kind = kind
+	_drop_next_resident()
 	orderly.call(&"reset")
 	if orderly is OrderlyView:
 		(orderly as OrderlyView).set_floor(link.plan, level.pieces)
@@ -3193,6 +3263,7 @@ func _frame(delta: float) -> void:
 	_game_frame(s, dt)
 	_ward_on_ride()
 	_ahead_on_ride()
+	_resident_on_ride()
 	_load_frame()
 	if _lamp_trace_on and _lamp_trace.size() < 20000:
 		_lamp_trace.append(_lamp_trace_row(delta))

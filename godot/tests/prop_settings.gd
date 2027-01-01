@@ -317,6 +317,7 @@ const PROOFS := {
 	# MACHINE wheel proofs
 	# END wheel proofs
 	&"down.ring": "test_down_ring_time",
+	&"down.ring_alone": "test_down_ring_alone",
 	# LS1: the sole survivor's bonus (North Star B7).
 	&"last_stand.bonus": "test_last_stand_bonus",
 	# DF1: the pressures of floor 8 and deeper.
@@ -438,7 +439,7 @@ const MORE: Array[StringName] = [
 	&"orderly2.first_floor", &"orderly2.first_day", &"flare.throw", &"flare.reach", &"flare.stun", &"flare.blind", &"flare.noise", &"lamp.seconds", &"lamp.range",
 	&"quota.step", &"record.reach", &"record.rate", &"marks.pad",
 	&"party.free_time", &"party.free_anger", &"party.reach",
-	&"minder.after_hunt", &"minder.anger_hide", &"minder.anger_open", &"minder.stalk", &"down.ring",
+	&"minder.after_hunt", &"minder.anger_hide", &"minder.anger_open", &"minder.stalk", &"down.ring", &"down.ring_alone",
 	&"minder.instr_reach", &"minder.instr_pay",
 	&"rec.allowance_min", &"rec.allowance_share", &"rec.reveal_max", &"rec.keep_shown",
 	# MACHINE payroll more
@@ -515,6 +516,7 @@ static func game_values() -> Dictionary:
 		# MACHINE wheel values
 		# END wheel values
 		&"down.ring": Run.DOWN_RING_TIME,
+		&"down.ring_alone": Run.ALONE_RING_TIME,
 		# ED1: the elevator deal (on in the game's rooms): sim/deal.gd's numbers and its cards' odds.
 		&"deal.ride": Deal.RIDE,
 		&"deal.squeak_in": 1.0, &"deal.torch_in": 1.0, &"deal.second_in": 1.0, &"deal.dark_in": 1.0, &"deal.express_in": 1.0,
@@ -822,7 +824,7 @@ func test_registry_rows(t: T) -> void:
 	# PY1 added the three cycle rows of pay and quota (earning).
 	# QB1 added the Groundskeeper's three pay rows and the Ward's share of the quota.
 	# PAY2 added what the Annex asks (two) and what one visit pays hiders on the Ward.
-	t.eq(rows.size(), 303, "rows in the registry (RB1 added seven pace controls, NERVE3 added the six of Nerve that comes back, AV7C added how close the Rigger comes and when he gives up, two, PY4 added how near a friend shares a chase, OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
+	t.eq(rows.size(), 304, "rows in the registry (ALONE1 added the time down alone, RB1 added seven pace controls, NERVE3 added the six of Nerve that comes back, AV7C added how close the Rigger comes and when he gives up, two, PY4 added how near a friend shares a chase, OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -872,7 +874,7 @@ func test_registry_rows(t: T) -> void:
 	t.check(wired == want and want.size() == TEN.size() + MORE.size() + KEEPER_SIX.size(), "the wired rows are exactly those of LS1 and the groups wired since, in order: %s" % str(wired))
 	t.eq(by_group.get(&"residents", 0), 142, "residents (RB1 added seven pace controls, AV7C added two Rigger rows, PY4 added how near a friend shares a chase, PAY2 added what the Annex asks and what one chase pays, three, QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
 	t.eq(by_group.get(&"lift", 0), 22, "the lift and the dark (and what one visit pays hiders, PAY2, the Ward's quota, QB1, its lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
-	t.eq(by_group.get(&"players", 0), 50, "players (NERVE3 added the six of Nerve that comes back, DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
+	t.eq(by_group.get(&"players", 0), 51, "players (ALONE1 added the time down alone, NERVE3 added the six of Nerve that comes back, DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
 	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
 	t.eq(by_group.get(&"hiding", 0), 3, "hiding")
 	t.eq(by_group.get(&"deeper", 0), 10, "floor 8 and deeper")
@@ -1468,6 +1470,10 @@ func test_down_ring_time(t: T) -> void:
 			hit = true
 			t.check(absf(got[1] - got[0] - d) < 1e-6 and got[2] >= got[1] - 1e-6 and got[2] < got[1] + DT + 1e-6, "down.ring %.0f: down %.3f s, out at %.3f" % [d, got[1] - got[0], got[2]])
 		t.check(hit, "down.ring %.0f: a seed caught p0 (vacuous)" % d)
+
+## ALONE1's down.ring_alone (tests/prop_alone_ring.gd).
+func test_down_ring_alone(t: T) -> void:
+	preload("res://tests/prop_alone_ring.gd").new().controls(t)
 
 func test_down_time(t: T) -> void:
 	var seeds := 2 if t.quick else 6

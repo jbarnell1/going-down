@@ -369,6 +369,8 @@ const ROWS: Array = [
 	[&"down.time", &"down", "DOWN FOR, BEFORE YOU ARE OUT", "the owner's \"time down until you expire\" (without the ring: tests only)", "s", 10.0, 5.0, 60.0, 1.0, &"next", &"LS1", F],
 	# DR1, the owner's playtest of 20 Nov (sim/run.gd down_time): on in the game's rooms. Today's is Run.DOWN_RING_TIME.
 	[&"down.ring", &"down", "DOWN FOR, WITH THE RING", "time down until you are out, shown as the ring", "s", 30.0, 5.0, 90.0, 1.0, &"next", &"DR1", F],
+	# ALONE1 (sim/run.gd down_alone): on in the game's rooms. Today's is Run.ALONE_RING_TIME.
+	[&"down.ring_alone", &"down", "DOWN FOR, PLAYING ALONE", "the same when the run has one player, so nobody can help; never longer than the ring's", "s", 10.0, 5.0, 90.0, 1.0, &"next", &"ALONE1", F],
 	[&"heal.time", &"down", "A HEAL TAKES", "how long F is held", "s", 3.0, 1.0, 10.0, 0.5, &"next", &"LS5", F],
 	[&"heal.reach", &"down", "HEAL FROM WITHIN", "healer's feet to the downed player", "m", 1.5, 1.0, 3.0, 0.1, &"floor", &"LS6", F],
 	[&"down.crawl", &"down", "CRAWL SPEED", "a downed player", "m/s", 0.6, 0.0, 2.0, 0.1, &"floor", &"LS6", F],
@@ -828,6 +830,8 @@ const WIRED_IDS: Array[StringName] = [
 	&"orderly.reach_walk", &"orderly.dirty_from",
 	# MA1 and DR1: the owner's playtest of 20 Nov.
 	&"minder.after_hunt", &"minder.anger_hide", &"minder.anger_open", &"minder.stalk", &"down.ring",
+	# ALONE1: the same for somebody who plays alone.
+	&"down.ring_alone",
 	# PT4: the Playroom's instrument.
 	&"minder.instr_reach", &"minder.instr_pay",
 	# LS1: the sole survivor's bonus (North Star B7).

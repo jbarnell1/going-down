@@ -682,6 +682,8 @@ const CLOSE_DISTANCE := 1.0
 const DOWN_TIME := 10.0
 ## DR1 (with_down_ring), the owner on 20 Nov: "Probably need 30 seconds."
 const DOWN_RING_TIME := 30.0
+## ALONE1 (with_alone_ring), the owner on 1 Jan, for somebody who plays alone: "10 seconds when nobody can help".
+const ALONE_RING_TIME := 10.0
 const HEAL_TIME := 3.0
 const HEAL_REACH := 1.5
 const CRAWL_SPEED := 0.6
@@ -1423,6 +1425,9 @@ class RunState:
 	## DR1, the owner's playtest of 20 Nov (with_down_ring): a downed player has DOWN_RING_TIME (the live setting
 	## down.ring) before they are out, not DOWN_TIME (down.time). Off: as every stored result.
 	var down_ring: bool = false
+	## ALONE1 (with_alone_ring; see down_alone): who plays alone has ALONE_RING_TIME (the live setting down.ring_alone), not
+	## DOWN_RING_TIME, before they are out. Off: as every stored result.
+	var alone_ring := false
 	## PN2 and PN3, the owner's playtest of 20 Nov (with_pn_fixes). PN2: G (the inventory's drop) with nothing in the
 	## hand drops the last tape picked up, where the player stands, instead of refusing "empty". PN3: on the Annex with
 	## Lonely the floor's desks, cabinets and tables can be hidden in (sim/hiding.gd), and the Temp never goes for a
@@ -1637,6 +1642,7 @@ class RunState:
 		s.party_table = party_table
 		s.minder_calm = minder_calm
 		s.down_ring = down_ring
+		s.alone_ring = alone_ring
 		s.pn_fixes = pn_fixes
 		s.furniture = furniture
 		s.furniture_layout = furniture_layout
@@ -2224,6 +2230,12 @@ static func with_down_ring(s0: RunState) -> RunState:
 	s.down_ring = true
 	return s
 
+## Turns ALONE1 on (see down_alone); nothing without DR1. A player already down keeps the time stamped when they went down.
+static func with_alone_ring(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.alone_ring = true
+	return s
+
 ## Turns PN2 and PN3 on (see pn_fixes): a carried tape can be put down, and the Annex's hides work under Lonely.
 ## NF1: from now on a player who leaves the game is marked `gone` (with_gone, net/host.gd _leave), and the day quota, the
 ## floor quota, the lift's contract and the Ward count only who is there.
@@ -2763,10 +2775,21 @@ static func terminal_halted(s: RunState) -> bool:
 
 ## The seconds a player going down now has before they are out: DOWN_TIME (down.time), or with DR1 DOWN_RING_TIME
 ## (down.ring). The Orderly's bend lasts as long, since the run lets it go only at the heal or the out.
+## With ALONE1 somebody who plays alone has down.ring_alone, and never longer than a crew's.
 static func down_time(s: RunState) -> float:
 	if s.down_ring:
-		return Settings.f(s.tuning, &"down.ring", DOWN_RING_TIME)
+		var ring := Settings.f(s.tuning, &"down.ring", DOWN_RING_TIME)
+		return minf(ring, Settings.f(s.tuning, &"down.ring_alone", ALONE_RING_TIME)) if down_alone(s) else ring
 	return Settings.f(s.tuning, &"down.time", DOWN_TIME)
+
+## ALONE1: whether nobody can ever help whoever goes down now: this run has one player, and had one this morning. Somebody left
+## over from a crew is not alone in this, whether the others are down, out, left behind, without a connection or out of the game.
+## Nothing gets a player up by themselves: a held F, a cut down and the smelling salts each take a crewmate, and Second Wind
+## only fills the sprint tank of somebody on their feet. A way up alone, should there ever be one, belongs in here.
+static func down_alone(s: RunState) -> bool:
+	if not s.alone_ring or crew_there(s.players) != 1:
+		return false
+	return s.players.size() == 1 if s.day_state == null else s.day_state.crew_size <= 1
 
 ## Turns the party table on (T15h, see the header; sim/seek.gd "Party table"): every Playroom from now on (and one
 ## already reached) lets a crewmate free the table, never cools the anger by itself, and leaves out whoever is

@@ -27,10 +27,16 @@ const O_RING := 30.0
 const O_OLD := 10.0
 
 ## A Clinic run with the down rule, the Orderly a little over a metre from p0 and coming, p0 standing still facing
-## it. Returns [downed at, until, out at, ticks the Orderly was bending while p0 was down, ticks p0 was down].
-static func down_and_out(seed: String, ring: bool, given: Dictionary = {}) -> PackedFloat64Array:
+## it. `alone`: ALONE1's flag on. `friend`: a second player, in the car ("ok", "down", "out", "left behind"; "away": no word from
+## them; "gone": has left the game). Returns [downed at, until, out at, ticks the Orderly was bending while p0 was down, ticks p0 was down].
+static func down_and_out(seed: String, ring: bool, given: Dictionary = {}, alone := false, friend := "") -> PackedFloat64Array:
 	var rng := Rng.make_rng(seed)
-	var s := Run.with_paced(Run.create_run(seed, ["p0"] as Array[String], [], false, false, true))
+	var ids: Array[String] = ["p0"]
+	if friend != "":
+		ids.append("p1")
+	var s := Run.with_paced(Run.create_run(seed, ids, [], false, false, true))
+	if alone:
+		s = Run.with_alone_ring(s)
 	if ring:
 		s = Run.with_down_ring(s)
 	if not given.is_empty():
@@ -65,11 +71,26 @@ static func down_and_out(seed: String, ring: bool, given: Dictionary = {}) -> Pa
 	var np := s.players[0].copy()
 	np.body = vb
 	np.aboard = false
-	s.players = [np] as Array[Run.RunPlayer]
+	var crew: Array[Run.RunPlayer] = [np]
+	if friend != "":
+		var fp := s.players[1].copy()
+		fp.status = {"down": &"down", "out": &"out", "left behind": &"leftBehind"}.get(friend, &"ok")
+		crew.append(fp)
+		if friend == "down":
+			var lies := Run.Downed.new()
+			lies.id = fp.id
+			lies.at = s.t
+			lies.until = s.t + 500.0
+			s.down = {fp.id: lies}
+	s.players = crew
+	if friend == "gone":
+		s = Run.with_gone(Run.with_gone_mark(s), "p1")
 	var yaw := Entity.yaw_toward(vb.x - ob.x, vb.z - ob.z)
 	var out := PackedFloat64Array([-1.0, -1.0, -1.0, 0.0, 0.0])
 	for _k in roundi(80.0 / DT):
 		var ins: Array[Run.PlayerInput] = [Run.PlayerInput.make("p0", vb, 1.65, yaw, 0.0, 90.0, 70.0)]
+		if friend not in ["", "away", "gone"]:
+			ins.append(Run.PlayerInput.make("p1", s.players[1].body, 1.65, yaw + PI, 0.0, 90.0, 70.0))
 		var r := Run.step_run(s, ins, DT)
 		s = r.state
 		for e in r.events:

@@ -11,6 +11,10 @@
 #      and the floor's labels, sprites and particles: each on a small box far below the floor, under a lamp and
 #      under a lamp with a carried lamp's spot, (SM1) under a spot alone (a ceiling lamp's) and under no light (a dark
 #      corner), and under a shadowed lamp where the floor has one, as in the prison.
+# ENTRY2: the sweep reaches as far as the player's camera and no farther, and the residents mostly start beyond that: shown,
+# so not among the hidden things, and never drawn. The first time one came into the picture its shaders were compiled there,
+# on the open floor, and the picture stood still for a second and a half. So a resident beyond the sweep is put on the boxes
+# as the hidden things are (start), and the next floor's is drawn on the ride already, one thing at a time (start_ahead).
 # A few frames. It stops the moment the doors open (client/main.gd), plays nothing, and draws nothing the player sees.
 extends Node
 
@@ -33,6 +37,13 @@ const PER_FRAME := 80
 const HOLD_FRAMES := 1
 ## The sweep camera's reach: the player's camera's (client/main.gd cam.far).
 const FAR := 60.0
+## ENTRY2: a resident this far from the eye is taken to be beyond the sweep: a little nearer than FAR, for its size.
+const RESIDENT_REACH := FAR - 5.0
+## On a ride one thing in one light set is put up at a time, in this order of SETS (no shadowed lamp: the prison's own).
+const RIDE_SETS: Array[int] = [3, 2, 0, 1]
+## On a ride: a frame longer than this (microseconds) compiled something, and the car is drawn in peace for RIDE_REST_US.
+const RIDE_LONG_US := 30000
+const RIDE_REST_US := 100000
 
 var picture: SubViewport
 var cam: Camera3D
@@ -50,6 +61,10 @@ var found := {}
 var swept: Dictionary = {}
 var visited: Dictionary = {}
 var done := true
+## ENTRY2: what is being drawn is the ride's (start_ahead), not a floor's.
+var riding := false
+var _rest_until := 0
+var _stepped_at := 0
 var _batch: Array[Node] = []
 var _hold := 0
 var _box: BoxMesh
@@ -171,8 +186,10 @@ static func _row_origin(r: int) -> Vector3:
 	return Vector3(0, 4.0 - float(r) * 2.0, -4.0)
 
 ## Begin: the sweep from `eye_at` (the player's eye), then the hidden things and the special nodes of `root`.
-func start(root: Node, eye_at: Transform3D) -> void:
+## `residents`: the floor's own figures; what is shown of one beyond the sweep is put up like the hidden things.
+func start(root: Node, eye_at: Transform3D, residents: Array[Node3D] = []) -> void:
 	_clear_batch()
+	riding = false
 	queue = []
 	swept = {}
 	visited = {}
@@ -183,11 +200,47 @@ func start(root: Node, eye_at: Transform3D) -> void:
 		queue.append({"mat": hidden[id], "multi": (found["multi"] as Dictionary).get(id)})
 	for n: Node3D in found["nodes"]:
 		queue.append({"node": n})
+	for r: Node3D in residents:
+		if r.is_visible_in_tree() and r.global_position.distance_to(eye_at.origin) > RESIDENT_REACH:
+			var its := collect(r)
+			for id: int in its["shown"]:
+				queue.append({"mat": its["shown"][id], "multi": (its["multi"] as Dictionary).get(id)})
 	eye = eye_at
 	sweep_left = sweep_frames()
 	done = false
 	picture.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	print("LOAD1 warm-up: %d shown materials swept, %d hidden materials and %d nodes put up%s" % [(found["shown"] as Dictionary).size(), hidden.size(), (found["nodes"] as Array).size(), ", shadowed" if shadowed else ""])
+
+## ENTRY2, on a ride: what `who` (the next floor's resident, unseen) is drawn with, one material in one light set at a time.
+func start_ahead(who: Node) -> void:
+	stop()
+	visited = {}
+	shadowed = false
+	var its := collect(who)
+	for part: String in ["shown", "hidden"]:
+		for id: int in its[part]:
+			for r: int in RIDE_SETS:
+				queue.append({"mat": its[part][id], "multi": (its["multi"] as Dictionary).get(id), "row": r})
+	riding = not queue.is_empty()
+	done = queue.is_empty()
+	_stepped_at = Time.get_ticks_usec()
+	_rest_until = _stepped_at + RIDE_REST_US   # not on the frame that made the figure
+
+## One frame of the ride's: nothing at all while the car rests, else the next thing. The picture is drawn once for each.
+func _step_ahead() -> void:
+	var now := Time.get_ticks_usec()
+	if now - _stepped_at > RIDE_LONG_US and not _batch.is_empty():
+		_rest_until = now + RIDE_REST_US
+	_stepped_at = now
+	_clear_batch()
+	if now < _rest_until:
+		return
+	if queue.is_empty():
+		stop()
+		return
+	cam.transform = Transform3D(Basis(), stage.position)
+	_put_up(queue.pop_front(), 0)
+	picture.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 ## The sweep's frames: four ways under the floor's own lights, then the same four with the dark sweep's light.
 static func sweep_frames() -> int:
@@ -202,6 +255,7 @@ func stop() -> void:
 	queue = []
 	sweep_left = 0
 	_clear_batch()
+	riding = false
 	done = true
 	if dark_light != null:
 		dark_light.visible = false
@@ -218,6 +272,9 @@ func _clear_batch() -> void:
 ## One frame: a sweep direction, or the last batch held HOLD_FRAMES frames, or the next batch.
 func step() -> void:
 	if done:
+		return
+	if riding:
+		_step_ahead()
 		return
 	if sweep_left > 0:
 		var k := sweep_frames() - sweep_left
@@ -270,7 +327,7 @@ func _put_up(item: Dictionary, k: int) -> void:
 		return
 	visited[mat.get_instance_id()] = true
 	for r in SETS.size():
-		if bool((SETS[r] as Array)[2]) and not shadowed:
+		if bool((SETS[r] as Array)[2]) and not shadowed or int(item.get("row", r)) != r:
 			continue
 		var g: GeometryInstance3D
 		var multi: Variant = item.get("multi")
