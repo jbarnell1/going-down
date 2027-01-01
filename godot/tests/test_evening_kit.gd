@@ -50,13 +50,16 @@ static func track(g: Bench.Evening, seconds: float) -> int:
 		sum = hash([sum, floori(s.floor_earned)])
 	return sum
 
+## With the flag of RB1 off, which came after these tracks were written down.
 func test_without_it_nothing_is_changed(t: T) -> void:
 	for x: Array in WAS:
 		var g := evening(x[0], x[1], x[2], x[3])
+		g.without = ["resident_bursts"]
 		t.eq(track(g, 40.0), x[4], "%s, crew %d, floor %d, %s: as before there was an outfit" % [x[0], x[1], x[2], x[3]])
 		t.check(not g.rows.is_empty() and not g.rows[0].has("kit"), "and nothing of it is written down")
 		close(g)
 		g = evening(x[0], x[1], x[2], x[3])
+		g.without = ["resident_bursts"]
 		g.watching = true
 		t.eq(track(g, 40.0), x[4], "nor does watching change a step")
 		t.check(g.rows[0].has("kit") and float(g.rows[0]["kit"]["pay"]["secs"]) > 25.0, "and what they are exposed to is written down")
@@ -64,6 +67,18 @@ func test_without_it_nothing_is_changed(t: T) -> void:
 
 ## [seed, crew, floor, way, the track], with the engine's switches as the tests have them. Written down by orig_track.gd on commit 426e2b7.
 const WAS := [["kit-0", 1, 5, "careful", 1246297964], ["kit-1", 2, 3, "new", 2173653145], ["kit-2", 4, 1, "new", 3864210493]]
+
+## With RB1 as the rooms have it an evening is still the same twice over, and watching it changes no step.
+func test_the_same_twice_while_he_lunges(t: T) -> void:
+	for x: Array in WAS.slice(2) if t.quick else WAS:
+		var sums := []
+		for watching: bool in [false, true]:
+			var g := evening(x[0], x[1], x[2], x[3])
+			g.watching = watching
+			sums.append(track(g, 40.0))
+			t.check(g.state().resident_bursts, "it is on")
+			close(g)
+		t.eq(sums[1], sums[0], "%s: the same evening" % x[0])
 
 func test_what_they_own_is_bought(t: T) -> void:
 	var price := {"speed": 150, "toy": 150, "flash": 120, "salts": 180}

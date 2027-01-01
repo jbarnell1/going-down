@@ -31,6 +31,9 @@ static func evening(seed: String, n: int, kind := "new") -> Bench.Evening:
 	var g := Bench.Evening.new(seed, n, kind != "careful", true)
 	g.eyes = kind == "passing"
 	g.floors_most = 1
+	# With the flag of RB1 off: these evenings were written down before the Orderly rushed and lunged, and ask how the bots play.
+	if OS.get_environment("EVENING_BREAK") != "bursts":
+		g.without = ["resident_bursts"]
 	return g
 
 static func close(g: Bench.Evening) -> void:
@@ -74,6 +77,28 @@ func test_the_new_crew_plays_as_it_always_did(t: T) -> void:
 
 ## As a run without the home server's switches has it (the tests' engine is started without them).
 const PLAYED := "150.55 156.2 1 0"
+
+## With RB1 as the rooms have it: careful crews still earn the floor's pay, call the lift and leave with it. One crew may fail: on
+## rb-0 one of four walks to somebody who is out and lies at his feet, again and again, while the others hold him with their eyes.
+func test_careful_crews_play_a_floor_to_its_end_while_he_lunges(t: T) -> void:
+	var done := 0
+	var floors: Array = [["rb-0", 2], ["rb-1", 4], ["rb-1", 2]]
+	if not t.quick:
+		floors.append_array([["rb-2", 2], ["rb-3", 2], ["rb-0", 4], ["rb-2", 4]])
+	for x: Array in floors:
+		if done >= floors.size() - 1:
+			break
+		var g := evening(x[0], x[1], "careful")
+		g.without.clear()
+		g.begin()
+		t.check(g.state().resident_bursts, "it is on")
+		while g.ended == "" and g.now < 900.0 and g.step():
+			pass
+		var r: Dictionary = g.rows[0]
+		done += 1 if float(r["pay"]) >= 0.0 and float(r["left"]) >= 0.0 else 0
+		t.note("%s, %d of them: paid at %.0f s, left at %.0f s, %d caught" % [x[0], x[1], r["pay"], r["left"], r["caught"]])
+		close(g)
+	t.check(done >= floors.size() - 1, "%d crews left with their pay, %d of %d must" % [done, floors.size() - 1, floors.size()])
 
 func test_a_band_is_read_only_by_somebody_who_saw_the_bed(t: T) -> void:
 	var gone := 0

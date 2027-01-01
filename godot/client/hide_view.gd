@@ -436,7 +436,7 @@ func update(s: Dictionary, dt: float, local_now: float, names: Dictionary, my_id
 		var end := t0 + Client.hide_time(ev) + float(ev["len"])
 		want_sag = clampf((ht - t0) / SAG_TIME, 0.0, 1.0) if ht < end else clampf(1.0 - (ht - end) / SAG_TIME, 0.0, 1.0)
 	sag = want_sag
-	sfx.playroom(true, sag)
+	sfx.playroom(not sudden_quiet(ev, ht), sag)
 	# Lines and the bell.
 	ann.number_shown = not hud.black
 	var number := 0
@@ -807,3 +807,9 @@ class HideOverlay:
 		draw_circle(c + Vector2(-r * 0.32, -r * 0.18), r * 0.09, ink)
 		draw_circle(c + Vector2(r * 0.32, -r * 0.18), r * 0.09, ink)
 		draw_arc(c + Vector2(0, r * 0.05), r * 0.42, 0.25, PI - 0.25, 24, ink, maxf(2.0, r * 0.05))
+
+static func sudden_quiet(ev: Dictionary, ht: float) -> bool:
+	if ev.get("why") != "surprise":
+		return false
+	var start := float(ev["t0"])
+	return ht >= start and ht < start + Client.hide_time(ev) + float(ev["len"])

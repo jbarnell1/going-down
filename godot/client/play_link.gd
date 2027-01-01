@@ -534,11 +534,11 @@ func step(now: float, inp: Dictionary) -> Dictionary:
 	# What this screen showed (the fairness rule, counted for the tests): two frames running with every eye
 	# mark lit (with one watcher needed, every frame it is seen). The one movement a watched resident makes
 	# (B6: bent over a downed player, "anyone looking sees it bend down too") is its bend's own clock, in
-	# place: that is not a move (as tests/net_e2e_client.gd counts it).
+	# place: that is not a move (as tests/net_e2e_client.gd counts it). Nor is the push against a stare (RB1).
 	var all_lit := f.seeing and f.eyes_all
 	if all_lit and _prev_seeing and f.orderly != null and _prev_pose != null:
 		watched_pairs += 1
-		if not Pose.same_pose(f.orderly, _prev_pose) and not _bending_in_place(_prev_pose, f.orderly):
+		if not Pose.same_pose(f.orderly, _prev_pose) and not _bending_in_place(_prev_pose, f.orderly) and not f.shoved:
 			watched_moves += 1
 	_prev_seeing = all_lit
 	_prev_pose = f.orderly

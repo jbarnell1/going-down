@@ -334,6 +334,7 @@ var _overlay_back := false
 ## for the Second Opinion.
 var _squeak_at: Variant = null
 var _squeak_walk := 0.0
+var _pushing := [0.0, 0.0]  # RB1: how far each Orderly was in a push on the last frame
 var _second_watch := false
 ## SR1: split reality on this screen only (client/split_view.gd): the tells and this player's own false sights.
 var split_view: SplitViewScript
@@ -3501,7 +3502,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	_update_watch(s, held)
 	_mark("watch")
 
-	# The Orderly: drawn exactly as the frame says (in the dark too, with nothing added: T20a), never while taken.
+	# The Orderly: drawn from the frame (in the dark too: T20a), never while taken.
 	var o: Dictionary = s["orderly"]
 	# Two-watcher Stillness (T19a): the watched walk (set before the pose), and the eye marks. A run without a
 	# count (solo, the rules bridge) has one mark, lit while it is seen.
@@ -3510,6 +3511,13 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	if orderly is OrderlyView:
 		var room_client := link.client()
 		(orderly as OrderlyView).bellydance_on_catch = room_client != null and room_client.catch_dance_enabled()
+		var strain := room_client.drawn_strain if _resident_kind == "orderly" and room_client != null else 0.0
+		(orderly as OrderlyView).set_held_hunt_strain(strain, bool(o.get("held", false)), bool(o.get("frozen", false)), str(o.get("mode", "")),
+			room_client.drawn_pull if room_client != null else 0.0, room_client.drawn_at() if room_client != null else -1.0)
+		var shove := room_client.drawn_shove if _resident_kind == "orderly" and room_client != null else 0.0
+		var push := room_client.drawn_push if room_client != null else Vector2.ZERO
+		_push_sounds(0, shove, push, orderly as OrderlyView, bool(o.get("visible", false)))
+		(orderly as OrderlyView).set_shove(shove, str(o.get("mode", "")), push)
 	if orderly is TempView: (orderly as TempView).host_clicks(link.client())   # TL1: the host says when the stapler clicks
 	orderly.call(&"show_pose", o.get("pose"), bool(o.get("visible", false)) and not _noise_on() and not _no_resident)
 	_mark("pose")
@@ -5336,9 +5344,14 @@ func _show_second(s: Dictionary, dt: float, first_seen: bool) -> void:
 	if f.catch_active2:
 		pd["catch_active"] = true
 	orderly2.bellydance_on_catch = c.catch_dance_enabled()
+	var lo: Dictionary = c.latest.get("orderly2", {}) if c.latest is Dictionary else {}
+	var strain := c.drawn_strain2
+	orderly2.set_held_hunt_strain(strain, f.held2, bool(lo.get("frozen", false)), str(lo.get("mode", "")), c.drawn_pull2, c.drawn_at())
+	var shove := c.drawn_shove2
+	_push_sounds(1, shove, c.drawn_push2, orderly2, f.visible2)
+	orderly2.set_shove(shove, str(lo.get("mode", "")), c.drawn_push2)
 	orderly2.show_pose(pd, f.visible2)
 	# Its trolley from the rules' audibility where it is drawn, only while it moves unseen (as play_link.gd does it).
-	var lo: Dictionary = c.latest.get("orderly2", {}) if c.latest is Dictionary else {}
 	var held := f.held2 or f.seeing2
 	var moving := float(lo.get("speed", 0.0)) > 0.0
 	var squeak := {"gain": 0.0, "muffled": false}
@@ -5354,6 +5367,12 @@ func _show_second(s: Dictionary, dt: float, first_seen: bool) -> void:
 		"squeak": squeak}, cam.global_position)
 	if f.seeing2 and not first_seen:
 		hud.eyes = {"on": f.eyes_on2, "need": f.eyes_need2, "lit": f.eyes_lit2, "all": f.eyes_all2}
+
+## RB1: the instruments jump on the trolley as he throws himself forward, the harder the louder. A twitch moves no wheel.
+func _push_sounds(which: int, shove: float, push: Vector2, view: OrderlyView, shown: bool) -> void:
+	if shove > 0.0 and _pushing[which] == 0.0 and push.x > 0.0 and shown:
+		sfx.play_at("instruments", view.trolley_squeak_at(), OrderlyView.push_db(push))
+	_pushing[which] = shove
 
 ## LISTEN1: the voice hears of both Orderlies' trolleys, and whether either is at somebody. `o`: the first one's block.
 func _tell_of_trolleys(o: Dictionary) -> void:
@@ -6842,6 +6861,7 @@ func _test_state() -> Dictionary:
 		"lamp": {"rows": s.get("lamps"), "own": lamp_view.own, "beams": lamp_view.beams.keys()},
 		"orderly": {"mode": o["mode"], "held": o["held"], "seeing": o["seeing"], "visible": o["visible"],
 			"moving": o["moving"], "frozen": o["frozen"], "distance": o["distance"], "x": o["x"], "z": o["z"],
+			"pushing": link.client() != null and link.client().drawn_shove > 0.0,
 			"level": o["level"], "drawn": orderly.visible, "pose": o.get("pose"), "squeak": o["squeak"], "taken": o["taken"],
 			"clip": str((orderly as OrderlyView).ap.assigned_animation) if orderly is OrderlyView and (orderly as OrderlyView).ap != null else "",
 			"look": orderly.call(&"look") if orderly.has_method(&"look") else {}},

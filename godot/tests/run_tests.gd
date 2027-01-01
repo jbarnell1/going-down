@@ -131,7 +131,7 @@ const FILES: Array[String] = [
 	"test_ward_lamps",
 	"prop_ward_homes_dress",
 	"test_ward_dress",
-	"test_ward_skin",
+	"test_ward_skin", "test_resident_bursts", "test_struggle_lock",
 	"prop_minder_calm",
 	"prop_down_ring",
 	"prop_pn_fixes",

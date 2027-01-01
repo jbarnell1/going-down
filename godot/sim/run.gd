@@ -1469,6 +1469,7 @@ class RunState:
 	var solo_desk := false
 	## SN1 (with_solo_calm; see alone_is_free): on the Annex being alone takes no Nerve where nobody else ever was.
 	var solo_calm := false
+	var resident_bursts := false
 	## NERVE3 (with_nerve_recovery; see nerve_danger). Off: nothing reads or writes the two below.
 	## `nerve_calm`: {player id: [seconds clear of danger, seconds without a step]}. `nerve_arrow`: {player id: [1 while
 	## their reading rises, -1 while it falls, 0 while it is steady; seconds a single change still shows]}. Both replaced, never edited.
@@ -1667,6 +1668,7 @@ class RunState:
 		s.nerve_recovery = nerve_recovery
 		s.solo_desk = solo_desk
 		s.solo_calm = solo_calm
+		s.resident_bursts = resident_bursts
 		s.nerve_calm = nerve_calm
 		s.nerve_arrow = nerve_arrow
 		s.flare = flare
@@ -2302,6 +2304,15 @@ static func with_rigger_near(s0: RunState) -> RunState:
 static func with_nerve_recovery(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.nerve_recovery = s.nerve_passive
+	return s
+
+## RB1. Only the full rooms opt in. Old runs keep their clocks and poses.
+static func with_resident_bursts(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.resident_bursts = true
+	if s.seek != null:
+		s.seek = (s.seek as Seek.SeekState).copy()
+		s.seek.bursts = true
 	return s
 
 ## Turns SN1 on (see solo_calm).
@@ -3034,6 +3045,54 @@ static func _tuned_hunt(s: RunState, dark: bool, fallback: float) -> float:
 		return Settings.f(s.tuning, &"temp.dark_speed" if dark else &"temp.speed", fallback)
 	return Settings.f(s.tuning, &"orderly.dark_speed" if dark else &"orderly.speed", fallback)
 
+## RB1. What the seeded moments of this floor's resident are drawn from: other ones on every floor of a run.
+static func burst_key(plan: Floor.FloorPlan, second: bool) -> String:
+	return "%s/%d-%d" % [plan.seed, plan.depth, 2 if second else 1]
+
+## RB1. Bursts from the seed alone, without the floor's RNG: each stretch of `every` seconds has one with `chance`, or none,
+## whatever the one before it had, so that several can follow each other and long quiet stretches come too. When in the
+## stretch, how long (`length`, seconds) and how strong (`least` to 1) are drawn each on their own; with `both` half of them
+## go the other way, on average as much as they go forward and never one to make up for another. Integrated over the tick.
+static func _pulse(key: String, at: float, dt: float, every: float, chance: float, length: Vector2, least: float, both: bool) -> float:
+	if dt <= 0.0:
+		return 0.0
+	var n := floori(at / every)
+	if _roll(key, n, "any") >= chance:
+		return 0.0
+	var long := lerpf(length.x, length.y, _roll(key, n, "long"))
+	var a := at - n * every - _roll(key, n, "when") * (every - long)
+	var strong := lerpf(least, 1.0, _roll(key, n, "strong")) * (-1.0 if both and _roll(key, n, "way") < 0.5 else 1.0)
+	return (clampf(a + dt, 0.0, long) - clampf(a, 0.0, long)) / dt * strong
+
+## The Orderly's rushes, about one in twelve seconds, and the Temp's uneven steps.
+static func _rush(key: String, at: float, dt: float) -> float:
+	return _pulse(key, at, dt, 4.0, 0.34, Vector2(0.5, 2.2), 0.5, false)
+
+static func _uneven(key: String, at: float, dt: float) -> float:
+	return _pulse(key, at, dt, 2.5, 0.5, Vector2(0.4, 2.4), 0.4, true)
+
+static func _roll(seed_text: String, n: int, what: String) -> float:
+	return float(hash([seed_text, n, what]) % 10000) / 9999.0
+
+static func _lit_hunt(s: RunState, before: Entity.OrderlyState, dt: float, second: bool) -> float:
+	var base := _tuned_hunt(s, false, PACED_HUNT_SPEED if s.paced else -1.0)
+	if not s.resident_bursts or before.mode != &"hunting" or before.held or Entity.kind_of(before).name != &"orderly":
+		return base
+	var peak := Settings.f(s.tuning, &"orderly.rush", 5.6)
+	var normal := Entity.HUNT_SPEED if base < 0.0 else base
+	return lerpf(normal, maxf(normal, peak), _rush(burst_key(s.plan, second), before.t, dt))
+
+static func _chase_pace(s: RunState, solo: bool, before: Entity.OrderlyState, dt: float) -> float:
+	var base := _tuned_chase(s, solo)
+	if not s.resident_bursts:
+		return base
+	if base < 0.0:
+		base = Lonely.SOLO_CHASE_SPEED if solo else Lonely.CHASE_SPEED
+	var gain := Settings.f(s.tuning, &"temp.lurch", 20.0) * 0.01
+	# Solo can still escape at a walk at the default pace. Never turn a host's faster setting down.
+	var headroom := maxf(0.0, (2.98 if solo else 4.95) - base)
+	return base + minf(base * gain, headroom) * _uneven(burst_key(s.plan, false), before.t, dt)
+
 ## The Lonely Temp's chase speed (live settings: temp.speed lit, temp.dark_speed in the blackout, temp.alone_speed
 ## with a crew of one), or -1 (Lonely's own constants, sim/lonely.gd CHASE_SPEED and SOLO_CHASE_SPEED) when the
 ## host has not set it: an untuned run passes -1 and Lonely chases exactly as it always did.
@@ -3692,6 +3751,7 @@ static func _sync_seek(s: RunState) -> void:
 		ids.append(p.id)
 	s.seek = Seek.create_seek(s.plan, ids)
 	(s.seek as Seek.SeekState).t = s.t
+	(s.seek as Seek.SeekState).bursts = s.resident_bursts
 	if s.playroom_tuned:
 		s.seek = Seek.tune(s.seek as Seek.SeekState)
 	if s.minder_hunt:
@@ -5446,11 +5506,30 @@ static func _step_stillness(s: RunState, prev: RunState, players: Array[RunPlaye
 		er = Entity.step_entity(s.plan, before, views, dt, 0.0, false, need, resident_solids, true)
 	elif blacked_out(s):
 		er = Entity.step_entity(s.plan, before, views, dt, _tuned_hunt(s, true, PACED_BLACKOUT_HUNT_SPEED if s.paced else BLACKOUT_HUNT_SPEED), false, need, resident_solids, false, reach, other)
-	elif s.paced:
-		er = Entity.step_entity(s.plan, before, views, dt, _tuned_hunt(s, false, PACED_HUNT_SPEED), true, need, resident_solids, false, reach, other)
 	else:
-		er = Entity.step_entity(s.plan, before, views, dt, _tuned_hunt(s, false, -1.0), true, need, resident_solids, false, reach, other)
+		er = Entity.step_entity(s.plan, before, views, dt, _lit_hunt(s, before, dt, second), true, need, resident_solids, false, reach, other)
 	var next := er.state
+	if s.resident_bursts and Entity.kind_of(before).name == &"orderly":
+		# Extra views from flashes and a lure are not players. Never target a watcher inside the car.
+		var exposed: Array[Entity.PlayerView] = []
+		if next.held:
+			for v in views:
+				for player in players:
+					if player.id == v.id and not player.aboard:
+						exposed.append(v)
+						break
+		var longest := Settings.f(s.tuning, &"orderly.struggle", 2.0)
+		if longest <= 0.0:
+			Entity.struggle_over(next)
+		else:
+			# Drawn once and kept until it is over. A setting changed meanwhile, or somebody who comes or goes, counts from the next.
+			var alone := crew_of_one(s)
+			var draw := before.struggle_on
+			if draw == null or draw.n != before.shoves:
+				var mean := Settings.f(s.tuning, &"orderly.hold_alone", 18.0) if alone else Settings.f(s.tuning, &"orderly.hold", 9.0)
+				draw = Entity.struggle_of(burst_key(s.plan, second), before.shoves, mean, longest, alone)
+				next.struggle_on = draw
+			Entity.struggle(s.plan, er, exposed, dt, resident_solids, draw, flare_stunned(s, t), alone)
 	# Belt and braces: it can never end a tick in (or overlapping) the car.
 	if rect_distance(car.rect, next.body.x, next.body.z) < Entity.ORDERLY_RADIUS - 1e-3 and next.body.level == car.level:
 		next = next.copy()
@@ -7165,7 +7244,7 @@ static func _step_lonely(s: RunState, players: Array[RunPlayer], input_of: Dicti
 			return a.level == b.level and DangerFx.line_blocked(dfl, a.level, a.x, a.z, b.x, b.z, cs)
 	# A crew of one is one player still there, however many began the run (with_gone_mark).
 	var solo := crew_there(players) <= 1
-	var er := Lonely.step(s.plan, before, lonely_people(s, players, input_of), views, dt, solo, s.relocation, _tuned_chase(s, solo), _resident_solids(s), line_block)
+	var er := Lonely.step(s.plan, before, lonely_people(s, players, input_of), views, dt, solo, s.relocation, _chase_pace(s, solo, before, dt), _resident_solids(s), line_block)
 	var next := er.state
 	# Belt and braces: it can never end a tick in (or overlapping) the car.
 	if rect_distance(car.rect, next.body.x, next.body.z) < Entity.ORDERLY_RADIUS - 1e-3 and next.body.level == car.level:

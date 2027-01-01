@@ -408,13 +408,14 @@ try {
     if (a.orderly.seeing) {
       aSeeing++;
       if (b.orderly.seeing) bothSeeing++;
-      if (last && last.seeing) moved.max = Math.max(moved.max, Math.hypot(a.orderly.x - last.x, a.orderly.z - last.z));
+      // A push against the stare is seen on purpose (RB1); every other move of a watched Orderly is a fault.
+      if (last && last.seeing && !last.pushing && !a.orderly.pushing) moved.max = Math.max(moved.max, Math.hypot(a.orderly.x - last.x, a.orderly.z - last.z));
       // The picture: close, and with Bob not standing in the line of sight (he would hide it).
       const bearing = (x, z) => Math.atan2(x - a.me.x, z - a.me.z);
       const apart = Math.abs(Math.atan2(Math.sin(bearing(a.orderly.x, a.orderly.z) - bearing(b.me.x, b.me.z)), Math.cos(bearing(a.orderly.x, a.orderly.z) - bearing(b.me.x, b.me.z))));
       if (!watchShot && a.orderly.distance < 14 && apart > 0.35) { watchShot = true; await A.shot('10-ann-watches-the-orderly.png'); const w = await A.state(); console.log(`  the watched Orderly in that picture: seeing ${w.orderly.seeing}, visible ${w.orderly.visible}, drawn ${w.orderly.drawn}, ${w.orderly.distance.toFixed(1)} m, pose ${JSON.stringify(w.orderly.pose)}; A at ${w.me.x.toFixed(2)},${w.me.z.toFixed(2)} yaw ${w.client.yaw.toFixed(2)} pitch ${w.client.pitch.toFixed(2)}`); }
     }
-    last = { seeing: a.orderly.seeing, x: a.orderly.x, z: a.orderly.z };
+    last = { seeing: a.orderly.seeing, pushing: a.orderly.pushing, x: a.orderly.x, z: a.orderly.z };
     if (!a.client.noise && a.orderly.level === a.me.level && a.orderly.distance < 30 && a.orderly.pose) await A.cmd(`face ${a.orderly.x} ${a.orderly.z} ${(a.orderly.pose?.y ?? 0) + 1.6}`);
     // The blackout at the end of every wait (run.gd dark_schedule) is the Orderly's time to hunt: nobody
     // can see it, so it may catch whoever is nearest; and a relocating Orderly (sim/relocate.gd) may arrive

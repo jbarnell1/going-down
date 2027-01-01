@@ -9,7 +9,7 @@
 # two watchers and has one, set_watched gives that watcher's eye point (null otherwise), and its walk has its
 # head locked on them and only its right hand on the trolley, the left hanging at its side. Only while it
 # walks, and never while it is held (the frame gives no watcher then), so a held figure is drawn exactly the
-# same on every frame.
+# same on every frame, except the optional RB1 upper-body flinch.
 class_name OrderlyView
 extends Node3D
 
@@ -59,6 +59,24 @@ var _stride := 0.0
 var _last := Vector3.INF
 var _skel: Skeleton3D = null
 var _twist := {}  # bone index -> [the rotation set, the change made]
+var _strain := 0.0
+var _shove := 0.0
+var _strained := 0.0  # how far he had braced when the push began (0: it came out of nothing)
+var _push := Vector2(1.0, 0.5)
+var _stumble_rest: Array[Transform3D] = []
+## This frame he is drawn straining, and which way and how far (-1 to 1, the host's: the same on every screen).
+var straining := false
+var _pull := 1.0
+## The host's time this frame draws (seconds; below 0: not told, nothing then runs by the clock).
+var _at := -1.0
+## The bones as last drawn in a brace or a push, and from when on they ease into the ordinary pose.
+var _eased: Array[Transform3D] = []
+var _ease_from := -1.0
+const EASE := 0.3
+## The longest back, spine to head at rest, that takes the whole angles of a brace and a push. A longer one throws the head
+## farther with the same angle, so it bows by less (_short).
+const WHOLE_BACK := 0.7
+var _short := 1.0
 var trolley: Node3D
 var _squeak_wheel: Node3D
 var _grip_left: Node3D
@@ -99,6 +117,7 @@ func _ready() -> void:
 	var sks := model.find_children("*", "Skeleton3D", true, false)
 	if not sks.is_empty():
 		skel = sks[0] as Skeleton3D
+		_short = minf(1.0, WHOLE_BACK / skel.get_bone_global_rest(skel.find_bone("spine")).origin.distance_to(skel.get_bone_global_rest(skel.find_bone("head")).origin))
 	_skel = sks[0] if not sks.is_empty() else null
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -111,6 +130,13 @@ func _ready() -> void:
 	visible = false
 
 func reset() -> void:
+	_restore_stumble()
+	_eased.clear()
+	_ease_from = -1.0
+	straining = false
+	_strain = 0.0
+	_shove = 0.0
+	_strained = 0.0
 	_clear_bend()
 	_twist.clear()
 	_stride = 0.0
@@ -153,9 +179,161 @@ func set_watched(at: Variant) -> void:
 	else:
 		watched_at = null
 
+## RB1: while a held hunt strains against the watchers, pose the upper body from the
+## host's shared strain envelope. The feet, root and trolley follow their ordinary pose.
+## `pull` and `at`: the host's too (Struggle.pull, and the time of the world that is drawn).
+func set_held_hunt_strain(strain: float, held: bool, frozen: bool, mode: String, pull := 1.0, at := -1.0) -> void:
+	_strain = clampf(strain, 0.0, 1.0) if held and frozen and mode == "hunting" else 0.0
+	if pull != 0.0:
+		_pull = clampf(pull, -1.0, 1.0)
+	_at = at
+
+## Progress through the host's push, sent independently for each Orderly, and what that push is: [metres, seconds].
+func set_shove(progress: float, mode: String, push := Vector2(1.0, 0.5)) -> void:
+	_shove = clampf(progress, 0.0, 1.0) if mode == "hunting" else 0.0
+	_push = push
+
+func _restore_stumble() -> void:
+	for i in _stumble_rest.size():
+		skel.set_bone_pose(i, _stumble_rest[i])
+	_stumble_rest.clear()
+
+## A short lurch with a leading brace and a trailing catch-up step. As its root moves forward,
+## a planted foot moves backwards relative to the body, keeping it near the same floor mark.
+## The foot targets are solved through the normal bone lengths, with no extra root movement.
+func _stumble(clearance: float) -> void:
+	if _shove <= 0.0 or _shove >= 1.0 or skel == null:
+		return
+	for i in skel.get_bone_count():
+		_stumble_rest.append(skel.get_bone_pose(i))
+	var targets: Array[Transform3D] = []
+	for side: String in [".R", ".L"]:
+		targets.append(skel.get_bone_global_pose(skel.find_bone("foot" + side)))
+	# How hard he throws himself follows from how far and how fast he really goes; a twitch is quick to come, slow to go.
+	var metres := _push.x
+	var fast := metres / maxf(_push.y, 0.05)
+	var hard := clampf(0.35 + 0.35 * metres + 0.15 * fast, 0.35, 1.35) if metres > 0.0 else clampf(0.6 / maxf(_push.y, 0.05), 0.6, 1.4)
+	var lean := sin(PI * (_shove if metres > 0.0 else pow(_shove, 0.6))) * hard
+	var hips := skel.find_bone("hips")
+	skel.set_bone_pose_position(hips, skel.get_bone_pose_position(hips) - Vector3.UP * (0.12 * lean * (1.0 if metres > 0.0 else 0.3)))
+	_rotate_bone("spine", Vector3.RIGHT, 0.27 * lean * (1.0 - 0.5 * clearance) * _short)
+	_rotate_bone("spine2", Vector3.RIGHT, 0.13 * lean * (1.0 - 0.5 * clearance) * _short)
+	# What he strained in the last moment before it goes over into the lurch instead of springing back.
+	_haul(_strained * (1.0 - smoothstep(0.0, 0.5, _shove)), clearance)
+	if metres <= 0.0:
+		# One shoulder goes first, this way or that.
+		_rotate_bone("spine2", Vector3.UP, 0.3 * lean * (1.0 if int(_push.y * 1000.0) % 2 == 0 else -1.0))
+	for i in 2:
+		_brace_foot(".R" if i == 0 else ".L", _footfall(i, targets[i], metres))
+
+## Where a foot stands in the push, seen from the body: two steps carry him up to a metre, one more for each half metre
+## beyond. A foot on the floor stays where it is in the room while the body goes on over it; a twitch lifts none.
+func _footfall(foot: int, from: Transform3D, metres: float) -> Transform3D:
+	var at := from
+	var steps := maxi(2, ceili(metres / 0.5 - 0.001)) if metres > 0.0 else 0
+	var stands := 0.0
+	var lift := 0.0
+	for k in steps:
+		if k % 2 != foot:
+			continue
+		var begins := float(k) / steps if steps > 2 else 0.42 * k
+		var ends := float(k + 1) / steps if steps > 2 else (0.42 if k == 0 else 1.0)
+		var lands := minf(1.0, float(k + 1) / (steps - 1))
+		var w := clampf((_shove - begins) / (ends - begins), 0.0, 1.0)
+		stands = lerpf(stands, lands, smoothstep(0.0, 1.0, w))
+		lift += sin(PI * w) * 0.17 * clampf(metres / 0.6, 0.35, 1.0)
+	at.origin.z += metres * (stands - smoothstep(0.0, 1.0, _shove))
+	at.origin.y += lift
+	return at
+
+func _brace_foot(side: String, target: Transform3D) -> void:
+	var hip := skel.get_bone_global_pose(skel.find_bone("thigh" + side)).origin
+	var knee := skel.get_bone_global_pose(skel.find_bone("shin" + side)).origin
+	var foot_index := skel.find_bone("foot" + side)
+	var ankle := skel.get_bone_global_pose(foot_index).origin
+	var wish := target.origin - hip
+	var axis := wish.normalized()
+	var upper := hip.distance_to(knee)
+	var lower := knee.distance_to(ankle)
+	var reach := clampf(wish.length(), absf(upper - lower) + 0.001, upper + lower - 0.001)
+	var along := (upper * upper - lower * lower + reach * reach) / (2.0 * reach)
+	var pole := Vector3.FORWARD.slide(axis).normalized()
+	# The model faces +Z, so the knees flex forwards from the hips.
+	var desired_knee := axis * along - pole * sqrt(maxf(0.0, upper * upper - along * along))
+	_aim_limb("thigh" + side, "shin" + side, desired_knee, 1.0)
+	knee = skel.get_bone_global_pose(skel.find_bone("shin" + side)).origin
+	_aim_limb("shin" + side, "foot" + side, hip + axis * reach - knee, 1.0)
+	var posed := skel.get_bone_global_pose(foot_index)
+	posed.basis = target.basis
+	skel.set_bone_global_pose(foot_index, posed)
+
+func _flinch(clearance: float) -> void:
+	if _strain <= 0.0 or skel == null:
+		return
+	for i in skel.get_bone_count():
+		_stumble_rest.append(skel.get_bone_pose(i))
+	straining = true
+	_haul(_strain, clearance)
+
+## He strains against what holds him, `w` of it: the back heaves over to one side and forward, the shoulders come up round the
+## neck, one before the other, the head is wrung down past the shoulder in front, and it all shudders. Nothing below the hips moves.
+func _haul(w: float, clearance: float) -> void:
+	if w <= 0.0:
+		return
+	var way := signf(_pull)
+	var far := w * absf(_pull) * (1.0 - 0.35 * clearance)
+	if _at >= 0.0:
+		# By the host's clock, not by frames: every screen draws the same shudder.
+		far *= 1.0 + 0.07 * sin(_at * 5.3) + 0.045 * sin(_at * 23.0) + 0.03 * sin(_at * 37.0 + 1.0)
+	var bow := far * pow(_short, 1.5)
+	_rotate_bone("spine", Vector3.BACK, -0.22 * way * far)
+	_rotate_bone("spine", Vector3.RIGHT, 0.32 * bow)
+	_rotate_bone("spine1", Vector3.BACK, -0.22 * way * far)
+	_rotate_bone("spine2", Vector3.RIGHT, 0.06 * bow)
+	_rotate_bone("spine2", Vector3.UP, 0.14 * way * far)
+	_rotate_bone("clavicle.L", Vector3.BACK, (0.70 * _short + 0.30 * way) * far)
+	_rotate_bone("clavicle.R", Vector3.BACK, -(0.70 * _short - 0.30 * way) * far)
+	_rotate_bone("neck", Vector3.RIGHT, 0.05 * far)
+	_rotate_bone("head", Vector3.BACK, -0.45 * way * far)
+	_rotate_bone("head", Vector3.RIGHT, 0.28 * far)
+
+## Whatever ends a brace or a push before its time, he does not snap back: he eases, by the host's clock.
+func _ease_out(anim: String) -> void:
+	if skel == null or anim not in ["idle", "walk", "duck"] or _at < 0.0:
+		_eased.clear()
+		_ease_from = -1.0
+		return
+	if _strain > 0.0 or _shove > 0.0:
+		_eased.clear()
+		_ease_from = -1.0
+		for i in skel.get_bone_count():
+			_eased.append(skel.get_bone_pose(i))
+		return
+	if _eased.is_empty():
+		return
+	if _ease_from < 0.0:
+		_ease_from = _at
+	var done := (_at - _ease_from) / EASE
+	if done >= 1.0 or done < 0.0:
+		_eased.clear()
+		_ease_from = -1.0
+		return
+	for i in _eased.size():
+		_stumble_rest.append(skel.get_bone_pose(i))
+	for i in _eased.size():
+		skel.set_bone_pose(i, _eased[i].interpolate_with(skel.get_bone_pose(i), smoothstep(0.0, 1.0, done)))
+
 ## Optional catch_active distinguishes an active catch from a held bend after release.
 func show_pose(pose: Variant, show: bool) -> void:
+	if _shove <= 0.0:
+		_strained = _strain
+	_restore_stumble()
+	straining = false
 	_show_pose(pose, show)
+	if pose != null and show:
+		_ease_out(str(pose.anim))
+	else:
+		_eased.clear()
 	_pin_lengths()
 
 ## Below the hips a bone only turns: its offset from its parent and its scale are the model's own. Hand
@@ -180,7 +358,7 @@ func _show_pose(pose: Variant, show: bool) -> void:
 	var p := Vector3(float(pose.x), float(pose.y), float(pose.z))
 	if _last != Vector3.INF:
 		var d := Vector2(p.x - _last.x, p.z - _last.z).length()
-		if d < 1.0:
+		if d < 1.0 and _shove <= 0.0: # RB1: a push is no walk, his steps in it are _stumble's
 			_stride += d / HUNT_SPEED
 	_last = p
 	position = p
@@ -225,10 +403,34 @@ func _show_pose(pose: Variant, show: bool) -> void:
 		_fold_knees(0.87 * clearance.x)
 	_tuck_arms(clearance.y)
 	if anim in ["idle", "walk", "duck"] and skel != null:
+		if not bool(pose.get("catch_active", false)):
+			if _shove > 0.0:
+				_stumble(clearance.y)
+			else:
+				_flinch(clearance.y)
 		var elbow := Vector3(0, -1, -0.55)
 		_aim_hand(".R", skel.to_local(_grip_right.global_position), elbow, 1.0)
 		if watched_at == null or anim == "idle":
 			_aim_hand(".L", skel.to_local(_grip_left.global_position), elbow, 1.0)
+		elif _hold() > 0.0:
+			# The arm that hung comes up and takes hold too while he strains.
+			_aim_hand(".L", skel.to_local(_grip_left.global_position), elbow, smoothstep(0.0, 1.0, _hold()))
+		for side: String in [".L", ".R"]:
+			_close_fingers(side, 0.6 * _hold())
+
+## How much of the brace is in him now, the part that goes over into a push too.
+func _hold() -> float:
+	if _shove > 0.0:
+		return _strained * (1.0 - smoothstep(0.0, 0.5, _shove))
+	return _strain
+
+## The fingers of one hand close. They are one bone in one skeleton; in another each has its own.
+func _close_fingers(side: String, angle: float) -> void:
+	if angle <= 0.0:
+		return
+	for bone: String in ["fingers", "index1", "middle1", "ring1"]:
+		if skel.find_bone(bone + side) >= 0:
+			_rotate_bone(bone + side, Vector3.RIGHT, angle)
 
 ## The cart is cosmetic. Fit it through the same walls without changing the
 ## resident's authoritative position, radius, sight or catch. On release it
@@ -242,6 +444,11 @@ func _place_trolley(at: Vector3, level: int, anim: String, time: float) -> void:
 		var from := Move.Body.make(at.x, at.z, level, at.y)
 		var cart := Move.move_with_collision(floor_plan, from, offset.x, offset.z, TROLLEY_RADIUS, _trolley_solids)
 		trolley.global_position = Vector3(cart.x, cart.y, cart.z)
+
+## RB1: how loud the instruments jump on the trolley in a push (dB). On film from 4 m a rattle 11 dB lower was lost in the hum
+## of the corridor.
+static func push_db(push: Vector2) -> float:
+	return clampf(-3.0 + 3.0 * push.x / maxf(push.y, 0.05), -3.0, 8.0)
 
 ## Even while the pose is outside the player's view, audio follows its wheel.
 func trolley_squeak_at() -> Vector3:

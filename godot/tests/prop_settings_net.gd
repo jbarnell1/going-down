@@ -21,6 +21,7 @@ extends RefCounted
 
 const T = preload("res://tests/t.gd")
 const Pace = preload("res://tests/pace.gd")
+const HostRules = preload("res://net/host_rules.gd")
 const Settings = preload("res://sim/settings.gd")
 const TuningDesk = preload("res://net/tuning_desk.gd")
 const Run = preload("res://sim/run.gd")
@@ -331,7 +332,13 @@ static func top_speed(net: Net, secs: float) -> PackedFloat64Array:
 					top[i] = maxf(top[i], float(o["speed"]))
 	return top
 
+## With the flag of RB1 off: a rush is faster than the hunting speed that is measured here.
 func test_two_clients_over_the_network(t: T) -> void:
+	HostRules.test_off = ["resident_bursts"] as Array[String]
+	_two_clients(t)
+	HostRules.test_off = [] as Array[String]
+
+func _two_clients(t: T) -> void:
 	var dir := _fresh_dir()
 	var path := dir + "/settings.json"
 	var net := Net.new(PORT_A, path)
@@ -436,6 +443,53 @@ func _alone(file: String) -> LocalRoom:
 	lr.open_settings(file)
 	lr.start_run()
 	return lr
+
+## With RB1 as the rooms have it: a host's hunting speed still arrives on both screens, his rushes go over it and no farther than
+## the host's own number for them, and both numbers are back after a reset.
+func test_the_speeds_arrive_with_his_rushes(t: T) -> void:
+	var net := Net.new(PORT_A, _fresh_dir() + "/settings.json")
+	var a := net.join(PORT_A, "Ann")
+	net.run(3.0, func() -> bool: return a.status == "lobby" and a.tune_host != "")
+	var b := net.join(PORT_A, "Bob")
+	b.delay = 0.15
+	net.run(3.0, func() -> bool: return b.status == "lobby" and b.tune_host != "")
+	a.tune_set(&"orderly.speed", 3.6)
+	a.tune_set(&"orderly.rush", 4.6)
+	a.set_ready(true)
+	b.set_ready(true)
+	net.run(12.0, func() -> bool: return a.client != null and b.client != null and a.client.tune_rev == net.room.desk.rev and b.client.tune_rev == net.room.desk.rev)
+	t.check(a.client != null and b.client != null and net.room.host.state.resident_bursts, "both are in a run with it on")
+	if a.client != null and b.client != null:
+		for want: Array in [[3.6, 4.6], [Run.PACED_HUNT_SPEED, 5.6]]:
+			net.run(1.0)
+			var seen := {}
+			for k in 6:
+				hunt_from_far(net.room)
+				speeds(net, 4.0, seen)
+			for i in 2:
+				var all: Array = seen[i]
+				all.sort()
+				var often := {}
+				for v: float in all:
+					often[snappedf(v, 0.02)] = int(often.get(snappedf(v, 0.02), 0)) + 1
+				var usual: float = often.keys().reduce(func(x: float, y: float) -> float: return x if often[x] >= often[y] else y)
+				var fast := all.filter(func(v: float) -> bool: return v > want[0] + 0.3).size()
+				t.check(absf(usual - want[0]) < 0.02 and often[usual] > all.size() * 0.4 and fast > 0 and all[-1] <= want[1] + 0.02, "client %d: mostly at %.2f m/s, set to %.2f, %d of %d in a rush, the fastest %.2f of %.2f" % [i, usual, want[0], fast, all.size(), all[-1], want[1]])
+			a.tune_reset(&"orderly.speed")
+			a.tune_reset(&"orderly.rush")
+	net.stop()
+
+## Every speed he was drawn hunting at, unheld, by client.
+static func speeds(net: Net, secs: float, into: Dictionary) -> void:
+	var end := net.now + secs
+	while net.now < end:
+		net.run(0.1)
+		for i in net.clients.size():
+			var rc: RoomClient = net.clients[i]
+			if rc.client != null and rc.client.latest != null:
+				var o: Dictionary = rc.client.latest["orderly"]
+				if str(o["mode"]) == "hunting" and float(o["speed"]) > 1.0 and not o.get("held", false):
+					(into.get_or_add(i, []) as Array).append(float(o["speed"]))
 
 func test_playing_alone(t: T) -> void:
 	var dir := _fresh_dir()

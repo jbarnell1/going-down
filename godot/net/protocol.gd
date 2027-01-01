@@ -722,8 +722,11 @@ static func enc_world(w: Dictionary) -> Array:
 		while out.size() < WORLD_SHOP_INDEX:
 			out.append(null)
 		out.append(enc_shop(w["shop"]))
-	if w.get("leaps") == true or w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null or w.get("rec") != null or w.get("terminal") != null or w.get("next") != null:
+	if w.has("strain") or w.has("strain2") or w.get("leaps") == true or w.get("orderly2") != null or w.get("ward") != null or w.get("reactor") != null or w.get("orientationStandees") != null or w.get("skills") != null or w.get("wind") != null or w.get("shoes") != null or w.get("flares") != null or w.get("lamps") != null or w.get("porter") != null or w.get("longBurn") != null or w.get("medic") != null or w.get("steady") != null or w.get("listener") != null or w.get("nerve") != null or w.get("tenant") != null or w.get("cycle") != null or w.get("pressure") != null or w.get("stand") != null or w.get("wipe") != null or w.get("standee") != null or w.get("deal") != null or w.get("split") != null or w.get("economy") != null or w.get("mic") != null or w.get("dangers") != null or w.get("rec") != null or w.get("terminal") != null or w.get("next") != null:
 		var extensions := {}
+		for key: String in ["strain", "strain2", "shove", "shove2", "shoveLen", "shoveLen2", "shoveSecs", "shoveSecs2", "pull", "pull2"]:
+			if w.has(key):
+				extensions[key] = q3(w[key])
 		# MOVE2: the run's jumping and falling flag (Leap.on's first half), only when on: the screens predict hops and
 		# open edges only then (the live setting move.leaps, default 1, is the second half).
 		if w.get("leaps") == true:
@@ -1517,6 +1520,15 @@ static func dec_world(c: _V, w: Variant) -> Dictionary:
 			c.bad = true
 			return {}
 		var extensions: Dictionary = a[WORLD_FLOOR_EXTENSIONS_INDEX]
+		for key: String in ["strain", "strain2", "shove", "shove2"]:
+			if extensions.has(key):
+				out[key] = _f(c, extensions[key], 0.0, 1.0)
+		for key: String in ["shoveLen", "shoveLen2", "shoveSecs", "shoveSecs2"]:
+			if extensions.has(key):
+				out[key] = _f(c, extensions[key], 0.0, 10.0)
+		for key: String in ["pull", "pull2"]:
+			if extensions.has(key):
+				out[key] = _f(c, extensions[key], -1.0, 1.0)
 		if extensions.has("o2"):
 			var o2 := _a(c, extensions["o2"], 3, 3)
 			if c.bad:

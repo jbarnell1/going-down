@@ -150,6 +150,10 @@ const ROWS: Array = [
 	[&"reloc.near_max", &"every", "ARRIVES NO FURTHER THAN", "and at most this far", "m", 20.0, 10.0, 35.0, 1.0, &"now", &"LS4", F],
 	# The Orderly (the Clinic).
 	[&"orderly.speed", &"orderly", "HUNT SPEED", "how fast it comes while nobody holds it", "m/s", 3.8, 2.4, 4.8, 0.05, &"now", &"LS1", F],
+	[&"orderly.rush", &"orderly", "RUSH SPEED", "short rush in the light while free to hunt", "m/s", 5.6, 0.0, 7.0, 0.1, &"now", &"RB1", F],
+	[&"orderly.struggle", &"orderly", "LONGEST LUNGE", "the farthest it gets in one struggle while held; most are shorter (0: none)", "m", 2.0, 0.0, 3.0, 0.1, &"now", &"RB1", F],
+	[&"orderly.hold", &"orderly", "STRUGGLES, SECONDS APART", "on average, held without a break; any one pause can be a second or a minute", "s", 9.0, 3.0, 30.0, 0.5, &"now", &"RB1", F],
+	[&"orderly.hold_alone", &"orderly", "THE SAME, PLAYING ALONE", "on average, for a crew of one; alone he braces before any lunge that can reach", "s", 18.0, 3.0, 60.0, 0.5, &"now", &"RB1", F],
 	[&"orderly.dark_speed", &"orderly", "SPEED IN THE BLACKOUT", "the same, while the lights are out before the car", "m/s", 3.8, 2.4, 4.8, 0.05, &"now", &"LS1", F],
 	# The second Orderly (T9b, sim/run.gd second_here): a Clinic floor this deep or deeper has two. Decided as the car
 	# arrives, so a change waits for the next floor. Today's is Run.SECOND_ORDERLY_DEPTH.
@@ -166,6 +170,7 @@ const ROWS: Array = [
 	# (temp.dark_speed in the blackout, temp.alone_speed with a crew of one), today's its CHASE_SPEED and
 	# SOLO_CHASE_SPEED. Without Lonely (tests only) the Temp's Stillness hunt reads the same two ids.
 	[&"temp.speed", &"temp", "HUNT SPEED", "how fast it chases a player who is alone", "m/s", 3.9, 2.4, 4.8, 0.05, &"now", &"LS1", F],
+	[&"temp.lurch", &"temp", "UNEVEN STEPS", "percent above and below the usual chase pace", "%", 20.0, 0.0, 25.0, 1.0, &"now", &"RB1", W],
 	[&"temp.dark_speed", &"temp", "SPEED IN THE BLACKOUT", "the same, while the lights are out before the car", "m/s", 3.9, 2.4, 4.8, 0.05, &"now", &"LS1", F],
 	[&"temp.alone_speed", &"temp", "HUNT SPEED, PLAYING ALONE", "its chase in a run of one player (slower than a walk)", "m/s", 2.6, 1.5, 4.5, 0.1, &"now", &"LS1", F],
 	# PAY2 (sim/run.gd floor_quota, fair_pay).
@@ -177,6 +182,8 @@ const ROWS: Array = [
 	# The Minder (the Playroom).
 	[&"minder.stroll", &"minder", "STROLL SPEED", "tidying, outside a count", "m/s", 1.2, 0.6, 2.0, 0.1, &"now", &"LS4", F],
 	[&"minder.search_speed", &"minder", "SEARCH SPEED", "going from hide to hide in a count", "m/s", 3.0, 1.5, 4.5, 0.1, &"now", &"LS1", F],
+	[&"minder.surprise", &"minder", "SUDDEN HUNT", "chance of one extra count on a provoked floor", "%", 0.0, 0.0, 100.0, 5.0, &"now", &"RB1", W],
+	[&"minder.rush", &"minder", "FIRST SEARCH STEPS", "speed at the start of a sudden search", "m/s", 4.4, 3.0, 5.0, 0.1, &"now", &"RB1", F],
 	[&"minder.run_speed", &"minder", "RUN SPEED", "running down someone it has found", "m/s", 7.0, 4.0, 9.0, 0.25, &"now", &"LS1", F],
 	# The tuned Playroom (T15m, sim/seek.gd) is on in the game's rooms: the first count gives 30 s to hide, each
 	# later one 5 s more (to the fourth), the last count 30; every search lasts 30 s; the anger bar cools from
@@ -755,7 +762,7 @@ const ROWS: Array = [
 ]
 
 ## The pieces whose rows the rules read today (`wired`). LS4, LS5 and LS6 add theirs as they wire them.
-const WIRED_PIECES: Array[StringName] = [&"LS1", &"AR5", &"DF1", &"WD1", &"RR1", &"AV7C"]
+const WIRED_PIECES: Array[StringName] = [&"RB1", &"LS1", &"AR5", &"DF1", &"WD1", &"RR1", &"AV7C"]
 ## Rows of later pieces the rules already read (wired one group at a time, each with its proof).
 const WIRED_IDS: Array[StringName] = [
 	&"groundskeeper.tilt", &"groundskeeper.beat", &"groundskeeper.sweep", &"groundskeeper.turn",

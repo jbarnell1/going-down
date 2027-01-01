@@ -640,8 +640,8 @@ func test_off_nothing_is_read_written_or_sent(t: T) -> void:
 		if m.name == "_init":
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
-	t.eq(names[-3], "nerve_recovery_", "the last parameter but DESK6's solo_desk_")
-	t.eq(names[-4], "rigger_near_", "after AV7C's")
+	t.eq(names[-4], "nerve_recovery_", "before RB1, the last parameter but DESK6's solo_desk_")
+	t.eq(names[-5], "rigger_near_", "after AV7C's")
 	t.check(not HostRules.new(true, 1).nerve_recovery, "HostRules: off unless asked")
 	var args: Array = [true, 1]
 	for n: String in names.slice(2):
@@ -919,7 +919,7 @@ func test_the_solo_calm_flag(t: T) -> void:
 		if m.name == "_init":
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
-	t.eq([names[-1], names[-2]], ["solo_calm_", "solo_desk_"], "the last parameter, after DESK6's")
+	t.eq([names[-2], names[-3]], ["solo_calm_", "solo_desk_"], "before RB1, the last parameter, after DESK6's")
 	t.check(not HostRules.new(true, 1).solo_calm and not Run.create_run("sc-off", ["a"] as Array[String]).solo_calm, "off unless asked")
 	var args: Array = [true, 1]
 	for n: String in names.slice(2):

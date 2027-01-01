@@ -199,7 +199,10 @@ func test_judging_beside_agrees_with_the_game(t: T) -> void:
 	if not t.quick:
 		runs.append([&"clinic", 3, true])
 	for rr: Array in runs:
+		# With the flag of RB1 off, as these crews were chosen: they are to come home, so that a made contract is judged.
+		HostRules.test_off = ["resident_bursts"] as Array[String]
 		var r := B.trial("k3-beside:%s" % rr[0], B.depth_of(rr[0], 1), rr[1], B.MEASURED_TEMPER, rr[2], true)
+		HostRules.test_off = [] as Array[String]
 		t.eq(str(r["end"]), "left", "%s: the crew left with the car: %s" % [rr, r])
 		t.check(not bool(r["mismatch"]), "%s: the judge beside agrees with the game's own: %s" % [rr, r])
 		if not rr[2]:
@@ -211,6 +214,19 @@ func test_judging_beside_agrees_with_the_game(t: T) -> void:
 		var key := Contract.record_key(rr[0], real_kind, rr[1], B.depth_of(rr[0], 1))
 		t.eq(r.get("record", {}), {key: [1 if str(r[String(real_kind)]) == "made" else 0, 1]}, "%s: the run's record holds exactly that one judged contract" % [rr])
 		t.note("%s: %s" % [rr, r])
+
+## With RB1 as the rooms have it, over several floors and however they end: the judge beside agrees with the game's own.
+func test_judging_beside_agrees_while_he_lunges(t: T) -> void:
+	var left := 0
+	var floors: Array = [2, 3, 1] if t.quick else range(8)
+	for n: int in floors:
+		var r := B.trial("k3-pair:%d" % n, B.depth_of(&"clinic", 1), 2, B.MEASURED_TEMPER, false, true)
+		t.check(not bool(r["mismatch"]), "floor %d: both judges agree: %s" % [n, r])
+		if str(r["end"]) == "left":
+			left += 1
+			for k: StringName in B.PLAIN_KINDS:
+				t.check(str(r.get(String(k), "")) in ["made", "lost"], "floor %d, %s settles: %s" % [n, k, r])
+	t.check(left >= 2, "a crew leaves with the car on %d of %d" % [left, floors.size()])
 
 func test_a_day_of_contracts_never_passes_the_cap(t: T) -> void:
 	# The lead's check: pay 2 and 9 for 1, made 10, 30, 60 and 90 in 100, every offer at the largest stake: a day never

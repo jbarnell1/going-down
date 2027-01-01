@@ -107,6 +107,13 @@ const KEEPER_SIX: Array[StringName] = [&"groundskeeper.speed", &"groundskeeper.d
 
 ## Every wired id's proof: the test in this file that measures the thing it changes.
 const PROOFS := {
+	&"orderly.rush": "test_resident_burst_controls",
+	&"orderly.hold": "test_resident_burst_controls",
+	&"orderly.hold_alone": "test_resident_burst_controls",
+	&"orderly.struggle": "test_resident_burst_controls",
+	&"temp.lurch": "test_resident_burst_controls",
+	&"minder.surprise": "test_resident_burst_controls",
+	&"minder.rush": "test_resident_burst_controls",
 	&"groundskeeper.tilt": "test_garden_state_clock_settings",
 	&"groundskeeper.beat": "test_garden_state_clock_settings",
 	&"groundskeeper.pay_far": "test_groundskeeper_pay",
@@ -409,6 +416,7 @@ const PROOFS := {
 
 ## The rows of later pieces wired so far (sim/settings.gd WIRED_IDS), in the registry's order.
 const MORE: Array[StringName] = [
+	&"orderly.rush", &"orderly.hold", &"orderly.hold_alone", &"orderly.struggle", &"temp.lurch", &"minder.surprise", &"minder.rush",
 	&"annex.two", &"annex.each", &"annex.chase_most", &"annex.share_reach",
 	&"groundskeeper.tilt", &"groundskeeper.beat", &"groundskeeper.sweep", &"groundskeeper.turn",
 	&"groundskeeper.pay_far", &"groundskeeper.pay_near",
@@ -468,6 +476,13 @@ static func game_values() -> Dictionary:
 		&"reloc.rest": Relocate.REST,
 		&"reloc.near_min": Relocate.NEAR_MIN,
 		&"reloc.near_max": Relocate.NEAR_MAX,
+		&"orderly.rush": 5.6,
+		&"orderly.hold": 9.0,
+		&"orderly.hold_alone": 18.0,
+		&"orderly.struggle": 2,
+		&"temp.lurch": 20,
+		&"minder.surprise": 0,
+		&"minder.rush": 4.4,
 		&"orderly.speed": Run.PACED_HUNT_SPEED,
 		&"orderly.catch_dance": 0.0,
 		# OR2: the Orderly fix is on in the game's rooms.
@@ -807,7 +822,7 @@ func test_registry_rows(t: T) -> void:
 	# PY1 added the three cycle rows of pay and quota (earning).
 	# QB1 added the Groundskeeper's three pay rows and the Ward's share of the quota.
 	# PAY2 added what the Annex asks (two) and what one visit pays hiders on the Ward.
-	t.eq(rows.size(), 296, "rows in the registry (NERVE3 added the six of Nerve that comes back, AV7C added how close the Rigger comes and when he gives up, two, PY4 added how near a friend shares a chase, OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
+	t.eq(rows.size(), 303, "rows in the registry (RB1 added seven pace controls, NERVE3 added the six of Nerve that comes back, AV7C added how close the Rigger comes and when he gives up, two, PY4 added how near a friend shares a chase, OC1 added the second Orderly's first day, VC1 added seven, RX3 the seek time, PT4-LIFT three, PT4 the Playroom's instrument two, G1 the Recreation Room's four, K1 the terminal's twelve, K3 the record's nine, G2 the Payroll's two, DOOR1 all aboard, MOVE1 the hop's four and the falls' three, MOVE2 the struggle's two, T6C the doors' closing time, PAY2 four)")
 	var ids := {}
 	var names := {}
 	var by_group := {}
@@ -855,7 +870,7 @@ func test_registry_rows(t: T) -> void:
 		if TEN.has(s.id) or MORE.has(s.id) or KEEPER_SIX.has(s.id):
 			want.append(s.id)
 	t.check(wired == want and want.size() == TEN.size() + MORE.size() + KEEPER_SIX.size(), "the wired rows are exactly those of LS1 and the groups wired since, in order: %s" % str(wired))
-	t.eq(by_group.get(&"residents", 0), 135, "residents (AV7C added two Rigger rows, PY4 added how near a friend shares a chase, PAY2 added what the Annex asks and what one chase pays, three, QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
+	t.eq(by_group.get(&"residents", 0), 142, "residents (RB1 added seven pace controls, AV7C added two Rigger rows, PY4 added how near a friend shares a chase, PAY2 added what the Annex asks and what one chase pays, three, QB1 added the Groundskeeper's three pay rows, OC1 added the second Orderly's first day, WC1 added two Rigger rows, OR2 two Orderly rows, MA1 four Minder rows, RR1 thirteen Rigger rows, VC1 four voice rows, RX3 the seek time, PT4 two Minder rows)")
 	t.eq(by_group.get(&"lift", 0), 22, "the lift and the dark (and what one visit pays hiders, PAY2, the Ward's quota, QB1, its lift, PL2, its call and web, WC1, its layout, WG1, all aboard, DOOR1, and the doors' closing time, T6C)")
 	t.eq(by_group.get(&"players", 0), 50, "players (NERVE3 added the six of Nerve that comes back, DR1 added the ring's down time, SR1 split reality's ten, VC1 the microphone's three)")
 	t.eq(by_group.get(&"earning", 0), 20, "earning (LS1 added the sole survivor's bonus, PY1 the three cycle rows, G1 the Recreation Room's four, G2 the Payroll's two)")
@@ -2710,6 +2725,9 @@ func test_groundskeeper_six(t: T) -> void:
 
 # ---------------------------------------------------------------------------------------------
 # 5. Every wired id has a proof.
+
+func test_resident_burst_controls(t: T) -> void:
+	preload("res://tests/test_resident_bursts.gd").controls(t)
 
 func test_every_wired_setting_has_a_proof(t: T) -> void:
 	var wired := {}

@@ -247,7 +247,7 @@
 #    floor that begins with a crew of one the second desk of the two signatures is warm sooner (live setting
 #    danger.signatures.warm_alone; sim/dangers/signatures.gd). Told once a floor; no place and no other time changes. The game's
 #    rooms ask for it unless started with `solo_desk=0` (solo_desk_by_arg), alone with the full deck. Off: nothing changes.
-#  - SN1, `solo_calm`, the last parameter, after `solo_desk_`: off unless asked, and only with `nerve_passive`. On the Annex
+#  - SN1, `solo_calm`, after `solo_desk_`: off unless asked, and only with `nerve_passive`. On the Annex
 #    floors a run of one player loses no Nerve by being alone (sim/run.gd alone_is_free). The game's rooms ask for it unless
 #    started with `solo_calm=0` (solo_calm_by_arg), alone with the full deck. Off: nothing changes.
 # Typed and immutable like godot/sim: a step never edits the state it was given.
@@ -441,6 +441,7 @@ var nerve_recovery := false
 ## DESK6: the Annex's second desk warms sooner for somebody alone (see the header).
 var solo_desk := false
 var solo_calm := false
+var resident_bursts := false
 var leaps: bool
 ## K3: the record of judged contracts the room has kept so far (Contract.record_key -> [made, judged]); a run with the
 ## terminal starts from it (prepare) and the host adds to it as contracts are judged. The room sets it before each run.
@@ -482,10 +483,11 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		with_skeletons_: bool = false, gone_mark_: bool = false, with_annex2_: bool = false,
 		deep_pay_: bool = false, chase_share_: bool = false, assignments_: bool = false,
 		rigger_near_: bool = false, nerve_recovery_: bool = false, solo_desk_: bool = false,
-		solo_calm_: bool = false) -> void:
+		solo_calm_: bool = false, resident_bursts_: bool = false) -> void:
 	assignments = assignments_
 	solo_desk = solo_desk_ and assignments_
 	solo_calm = solo_calm_ and nerve_passive_
+	resident_bursts = resident_bursts_
 	gone_mark = gone_mark_
 	# PY4: only on top of PY1.
 	deep_pay = deep_pay_ and economy_fix_
@@ -830,6 +832,8 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 		s = Run.with_solo_desk(s)
 	if solo_calm and not s.solo_calm:
 		s = Run.with_solo_calm(s)
+	if resident_bursts and not s.resident_bursts:
+		s = Run.with_resident_bursts(s)
 	if field_dressing:
 		s = Run.with_field_dressing(s)
 	if quick_fingers:
@@ -1097,6 +1101,9 @@ static func solo_desk_by_arg() -> bool:
 ## SN1: in the game's rooms unless started with `solo_calm=0` (or `?solo_calm=0` on the web page).
 static func solo_calm_by_arg() -> bool:
 	return not _arg_off("solo_calm")
+
+static func resident_bursts_by_arg() -> bool:
+	return not _arg_off("resident_bursts")
 
 ## RL1: the lift's house is never the lowest in the game's rooms unless started with `ward_lift_clear=0` (or
 ## `?ward_lift_clear=0` on the web page).

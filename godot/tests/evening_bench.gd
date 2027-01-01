@@ -789,6 +789,8 @@ class Evening extends Whole.Game:
 	var eyes := false
 	var wind := ""
 	var tune := {}
+	## Switches of the rules this evening is played without, by the names of their arguments (HostRules.test_off).
+	var without: Array[String] = []
 	var tune_from := 0.0
 	var _tuned := [{}, 0]
 	## Alone on the Annex: the Temp is led round for as much room as a desk that warms in 12 s wants, whatever this one takes.
@@ -894,7 +896,7 @@ class Evening extends Whole.Game:
 			ids.append(id)
 			r.people[id] = "P%d" % (i + 1)
 			r.ready[id] = 0.0
-		HostRules.test_off.assign([] if jobs else ["assignments"])
+		HostRules.test_off.assign(without + ([] as Array[String] if jobs else ["assignments"] as Array[String]))
 		r._start(0.0)
 		rules = r.rules
 		var tuning := r.desk.in_force()

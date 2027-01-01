@@ -184,6 +184,8 @@ class LocalFrame:
 
 ## One rendered frame: what to draw.
 class Frame:
+	## RB1: the first Orderly is drawn pushing against a stare in this frame, the one move it makes while seen.
+	var shoved := false
 	## Screen dark for a blink (or taken).
 	var dark := false
 	## Where the Orderly is on this screen's timeline (a pose Dictionary, the same one for as long as it
@@ -312,6 +314,21 @@ var _rt_local := 0.0
 var _drawn: Variant = null
 var _drawn_depth := -1
 var _frozen := false
+var drawn_shove := 0.0
+var drawn_shove2 := 0.0
+## What the drawn push is: [metres it gets (0: a twitch), its seconds], for each Orderly.
+var drawn_push := Vector2.ZERO
+var drawn_push2 := Vector2.ZERO
+var drawn_strain := 0.0
+var drawn_strain2 := 0.0
+## To which side and how far he strains (-1 to 1), for each Orderly.
+var drawn_pull := 0.0
+var drawn_pull2 := 0.0
+## RB1: the newest snapshot received in which he pushes, and the snapshot last drawn from.
+var _shove_tick := -1
+var _shove_tick2 := -1
+var _from_tick := -1
+var _from_tick2 := -1
 var _report_id := 0
 var _unacked: Array[Dictionary] = []
 var _seq := 0
@@ -684,6 +701,10 @@ func receive(now: float) -> void:
 					_host_tank_seq = ack_in
 				var world: Dictionary = m
 				_insert(world)
+				if float(world.get("shove", 0.0)) > 0.0:
+					_shove_tick = maxi(_shove_tick, int(world["tick"]))
+				if float(world.get("shove2", 0.0)) > 0.0:
+					_shove_tick2 = maxi(_shove_tick2, int(world["tick"]))
 				if latest == null or int(m["tick"]) > int(latest["tick"]):
 					latest = world
 					for p: Dictionary in m["players"]:
@@ -966,6 +987,14 @@ func frame(now: float, local: LocalFrame) -> Frame:
 	# The Orderly.
 	var dd1 := _danger_dark(host_now, show)  # DG0D
 	var r1 := _draw_orderly(show, cam, taken, blind or dd1, local)  # DG0D
+	drawn_shove = _motion_at(show, "shove")
+	drawn_strain = _motion_at(show, "strain")
+	drawn_shove2 = _motion_at(show, "shove2")
+	drawn_strain2 = _motion_at(show, "strain2")
+	drawn_push = _push_at(show, "")
+	drawn_push2 = _push_at(show, "2")
+	drawn_pull = _pull_at(show, "pull")
+	drawn_pull2 = _pull_at(show, "pull2")
 	var seeing_now: bool = r1["seeing"]
 	var report: Variant = r1["report"]
 	var orderly: Variant = r1["orderly"]
@@ -1031,6 +1060,7 @@ func frame(now: float, local: LocalFrame) -> Frame:
 	# Dark: drawn only with draw_in_dark (never while taken: `shown` is null then), and never seen.
 	f.visible = shown != null and (not blind_to_resident or (draw_in_dark and not taken))
 	f.held = _frozen
+	f.shoved = r1["shoved"]
 	f.seeing = seeing_now
 	f.taken = taken
 	f.eyes_on = bool(_eyes_frame[0]) and not blind_to_resident
@@ -1057,6 +1087,32 @@ func frame(now: float, local: LocalFrame) -> Frame:
 	last_frame = f
 	return f
 
+## Both clients draw the brace and stumble on the same timeline as the body.
+static func _push_at(show: Array, which: String) -> Vector2:
+	for w: Variant in [show[1], show[0]] if not show.is_empty() else []:
+		if float((w as Dictionary).get("shove" + which, 0.0)) > 0.0:
+			return Vector2(float(w.get("shoveLen" + which, 0.0)), float(w.get("shoveSecs" + which, 0.5)))
+	return Vector2(0.0, 0.5)
+
+## The host's time of the world last drawn (seconds), or below 0 before there is one.
+func drawn_at() -> float:
+	return last_frame.render_time if last_frame != null else -1.0
+
+static func _pull_at(show: Array, key: String) -> float:
+	for w: Variant in [show[1], show[0]] if not show.is_empty() else []:
+		if (w as Dictionary).has(key):
+			return float(w[key])
+	return 0.0
+
+static func _motion_at(show: Array, key: String) -> float:
+	if show.is_empty():
+		return 0.0
+	var a := float(show[0].get(key, 0.0))
+	var b := float(show[1].get(key, 0.0))
+	if a > 0.0 and b == 0.0:
+		return a if float(show[2]) < 1.0 else 0.0
+	return lerpf(a, b, show[2])
+
 ## A second Orderly (T9b): a snapshot as the second's drawing reads it: "orderly", "reloc" and "watch" are the
 ## second's ("orderly2", "reloc2", "watch2"). Without one, its Orderly is absent (mode "absent").
 static func _as_second(w: Variant) -> Variant:
@@ -1066,6 +1122,7 @@ static func _as_second(w: Variant) -> Variant:
 	d["orderly"] = d["orderly2"] if d.has("orderly2") else {"mode": "absent", "anim": "idle"}
 	d.erase("reloc")
 	d.erase("watch")
+	d["shove"] = d.get("shove2", 0.0)
 	if d.has("reloc2"):
 		d["reloc"] = d["reloc2"]
 	if d.has("watch2"):
@@ -1097,6 +1154,8 @@ func _swap_second() -> void:
 	var x := _latched_end; _latched_end = _latched_end2; _latched_end2 = x
 	v = _latch; _latch = _latch2; _latch2 = v
 	x = _caught_at; _caught_at = _caught_at2; _caught_at2 = x
+	i = _shove_tick; _shove_tick = _shove_tick2; _shove_tick2 = i
+	i = _from_tick; _from_tick = _from_tick2; _from_tick2 = i
 	var e := _eyes_frame; _eyes_frame = _eyes_frame2; _eyes_frame2 = e
 	if not _second_pass:
 		_latest2 = null
@@ -1112,6 +1171,7 @@ func _draw_orderly(show: Array, cam: Pose.Camera, taken: bool, blind: bool, loca
 	var report: Variant = null
 	var orderly: Variant = null
 	var catch_active := false
+	var shoved := false
 	if not show.is_empty() and int(show[0]["depth"]) == local_depth and _day_of(show[0]) == day_index and int(show[0]["tick"]) > _orderly_from:
 		var a: Dictionary = show[0]
 		var b: Dictionary = show[1]
@@ -1126,6 +1186,12 @@ func _draw_orderly(show: Array, cam: Pose.Camera, taken: bool, blind: bool, loca
 		# Pinned: until the snapshots drawn show the host has handled our last report, they are the
 		# timeline it is about to abandon (it puts the Orderly back where we froze it), so keep that.
 		if _pin != null and (int(_pin["depth"]) != a_depth or int(a.get("ackSeen", 0)) >= int(_pin["id"])):
+			_pin = null
+		# RB1: he pushes in the snapshots drawn, or did in ones this screen never drew (a frame that took long). That is
+		# real motion under a stare, and the host puts nothing back in it.
+		shoved = float(a.get("shove", 0.0)) > 0.0 or float(b.get("shove", 0.0)) > 0.0 or (_shove_tick > _from_tick and int(a["tick"]) >= _shove_tick)
+		_from_tick = int(a["tick"])
+		if shoved:
 			_pin = null
 		var pinned := _pin != null
 		var cand: Dictionary = _pin["pose"] if pinned else (Pose.quant_pose(b["orderly"]) if _moved_on(a, b) else Pose.lerp_pose(a["orderly"], b["orderly"], alpha))
@@ -1147,6 +1213,11 @@ func _draw_orderly(show: Array, cam: Pose.Camera, taken: bool, blind: bool, loca
 			_frozen = false
 			if _drawn == null or not Pose.same_pose(_drawn, cand):
 				_drawn = cand
+		elif shoved:
+			# A watched shove is real host motion. Keep reporting the stare without pinning it in place.
+			_drawn = cand
+			seeing_now = _sees(plan, cam, cand, open, blind_to_resident)
+			_frozen = enough and seeing_now
 		elif _frozen and same and enough and _sees(plan, cam, _drawn, open, blind_to_resident):
 			# Seen: held exactly where it is, whatever the snapshots say.
 			seeing_now = true
@@ -1189,7 +1260,7 @@ func _draw_orderly(show: Array, cam: Pose.Camera, taken: bool, blind: bool, loca
 	# A lone watcher of two saves nobody by looking: only a frame with every mark lit counts as seeing it.
 	if seeing_now and _wind_up_on and int(_eyes_frame[2]) >= int(_eyes_frame[1]):
 		_wind_up_saw = true
-	return {"seeing": seeing_now, "report": report, "orderly": orderly, "catch_active": catch_active, "blind": blind_to_resident}
+	return {"seeing": seeing_now, "report": report, "orderly": orderly, "catch_active": catch_active, "blind": blind_to_resident, "shoved": shoved}
 
 ## Two-watcher Stillness: [need, the other players the newest snapshot counts as watchers, every one it
 ## counts], from its watch block (none: [1, [], []]).
@@ -1337,6 +1408,8 @@ func forget_orderly() -> void:
 	_drawn2 = null
 	_frozen2 = false
 	_pin2 = null
+	_from_tick = _shove_tick
+	_from_tick2 = _shove_tick2
 	_drawn_depth2 = -1
 
 ## The game's own tank, corrected toward the host's: by how far the host's tank after input `ackIn`

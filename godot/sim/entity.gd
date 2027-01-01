@@ -326,11 +326,38 @@ class OrderlyState:
 	## OR2 (the Orderly fix): a second Orderly's waypoint on its own way round to the first's target, or null.
 	## Always null with the fix off.
 	var flank_goal: Variant = null
+	## RB1. Hold age, anticipation, and progress through a committed half-second stumble.
+	var hold_age := 0.0
+	var strain := 0.0
+	var shove := 0.0
+	var shove_x := 0.0
+	var shove_z := 0.0
+	var shove_target := ""
+	## Struggles drawn so far on this floor, the ones a look away cut off too (struggle_of).
+	var shoves := 0
+	## The one that runs: its metres (0: a twitch) and its seconds.
+	var shove_len := 0.0
+	var shove_secs := 0.0
+	## The struggle that is on, as it was drawn when it began to count: nothing that changes meanwhile changes it.
+	var struggle_on: Struggle = null
+	## How far and to which side he strains in it (-1 to 1), for the screens.
+	var pull := 0.0
 
 	## TypeScript: { ...state }.
 	func copy() -> OrderlyState:
 		var s := OrderlyState.new()
 		s.flank_goal = flank_goal
+		s.hold_age = hold_age
+		s.strain = strain
+		s.shove = shove
+		s.shove_x = shove_x
+		s.shove_z = shove_z
+		s.shove_target = shove_target
+		s.shoves = shoves
+		s.shove_len = shove_len
+		s.shove_secs = shove_secs
+		s.struggle_on = struggle_on
+		s.pull = pull
 		s.lonely_phase = lonely_phase
 		s.lonely_target = lonely_target
 		s.lonely_left = lonely_left
@@ -547,6 +574,187 @@ static func step_entity(plan: Floor.FloorPlan, prev: OrderlyState, players: Arra
 	if k.clicks() and not stunned:
 		_stapler(prev, res, dt, k)
 	return res
+
+## RB1. One struggle of a held Orderly against the stare. Its pause, its length in metres and in seconds and the bracing
+## before it are each drawn on their own (struggle_of): nothing in one says anything about another or about the next.
+class Struggle:
+	## Seconds of being held before it, of which the last `lead` show in the shoulders (0: it comes out of nothing).
+	var wait := 9.0
+	var lead := 0.0
+	## Metres (0: a twitch on the spot, which moves and harms nobody) and seconds.
+	var dist := 0.0
+	var secs := 0.5
+	## With a crew of one a catch ends the run: what can reach them braces first, and his shoulders show it at once.
+	var alone := false
+	## Which one of his it is.
+	var n := -1
+	## Which way he strains against it (the sign) and how far (0.7 to 1). Only the screens use it; it goes with nothing else.
+	var pull := 1.0
+
+	static func make(wait_: float, lead_: float, dist_: float, secs_: float) -> Struggle:
+		var d := Struggle.new()
+		d.wait = wait_
+		d.lead = minf(lead_, wait_)
+		d.dist = dist_
+		d.secs = secs_
+		return d
+
+const STRUGGLE_FIRST := 1.0        # no struggle sooner than this into a hold
+const STRUGGLE_TWITCH := 0.35      # this many are twitches
+const STRUGGLE_LEAST := 0.2        # m
+const STRUGGLE_SECS := Vector2(0.25, 1.6)
+const STRUGGLE_FASTEST := 4.5      # m/s from end to end: the only thing that ties the seconds to the metres
+const STRUGGLE_BARE := 0.35        # this many come without any bracing
+## Alone: how long he braces. The least of it is what somebody half a metre off needs who acts after 0.6 s at a walk, over a line
+## of 0.2 s there and back, on which their screen shows it up to 0.6 s late; his shoulders are loaded after ALONE_LOADS of it.
+const ALONE_LEAD := Vector2(1.8, 3.0)
+const ALONE_LOADS := 0.2
+const ALONE_WALKS_IN := 3.0        # m/s: a lunge that nobody could walk into needs no bracing
+## Contact counts from this many seconds into a lunge on and once he has come this far in it (or as far as it goes): a screen
+## draws him about 0.1 s late, so the lunge is on the caught player's screen before the catch is, the quickest and the slowest.
+const SHOVE_LANDS := 0.25
+const SHOVE_SHOWS := 0.3
+
+## Struggle number `n` (0, 1, ...) of the body `key`, from the seed alone. The pause has no memory (an exponential one):
+## however long he has been still, the next moment is as likely as any other. `mean`: seconds; `longest`: metres.
+## The hash is of an array: of a string that ends in the number, the next number's hash is only one more.
+static func struggle_of(key: String, n: int, mean: float, longest: float, alone := false) -> Struggle:
+	var r := func(what: String) -> float: return float(hash([key, n, what]) % 100000) / 100000.0
+	var wait := minf(STRUGGLE_FIRST - maxf(0.1, mean - STRUGGLE_FIRST) * log(1.0 - r.call("wait")), mean * 6.0)
+	var dist := 0.0
+	if longest > 0.0 and r.call("twitch") >= STRUGGLE_TWITCH:
+		dist = lerpf(minf(STRUGGLE_LEAST, longest), longest, pow(r.call("metres"), 1.8))
+	var secs: float = STRUGGLE_SECS.x * pow(STRUGGLE_SECS.y / STRUGGLE_SECS.x, r.call("seconds"))
+	var lead := 0.0 if r.call("bare") < STRUGGLE_BARE else lerpf(0.1, 1.2, r.call("lead"))
+	if alone and lead > 0.0:
+		lead = lerpf(ALONE_LEAD.x, ALONE_LEAD.y, r.call("lead"))
+		wait = maxf(wait, lead)
+	var out := Struggle.make(wait, lead, dist, maxf(secs, dist / STRUGGLE_FASTEST))
+	out.alone = alone
+	out.n = n
+	out.pull = lerpf(0.7, 1.0, r.call("pull")) * (1.0 if r.call("side") < 0.5 else -1.0)
+	return out
+
+## Switched off in the middle of one: it is over where he stands, and nobody is caught by it.
+static func struggle_over(o: OrderlyState) -> void:
+	if o.hold_age > 0.0:
+		o.shoves += 1
+	o.hold_age = 0.0
+	o.strain = 0.0
+	o.shove = 0.0
+	o.pull = 0.0
+	o.shove_target = ""
+	o.struggle_on = null
+
+## Whether the one he goes for is within `metres` of him.
+static func _within(viewers: Array[PlayerView], o: OrderlyState, metres: float) -> bool:
+	for p in viewers:
+		if p.id == o.shove_target:
+			return M.hypot2(p.body.x - o.body.x, p.body.z - o.body.z) <= metres
+	return false
+
+## RB1. One straight struggle against a sustained stare. Aim once when the shoulders load.
+## The viewer may sidestep. Never steer around a corner, cross a wall or snap onto a new victim.
+## He turns to where he pushes as fast as he turns when free, and stops APPROACH_STOP short of everybody.
+## `alone_now`: a crew of one now. One that was drawn for more catches nobody any more: it may have come without a sign.
+static func struggle(plan: Floor.FloorPlan, res: StepResult, viewers: Array[PlayerView], dt: float,
+		solids: Move.Solids, draw: Struggle, stunned: bool, alone_now := false) -> void:
+	var o := res.state
+	o.strain = 0.0
+	o.shove = 0.0
+	if not o.held or stunned or o.mode != &"hunting" or o.stand_left > EPS:
+		# The next hold is another draw: looking away and back repeats nothing.
+		struggle_over(o)
+		return
+	o.pull = draw.pull
+	var interval := draw.wait
+	var old := o.hold_age
+	o.hold_age += dt
+	if o.hold_age < interval - draw.lead - EPS and o.hold_age <= interval + EPS:
+		return
+	if o.shove_target.is_empty():
+		var nearest := INF
+		for p in viewers:
+			if not p.active or p.hidden or p.blind or p.body.level != o.body.level or not o.watchers.has(p.id):
+				continue
+			var dx := p.body.x - o.body.x
+			var dz := p.body.z - o.body.z
+			var d := M.hypot2(dx, dz)
+			if d < nearest and d > EPS:
+				nearest = d
+				o.shove_target = p.id
+				o.shove_x = dx / d
+				o.shove_z = dz / d
+		if o.shove_target.is_empty():
+			o.hold_age = 0.0
+			o.struggle_on = null
+			return
+	if o.hold_age <= interval + EPS:
+		o.strain = clampf(1.0 - (interval - o.hold_age) / draw.lead, 0.0, 1.0) if draw.lead > EPS else 0.0
+		if draw.alone and draw.lead > EPS:
+			o.strain = clampf((o.hold_age - interval + draw.lead) / ALONE_LOADS, 0.0, 1.0)
+		return
+	var u := clampf((o.hold_age - interval) / draw.secs, 0.0, 1.0)
+	var v := clampf((old - interval) / draw.secs, 0.0, 1.0)
+	var b := o.body
+	if old <= interval + EPS:
+		# How far he really gets, once for all of it: his steps are drawn to it (client/orderly_view.gd).
+		o.shove_len = _clear_ahead(plan, solids, o, draw.dist)
+		if draw.alone and draw.lead <= EPS and _within(viewers, o, draw.dist + CATCH_RANGE + ALONE_WALKS_IN * draw.secs):
+			o.shove_len = 0.0
+		o.shove_secs = draw.secs
+	var step := o.shove_len * (smoothstep(0.0, 1.0, u) - smoothstep(0.0, 1.0, v))
+	# He runs into nobody, also not into one who stands in between with their back to him.
+	for p in viewers:
+		if not p.active or p.hidden or p.body.level != b.level:
+			continue
+		var px := p.body.x - b.x
+		var pz := p.body.z - b.z
+		var ahead := px * o.shove_x + pz * o.shove_z
+		if p.id == o.shove_target:
+			step = clampf(M.hypot2(px, pz) - APPROACH_STOP, 0.0, step)
+		elif ahead > 0.0 and absf(px * o.shove_z - pz * o.shove_x) < APPROACH_STOP:
+			step = clampf(ahead - APPROACH_STOP, 0.0, step)
+	if draw.dist > 0.0:
+		o.yaw = _turn_toward(o.yaw, yaw_toward(o.shove_x, o.shove_z), TURN_RATE * dt)
+	var goal := Move.Body.make(b.x + step * o.shove_x, b.z + step * o.shove_z, b.level, b.y)
+	if Move.straight_to(plan, solids, b, goal, kind_of(o).radius):
+		o.body = Move.move_with_collision(plan, b, step * o.shove_x, step * o.shove_z, kind_of(o).radius, solids)
+	o.moving = M.hypot2(o.body.x - b.x, o.body.z - b.z) > EPS
+	o.speed = M.hypot2(o.body.x - b.x, o.body.z - b.z) / maxf(dt, EPS)
+	# He keeps the pose he was held in, also mid-stride: his feet step on from where everybody sees them.
+	o.shove = u
+	o.path = []
+	o.resident_walk = null
+	o.replan_in = 0.0
+	# Only a real, unobstructed contact during the shove can beat a stare.
+	var lands := draw.dist > 0.0 and not (draw.alone and draw.lead <= EPS) and (draw.alone or not alone_now) and o.hold_age - interval > SHOVE_LANDS - EPS and (u >= 1.0 - EPS or o.shove_len * smoothstep(0.0, 1.0, u) >= SHOVE_SHOWS)
+	for p in viewers:
+		if not lands or p.id != o.shove_target or not p.active or p.hidden or p.blind or p.body.level != o.body.level:
+			continue
+		if M.hypot2(p.body.x - o.body.x, p.body.z - o.body.z) > CATCH_RANGE or not Move.straight_to(plan, solids, o.body, p.body, 0.08):
+			continue
+		res.events.append({"type": "caught", "t": o.t, "playerId": p.id})
+		o.mode = &"dormant"
+		o.dormant_left = DORMANT_TIME
+		o.target_id = null
+		# Keep this tick of progress so a client can move into the catch pose.
+		o.held = false
+		o.frozen = false
+		break
+	if u >= 1.0 - EPS or o.mode != &"hunting":
+		o.hold_age = 0.0
+		o.shove_target = ""
+		o.shoves += 1
+		o.struggle_on = null
+
+## Up to `dist` metres along his push, short of what stands in the way.
+static func _clear_ahead(plan: Floor.FloorPlan, solids: Move.Solids, o: OrderlyState, dist: float) -> float:
+	var b := o.body
+	var d := dist
+	while d > 0.05 and not Move.straight_to(plan, solids, b, Move.Body.make(b.x + d * o.shove_x, b.z + d * o.shove_z, b.level, b.y), kind_of(o).radius):
+		d -= 0.05
+	return d if d > 0.05 else 0.0
 
 ## The stapler, after the tick's rules. Stillness: a held body makes no sound and its clocks stop.
 static func _stapler(prev: OrderlyState, res: StepResult, dt: float, k: BodySettings) -> void:

@@ -1878,6 +1878,9 @@ func _apply_report(s: Run.RunState, player_id: String, r: Dictionary, extra: Arr
 	if ha == null or hb == null:
 		stats.stale_reports += 1
 		return _hold(s, true, extra, t, true)
+	# A late sight report must not unwind the very stumble that a stare permits, neither during it nor after it.
+	if s.resident_bursts and _shoved_since(ra):
+		return _hold(s, true, extra, t, true)
 	var expected := Pose.lerp_pose(ha.pose, hb.pose, alpha)
 	var rpose: Dictionary = r["pose"]
 	var target: Dictionary = rpose if _close_pose(expected, rpose) else expected
@@ -1941,6 +1944,13 @@ func _apply_report(s: Run.RunState, player_id: String, r: Dictionary, extra: Arr
 	var out := s.copy()
 	out.orderly = restored
 	return out
+
+## RB1: whether he has pushed against a stare after tick `from`.
+func _shoved_since(from: int) -> bool:
+	for k: int in _hist.keys():
+		if k > from and (_hist[k] as History).o.shove > 0.0:
+			return true
+	return false
 
 ## Two-watcher Stillness (T19a): whether a seen report may hold the resident. With one watcher needed,
 ## always (the old rule). With two, only if a snapshot this player had been sent and acknowledged (from the
@@ -2039,6 +2049,16 @@ func world(full: bool = false) -> Dictionary:
 		out["annex"] = annex_block(s, full)
 	if s.downs:
 		out["downs"] = downs_block(s)
+	if s.resident_bursts:
+		for second: bool in [false, true]:
+			var body: Entity.OrderlyState = s.orderly2 if second else s.orderly
+			if body != null and (body.strain > 0 or body.shove > 0):
+				out["strain2" if second else "strain"] = body.strain
+				out["shove2" if second else "shove"] = body.shove
+				out["pull2" if second else "pull"] = body.pull
+				if body.shove > 0:
+					out["shoveLen2" if second else "shoveLen"] = body.shove_len
+					out["shoveSecs2" if second else "shoveSecs"] = body.shove_secs
 	var watch: Variant = watch_block(s)
 	if watch != null:
 		out["watch"] = watch

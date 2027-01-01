@@ -483,6 +483,9 @@ class SeekState:
 	var anger: float = 0.0
 	## "playroomArrived" has been said.
 	var arrived: bool = false
+	var bursts := false
+	var exposed_time := 0.0
+	var surprise_used := false
 	## player id -> true: sprinting on the last tick of a search (for "sprintDuringHunt").
 	var sprinting: Dictionary = {}
 	## The grabbed player being dragged to the party table: the seat it drags them to, and the drag's start.
@@ -516,6 +519,9 @@ class SeekState:
 		s.hide_len = hide_len
 		s.anger = anger
 		s.arrived = arrived
+		s.bursts = bursts
+		s.exposed_time = exposed_time
+		s.surprise_used = surprise_used
 		s.sprinting = sprinting
 		s.drag_seat = drag_seat
 		s.drag_t0 = drag_t0
@@ -1280,6 +1286,12 @@ static func _wander_step(s: SeekState, m: MinderState, dt: float) -> void:
 		m.goal_kind = &""
 
 ## During a count, after the 6 s.
+static func search_pace(s: SeekState, tuning: Settings.Values) -> float:
+	var pace := Settings.f(tuning, &"minder.search_speed", SEARCH_SPEED)
+	if s.bursts and s.why == &"surprise" and phase_of(s) == &"seek" and s.t < s.t0 + s.hide_len + 2.0:
+		pace = maxf(pace, Settings.f(tuning, &"minder.rush", 4.4))
+	return pace
+
 static func _seek_step(s: SeekState, m: MinderState, input_of: Dictionary, dt: float, events: Array[Dictionary], tuning: Settings.Values = null) -> void:
 	var plan := s.floor.plan
 	var t := s.t
@@ -1356,7 +1368,8 @@ static func _seek_step(s: SeekState, m: MinderState, input_of: Dictionary, dt: f
 	if m.replan_in <= EPS or m.goal_kind == &"" or m.goal_cell == null:
 		_choose(s, m, input_of)
 	var face := m.goal_kind == &"player"
-	var r2 := _walk(plan, m, Settings.f(tuning, &"minder.search_speed", SEARCH_SPEED), dt, face)
+	var pace := search_pace(s, tuning)
+	var r2 := _walk(plan, m, pace, dt, face)
 	if r2 == 0:
 		return
 	match m.goal_kind:
@@ -1663,6 +1676,20 @@ static func _tuned_provoke(s: SeekState, t: float, dt: float, noisy: Dictionary,
 				_start_count(s, t, p.id, why, false, events)
 				return
 	s.anger = level if gained else _cooled(s, level, dt)
+	# RB1. OFF unless a host sets minder.surprise.
+	# One chance per floor, only after provocation. No extra count during grace,
+	# boarding, a rescue drag or a final call. Keep the full hide warning and music change.
+	if s.bursts and s.hunt and not s.surprise_used and s.anger > EPS and s.minder.victim.is_empty():
+		for p in s.players:
+			var active: SeekInput = input_of.get(p.id)
+			if active != null and active.active and p.status == &"ok" and p.phase == &"out":
+				s.exposed_time += dt
+				var roll := hash(s.floor.plan.seed + ":sudden")
+				if s.exposed_time >= 24.0 + float(roll % 23):
+					s.surprise_used = true
+					if int(roll / 23.0) % 100 < Settings.f(_live, &"minder.surprise", 0.0):
+						_start_count(s, t, "", &"surprise", false, events)
+				break
 
 ## The anger after a quiet tick: cooled by anger_cool, or (the party table) never by itself.
 static func _cooled(s: SeekState, level: float, dt: float) -> float:

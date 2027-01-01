@@ -149,7 +149,7 @@ func test_off_is_the_game_as_it_was(t: T) -> void:
 		if m["name"] == "_init":
 			for a: Dictionary in m["args"]:
 				names.append(str(a["name"]))
-	t.eq(names[-5], "assignments_", "the last parameter but AV7C's rigger_near_ and NERVE3's nerve_recovery_ (then DESK6's solo_desk_)")
+	t.eq(names[-6], "assignments_", "before RB1, the last parameter but AV7C's rigger_near_ and NERVE3's nerve_recovery_ (then DESK6's solo_desk_)")
 	for path: String in ["res://server/room.gd", "res://net/local_room.gd"]:
 		t.check(FileAccess.get_file_as_string(path).contains("HostRules.assignments_by_arg()"), "%s asks for it" % path)
 	# A run without it never reads what it added: the same crew, the same floor, with the new fields poisoned.

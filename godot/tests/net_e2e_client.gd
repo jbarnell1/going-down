@@ -125,7 +125,7 @@ func _player(t: float) -> void:
 		res["seenFrames"] += 1
 	if prev != null and prev.seeing and f.seeing and prev.orderly != null and f.orderly != null and prev.depth == f.depth:
 		res["watchedPairs"] += 1
-		if not Pose.same_pose(prev.orderly, f.orderly) and not _bending_in_place(prev.orderly, f.orderly):
+		if not Pose.same_pose(prev.orderly, f.orderly) and not _bending_in_place(prev.orderly, f.orderly) and not f.shoved:
 			res["watchedMoves"] += 1
 	prev = f
 	frames_log.append([f.render_time, f.seeing])
@@ -249,6 +249,8 @@ func _report(c: Client) -> void:
 	for e: Dictionary in c.events:
 		if e.get("type") == "windUp" and e.get("playerId") == c.id:
 			wind = float(e["t"])
+		if e.get("type") == "windUpCancelled" and e.get("playerId") == c.id:
+			wind = -1.0
 		if e.get("type") == "caught" and e.get("playerId") == c.id:
 			res["catches"] += 1
 			for fr: Array in frames_log:
