@@ -18,6 +18,7 @@ const Furniture = preload("res://sim/furniture.gd")
 const Move = preload("res://sim/move.gd")
 const NetClient = preload("res://net/client.gd")
 const OrderlyBent = preload("res://client/orderly_bent.gd")
+const HeadRoom = preload("res://client/head_room.gd")
 const TrolleySound = preload("res://client/trolley_sound.gd")
 const TROLLEY = preload("res://assets/props/orderly_trolley.glb")
 ## Covers the cart's horizontal corners and a margin for the drawn wall thickness.
@@ -92,6 +93,34 @@ const WATCH_TURN_MAX := 1.4
 const WATCH_NECK_SHARE := 0.4
 const WATCH_ARM_DROP := 1.15
 
+## OWALL1: his head hangs further out in front of him than he keeps from a wall. Where there is no room for it he draws it in:
+## the neck comes up, the back with it, and the face stays as it was. Only his figure: where he is and what he may do know
+## nothing of it. It follows from where he stands and how he is posed, and from the last few frames while he moves. Held still
+## he keeps still; who joins just then sees him as he would stand there, which can be a little further out or in.
+## The middle of the head in the head bone's own axes, for either figure (m).
+const HEAD_MID := Vector3(-0.02, 0.205, 0.0)
+const HEAD_MID_OLD := Vector3(0.0, 0.155, 0.046)
+## From the middle of a wall to the middle of his head: the head, half a wall and a little air (m). Coming nearer than the
+## second he begins to draw it in, and has done so at the first.
+const HEAD_ROOM := 0.29
+const DRAWS_IN := Vector2(0.24, 0.60)
+## No wall further off than this matters to his head, however far he throws it out (m).
+const HEAD_FAR := 1.7
+const DRAW_BONES: Array[String] = ["spine", "spine1", "spine2", "neck", "head", "upperarm.L"]
+const DRAW_SHARE: Array[float] = [0.20, 0.18, 0.18, 0.44]
+## The most all of it turns together (radians).
+const DRAW_MAX := 1.8
+## How much further to its side his head goes for being drawn in.
+const DRAW_SIDE := 0.8
+## Under a lintel his knees give by so much for each metre the middle of his head came up past this height (radians, m).
+const DRAW_KNEES := 1.0
+const UNDER_LINTEL := 1.78
+## Round the end of a wall at a run there would be no more than three frames for it: while he goes, strains or throws himself
+## he turns in and out no faster than the first (radians a second), and begins for where he will be after the second (s).
+## Stopped by a look he stays as he is then: nothing of it is left to creep or to jump.
+const DRAW_PACE := 12.0
+const DRAW_AHEAD := 0.25
+
 var model: Node3D
 var ap: AnimationPlayer
 var skel: Skeleton3D = null
@@ -132,6 +161,17 @@ const WHOLE_BACK := 0.7
 var _short := 1.0
 ## What he does over somebody he caught, and whether what he eases out of is that bend, and where he stood in it.
 var bent_over := OrderlyBent.new()
+## How far his head is drawn in now (m; tests), and the walls about him. What it turns the clip sets anew each time.
+var drawn_in := 0.0
+var _head_room := HeadRoom.new()
+var _near_wall := INF
+## What he had turned for it last, towards where (radians, in his own axes), and when.
+var _turned_in := Vector2.ZERO
+var _turned_at := -1.0
+## Where he was then, x, yaw and z, and whether he strained or threw himself.
+var _turned_by := Vector3.ZERO
+var _strove := false
+var _held := false
 var _host: NetClient = null
 var _up_from := Vector3.INF
 var trolley: Node3D
@@ -202,6 +242,7 @@ func reset() -> void:
 	_last = Vector3.INF
 	drawn = {}
 	watched_at = null
+	_turned_at = -1.0
 	visible = false
 
 func set_floor(plan: Floor.FloorPlan, pieces: Array[Furniture.Piece]) -> void:
@@ -245,6 +286,7 @@ func set_held_hunt_strain(strain: float, held: bool, frozen: bool, mode: String,
 	_strain = clampf(strain, 0.0, 1.0) if held and frozen and mode == "hunting" else 0.0
 	if pull != 0.0:
 		_pull = clampf(pull, -1.0, 1.0)
+	_held = held
 	_at = at
 
 ## OH1: the client whose snapshots say whom he caught and where they lie, and which row of them is his.
@@ -261,6 +303,7 @@ func _restore_stumble() -> void:
 	for i in _stumble_rest.size():
 		skel.set_bone_pose(i, _stumble_rest[i])
 	_stumble_rest.clear()
+	drawn_in = 0.0
 
 ## A short lurch with a leading brace and a trailing catch-up step. As its root moves forward,
 ## a planted foot moves backwards relative to the body, keeping it near the same floor mark.
@@ -480,6 +523,7 @@ func _show_pose(pose: Variant, show: bool) -> void:
 				_stumble(clearance.y)
 			else:
 				_flinch(clearance.y)
+		_draw_in(level, 1.0, clearance.x)
 		var elbow := Vector3(0, -1, -0.55)
 		_aim_hand(".R", skel.to_local(_grip_right.global_position), elbow, 1.0)
 		if watched_at == null or anim == "idle":
@@ -489,6 +533,114 @@ func _show_pose(pose: Variant, show: bool) -> void:
 			_aim_hand(".L", skel.to_local(_grip_left.global_position), elbow, smoothstep(0.0, 1.0, _hold()))
 		for side: String in [".L", ".R"]:
 			_close_fingers(side, 0.6 * _hold())
+	elif anim == "reach":
+		# The bend over whoever he catches begins where the reach ends, and has its own way with walls.
+		_draw_in(level, 1.0 - smoothstep(0.5 * WIND_UP_TIME, WIND_UP_TIME, t), clearance.x)
+
+## Draws his head in, `weight` of it, as far as the walls about him ask for. `lintel`: how much of him is at a doorway.
+func _draw_in(level: int, weight: float, lintel: float) -> void:
+	if floor_plan == null or skel == null or _near_wall > HEAD_FAR or weight <= 0.0:
+		_turned_at = -1.0
+		return
+	var to_world := skel.global_transform
+	var poses: Array[Transform3D] = []
+	for bone in DRAW_BONES:
+		poses.append(skel.get_bone_global_pose(skel.find_bone(bone)))
+	var middle: Vector3 = poses[4].origin + poses[4].basis.orthonormalized() * (HEAD_MID if figure_v2 else HEAD_MID_OLD)
+	var out := Vector2(middle.x, middle.z)
+	var far := out.length()
+	if far < 0.05:
+		return
+	var at := to_world.origin
+	var head := to_world * middle
+	var on := Vector2(at.x, at.z)
+	var there := Vector2(head.x, head.z)
+	# Since he was drawn last: how long, and how far he has gone. Held, neither straining nor throwing himself, he is still.
+	var since := _at - _turned_at if _at >= 0.0 and _turned_at >= 0.0 else -1.0
+	var gone := Vector2(position.x - _turned_by.x, position.z - _turned_by.z)
+	var round_by := wrapf(rotation.y - _turned_by.y, -PI, PI)
+	var strives := _strain > 0.0 or _shove > 0.0
+	var still := _held and not strives and gone.length() < 0.001 and absf(round_by) < 0.001
+	# However long this player's picture hung: whoever is held stays as he is.
+	var goes_on := since >= 0.0 and (since < 0.25 or still)
+	out = _in_by(out, _head_room.between(floor_plan, level, on, there))
+	if goes_on and since > 0.0 and not still and not strives:
+		# On his way: for where he will be in a moment too, whichever asks for more.
+		var ahead := gone.limit_length(8.0 * since) * (DRAW_AHEAD / since)
+		var turned := clampf(round_by / since, -6.0, 6.0) * DRAW_AHEAD
+		var then := _in_by(Vector2(middle.x, middle.z), _head_room.between(floor_plan, level, on + ahead, on + ahead + (there - on).rotated(-turned), on))
+		if then.length_squared() > out.length_squared():
+			out = then
+	out *= weight
+	var wanted := out.length()
+	# What he turns for that, and towards where: each part reaches out so far (x) and up (y) in the upright plane of it.
+	var turn := Vector2.ZERO
+	if wanted >= 0.001:
+		out /= wanted
+		var parts: Array[Vector2] = []
+		for j in 4:
+			var part := poses[j + 1].origin - poses[j].origin
+			parts.append(Vector2(part.x * out.x + part.z * out.y, part.y))
+		var so_far := 0.0
+		for _step in 4:
+			var comes := 0.0
+			var more := 0.0
+			var turned := 0.0
+			for j in 4:
+				turned += DRAW_SHARE[j]
+				var c := cos(so_far * turned)
+				var s := sin(so_far * turned)
+				comes += parts[j].x * (1.0 - c) + parts[j].y * s
+				more += turned * (parts[j].x * s + parts[j].y * c)
+			so_far = clampf(so_far + (wanted - comes) / maxf(more, 0.15), 0.0, DRAW_MAX)
+		turn = out * so_far
+	# What comes after a strain or a throw is eased out of that whole pose (_ease_out), so it begins as it should be.
+	if goes_on and (strives or not _strove):
+		turn = _turned_in if still else _turned_in.move_toward(turn, DRAW_PACE * since)
+	_strove = strives
+	_turned_by = Vector3(position.x, rotation.y, position.z)
+	_turned_in = turn
+	_turned_at = _at
+	var angle := turn.length()
+	if angle < 0.001:
+		return
+	out = turn / angle
+	var axis := Vector3(-out.y, 0.0, out.x)
+	var above := skel.get_bone_global_pose(skel.get_bone_parent(skel.find_bone(DRAW_BONES[0]))).basis.get_rotation_quaternion()
+	var arm := skel.find_bone(DRAW_BONES[5])
+	var shoulder := skel.get_bone_global_pose(skel.get_bone_parent(arm)).basis.get_rotation_quaternion()
+	var rises := 0.0
+	var turns := 0.0
+	for j in 5:
+		var i := skel.find_bone(DRAW_BONES[j])
+		var was := skel.get_bone_pose_rotation(i)
+		# The head turns back by all the others did: his face keeps to whom it was at.
+		skel.set_bone_pose_rotation(i, Quaternion(above.inverse() * axis, angle * (DRAW_SHARE[j] if j < 4 else -1.0)) * was)
+		above = poses[j].basis.get_rotation_quaternion()
+		if j < 4:
+			var part := poses[j + 1].origin - poses[j].origin
+			turns += angle * DRAW_SHARE[j]
+			rises += (part.x * out.x + part.z * out.y) * sin(turns) - part.y * (1.0 - cos(turns))
+			drawn_in += (part.x * out.x + part.z * out.y) * (1.0 - cos(turns)) + part.y * sin(turns)
+	drawn_in = maxf(0.001, drawn_in)
+	# An arm that hangs goes on hanging: it does not swing out because his back comes up.
+	var hung := skel.get_bone_pose_rotation(arm)
+	skel.set_bone_pose_rotation(arm, Quaternion(shoulder.inverse() * axis, angle * (DRAW_SHARE[3] - 1.0)) * hung)
+	if lintel > 0.0:
+		# Who ducks already has the room, and knees that are bent double go no further.
+		rises = minf(rises, middle.y + rises - UNDER_LINTEL)
+		if rises > 0.0:
+			_fold_knees(rises * DRAW_KNEES * lintel)
+
+## By how much his head (`out`: where it is over him, m) has to come in for that `room` (HeadRoom.between), and towards where.
+func _in_by(out: Vector2, room: Vector2) -> Vector2:
+	# All the way in, his head is as near above him as he himself is clear of every wall: to that side where it is, and a
+	# little more so, for a brace shows by the side it goes to.
+	var far := out.length()
+	var near := minf(far, maxf(0.0, room.x - HEAD_ROOM))
+	var side := atan2(out.x, out.y)
+	side = clampf(side * (1.0 + DRAW_SIDE * smoothstep(0.0, 0.15, far - near)), minf(side, -1.3), maxf(side, 1.3))
+	return (out - Vector2(sin(side), cos(side)) * near) * (1.0 - smoothstep(DRAWS_IN.x, DRAWS_IN.y, room.y))
 
 ## How much of the brace is in him now, the part that goes over into a push too.
 func _hold() -> float:
@@ -538,6 +690,7 @@ func _wall_pose(p: Vector3, level: int) -> Vector2:
 	var opening := 0.0
 	if floor_plan != null:
 		var wall_distance := Move.wall_clearance(floor_plan, level, p.x, p.z)
+		_near_wall = wall_distance
 		near_wall = 1.0 - smoothstep(0.55, 1.25, wall_distance)
 		for door in floor_plan.doors:
 			if door.level != level:

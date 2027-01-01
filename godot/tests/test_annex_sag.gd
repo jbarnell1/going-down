@@ -29,6 +29,8 @@ const Session = preload("res://net/session.gd")
 const HostRules = preload("res://net/host_rules.gd")
 
 const S := 2.0
+## The clicks a late joiner of the made-up runs has at least: at 0.3 s each they reach well past the time it needs to agree.
+const AFTER := 30
 const GLOW_CODE := "res://client/annex_glow.gdshader"
 
 static func _level_of(fp: Floor.FloorPlan) -> Level:
@@ -54,10 +56,13 @@ func test_which_clicks_dip_follows_from_their_host_times(t: T) -> void:
 	var near := INF
 	var joined := 0
 	var wrong := 0
+	var missed := 0
+	var least := 1 << 30
 	for run in (40 if t.quick else 200):
 		var times: Array[float] = []
 		var at := rng.randf_range(0.0, 9.0)
-		while at < 60.0:
+		# A slow run is played on until there are enough clicks to join at and enough after it: at a minute some have only 13.
+		while at < 60.0 or times.size() < 2 * AFTER:
 			# Paces from a creep to the fastest chase, and stands between them, on the host's ticks.
 			var gap := [0.30, 0.35, 0.45, 0.60, 0.95, 4.0][rng.randi() % 6] as float
 			for k in rng.randi_range(1, 14):
@@ -67,15 +72,19 @@ func test_which_clicks_dip_follows_from_their_host_times(t: T) -> void:
 		for i in range(1, all.size()):
 			near = minf(near, all[i] - all[i - 1])
 		# Whoever joins with click `first` knows every click from there on, and none before.
-		var first := rng.randi_range(1, times.size() - 30)
+		var first := rng.randi_range(1, times.size() - AFTER)
 		var late := _dips(times.slice(first), 0, times[first])
 		var from := times[first] + Sag.ROUND_S + 2.0 * Sag.GAP_S
 		for x in late:
 			wrong += 0 if x in all else 1
-		wrong += absi(late.filter(func(x: float) -> bool: return x > from).size() - all.filter(func(x: float) -> bool: return x > from).size())
+		var theirs := all.filter(func(x: float) -> bool: return x > from)
+		missed += theirs.filter(func(x: float) -> bool: return not x in late).size()
+		least = mini(least, theirs.size())
 		joined += late.size()
 	t.check(near >= Sag.GAP_S - 1e-6, "never two dips within half a second (nearest %.3f s)" % near)
-	t.check(wrong == 0 and joined > 400, "one who joined late never has a dip the others have not, and after %.0f s has them all (%d wrong of %d)" % [Sag.ROUND_S + 2.0 * Sag.GAP_S, wrong, joined])
+	t.check(wrong == 0 and joined > 400, "one who joined late never has a dip the others have not (%d of %d)" % [wrong, joined])
+	t.check(missed == 0, "and after %.0f s has them all (%d missed)" % [Sag.ROUND_S + 2.0 * Sag.GAP_S, missed])
+	t.check(least >= 5, "in every run there were dips left to compare by then (at least %d)" % least)
 	# He chases: a click every 0.3 s. Counting every other click from one's own first would swap the two halves.
 	var chase: Array[float] = []
 	for i in 200:
