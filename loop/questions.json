@@ -2276,6 +2276,25 @@
           "note": "Alone in the Annex stays the hardest way to play. Only a juice carton from a drawer helps."
         }
       ]
+    },
+    {
+      "id": "alone-down-ring",
+      "title": "Caught while playing alone: how long until the run ends?",
+      "context": "A caught player lies on the floor for 30 seconds before they are out, so that a friend has time to come and help. If you play alone, nobody can come: you can crawl and look around, and after 30 seconds the run ends anyway. With a crew nothing would change, and it stays 30 seconds whenever somebody could still help or you could save yourself. ChatGPT and Claude both suggest the first answer.",
+      "type": "single",
+      "default": [],
+      "options": [
+        {
+          "id": "ten",
+          "label": "10 seconds when nobody can help",
+          "note": "Less waiting for an end you cannot change, and you are back in the game sooner. Less time to crawl away and look back at him."
+        },
+        {
+          "id": "thirty",
+          "label": "Keep 30 seconds",
+          "note": "The same as in a crew. More time on the floor with him standing over you."
+        }
+      ]
     }
   ]
 }

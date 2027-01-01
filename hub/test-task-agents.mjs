@@ -35,6 +35,11 @@ try {
   assert.equal(await readFile(path.join(root, '.local', 'media', updated[0].src), 'utf8'), 'current preview');
   await assert.rejects(run(['media', 'A', 'old.txt', '--replace', original.src]), /no such attachment/);
   assert.deepEqual((await task('A')).media, updated);
+  await run(['media', 'A', 'old.txt:Wrong']);
+  const wrong = (await task('A')).media[1];
+  await run(['media', 'A', '--remove', wrong.src]);
+  assert.deepEqual((await task('A')).media, updated);
+  await assert.rejects(run(['media', 'A', '--remove', wrong.src]), /no such attachment/);
   await Promise.all([
     run(['start', 'A', 'Building'], { CODEX_THREAD_ID: 'test' }),
     run(['start', 'B', 'Checking'], { CLAUDECODE: '1' }),
