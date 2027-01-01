@@ -76,6 +76,9 @@ const PRACTICAL_REACH := 2.4
 const HIDE_HALF := 0.6
 ## The near light's share on this floor even with the lamps on (it is dark everywhere but under them).
 const NEAR_LIGHT := 0.85
+## Extra layer on walkable soil only. Preserve layer 1 for the ordinary lamps and camera.
+const FOOTING_LAYER := 1 << 17
+var _footing: OmniLight3D
 const LAMP := Color(1.0, 0.72, 0.42)
 const LAMP_ENERGY := 5.5
 const LAMP_REACH := 9.0
@@ -535,6 +538,8 @@ func _commit() -> void:
 		mi.name = "%s_%d_%d" % key
 		mi.mesh = st.commit()
 		mi.material_override = _mats[key[0]]
+		if is_footing(key[0]):
+			mi.layers |= FOOTING_LAYER
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 	_tools.clear()
@@ -1107,6 +1112,40 @@ func _process(delta: float) -> void:
 	_listen(delta)
 
 var _last_k := -1.0
+
+static func is_footing(material: String) -> bool:
+	return material in ["moss", "litter", "stick", "gravel"]
+
+## AG1: read the next step before making noise. A small diffuse pool at the feet
+## never lights the hedges, the Keeper or the lift. Follow the existing near light's
+## range, loss of power and torch flicker. No lamp or new cue on other floors.
+func show_footing(outage: bool, eye: Vector3, near: OmniLight3D) -> void:
+	if not outage or not near.visible or near.omni_range <= 0.0:
+		if _footing != null:
+			_footing.visible = false
+		return
+	if _footing == null:
+		_footing = OmniLight3D.new()
+		_footing.name = "Footing"
+		_footing.light_cull_mask = FOOTING_LAYER
+		_footing.light_specular = 0.0
+		_footing.light_color = Color(0.84, 0.9, 1.0)
+		_footing.omni_attenuation = 0.7
+		_footing.shadow_enabled = false
+		add_child(_footing)
+	_footing.position = Vector3(eye.x, 1.25, eye.z)
+	_footing.light_energy = near.light_energy * 1.2
+	_footing.omni_range = minf(3.6, near.omni_range)
+	_footing.visible = true
+
+## AG1: a dip at quota, then uneven recoveries that get weaker. Use the shared
+## floor clock, not a rapid strobe for the whole 10-15 seconds.
+static func failing_light(warning: float, left: float) -> float:
+	var age := maxf(0.0, warning - left)
+	var fade := smoothstep(0.0, warning, age)
+	var phase := age * (4.0 + fade) + sin(age * 2.7 + warning) * 0.55
+	var dip := pow(maxf(0.0, cos(phase)), 3.0)
+	return lerpf(0.97, 0.38, fade) - dip * lerpf(0.47, 0.21, fade)
 
 ## The lamps and the sky by the light level (Level.set_light_level): out in the blackout, flickering in its warning.
 func _apply(light: float) -> void:

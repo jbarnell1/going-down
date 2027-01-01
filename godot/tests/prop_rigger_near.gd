@@ -107,8 +107,8 @@ func test_off_unless_asked_and_off_as_before(t: T) -> void:
 		if m.name == "_init":
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
-	t.eq(names[-6], "rigger_near_", "before RB1, the last parameter but NERVE3's nerve_recovery_ and DESK6's solo_desk_")
-	t.eq(names[-7], "assignments_", "after BC1's")
+	t.eq(names[-7], "rigger_near_", "agreed HostRules position before AG1")
+	t.eq(names[-8], "assignments_", "after BC1's")
 	t.check(not HostRules.new(true, 1).rigger_near and not HostRules.new(true, 1).rigger_roam, "HostRules: off unless asked")
 	var args: Array = [true, 1]
 	for n: String in names.slice(2):

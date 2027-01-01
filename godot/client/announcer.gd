@@ -643,7 +643,9 @@ func on_events(events: Array, first_depth := 1, floor_quota: Variant = null) -> 
 			"blinkStart":
 				if e.blackout:
 					blackout_on = true
-					request("blackout")
+					# AG1: nobody may have called yet. Leave the garden quiet for listening.
+					if float(e.get("len", 1.0)) != 0.0:
+						request("blackout")
 			"carArrived":
 				# FT1: BANK and DOWN are explained where there is a choice: at the first boarding with BANK open.
 				if blackout_on:

@@ -1099,15 +1099,18 @@ class BlinkState:
 	var n: int
 	## Run time this blink starts.
 	var at: float
-	## Seconds it lasts (the blackout's is nominal: it ends when the car arrives).
+	## Seconds it lasts. A zero-length blackout is open until the car arrives (AG1).
 	var len: float
 	## Seconds of warning before `at`.
 	var warn: float
 	## The wait's last dark stretch: the blackout.
 	var blackout: bool
 	var announced: bool = false
-	## Run time it ends once started, else null. (TypeScript: endsAt)
+	## Run time it ends once started (0 for open-ended), else null. (TypeScript: endsAt)
 	var ends_at: Variant = null
+
+	func open_ended() -> bool:
+		return blackout and len == 0.0
 
 	func copy() -> BlinkState:
 		var b := BlinkState.new()
@@ -1476,6 +1479,7 @@ class RunState:
 	## SN1 (with_solo_calm; see alone_is_free): on the Annex being alone takes no Nerve where nobody else ever was.
 	var solo_calm := false
 	var resident_bursts := false
+	var garden_blackout := false
 	## NERVE3 (with_nerve_recovery; see nerve_danger). Off: nothing reads or writes the two below.
 	## `nerve_calm`: {player id: [seconds clear of danger, seconds without a step]}. `nerve_arrow`: {player id: [1 while
 	## their reading rises, -1 while it falls, 0 while it is steady; seconds a single change still shows]}. Both replaced, never edited.
@@ -1676,6 +1680,7 @@ class RunState:
 		s.solo_desk = solo_desk
 		s.solo_calm = solo_calm
 		s.resident_bursts = resident_bursts
+		s.garden_blackout = garden_blackout
 		s.nerve_calm = nerve_calm
 		s.nerve_arrow = nerve_arrow
 		s.flare = flare
@@ -2317,6 +2322,12 @@ static func with_rigger_near(s0: RunState) -> RunState:
 static func with_nerve_recovery(s0: RunState) -> RunState:
 	var s := s0.copy()
 	s.nerve_recovery = s.nerve_passive
+	return s
+
+## AG1: the garden loses its light when the crew earn the floor pay, even with the job still open.
+static func with_garden_blackout(s0: RunState) -> RunState:
+	var s := s0.copy()
+	s.garden_blackout = true
 	return s
 
 ## RB1. Only the full rooms opt in. Old runs keep their clocks and poses.
@@ -3647,6 +3658,17 @@ static func step_run(prev: RunState, inputs: Array[PlayerInput], dt: float) -> R
 		return out
 	return _step_once(prev, inputs, dt)
 
+## AG1: a separate draw per floor. The warning starts on the quota tick. The crew can spend
+## as long as they like finding the call panel, so there is no scheduled end on the wire.
+static func _garden_warning(s: RunState, t: float, events: Array[Dictionary]) -> void:
+	var b := BlinkState.new()
+	b.warn = Rng.make_rng(s.plan.seed).fork("garden:blackout").int_in(100, 150) / 10.0
+	b.at = t + b.warn
+	b.len = 0.0
+	b.blackout = true
+	s.blink = b
+	_step_blink(s, t, events)
+
 ## The lights. Blinks run on their own clock: once announced, a blink always happens, even after the
 ## car arrives (the schedule ends each one before the blackout, so that does not happen). The blackout
 ## ends when the car arrives, on the tick its doors open.
@@ -3654,9 +3676,16 @@ static func _step_blink(s: RunState, t: float, events: Array[Dictionary]) -> voi
 	var b := s.blink
 	if b == null:
 		return
+	# AG1: unloading and away are part of the same warning or outage. Even a very fast
+	# car (custom settings) cancels a pending warning when the doors open.
+	var open_ended := b.open_ended()
+	if open_ended and s.phase == &"boarding":
+		if b.ends_at != null:
+			events.append({"type": "blinkEnd", "t": t, "blackout": true})
+		s.blink = null
+		return
 	if not b.announced and t >= b.at - b.warn - EPS:
-		# While the car is coming, or later if it was already scheduled to be announced before arrival.
-		if s.phase != &"coming":
+		if not open_ended and s.phase != &"coming":
 			s.blink = null
 			return
 		var nb := b.copy()
@@ -3666,11 +3695,11 @@ static func _step_blink(s: RunState, t: float, events: Array[Dictionary]) -> voi
 	var c := s.blink
 	if c != null and c.announced and c.ends_at == null and t >= c.at - EPS:
 		var nc := c.copy()
-		nc.ends_at = t + c.len
+		nc.ends_at = 0.0 if open_ended else t + c.len
 		s.blink = nc
 		events.append({"type": "blinkStart", "t": t, "len": c.len, "blackout": c.blackout})
 	var d := s.blink
-	if d != null and d.ends_at != null and ((s.phase != &"coming") if d.blackout else (t >= float(d.ends_at) - EPS)):
+	if not open_ended and d != null and d.ends_at != null and ((s.phase != &"coming") if d.blackout else (t >= float(d.ends_at) - EPS)):
 		events.append({"type": "blinkEnd", "t": t, "blackout": d.blackout})
 		s.blink = _blink_of(s.call, d.n + 1) if (s.phase == &"coming" and s.call != null) else null
 
@@ -5715,7 +5744,9 @@ static func _step_lift(s: RunState, players: Array[RunPlayer], input_of: Diction
 					s.orderly2 = o2
 					events.append({"type": "startedHunting", "t": t, "n": 2})
 				# The Reactor (RN1): restored light lets the crew see its way to the car: no blink, no blackout.
-				s.blink = null if s.station != null else _blink_of(s.call, 0)
+				# AG1: a call during the warning or the dark must not restart the lights.
+				if s.blink == null or not s.blink.open_ended():
+					s.blink = null if s.station != null else _blink_of(s.call, 0)
 				events.append({"type": "called", "t": t, "playerId": caller.id, "floorsAway": plan.floors, "at": caller.body})
 				events.append({"type": "indicator", "t": t, "floorsAway": plan.floors, "floor": s.depth - plan.floors})
 		&"coming":
@@ -6109,6 +6140,8 @@ static func _step_once(prev: RunState, inputs: Array[PlayerInput], dt: float) ->
 	if s.quota and not s.quota_met and not at_home(s) and s.phase != &"riding" and s.floor_needed > 0 and quota_reached(s):
 		s.quota_met = true
 		events.append({"type": "quotaMet", "t": t, "depth": s.depth, "earned": floori(s.floor_earned), "needed": s.floor_needed, "top": quota_top(s)})
+		if s.garden_blackout and s.plan.place == Places.ARBORETUM:
+			_garden_warning(s, t, events)
 	# ---- The day quota met (FD2): said once a day, the tick it becomes true. BANK is open from now on.
 	if s.day_lock and not s.day_met and not at_home(s) and not day_locked(s):
 		s.day_met = true

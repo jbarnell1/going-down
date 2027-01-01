@@ -203,7 +203,7 @@ func test_the_flag(t: T) -> void:
 		if m.name == "_init":
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
-	t.eq(names[-1], "alone_ring_", "the last parameter")
+	t.eq(names[-2], "alone_ring_", "agreed HostRules position before AG1")
 	t.check(not HostRules.new(true, 1).alone_ring, "off unless asked")
 	for with_ring: bool in [true, false]:
 		var args: Array = [true, 1]

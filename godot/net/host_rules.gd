@@ -250,7 +250,7 @@
 #  - SN1, `solo_calm`, after `solo_desk_`: off unless asked, and only with `nerve_passive`. On the Annex
 #    floors a run of one player loses no Nerve by being alone (sim/run.gd alone_is_free). The game's rooms ask for it unless
 #    started with `solo_calm=0` (solo_calm_by_arg), alone with the full deck. Off: nothing changes.
-#  - ALONE1, `alone_ring`, the last parameter, after `resident_bursts_`: off unless asked, and only with `down_ring`. In a run of
+#  - ALONE1, `alone_ring`, after `resident_bursts_`: off unless asked, and only with `down_ring`. In a run of
 #    one player a downed player has 10 s (the live setting down.ring_alone), not 30, before they are out (sim/run.gd
 #    down_alone): nobody can come. The game's rooms ask for it unless started with `alone_ring=0` (alone_ring_by_arg), alone
 #    with the full deck. Off: nothing changes.
@@ -446,6 +446,7 @@ var nerve_recovery := false
 var solo_desk := false
 var solo_calm := false
 var resident_bursts := false
+var garden_blackout := false
 ## ALONE1: who plays alone is down for a shorter time (see the header).
 var alone_ring := false
 var leaps: bool
@@ -489,11 +490,12 @@ func _init(entity_on: bool, depth: int, deck_: Array = [], days_: bool = false, 
 		with_skeletons_: bool = false, gone_mark_: bool = false, with_annex2_: bool = false,
 		deep_pay_: bool = false, chase_share_: bool = false, assignments_: bool = false,
 		rigger_near_: bool = false, nerve_recovery_: bool = false, solo_desk_: bool = false,
-		solo_calm_: bool = false, resident_bursts_: bool = false, alone_ring_: bool = false) -> void:
+		solo_calm_: bool = false, resident_bursts_: bool = false, alone_ring_: bool = false, garden_blackout_: bool = false) -> void:
 	assignments = assignments_
 	solo_desk = solo_desk_ and assignments_
 	solo_calm = solo_calm_ and nerve_passive_
 	resident_bursts = resident_bursts_
+	garden_blackout = garden_blackout_ and quota_
 	alone_ring = alone_ring_ and down_ring_ and downs_
 	gone_mark = gone_mark_
 	# PY4: only on top of PY1.
@@ -841,6 +843,8 @@ func prepare(s0: Run.RunState) -> Run.RunState:
 		s = Run.with_solo_calm(s)
 	if resident_bursts and not s.resident_bursts:
 		s = Run.with_resident_bursts(s)
+	if garden_blackout and not s.garden_blackout:
+		s = Run.with_garden_blackout(s)
 	if alone_ring and not s.alone_ring:
 		s = Run.with_alone_ring(s)
 	if field_dressing:
@@ -1113,6 +1117,9 @@ static func solo_calm_by_arg() -> bool:
 
 static func resident_bursts_by_arg() -> bool:
 	return not _arg_off("resident_bursts")
+
+static func garden_blackout_by_arg() -> bool:
+	return not _arg_off("garden_blackout")
 
 ## ALONE1: in the game's rooms unless started with `alone_ring=0` (or `?alone_ring=0` on the web page).
 static func alone_ring_by_arg() -> bool:

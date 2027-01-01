@@ -50,6 +50,7 @@ const Places = preload("res://sim/places.gd")
 const Noises = preload("res://sim/noise.gd")
 const Leap = preload("res://sim/leap.gd")
 const GroundskeeperView = preload("res://client/groundskeeper_view.gd")
+const GardenView = preload("res://client/arboretum_view.gd")
 const OrientationView = preload("res://client/orientation_view.gd")
 const MarksView = preload("res://client/marks_view.gd")
 const MarkPeel = preload("res://client/mark_peel.gd")
@@ -3619,9 +3620,12 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 		light = 0.07 * (1.0 - 0.7 * emergency)
 	elif warn and blink is Dictionary and bool((blink as Dictionary)["blackout"]):
 		var left := maxf(0.0, float((blink as Dictionary)["at"]) - float(s["t"]))
-		var period := 260 if left > 2.0 else (150 if left > 1.0 else 70)
-		var sag := 0.55 if left > 2.0 else (0.4 if left > 1.0 else 0.28)
-		light = 0.1 if ((now / period) % 2 == 0 or (now / 37) % 7 == 3) else sag
+		if float(blink["len"]) == 0.0:
+			light = GardenView.failing_light(float(blink["warn"]), left)
+		else:
+			var period := 260 if left > 2.0 else (150 if left > 1.0 else 70)
+			var sag := 0.55 if left > 2.0 else (0.4 if left > 1.0 else 0.28)
+			light = 0.1 if ((now / period) % 2 == 0 or (now / 37) % 7 == 3) else sag
 	elif warn:
 		light = 0.18 if ((now / 55) % 4 == 1 or (now / 140) % 3 == 2) else 0.6
 	var was_out := _lights_out
@@ -3674,6 +3678,10 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	# ED1: the Novelty Torch: the carrier's own light is weaker and flickers (the same flicker on every screen).
 	if str(s["phase"]) != "riding" and DealViewScript.carrier_here(_deal_block(), &"torch", _deal_depth(), _deal_day()) == link.my_id():
 		near_light.light_energy *= _torch_factor(float(s.get("hostNow", 0.0)))
+	if level.has_meta(&"arboretum"):
+		var garden_view := level.get_meta(&"arboretum") as GardenView
+		if garden_view != null:
+			garden_view.show_footing(dark and blink is Dictionary and float(blink["len"]) == 0.0, cam.global_position, near_light)
 	env.background_color = Color(0.02, 0.025, 0.025) * light
 	# DG0D: the near light as the danger views read it (kind_view.gd near_light_reach / near_light_at).
 	if dangers_view != null and is_instance_valid(dangers_view):

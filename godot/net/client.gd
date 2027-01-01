@@ -769,7 +769,9 @@ func _insert(w: Dictionary) -> void:
 
 func _learn_blink(w: Dictionary) -> void:
 	var wb: Variant = w["blink"]
-	if wb != null:
+	# AG1 has no predicted end. Only the newest snapshot may hold this outage open,
+	# so an old packet after boarding cannot darken the next floor.
+	if wb != null and not (bool(wb["blackout"]) and float(wb["len"]) == 0.0):
 		var at: float = wb["at"]
 		var k: Variant = _blinks.get(at)
 		_blinks[at] = {"at": at, "len": wb["len"], "warn": wb["warn"], "announced": bool(wb["announced"]) or (k != null and bool(k["announced"]))}
@@ -872,6 +874,12 @@ func _is_dark(host_now: float, show: Array) -> Array:
 	var guard := clock.error_bound() + 0.01
 	var dark := false
 	var real := false
+	var b: Variant = latest.get("blink") if latest != null else null
+	if b != null and bool(b["blackout"]) and float(b["len"]) == 0.0:
+		# The Groundskeeper hunts by sound. No sight guard is needed here. A late
+		# join already in the dark needs no event.
+		real = b["endsAt"] != null or host_now >= float(b["at"])
+		dark = real
 	for k: Dictionary in _blinks.values():
 		var lo := float(k["at"]) - TICK
 		var hi := float(k["at"]) + float(k["len"]) + TICK

@@ -318,7 +318,7 @@ func test_the_flag(t: T) -> void:
 		if m.name == "_init":
 			for a: Dictionary in m.args:
 				names.append(str(a.name))
-	t.eq([names[-4], names[-5]], ["solo_desk_", "nerve_recovery_"], "after NERVE3's, before SN1's solo_calm_")
+	t.eq([names[-5], names[-6]], ["solo_desk_", "nerve_recovery_"], "after NERVE3's, before SN1's solo_calm_")
 	t.check(not HostRules.new(true, 1).solo_desk and not Run.create_run("dk-off", ["a"] as Array[String]).solo_desk, "off unless asked")
 	var args: Array = [true, 1]
 	for n: String in names.slice(2):
