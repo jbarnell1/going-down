@@ -3511,6 +3511,7 @@ func _game_frame(s: Dictionary, dt: float) -> void:
 	if orderly is OrderlyView:
 		var room_client := link.client()
 		(orderly as OrderlyView).bellydance_on_catch = room_client != null and room_client.catch_dance_enabled()
+		(orderly as OrderlyView).set_host(room_client)   # OH1: whom he caught, and where they lie
 		var strain := room_client.drawn_strain if _resident_kind == "orderly" and room_client != null else 0.0
 		(orderly as OrderlyView).set_held_hunt_strain(strain, bool(o.get("held", false)), bool(o.get("frozen", false)), str(o.get("mode", "")),
 			room_client.drawn_pull if room_client != null else 0.0, room_client.drawn_at() if room_client != null else -1.0)
@@ -5344,6 +5345,7 @@ func _show_second(s: Dictionary, dt: float, first_seen: bool) -> void:
 	if f.catch_active2:
 		pd["catch_active"] = true
 	orderly2.bellydance_on_catch = c.catch_dance_enabled()
+	orderly2.set_host(c, "orderly2")
 	var lo: Dictionary = c.latest.get("orderly2", {}) if c.latest is Dictionary else {}
 	var strain := c.drawn_strain2
 	orderly2.set_held_hunt_strain(strain, f.held2, bool(lo.get("frozen", false)), str(lo.get("mode", "")), c.drawn_pull2, c.drawn_at())

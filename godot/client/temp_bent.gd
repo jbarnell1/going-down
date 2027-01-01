@@ -13,34 +13,20 @@
 #
 # Where his face points is a pair of angles from straight down (radians): x to his left, y ahead of him. The third number
 # is the tilt round that line.
-extends RefCounted
+extends "res://client/bent.gd"
 
-const Rng = preload("res://sim/rng.gd")
-const Floor = preload("res://sim/floor.gd")
-const Move = preload("res://sim/move.gd")
-const Sight = preload("res://sim/sight.gd")
-const DangerFx = preload("res://sim/dangers/effects.gd")
-
-## Nothing moves before this on the bend's clock (s): the caught player's own scene (client/caught_scene.gd) is over.
-const START_S := 1.25
 ## The floor where he caught them, as his face finds it, and how far round it he looks.
 const SPOT := Vector2(0.0, 0.30)
 const SPOT_ROUND := Vector2(0.45, 0.32)
-## Where they lie counts over this long.
-const SPAN_S := 1.6
 ## How far round to a side his head goes to somebody (radians from straight ahead: 70 degrees).
 const SIDE_MAX := 1.22
-## His eyes when bent, in his own space, and how high a player on the floor is looked at.
+## His eyes when bent, in his own space.
 const EYES := Vector3(0.1, 1.05, 0.35)
-const LYING_Y := 0.3
 
 ## This frame's values (step): the face's two angles and the tilt, how far to a player it is, and the breath (0 to 1).
 var face := Vector3.ZERO
 var to_player := 0.0
 var breath := 0.0
-## Whom he has, as the host says it, and the host time he caught them.
-var victim := ""
-var since := -INF
 
 var _rest := Vector2.ZERO
 var _head_rng := RandomNumberGenerator.new()
@@ -49,7 +35,6 @@ var _breath_rng := RandomNumberGenerator.new()
 var _moves: Array[Dictionary] = []     # {kind, at, len, from, to}
 var _looks: Array[Dictionary] = []     # {at, come, stay, go}
 var _breaths: Array[Dictionary] = []   # {at, up, down, rest, deep}
-var _seen := {}                        # a snapshot's host time -> [in open view, his face's two angles to them]
 
 ## A new catch: `rest` is where his face points when the bend is done and nothing has moved yet.
 func begin(seed: String, id: String, at: float, rest: Vector2) -> void:
@@ -70,33 +55,14 @@ func step(t: float, host_t: float) -> void:
 	face = head_at(t)
 	breath = breath_at(t)
 	to_player = 0.0
-	var sum := 0.0
-	var open := 0.0
-	var to := Vector2.ZERO
-	for at: float in _seen.keys():
-		var ago := (host_t - at) / SPAN_S
-		if ago >= 1.0:
-			_seen.erase(at)
-		elif ago > 0.0:
-			var w := 0.5 - 0.5 * cos(TAU * ago)
-			sum += w
-			if _seen[at][0]:
-				open += w
-				to += (_seen[at][1] as Vector2) * w
-	if open > 0.0:
-		to_player = look_at_time(t) * open / sum
-		var there := to / open
+	var they := _lately(host_t)
+	if they[0] > 0.0:
+		to_player = look_at_time(t) * float(they[0]) / float(they[1])
+		var there: Vector2 = they[2]
 		face.x = lerpf(face.x, there.x, to_player)
 		face.y = lerpf(face.y, there.y, to_player)
 
 # --- the draws ----------------------------------------------------------------------------------
-
-## A length from `a` to `b`, mostly short, now and then long.
-static func _mostly_short(rng: RandomNumberGenerator, a: float, b: float) -> float:
-	return lerpf(a, b, pow(rng.randf(), 2.2))
-
-static func _side(rng: RandomNumberGenerator) -> float:
-	return -1.0 if rng.randf() < 0.5 else 1.0
 
 func _next_move() -> void:
 	var r := _head_rng
@@ -184,36 +150,14 @@ static func _breath_end(b: Dictionary) -> float:
 
 # --- whom he caught -----------------------------------------------------------------------------
 
-## The downed player of a snapshot whom its resident is bent over, and when he caught them: [id, host time] or [].
-## The snapshot does not name them. It is the one caught when this bend began.
-static func caught_in(snap: Dictionary) -> Array:
-	var o: Dictionary = snap["orderly"]
-	if o.get("mode") != "bending" or not snap.get("downs") is Dictionary:
-		return []
-	var began := float(snap["ht"]) - float(o["animTime"])
-	var best := []
-	var off := 0.5
-	for d: Dictionary in snap["downs"]["down"]:
-		if d["by"] == "catch" and absf(float(d["at"]) - began) < off:
-			off = absf(float(d["at"]) - began)
-			best = [str(d["id"]), float(d["at"])]
-	return best
+func _eye_y() -> float:
+	return EYES.y
 
-## Takes one snapshot in: whether they lie in his open view in it, and where. Each is looked at once.
-func note(snap: Dictionary, plan: Floor.FloorPlan) -> void:
-	var at := float(snap["ht"])
-	if _seen.has(at):
-		return
-	_seen[at] = [false, Vector2.ZERO]
-	var o: Dictionary = snap["orderly"]
-	if o.get("mode") != "bending" or plan == null:
-		return
-	for p: Dictionary in snap["players"]:
-		if str(p["id"]) == victim and p["status"] == "down" and p.get("body") != null:
-			var b: Move.Body = p["body"]
-			var to := angles_to(o, b)
-			_seen[at] = [b.level == int(o["level"]) and in_reach(to) and _open_line(o, b, plan, snap.get("dangers")), to]
-			return
+func _way(o: Dictionary, b: Move.Body) -> Vector2:
+	return angles_to(o, b)
+
+func _can_turn(way_to: Vector2) -> bool:
+	return in_reach(way_to)
 
 ## His face's two angles to a player on the floor, his body staying as it is.
 static func angles_to(o: Dictionary, b: Move.Body) -> Vector2:
@@ -225,12 +169,3 @@ static func angles_to(o: Dictionary, b: Move.Body) -> Vector2:
 ## Straight below him anything goes; further off only what is not too far round to a side or behind him.
 static func in_reach(to: Vector2) -> bool:
 	return to.length() < 0.35 or absf(atan2(to.x, to.y)) <= SIDE_MAX
-
-static func _open_line(o: Dictionary, b: Move.Body, plan: Floor.FloorPlan, dangers: Variant) -> bool:
-	var level := int(o["level"])
-	var from := Sight.Point3.make(float(o["x"]), float(o["y"]) + EYES.y, float(o["z"]), level)
-	var to := Sight.Point3.make(b.x, b.y + LYING_Y, b.z, level)
-	if not Sight.has_line_of_sight(plan, from, to):
-		return false
-	var shut := DangerFx.from_block(dangers)
-	return shut == null or not DangerFx.line_blocked(shut, level, from.x, from.z, to.x, to.z, float(plan.cell_size))

@@ -16,6 +16,8 @@ extends Node3D
 const Floor = preload("res://sim/floor.gd")
 const Furniture = preload("res://sim/furniture.gd")
 const Move = preload("res://sim/move.gd")
+const NetClient = preload("res://net/client.gd")
+const OrderlyBent = preload("res://client/orderly_bent.gd")
 const TrolleySound = preload("res://client/trolley_sound.gd")
 const TROLLEY = preload("res://assets/props/orderly_trolley.glb")
 ## Covers the cart's horizontal corners and a margin for the drawn wall thickness.
@@ -30,6 +32,9 @@ const HUNT_SPEED := 3.7         # src/sim/entity.ts (stride clock)
 ## The bend over a downed player: seconds to fold down, and how often the head works down and up.
 const BEND_IN := 0.8
 const CHEW_HZ := 1.4
+## OH1: his head goes down over them as it always did, to the bottom of the second time, and no nod comes after it: from
+## then on what he does is client/orderly_bent.gd's.
+const CHEW_UNTIL := 1.5 / CHEW_HZ
 const DANCE_AFTER := BEND_IN + 0.35  # let the full bend read before starting the optional gag
 const DANCE_BLEND := 0.45
 ## The second model (figures=new) folds its spine this much further over a downed player (measured: its head
@@ -37,6 +42,36 @@ const DANCE_BLEND := 0.45
 const BEND_GAIN_V2 := 1.2
 const BEND_KNEE_V2 := 1.25
 const ROAR_BONES := ["spine", "spine1", "spine2", "neck", "head"]
+## OH1: how far each of ROAR_BONES folds forward (radians, on top of the fold) with his head down along the floor, and with
+## the mask at somebody who lies right under him, or a way off.
+const DOWN_FOLD: Array[float] = [0.30, -0.30, -0.30, -0.40, -0.30]
+const UNDER_FOLD: Array[float] = [-0.90, -0.20, 0.30, 0.25, -1.10]
+const OFF_FOLD: Array[float] = [0.35, -0.50, -0.60, -0.70, -0.60]
+## And as long as they lie right under him he hangs above them, whatever he does: there is no room for his head lower down.
+const OVER_FOLD: Array[float] = [-0.95, -0.15, 0.20, 0.10, -0.35]
+## How near is right under him and how far a way off (m). Where his eyes are then, how far down his face looks by itself,
+## and how high the eyes are that he looks into.
+const UNDER_OFF := Vector2(0.62, 1.5)
+const LOOK_FROM := Vector2(0.72, 0.52)
+const LOOK_DOWN := Vector2(1.25, 0.62)
+const LOOK_AT_Y := 0.45
+## How far neck and head go together at most to close what is left between his face and their eyes (radians).
+const FACE_MAX := 1.0
+## How far round to a side they begin to give less, and from where nothing (radians).
+const FACE_SIDE := Vector2(0.9, 1.2)
+## A back this long stretches out all the way (m), and by so much less for every metre more.
+const BACK_LONG := 0.70
+const BACK_CURL := 1.4
+## His face hangs this far round to his left by itself, and this is the furthest it turns to a side (radians).
+const LOOK_ASKEW := 0.12
+const LOOK_SIDE_MAX := 1.45
+## How far his back comes up as he turns his head in his lap, and his knees part as it goes down or round, so that his head has room between (radians).
+const LAP_RISE := 0.35
+const KNEES_APART := 0.42
+## The most his back turns with the head to a side (radians).
+const LOOK_BACK_TURN := 0.55
+## Coming up from it, by the host's clock (s).
+const BEND_EASE := 0.45
 ## The watched walk: how far the head may turn from the body (radians), shared neck / head; the left
 ## upper arm's twist (radians about its own length) that swings the bent forearm down off the trolley
 ## handle to hang by its hip (measured on the model: the hand drops from the handle to hip height).
@@ -51,6 +86,7 @@ var skel: Skeleton3D = null
 var bend := 0.0
 var bellydance_on_catch: bool = false
 var _bent := false
+var _dancing := false
 var clips := []
 var drawn := {}
 ## The one watcher's eye point it walks at (world [x, y, z] or Vector3), or null.
@@ -77,6 +113,10 @@ const EASE := 0.3
 ## farther with the same angle, so it bows by less (_short).
 const WHOLE_BACK := 0.7
 var _short := 1.0
+## What he does over somebody he caught, and whether what he eases out of is that bend, and where he stood in it.
+var bent_over := OrderlyBent.new()
+var _host: NetClient = null
+var _up_from := Vector3.INF
 var trolley: Node3D
 var _squeak_wheel: Node3D
 var _grip_left: Node3D
@@ -133,6 +173,8 @@ func reset() -> void:
 	_restore_stumble()
 	_eased.clear()
 	_ease_from = -1.0
+	_up_from = Vector3.INF
+	bent_over.since = -INF
 	straining = false
 	_strain = 0.0
 	_shove = 0.0
@@ -187,6 +229,11 @@ func set_held_hunt_strain(strain: float, held: bool, frozen: bool, mode: String,
 	if pull != 0.0:
 		_pull = clampf(pull, -1.0, 1.0)
 	_at = at
+
+## OH1: the client whose snapshots say whom he caught and where they lie, and which row of them is his.
+func set_host(client: NetClient, row := "orderly") -> void:
+	_host = client
+	bent_over.row = row
 
 ## Progress through the host's push, sent independently for each Orderly, and what that push is: [metres, seconds].
 func set_shove(progress: float, mode: String, push := Vector2(1.0, 0.5)) -> void:
@@ -299,11 +346,14 @@ func _haul(w: float, clearance: float) -> void:
 
 ## Whatever ends a brace or a push before its time, he does not snap back: he eases, by the host's clock.
 func _ease_out(anim: String) -> void:
-	if skel == null or anim not in ["idle", "walk", "duck"] or _at < 0.0:
+	var bent := anim == "bend" and _bent and not _dancing
+	if skel == null or not (bent or anim in ["idle", "walk", "duck"]) or _at < 0.0 or (_up_from != Vector3.INF and not bent and _up_from.distance_to(position) > 1.0):
 		_eased.clear()
 		_ease_from = -1.0
+		_up_from = Vector3.INF
 		return
-	if _strain > 0.0 or _shove > 0.0:
+	if bent or _strain > 0.0 or _shove > 0.0:
+		_up_from = position if bent else Vector3.INF
 		_eased.clear()
 		_ease_from = -1.0
 		for i in skel.get_bone_count():
@@ -313,10 +363,11 @@ func _ease_out(anim: String) -> void:
 		return
 	if _ease_from < 0.0:
 		_ease_from = _at
-	var done := (_at - _ease_from) / EASE
+	var done := (_at - _ease_from) / (BEND_EASE if _up_from != Vector3.INF else EASE)
 	if done >= 1.0 or done < 0.0:
 		_eased.clear()
 		_ease_from = -1.0
+		_up_from = Vector3.INF
 		return
 	for i in _eased.size():
 		_stumble_rest.append(skel.get_bone_pose(i))
@@ -334,6 +385,7 @@ func show_pose(pose: Variant, show: bool) -> void:
 		_ease_out(str(pose.anim))
 	else:
 		_eased.clear()
+		_up_from = Vector3.INF
 	_pin_lengths()
 
 ## Below the hips a bone only turns: its offset from its parent and its scale are the model's own. Hand
@@ -437,6 +489,9 @@ func _close_fingers(side: String, angle: float) -> void:
 ## rolls clear ahead of the reach and stays parked through the bend.
 func _place_trolley(at: Vector3, level: int, anim: String, time: float) -> void:
 	var release := 1.0 if anim == "bend" else (smoothstep(0.0, WIND_UP_TIME, time) if anim == "reach" else 0.0)
+	if _up_from != Vector3.INF and anim != "bend" and _up_from.distance_to(at) <= 1.0:
+		# It comes back to his hands as he comes up to it.
+		release = maxf(release, 1.0 - (smoothstep(0.0, BEND_EASE, _at - _ease_from) if _ease_from >= 0.0 else 0.0))
 	var offset := transform.basis.z * lerpf(TROLLEY_PUSH, TROLLEY_PARK, release)
 	if floor_plan == null:
 		trolley.position = Vector3(0, 0, offset.length())
@@ -534,8 +589,9 @@ func look() -> Dictionary:
 
 ## Bent over a downed player (sim/entity.gd "bending", pose "bend"; North Star B6: "bends down to your
 ## face as if it is eating you"). The model has no bend clip: the reach held at its end (the arms out), the
-## spine folded forward over BEND_IN seconds of the pose's clock, and the neck and head working down and up
-## (the eating) on the same clock, so every screen draws the same bend at the same time.
+## spine folded forward over BEND_IN seconds of the pose's clock, the neck and head working down on them as it folds
+## (the eating). What he does from then on is drawn from the host's own clock (client/orderly_bent.gd: nothing of it is a
+## beat), so every screen draws the same bend at the same time.
 func _show_bend(t: float, catch_active: bool) -> void:
 	var reach := _clip_for("reach")
 	if skel == null or not ap.has_animation(reach):
@@ -553,7 +609,8 @@ func _show_bend(t: float, catch_active: bool) -> void:
 	_seek(reach, ap.get_animation(reach).length)
 	var k := clampf(t / BEND_IN, 0.0, 1.0)
 	var e := k * k * (3.0 - 2.0 * k)
-	var chew := 0.5 - 0.5 * cos(t * TAU * CHEW_HZ)
+	_dancing = catch_active and bellydance_on_catch and ap.has_animation("bellydance")
+	var chew := 0.5 - 0.5 * cos((t if _dancing else minf(t, CHEW_UNTIL)) * TAU * CHEW_HZ)
 	var angles := [0.34, 0.36, 0.30 + 0.06 * chew, 0.22 + 0.12 * chew, 0.10 + 0.22 * chew]
 	# The second model's body is shorter on longer legs: it folds further to bring its face as low.
 	var gain := BEND_GAIN_V2 if figure_v2 else 1.0
@@ -568,8 +625,108 @@ func _show_bend(t: float, catch_active: bool) -> void:
 	_fold_knees((BEND_KNEE_V2 if figure_v2 else 1.00) * e)
 	_brace_hand(".L", e)
 	_brace_hand(".R", e)
+	if not _dancing and t > OrderlyBent.START_S:
+		_step_bent(t)
+		var left := skel.get_bone_global_pose(skel.find_bone("hand.L"))
+		var right := skel.get_bone_global_pose(skel.find_bone("hand.R"))
+		_pose_bent()
+		_keep_hand(".L", left)
+		_keep_hand(".R", right)
 	_bent = true
 	bend = e
+
+## What he does now, from the host's own time and snapshots.
+func _step_bent(t: float) -> void:
+	var f: NetClient.Frame = _host.last_frame if _host != null else null
+	var two := _host._bracket(_at) if f != null else []
+	var now := {}
+	var snaps := []
+	if not two.is_empty() and int(two[0]["depth"]) == f.depth:
+		now = two[0]
+		snaps = _host._snaps.filter(func(s: Dictionary) -> bool: return int(s["depth"]) == f.depth)
+	bent_over.follow(str(floor_plan.seed) if floor_plan != null else "", t, _at, now, snaps, floor_plan)
+
+## Lays it over the folded pose. Every bone's fold first, then the turns to a side, then the tilts, each from the back up to
+## the head: so a turn to a side is that far round, whatever the fold.
+func _pose_bent() -> void:
+	var w := bent_over.to_player
+	var h := bent_over.head * (1.0 - w)
+	var over := bent_over.close * (1.0 - w)
+	h = Vector4(h.x * (1.0 - 0.85 * over), h.y * (1.0 - 0.4 * over), h.z * (1.0 - 0.3 * over), h.w)
+	var lift := bent_over.breath * lerpf(1.0, 0.5, w)
+	var shake := bent_over.shoulders
+	var far := bent_over.there.length()
+	var off := smoothstep(UNDER_OFF.x, UNDER_OFF.y, far)
+	var out := minf(off, 1.0 - BACK_CURL * maxf(0.0, _back_length() - BACK_LONG))
+	var fold: Array[float] = []
+	for j in ROAR_BONES.size():
+		fold.append(DOWN_FOLD[j] * h.x + OVER_FOLD[j] * over + lerpf(UNDER_FOLD[j], OFF_FOLD[j], out) * w)
+	# His back goes up with the breath, and his head stays where it is.
+	# A turn of the head while it hangs in his lap takes it up out of there.
+	fold[0] -= 0.07 * lift + LAP_RISE * minf(1.0, 0.8 * absf(h.y) + absf(h.z)) * (1.0 - h.x)
+	fold[1] -= 0.16 * lift
+	fold[2] -= 0.10 * lift
+	fold[3] += 0.25 * lift + 0.3 * h.w
+	fold[4] += 0.08 * lift + 0.7 * h.w
+	var side := 0.0
+	# Right beneath him they have no side; it comes with the first hand's breadth away.
+	var beside := smoothstep(OrderlyBent.UNDER_M, OrderlyBent.UNDER_M + 0.2, far)
+	if w > 0.0 and far > OrderlyBent.UNDER_M:
+		side = atan2(bent_over.there.x, bent_over.there.y)
+		side = lerp_angle(side, atan2(bent_over.there.x - 0.3 * sin(side), maxf(0.1, bent_over.there.y - LOOK_FROM.x)), off)
+		side = clampf(side - LOOK_ASKEW, -LOOK_SIDE_MAX, LOOK_SIDE_MAX) * w * beside
+		# Up from where his face hangs to where they lie; right under him it hangs over them as it is.
+		var up := (lerpf(LOOK_DOWN.x, LOOK_DOWN.y, off) - atan2(LOOK_FROM.y - LOOK_AT_Y, maxf(0.15, far - LOOK_FROM.x))) * off
+		fold[3] -= 0.4 * up * w
+		fold[4] -= 0.6 * up * w
+	var back := clampf(side * 0.5, -LOOK_BACK_TURN, LOOK_BACK_TURN)
+	var turn: Array[float] = [back * 0.3, back * 0.35 + 0.20 * h.y, back * 0.35 + 0.30 * h.y + 0.10 * shake.y, (side - back) * 0.45 + 0.15 * h.y, (side - back) * 0.55 + 0.20 * h.y - 0.07 * shake.y]
+	var tilt: Array[float] = [0.0, 0.0, 0.10 * h.z + 0.12 * shake.z, 0.45 * h.z + 0.55 * h.y, 0.65 * h.z - 0.10 * shake.z]
+	for row: Array in [[Vector3.RIGHT, fold], [Vector3.UP, turn], [Vector3.BACK, tilt]]:
+		for j in ROAR_BONES.size():
+			if row[1][j] != 0.0:
+				_rotate_bone(ROAR_BONES[j], row[0], row[1][j])
+	if w > 0.0:
+		_face_them(Vector3(bent_over.there.x, LOOK_AT_Y, bent_over.there.y), w * w * beside)
+	var parted := smoothstep(0.0, 0.35, h.x + w)
+	for side_of: Array in [[".L", 1.0], [".R", -1.0]]:
+		_part_knee(str(side_of[0]), -float(side_of[1]) * parted * (KNEES_APART + 0.35 * maxf(0.0, (h.y + 0.3 * h.z + 0.4 * back) * float(side_of[1]))))
+		var up := 0.10 * lift + 0.34 * shake.x + 0.16 * shake.z * float(side_of[1])
+		if up != 0.0:
+			_rotate_bone("clavicle" + str(side_of[0]), Vector3.BACK, up * float(side_of[1]))
+
+## From the small of his back to his head, as the figure is built (m). One with a longer back stays further curled when he
+## looks a way off: his trolley stands close ahead.
+func _back_length() -> float:
+	return skel.get_bone_global_rest(skel.find_bone("spine")).origin.distance_to(skel.get_bone_global_rest(skel.find_bone("head")).origin)
+
+## The rest of the way round to them, measured on the head itself: so the face meets their eyes whatever the figure's bones are.
+func _face_them(eyes: Vector3, weight: float) -> void:
+	var head := skel.find_bone("head")
+	var turned := skel.get_bone_global_pose(head).basis.orthonormalized() * skel.get_bone_global_rest(head).basis.orthonormalized().inverse()
+	var face := turned * Vector3.BACK
+	var middle := skel.get_bone_global_pose(head).origin + 0.1 * (face + turned * Vector3.UP)
+	var want := (eyes - middle).normalized()
+	var axis := face.cross(want)
+	if axis.length() < 0.001:
+		return
+	axis = axis.normalized()
+	# Far round to a side his chin is at his shoulder already: there his neck gives no more.
+	# And whoever is at his very face, or behind it, has no side he could be sure of.
+	var left := face.angle_to(want)
+	weight *= smoothstep(0.12, 0.3, middle.distance_to(eyes)) * (1.0 - smoothstep(1.4, 2.4, left))
+	var angle := minf(left, FACE_MAX) * weight * (1.0 - smoothstep(FACE_SIDE.x, FACE_SIDE.y, absf(atan2(eyes.x, eyes.z))))
+	_rotate_bone("neck", axis, angle * 0.35)
+	_rotate_bone("head", axis, angle * 0.65)
+
+## A knee goes out to its side round the line from the hip to the ankle: the foot stays as it stands.
+func _part_knee(side: String, angle: float) -> void:
+	var hip := skel.get_bone_global_pose(skel.find_bone("thigh" + side)).origin
+	var foot := skel.get_bone_global_pose(skel.find_bone("foot" + side))
+	_rotate_bone("thigh" + side, (foot.origin - hip).normalized(), angle)
+	var now := skel.find_bone("foot" + side)
+	skel.set_bone_global_pose(now, Transform3D(foot.basis, skel.get_bone_global_pose(now).origin))
+	skel.set_bone_pose_scale(now, skel.get_bone_rest(now).basis.get_scale())
 
 ## Fold the thighs towards the chest and the shins back under them. Compensate at
 ## the hips for the change in ankle height so the feet keep the clip's floor contact.
@@ -606,6 +763,13 @@ func _brace_hand(side: String, weight: float) -> void:
 		return
 	var shoulder := skel.get_bone_global_pose(skel.find_bone("upperarm" + side)).origin
 	_aim_hand(side, Vector3(shoulder.x, 0.46, 0.76), Vector3(0, 0.65, -1), weight)
+
+## OH1: whatever his back does, that hand stays where it was, and lies as it lay.
+func _keep_hand(side: String, was: Transform3D) -> void:
+	_aim_hand(side, was.origin, Vector3(0, 0.65, -1), 1.0)
+	var hand := skel.find_bone("hand" + side)
+	skel.set_bone_global_pose(hand, Transform3D(was.basis, skel.get_bone_global_pose(hand).origin))
+	skel.set_bone_pose_scale(hand, skel.get_bone_rest(hand).basis.get_scale())
 
 func _aim_hand(side: String, target: Vector3, elbow_hint: Vector3, weight: float) -> void:
 	var shoulder := skel.get_bone_global_pose(skel.find_bone("upperarm" + side)).origin
