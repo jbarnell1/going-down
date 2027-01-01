@@ -52,8 +52,179 @@ static func _show(v: View, b: Bent, at: float, they: Variant = null) -> void:
 	b.to_player = b.look_at_time(at) if they != null else 0.0
 	b.there = they if they != null else Vector2.ZERO
 	b.close = b.over_them(at, b.there.length()) if they != null else 0.0
+	b.lies = 1.0 if they != null else 0.0
+	b.beneath = b.there
+	b.lately.clear()
+	if they != null:
+		b.lately.append([they, 1.0])
+	if they == null or b.fell == Vector2.INF:
+		b.fell = they if they != null else Vector2.INF
 	v.show_pose({"anim": "bend", "animTime": at, "catch_active": true, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": PI}, true)
 
+
+## Some of the points of his mesh, each with the bones it hangs on: [point, [skin bind, weight] and so on].
+static func _points(v: View, every: int) -> Array:
+	var mesh: MeshInstance3D = v.find_child("Orderly", true, false)
+	var out := []
+	for s in mesh.mesh.get_surface_count():
+		var a := mesh.mesh.surface_get_arrays(s)
+		var at: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var per: int = a[Mesh.ARRAY_BONES].size() / at.size()
+		for i in range(0, at.size(), every):
+			var on := []
+			for k in per:
+				if a[Mesh.ARRAY_WEIGHTS][i * per + k] > 0.02:
+					on.append([int(a[Mesh.ARRAY_BONES][i * per + k]), float(a[Mesh.ARRAY_WEIGHTS][i * per + k])])
+			out.append([at[i], on])
+	return out
+
+## How near the nearest of those points is to `eye` (m), as he is drawn now.
+static func _nearest(v: View, points: Array, eye: Vector3) -> float:
+	var skin: Skin = (v.find_child("Orderly", true, false) as MeshInstance3D).skin
+	var to := v.global_transform.affine_inverse() * v.skel.global_transform
+	var at: Array[Transform3D] = []
+	for i in skin.get_bind_count():
+		var b := skin.get_bind_bone(i)
+		at.append(to * v.skel.get_bone_global_pose(b if b >= 0 else v.skel.find_bone(skin.get_bind_name(i))) * skin.get_bind_pose(i))
+	var best := INF
+	for p: Array in points:
+		var q := Vector3.ZERO
+		var sum := 0.0
+		for on: Array in p[1]:
+			q += (at[on[0]] * (p[0] as Vector3)) * float(on[1])
+			sum += on[1]
+		best = minf(best, (q / sum).distance_squared_to(eye))
+	return sqrt(best)
+
+## Nothing of him is at the eyes of whoever he caught, from the end of their own scene on, wherever they fell and however he
+## comes up: a player's camera draws nothing nearer than its near plane, and would show him cut open. Its corners are 9 cm off.
+func test_nothing_of_his_is_at_their_eyes(t: T) -> void:
+	var keep := View.figures_override
+	for figure: String in ["new", "old"]:
+		View.figures_override = figure
+		var v := _view()
+		var points := _points(v, 9 if figure == "new" else 5)
+		t.check(points.size() > 2000, "%s figure: %d points of his mesh" % [figure, points.size()])
+		var falls: Array[Vector2] = [Vector2(0.0, 0.6), Vector2(0.03, 0.6), Vector2(-0.03, 0.6), Vector2(0.0, 0.45), Vector2(0.05, 0.1), Vector2(-0.2, 0.3), Vector2(0.3, 0.6), Vector2(-0.3, 1.1)]
+		# The last ones crawl off at once: to a side, past his arm, and straight ahead.
+		var off: Array[Vector2] = []
+		off.resize(falls.size())
+		for way: Vector2 in [Vector2(0.6, 0.0), Vector2(-0.6, 0.0), Vector2(0.3, 0.52), Vector2(0.0, 0.6)]:
+			falls.append(Vector2(0.0, 0.6))
+			off.append(way)
+		for i in falls.size():
+			var near := INF
+			var when := 0.0
+			for n in (1 if t.quick else 4):
+				var b := _bend_of("eyes-%d" % n, 100.0 + i)
+				var at := 0.75
+				while at < 3.0:
+					var they := falls[i] + off[i] * maxf(0.0, at - 1.0)
+					_show(v, b, at, they)
+					var d := _nearest(v, points, Vector3(they.x, 0.45, they.y))
+					if d < near:
+						near = d
+						when = at
+					at += 0.05 if t.quick else 0.025
+			t.check(near > 0.1, "%s figure, they at %s, off by %s: nothing of him nearer than %.1f cm (at %.2f s)" % [figure, falls[i], off[i], near * 100.0, when])
+		v.free()
+	View.figures_override = keep
+
+## To kneel clear of them he needs room behind him: his figure never goes into a wall for it, only where his own place is so
+## near one that it is there already.
+func test_he_does_not_kneel_into_a_wall(t: T) -> void:
+	var v := _view()
+	var plan: Floor.FloorPlan = Second.start("oh1-wall", ["p0"] as Array[String], 1, false)[1].plan
+	v.floor_plan = plan
+	var steps := Floor.distances_from(plan, plan.landing)
+	var back := 0
+	var aside := 0
+	for i in steps.size():
+		if steps[i] < 1 or i % (7 if t.quick else 2) != 0:
+			continue
+		var at := Move.body_at_cell(plan, Floor.pos_from_index(plan, i))
+		for turn in 4:
+			for with_back_to_it: bool in [false, true]:
+				var yaw := turn * PI / 2.0
+				var on := Vector2(at.x, at.z)
+				var behind := Vector2(sin(yaw), cos(yaw)) * 0.05
+				for k in 60:
+					if with_back_to_it and Move.wall_clearance(plan, at.level, on.x + behind.x, on.y + behind.y) > 0.5:
+						on += behind
+				if Move.wall_clearance(plan, at.level, on.x, on.y) < 0.45:
+					continue
+				var b := _bend_of("wall")
+				b._seed = str(plan.seed)
+				b.step(3.0, -1.0)
+				b.fell = Vector2(0.0, 0.3)
+				b.beneath = b.fell
+				b.lies = 1.0
+				b.close = 1.0
+				v.bent_over = b
+				v.show_pose({"anim": "bend", "animTime": 3.0, "catch_active": true, "x": on.x, "y": at.y, "z": on.y, "yaw": yaw, "level": at.level}, true)
+				var is_at := v.global_transform * v.model.position
+				t.check(Move.wall_clearance(plan, at.level, is_at.x, is_at.z) > 0.39, "cell %d, turn %d, his back to it %s: clear of the walls" % [i, turn, with_back_to_it])
+				if absf(v._knelt.x) < 0.01:
+					back += 1
+				else:
+					aside += 1
+	t.check(back > 30 and aside > 30, "he gave way straight back %d times, and %d times to a side" % [back, aside])
+	v.free()
+
+## He comes up off them sooner or later, slower or quicker, more or less far and to either side; and nobody sees him jump,
+## from the catch on, nor when they crawl away from under him or are no longer there.
+func test_he_comes_up_off_them_another_way_each_time(t: T) -> void:
+	var begins: Array[float] = []
+	var takes: Array[float] = []
+	var ups: Array[float] = []
+	var sides := [0, 0]
+	for i in 60:
+		var b := _bend_of("up", 100.0 + i * 7.3)
+		begins.append(b._rise_at)
+		takes.append(b._room_s)
+		ups.append(b.over_them(9.0, 0.6) - b.over_them(0.0, 0.6))
+		sides[0 if b.lean < 0.0 else 1] += 1
+		t.check(b.over_them(Bent.START_S, 0.6) >= 0.9, "never further down on them than that")
+	for row: Array in [[begins, 1.0, "begins"], [takes, 1.0, "takes"], [ups, 0.25, "goes up"]]:
+		row[0].sort()
+		t.check(row[0][-1] - row[0][0] > row[1], "%s: from %.2f to %.2f" % [row[2], row[0][0], row[0][-1]])
+	t.check(mini(sides[0], sides[1]) > 15, "to either side (%s)" % [sides])
+	for figure: String in ["new", "old"]:
+		var keep := View.figures_override
+		View.figures_override = figure
+		for how: String in ["lies there", "crawls off to a side", "crawls off ahead", "is gone"]:
+			for n in 3:
+				# Just as the host would say it, a snapshot every twentieth of a second; only the draws of his head are left out.
+				var v := _view()
+				var b := Lies.new()
+				b.begin("jump-%d" % n, "p1", 100.0)
+				b._seed = ""
+				v.bent_over = b
+				var last := {}
+				var jump := {"head": 0.0, "hand.L": 0.0, "hand.R": 0.0, "hips": 0.0}
+				var when := {}
+				for k in 360:
+					var at := k / 60.0
+					var gone := maxf(0.0, at - 1.0) * 0.6
+					var they: Vector2 = Vector2(0.02, 0.6) + {"crawls off to a side": Vector2(0.8, 0.6) * gone, "crawls off ahead": Vector2(0.0, gone)}.get(how, Vector2.ZERO)
+					if k % 3 == 0:
+						b._seen[100.0 + at - 0.001] = [false, they, how != "is gone" or at < 2.0, true]
+					v._at = 100.0 + at
+					v.show_pose(_pose("bend", at, true), true)
+					for what: String in jump:
+						var now := v.model.position + _bone(v, what).origin
+						if at > 1.0 and now.distance_to(last[what]) > jump[what]:
+							jump[what] = now.distance_to(last[what])
+							when[what] = at
+						last[what] = now
+				for what: String in jump:
+					t.check(jump[what] < 0.05, "%s figure, whoever he caught %s: no jump of his %s (%.1f cm in a frame at %.2f s)" % [figure, how, what, jump[what] * 100.0, when.get(what, 0.0)])
+				v.free()
+		View.figures_override = keep
+
+class Lies extends Bent:
+	func head_at(_t: float) -> Vector4:
+		return Vector4.ZERO
 
 ## No beat: over thirty seconds no shift in time lays his head's way, his breath or his shoulders over themselves.
 func test_there_is_no_beat_to_learn(t: T) -> void:
@@ -172,7 +343,7 @@ func test_a_held_pose_holds_him(t: T) -> void:
 	var at := 2.0
 	while b.look_at_time(at) < 0.9:
 		at += 0.05
-	b._seen = {10.0: [true, Vector2(0.2, 1.1)], 10.6: [false, Vector2.ZERO]}
+	b._seen = {10.0: [true, Vector2(0.2, 1.1), true, true], 10.6: [false, Vector2.ZERO, false, true]}
 	v._at = 11.0
 	v.show_pose(_pose("bend", at), true)
 	t.check(b.to_player > 0.1, "he is on his way to them (%.2f)" % b.to_player)
@@ -216,6 +387,9 @@ func test_his_body_stays_and_the_mask_keeps_clear(t: T) -> void:
 			var they := Vector2(sin(side), cos(side)) * ((0.62 if s < SEEDS.size() else 1.4) + 0.006 * k)
 			_show(v, b, at, they)
 			for i in fixed.size():
+				# His hands are in his lap as long as somebody lies within his arms.
+				if i < 2 and they.length() < View.SPARE_M.y:
+					continue
 				var now := _bone(v, ["hand.L", "hand.R", "foot.L", "foot.R", "hips"][i])
 				off = maxf(off, now.origin.distance_to(fixed[i].origin))
 				turned = maxf(turned, rad_to_deg(now.basis.get_rotation_quaternion().angle_to(fixed[i].basis.get_rotation_quaternion())))

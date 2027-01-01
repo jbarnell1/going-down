@@ -23,7 +23,7 @@ var since := -INF
 ## Which row of a snapshot is his: the floor's resident, or the second of a pair.
 var row := "orderly"
 
-var _seen := {}   # a snapshot's host time -> [in open view, where: what `_way` makes of it]
+var _seen := {}   # a snapshot's host time -> [in open view, where: what `_way` makes of it, they lie there, he is bent]
 
 ## How high his eyes are, and where a player lies for him: two numbers, and whether he can turn to them at all.
 func _eye_y() -> float:
@@ -53,6 +53,22 @@ func _lately(host_t: float) -> Array:
 				to += (_seen[at][1] as Vector2) * w
 	return [open, sum, to / open] if open > 0.0 else [0.0, 1.0, Vector2.ZERO]
 
+## Where they lay, whatever is between, over the same time but only since he bent down: [place, how much it counts] each, 1
+## in all. So it is known from the first snapshot of the bend on, and is less than 1 once they lie there no more.
+func _places(host_t: float) -> Array[Array]:
+	var sum := 0.0
+	var out: Array[Array] = []
+	for at: float in _seen:
+		var ago := (host_t - at) / SPAN_S
+		if ago > 0.0 and ago < 1.0 and _seen[at][3]:
+			var w := 0.5 - 0.5 * cos(TAU * ago)
+			sum += w
+			if _seen[at][2]:
+				out.append([_seen[at][1], w])
+	for lay in out:
+		lay[1] = float(lay[1]) / sum
+	return out
+
 ## A length from `a` to `b`, mostly short, now and then long.
 static func _mostly_short(rng: RandomNumberGenerator, a: float, b: float) -> float:
 	return lerpf(a, b, pow(rng.randf(), 2.2))
@@ -80,15 +96,16 @@ func note(snap: Dictionary, plan: Floor.FloorPlan) -> void:
 	var at := float(snap["ht"])
 	if _seen.has(at):
 		return
-	_seen[at] = [false, Vector2.ZERO]
+	_seen[at] = [false, Vector2.ZERO, false, false]
 	var o: Variant = snap.get(row)
 	if not o is Dictionary or o.get("mode") != "bending" or plan == null:
 		return
+	_seen[at][3] = true
 	for p: Dictionary in snap["players"]:
 		if str(p["id"]) == victim and p["status"] == "down" and p.get("body") != null:
 			var b: Move.Body = p["body"]
 			var to := _way(o, b)
-			_seen[at] = [b.level == int(o["level"]) and _can_turn(to) and _open_line(o, b, plan, snap.get("dangers")), to]
+			_seen[at] = [b.level == int(o["level"]) and _can_turn(to) and _open_line(o, b, plan, snap.get("dangers")), to, b.level == int(o["level"]), true]
 			return
 
 ## No wall, no shut door and no drawn bed curtain between his eyes and them.

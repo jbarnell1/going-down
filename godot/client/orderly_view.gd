@@ -55,6 +55,19 @@ const UNDER_OFF := Vector2(0.62, 1.5)
 const LOOK_FROM := Vector2(0.72, 0.52)
 const LOOK_DOWN := Vector2(1.25, 0.62)
 const LOOK_AT_Y := 0.45
+## How near his own middle somebody on the floor may lie as he kneels over them, how far back he gives way for it at most, and
+## how near a wall; a longer leg needs more (m).
+const KNEEL_M := 0.70
+const KNEEL_M_OLD := 0.80
+const KNEEL_BACK := 0.9
+const KNEEL_WALL := 0.4
+const KNEEL_WAYS: Array[float] = [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]
+## Up to here they are within his arms' length, from the second distance on not at all (m); and where his hands are then, in
+## his own space: to a side, up, ahead.
+const SPARE_M := Vector2(1.25, 1.6)
+const SPARED := Vector3(0.38, 0.5, -0.08)
+## How far his knees go apart over them (radians).
+const KNEES_OVER := 0.8
 ## How far neck and head go together at most to close what is left between his face and their eyes (radians).
 const FACE_MAX := 1.0
 ## How far round to a side they begin to give less, and from where nothing (radians).
@@ -108,6 +121,10 @@ var _at := -1.0
 ## The bones as last drawn in a brace or a push, and from when on they ease into the ordinary pose.
 var _eased: Array[Transform3D] = []
 var _ease_from := -1.0
+var _eased_at := Vector3.ZERO
+var _knelt := Vector3.ZERO
+var _knelt_for := Vector2.INF
+var _knelt_at := Vector2.INF
 const EASE := 0.3
 ## The longest back, spine to head at rest, that takes the whole angles of a brace and a push. A longer one throws the head
 ## farther with the same angle, so it bows by less (_short).
@@ -354,6 +371,7 @@ func _ease_out(anim: String) -> void:
 		return
 	if bent or _strain > 0.0 or _shove > 0.0:
 		_up_from = position if bent else Vector3.INF
+		_eased_at = model.position
 		_eased.clear()
 		_ease_from = -1.0
 		for i in skel.get_bone_count():
@@ -371,6 +389,8 @@ func _ease_out(anim: String) -> void:
 		return
 	for i in _eased.size():
 		_stumble_rest.append(skel.get_bone_pose(i))
+	if _up_from != Vector3.INF:
+		model.position = _eased_at.lerp(model.position, smoothstep(0.0, 1.0, done))
 	for i in _eased.size():
 		skel.set_bone_pose(i, _eased[i].interpolate_with(skel.get_bone_pose(i), smoothstep(0.0, 1.0, done)))
 
@@ -431,7 +451,7 @@ func _show_pose(pose: Variant, show: bool) -> void:
 		return
 	if anim == "bend":
 		var catch_active := bool(pose.get("catch_active", false))
-		_show_bend(t, catch_active)
+		_show_bend(t, catch_active, level)
 		# Keep the reaching elbows clear until the fold brings them in beside the victim.
 		_tuck_arms(clearance.y * (1.0 - smoothstep(BEND_IN * 0.6, BEND_IN, t)))
 		if catch_active and bellydance_on_catch and t > DANCE_AFTER and ap.has_animation("bellydance"):
@@ -592,7 +612,7 @@ func look() -> Dictionary:
 ## spine folded forward over BEND_IN seconds of the pose's clock, the neck and head working down on them as it folds
 ## (the eating). What he does from then on is drawn from the host's own clock (client/orderly_bent.gd: nothing of it is a
 ## beat), so every screen draws the same bend at the same time.
-func _show_bend(t: float, catch_active: bool) -> void:
+func _show_bend(t: float, catch_active: bool, level := 0) -> void:
 	var reach := _clip_for("reach")
 	if skel == null or not ap.has_animation(reach):
 		return
@@ -625,15 +645,18 @@ func _show_bend(t: float, catch_active: bool) -> void:
 	_fold_knees((BEND_KNEE_V2 if figure_v2 else 1.00) * e)
 	_brace_hand(".L", e)
 	_brace_hand(".R", e)
-	if not _dancing and t > OrderlyBent.START_S:
-		_step_bent(t)
-		var left := skel.get_bone_global_pose(skel.find_bone("hand.L"))
-		var right := skel.get_bone_global_pose(skel.find_bone("hand.R"))
-		_pose_bent()
-		_keep_hand(".L", left)
-		_keep_hand(".R", right)
-	_bent = true
 	bend = e
+	if not _dancing:
+		_step_bent(t)
+		if t > OrderlyBent.START_S or bent_over.lies > 0.0:
+			_kneel_clear(level)
+			# Where his hands stay, before his back and shoulders move.
+			var left := _spare_hand(".L")
+			var right := _spare_hand(".R")
+			_pose_bent()
+			_keep_hand(".L", left)
+			_keep_hand(".R", right)
+	_bent = true
 
 ## What he does now, from the host's own time and snapshots.
 func _step_bent(t: float) -> void:
@@ -646,16 +669,71 @@ func _step_bent(t: float) -> void:
 		snaps = _host._snaps.filter(func(s: Dictionary) -> bool: return int(s["depth"]) == f.depth)
 	bent_over.follow(str(floor_plan.seed) if floor_plan != null else "", t, _at, now, snaps, floor_plan)
 
+## Whoever he caught may have fallen under his knees, or ran right into him: he kneels down just so far back from there that no
+## knee and no hem of his is at their eyes. Only the figure; his place by the rules stays, and he stays where he knelt.
+func _kneel_clear(level: int) -> void:
+	if bent_over.fell == Vector2.INF:
+		_knelt_for = Vector2.INF
+		return
+	if _knelt_for != bent_over.fell or _knelt_at != Vector2(position.x, position.z):
+		_knelt_for = bent_over.fell
+		_knelt_at = Vector2(position.x, position.z)
+		_knelt = _kneel_place(level, _knelt_for - Vector2(model.position.x, model.position.z))
+	model.position += _knelt * bend
+
+## Straight back if there is room, else back to a side.
+func _kneel_place(level: int, they: Vector2) -> Vector3:
+	var best := Vector3.ZERO
+	var most := they.length()
+	var clear := KNEEL_M if figure_v2 else KNEEL_M_OLD
+	if most >= clear:
+		return best
+	var whole := smoothstep(-0.4, -0.15, they.y)
+	for way: float in KNEEL_WAYS:
+		var along := Vector2(sin(way), -cos(way))
+		var off := they.dot(along)
+		var far := minf(off + sqrt(clear * clear - they.length_squared() + off * off), KNEEL_BACK) * whole
+		far = _room(level, Vector3(along.x, 0.0, along.y), far)
+		var left := they.distance_to(along * far)
+		if left > most + 0.02:
+			most = left
+			best = Vector3(along.x, 0.0, along.y) * far
+	return best
+
+## How far from where he is drawn, up to `far`, the floor is clear of walls that way (m).
+func _room(level: int, along: Vector3, far: float) -> float:
+	if floor_plan == null:
+		return far
+	var got := 0.0
+	while got < far:
+		var next := minf(got + 0.05, far)
+		var at := global_transform * (model.position + along * next)
+		if Move.wall_clearance(floor_plan, level, at.x, at.z) < KNEEL_WALL:
+			break
+		got = next
+	return got
+
+## His hands do not stay about somebody who lies that near: whoever crawls off to a side would have his arm in their eyes. They
+## come back to his lap as he bends, and out again once they have got away, by all the places they lay in lately.
+func _spare_hand(side: String) -> Transform3D:
+	var was := skel.get_bone_global_pose(skel.find_bone("hand" + side))
+	var give := 0.0
+	for lay: Array in bent_over.lately:
+		give += (1.0 - smoothstep(SPARE_M.x, SPARE_M.y, (lay[0] as Vector2).length())) * float(lay[1])
+	return Transform3D(was.basis, was.origin.lerp(Vector3(signf(was.origin.x) * SPARED.x, SPARED.y, SPARED.z), give * bend))
+
 ## Lays it over the folded pose. Every bone's fold first, then the turns to a side, then the tilts, each from the back up to
 ## the head: so a turn to a side is that far round, whatever the fold.
 func _pose_bent() -> void:
 	var w := bent_over.to_player
 	var h := bent_over.head * (1.0 - w)
-	var over := bent_over.close * (1.0 - w)
-	h = Vector4(h.x * (1.0 - 0.85 * over), h.y * (1.0 - 0.4 * over), h.z * (1.0 - 0.3 * over), h.w)
+	var over := bent_over.close * (1.0 - w) * bend
+	var held := minf(over, 1.0)
+	h = Vector4(h.x * (1.0 - 0.85 * held), h.y * (1.0 - 0.4 * held), h.z * (1.0 - 0.3 * held), h.w)
 	var lift := bent_over.breath * lerpf(1.0, 0.5, w)
 	var shake := bent_over.shoulders
-	var far := bent_over.there.length()
+	var there := bent_over.there - Vector2(model.position.x, model.position.z)
+	var far := there.length()
 	var off := smoothstep(UNDER_OFF.x, UNDER_OFF.y, far)
 	var out := minf(off, 1.0 - BACK_CURL * maxf(0.0, _back_length() - BACK_LONG))
 	var fold: Array[float] = []
@@ -672,8 +750,8 @@ func _pose_bent() -> void:
 	# Right beneath him they have no side; it comes with the first hand's breadth away.
 	var beside := smoothstep(OrderlyBent.UNDER_M, OrderlyBent.UNDER_M + 0.2, far)
 	if w > 0.0 and far > OrderlyBent.UNDER_M:
-		side = atan2(bent_over.there.x, bent_over.there.y)
-		side = lerp_angle(side, atan2(bent_over.there.x - 0.3 * sin(side), maxf(0.1, bent_over.there.y - LOOK_FROM.x)), off)
+		side = atan2(there.x, there.y)
+		side = lerp_angle(side, atan2(there.x - 0.3 * sin(side), maxf(0.1, there.y - LOOK_FROM.x)), off)
 		side = clampf(side - LOOK_ASKEW, -LOOK_SIDE_MAX, LOOK_SIDE_MAX) * w * beside
 		# Up from where his face hangs to where they lie; right under him it hangs over them as it is.
 		var up := (lerpf(LOOK_DOWN.x, LOOK_DOWN.y, off) - atan2(LOOK_FROM.y - LOOK_AT_Y, maxf(0.15, far - LOOK_FROM.x))) * off
@@ -681,16 +759,20 @@ func _pose_bent() -> void:
 		fold[4] -= 0.6 * up * w
 	var back := clampf(side * 0.5, -LOOK_BACK_TURN, LOOK_BACK_TURN)
 	var turn: Array[float] = [back * 0.3, back * 0.35 + 0.20 * h.y, back * 0.35 + 0.30 * h.y + 0.10 * shake.y, (side - back) * 0.45 + 0.15 * h.y, (side - back) * 0.55 + 0.20 * h.y - 0.07 * shake.y]
-	var tilt: Array[float] = [0.0, 0.0, 0.10 * h.z + 0.12 * shake.z, 0.45 * h.z + 0.55 * h.y, 0.65 * h.z - 0.10 * shake.z]
+	var leans := bent_over.lean * bent_over.risen * held
+	var tilt: Array[float] = [-0.5 * leans, -0.5 * leans, 0.10 * h.z + 0.12 * shake.z, 0.45 * h.z + 0.55 * h.y, 0.65 * h.z - 0.10 * shake.z]
 	for row: Array in [[Vector3.RIGHT, fold], [Vector3.UP, turn], [Vector3.BACK, tilt]]:
 		for j in ROAR_BONES.size():
 			if row[1][j] != 0.0:
 				_rotate_bone(ROAR_BONES[j], row[0], row[1][j])
 	if w > 0.0:
-		_face_them(Vector3(bent_over.there.x, LOOK_AT_Y, bent_over.there.y), w * w * beside)
+		_face_them(Vector3(there.x, LOOK_AT_Y, there.y), w * w * beside)
 	var parted := smoothstep(0.0, 0.35, h.x + w)
 	for side_of: Array in [[".L", 1.0], [".R", -1.0]]:
-		_part_knee(str(side_of[0]), -float(side_of[1]) * parted * (KNEES_APART + 0.35 * maxf(0.0, (h.y + 0.3 * h.z + 0.4 * back) * float(side_of[1]))))
+		var apart := parted * (KNEES_APART + 0.35 * maxf(0.0, (h.y + 0.3 * h.z + 0.4 * back) * float(side_of[1])))
+		# Not the knee on whose side they lie: it would come round to them.
+		var over_knee := minf(1.0, bent_over.close) * (1.0 - smoothstep(0.05, 0.18, (_knelt_for.x - model.position.x) * float(side_of[1])))
+		_part_knee(str(side_of[0]), -float(side_of[1]) * maxf(apart, KNEES_OVER * over_knee * bend))
 		var up := 0.10 * lift + 0.34 * shake.x + 0.16 * shake.z * float(side_of[1])
 		if up != 0.0:
 			_rotate_bone("clavicle" + str(side_of[0]), Vector3.BACK, up * float(side_of[1]))

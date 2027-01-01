@@ -18,7 +18,11 @@ const EYE_Y := 0.8
 const SIDE_MAX := 1.22
 const UNDER_M := 0.35
 ## Up to here they lie right under him, from there on they do not (m).
-const CLOSE_M := Vector2(0.8, 1.3)
+const CLOSE_M := Vector2(0.95, 1.45)
+## How far up he holds himself over somebody right under him as he comes down on them: near enough, and clear of their eyes
+## (they have the picture back from the moment their own scene is over). And where he hangs once he has risen a little.
+const DOWN_TO := Vector2(0.92, 1.0)
+const HANGS := Vector2(1.08, 1.4)
 ## His breath and a shudder stop over this long as he freezes, and start again over this long.
 const STOP_S := 0.5
 const GO_S := 0.15
@@ -29,8 +33,19 @@ const GO_S := 0.15
 var head := Vector4.ZERO
 var to_player := 0.0
 var there := Vector2.ZERO
-## How much they still lie right under him (0 to 1).
+## How far up he holds himself because they lie right under him (about 1; 0: not at all), how far he has risen from where he
+## came down to (0 to 1), to which side he leans in it (radians, his left), whether they still lie there (1 to 0) and where,
+## whatever is between, and where they fell (INF: not known).
 var close := 0.0
+var risen := 0.0
+var lean := 0.0
+var lies := 0.0
+var lately: Array[Array] = []   # where they lay lately: [place, how much it counts (all of them: `lies`)]
+var beneath := Vector2.ZERO
+var fell := Vector2.INF
+var _down_to := 1.0
+var _hangs := 1.2
+var _rise_at := START_S
 var _room_s := 0.8
 var breath := 0.0
 var shoulders := Vector3.ZERO
@@ -55,12 +70,19 @@ func begin(seed: String, id: String, at: float) -> void:
 	for list: Array in [_moves, _stills, _looks, _breaths, _shudders]:
 		list.clear()
 	_seen.clear()
+	fell = Vector2.INF
 	var key := "%s:%s:bent:%d" % [seed, row, roundi(at * 1000.0)]
 	_head_rng.seed = Rng.hash_seed(key + ":head")
 	_look_rng.seed = Rng.hash_seed(key + ":look")
 	_breath_rng.seed = Rng.hash_seed(key + ":breath")
 	_shudder_rng.seed = Rng.hash_seed(key + ":shudder")
-	_room_s = 0.35 + 0.55 * float(Rng.hash_seed(key + ":room") % 1000) / 1000.0
+	var r := RandomNumberGenerator.new()
+	r.seed = Rng.hash_seed(key + ":room")
+	_down_to = r.randf_range(DOWN_TO.x, DOWN_TO.y)
+	_hangs = r.randf_range(HANGS.x, HANGS.y)
+	_rise_at = START_S + _mostly_short(r, 0.0, 1.6)
+	_room_s = r.randf_range(0.2, 0.5) if r.randf() < 0.4 else r.randf_range(0.5, 1.6)
+	lean = _side(r) * r.randf_range(0.02, 0.2)
 
 ## Takes in what the host has said up to `host_t` (`snaps`: the client's snapshots of this floor, oldest first), and lays
 ## this frame's values out for `t` of the bend's clock. While the pose is held still, so is all of this.
@@ -76,10 +98,13 @@ func follow(seed: String, t: float, host_t: float, now: Dictionary, snaps: Array
 				note(snap, plan)
 	step(t, host_t)
 
-## How much he holds himself up over somebody `far` from him. He comes up off them as soon as the catch is over, some times
-## quicker than others: else he would hang in their eyes.
+## How far up he holds himself over somebody `far` from him. He comes down on them no further than that, and rises from there
+## once their scene is over, sooner or later and quicker or slower: his head never goes through their eyes.
 func over_them(t: float, far: float) -> float:
-	return (1.0 - smoothstep(CLOSE_M.x, CLOSE_M.y, far)) * smoothstep(START_S, START_S + _room_s, t)
+	return (1.0 - smoothstep(CLOSE_M.x, CLOSE_M.y, far)) * lerpf(_down_to, _hangs, rise_at(t))
+
+func rise_at(t: float) -> float:
+	return smoothstep(_rise_at, _rise_at + _room_s, t)
 
 func step(t: float, host_t: float) -> void:
 	if _stepped[0] == t and _stepped[1] <= host_t:
@@ -91,12 +116,23 @@ func step(t: float, host_t: float) -> void:
 	shoulders = shudder_at(t) * awake
 	to_player = 0.0
 	close = 0.0
+	lies = 0.0
+	lately = _places(host_t)
+	risen = rise_at(t)
+	var mean := Vector2.ZERO
+	for lay in lately:
+		lies += float(lay[1])
+		mean += (lay[0] as Vector2) * float(lay[1])
+	if lies > 0.0:
+		beneath = mean / lies
+		close = lies * over_them(t, beneath.length())
+		if fell == Vector2.INF:
+			fell = beneath
 	var they := _lately(host_t)
 	if they[0] > 0.0:
 		var open := float(they[0]) / float(they[1])
 		there = they[2]
 		to_player = look_at_time(t) * open
-		close = open * over_them(t, there.length())
 
 # --- the draws ----------------------------------------------------------------------------------
 
